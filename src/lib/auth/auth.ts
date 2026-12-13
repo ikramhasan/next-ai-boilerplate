@@ -14,6 +14,7 @@ import { siteConfig } from "@/config/site";
 import { db } from "@/db/client";
 import * as authSchema from "@/db/schema/auth";
 import { env } from "@/env";
+import { deleteAllUserAttachments } from "@/lib/attachments/store";
 import { recordAuthEvent } from "@/lib/auth/audit";
 import {
   deleteAllUserAvatars,
@@ -161,6 +162,9 @@ export const auth = betterAuth({
       afterDelete: async (user, request) => {
         await deleteAllUserAvatars(user.id).catch((error: unknown) => {
           console.error("[auth] failed to delete avatars", error);
+        });
+        await deleteAllUserAttachments(user.id).catch((error: unknown) => {
+          console.error("[auth] failed to delete attachments", error);
         });
         await recordAuthEvent({
           type: "account_deleted",

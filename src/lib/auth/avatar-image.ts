@@ -1,19 +1,12 @@
 import "server-only";
-import sharp, { type Metadata, type SharpOptions } from "sharp";
+import sharp from "sharp";
+import { inspectImage, untrustedImageOptions } from "@/lib/images/inspect";
 
 /** Largest upload we accept, before decoding. */
 export const AVATAR_MAX_BYTES = 5 * 1024 * 1024;
 /** Avatars are stored as this many pixels square. */
 const AVATAR_SIZE = 512;
 export const AVATAR_CONTENT_TYPE = "image/webp";
-
-/**
- * Decompression-bomb guard: sharp refuses to decode anything with more
- * pixels than this (a 5 MB PNG can claim 50,000 × 50,000). 40 MP covers any
- * phone photo.
- */
-const MAX_INPUT_PIXELS = 40_000_000;
-const MAX_DIMENSION = 12_000;
 
 /**
  * Formats we decode. Decided by sharp from the bytes themselves, never from
@@ -54,34 +47,13 @@ export async function processAvatar(input: Uint8Array): Promise<Buffer> {
     throw new AvatarImageError("too_large");
   }
 
-  const options: SharpOptions = {
-    limitInputPixels: MAX_INPUT_PIXELS,
-    failOn: "error",
-    animated: false,
-    sequentialRead: true,
-  };
-
-  let metadata: Metadata;
-  try {
-    metadata = await sharp(input, options).metadata();
-  } catch {
-    throw new AvatarImageError("invalid");
-  }
-  if (!(metadata.format && ALLOWED_FORMATS.has(metadata.format))) {
-    throw new AvatarImageError("unsupported");
-  }
-  const { width, height } = metadata;
-  if (
-    !(width && height) ||
-    width > MAX_DIMENSION ||
-    height > MAX_DIMENSION ||
-    width * height > MAX_INPUT_PIXELS
-  ) {
-    throw new AvatarImageError(width && height ? "too_large" : "invalid");
+  const inspected = await inspectImage(input, ALLOWED_FORMATS);
+  if (!inspected.ok) {
+    throw new AvatarImageError(inspected.code);
   }
 
   try {
-    return await sharp(input, options)
+    return await sharp(input, untrustedImageOptions)
       .rotate() // apply the EXIF orientation before it is stripped
       .resize(AVATAR_SIZE, AVATAR_SIZE, { fit: "cover", position: "centre" })
       .webp({ quality: 85 })

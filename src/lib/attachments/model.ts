@@ -1,0 +1,191 @@
+import "server-only";
+import { createHash } from "node:crypto";
+import { and, eq, inArray, isNull } from "drizzle-orm";
+import { db } from "@/db/client";
+import { attachment } from "@/db/schema/attachment";
+import { MAX_ATTACHMENTS_PER_MESSAGE } from "@/lib/attachments/limits";
+import { deleteStoredObjects } from "@/lib/attachments/store";
+import {
+  attachmentIdFromUrl as idFromUrl,
+  isAttachmentId,
+} from "@/lib/attachments/url";
+import { storedStorageKey } from "@/lib/storage/keys";
+import { getObject } from "@/lib/storage/s3";
+
+/*
+ * What the chat needs from attachments. A user message carries each file as
+ * an AI SDK file part `{ type: "file", mediaType, filename, url }` with
+ * `url: "/api/attachments/<id>"`; these functions turn that back into bytes
+ * for Claude, check ownership before a run, link files to the saved message
+ * and clean up when a chat is deleted. Every function takes the user id from
+ * the caller's session and only ever touches that user's rows.
+ */
+
+/**
+ * The attachment id in `/api/attachments/<id>`, or null for anything else
+ * (absolute URLs, other paths, query strings, malformed ids).
+ */
+export function attachmentIdFromUrl(url: string): string | null {
+  return idFromUrl(url);
+}
+
+export type AttachmentForModel = {
+  data: Uint8Array;
+  mediaType: string;
+  filename: string;
+};
+
+/**
+ * The exact stored bytes of a ready attachment owned by `userId`, or null
+ * when it does not exist, is not ready, or belongs to someone else. The bytes
+ * are checked against the stored SHA-256, so every call returns identical
+ * data (or throws if storage was corrupted).
+ */
+export async function loadAttachmentForModel({
+  attachmentId,
+  userId,
+}: {
+  attachmentId: string;
+  userId: string;
+}): Promise<AttachmentForModel | null> {
+  if (!(isAttachmentId(attachmentId) && isAttachmentId(userId))) {
+    return null;
+  }
+  const [row] = await db
+    .select({
+      storageKey: attachment.storageKey,
+      mediaType: attachment.mediaType,
+      filename: attachment.filename,
+      byteSize: attachment.byteSize,
+      contentHash: attachment.contentHash,
+    })
+    .from(attachment)
+    .where(
+      and(
+        eq(attachment.id, attachmentId),
+        eq(attachment.userId, userId),
+        eq(attachment.status, "ready"),
+      ),
+    );
+  if (!row) {
+    return null;
+  }
+  const object = await getObject(storedStorageKey(row.storageKey));
+  if (!object) {
+    return null;
+  }
+  const data = new Uint8Array(await new Response(object.body).arrayBuffer());
+  const hash = createHash("sha256").update(data).digest("hex");
+  if (data.byteLength !== row.byteSize || hash !== row.contentHash) {
+    throw new Error(`Attachment ${attachmentId} does not match its hash.`);
+  }
+  return { data, mediaType: row.mediaType, filename: row.filename };
+}
+
+/**
+ * True when every id is a well-formed attachment id of a ready attachment
+ * owned by `userId`, the ids are distinct, and there are at most
+ * `MAX_ATTACHMENTS_PER_MESSAGE`. Call before starting a run. Already linked
+ * attachments (earlier messages of the same user) also pass, so a
+ * regenerated or edited message can re-send them.
+ */
+export async function verifyAttachmentsOwned({
+  attachmentIds,
+  userId,
+}: {
+  attachmentIds: readonly string[];
+  userId: string;
+}): Promise<boolean> {
+  if (attachmentIds.length === 0) {
+    return true;
+  }
+  const unique = new Set(attachmentIds);
+  if (
+    unique.size !== attachmentIds.length ||
+    unique.size > MAX_ATTACHMENTS_PER_MESSAGE ||
+    !isAttachmentId(userId) ||
+    !attachmentIds.every(isAttachmentId)
+  ) {
+    return false;
+  }
+  const rows = await db
+    .select({ id: attachment.id })
+    .from(attachment)
+    .where(
+      and(
+        inArray(attachment.id, [...unique]),
+        eq(attachment.userId, userId),
+        eq(attachment.status, "ready"),
+      ),
+    );
+  return rows.length === unique.size;
+}
+
+/**
+ * Attach the user's still-unattached, ready attachments to a saved message.
+ * Attachments that are already linked (to this or another message), not
+ * ready, missing or someone else's are left alone. Returns the ids that were
+ * linked by this call. Once linked, an attachment can no longer be deleted by
+ * `DELETE /api/attachments/<id>` or the stale-upload cleanup; it goes with
+ * its chat (`deleteChatAttachments`) or the account.
+ */
+export async function linkAttachmentsToMessage({
+  attachmentIds,
+  chatId,
+  messageId,
+  userId,
+}: {
+  attachmentIds: readonly string[];
+  chatId: string;
+  messageId: string;
+  userId: string;
+}): Promise<string[]> {
+  const ids = [...new Set(attachmentIds)].filter(isAttachmentId);
+  if (
+    ids.length === 0 ||
+    !isAttachmentId(userId) ||
+    !isAttachmentId(chatId) ||
+    !isAttachmentId(messageId)
+  ) {
+    return [];
+  }
+  const rows = await db
+    .update(attachment)
+    .set({ chatId, messageId })
+    .where(
+      and(
+        inArray(attachment.id, ids),
+        eq(attachment.userId, userId),
+        eq(attachment.status, "ready"),
+        isNull(attachment.messageId),
+      ),
+    )
+    .returning({ id: attachment.id });
+  return rows.map((row) => row.id);
+}
+
+/**
+ * Delete every attachment linked to one of the user's chats: rows and stored
+ * objects. Call it when the chat is deleted (the rows have no foreign key to
+ * the chat). Returns how many attachments were removed.
+ */
+export async function deleteChatAttachments({
+  chatId,
+  userId,
+}: {
+  chatId: string;
+  userId: string;
+}): Promise<number> {
+  if (!(isAttachmentId(chatId) && isAttachmentId(userId))) {
+    return 0;
+  }
+  const rows = await db
+    .delete(attachment)
+    .where(and(eq(attachment.chatId, chatId), eq(attachment.userId, userId)))
+    .returning({
+      storageKey: attachment.storageKey,
+      thumbnailKey: attachment.thumbnailKey,
+    });
+  await deleteStoredObjects(rows);
+  return rows.length;
+}
