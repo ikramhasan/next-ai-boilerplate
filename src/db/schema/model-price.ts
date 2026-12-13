@@ -4,8 +4,9 @@ import { primaryId, timestamps, timestamptz } from "../columns";
 
 /**
  * Per-model pricing fetched from an upstream price list, one row per
- * provider and model. The pricing agent owns the JSON shape and narrows
- * `pricing` with its own type.
+ * provider and model. `pricing` holds a `ModelPricing` object from
+ * `src/lib/ai/pricing/schema.mts` (US dollars per million tokens, as
+ * published); readers validate it with that module's zod schema.
  */
 export const modelPrice = pgTable(
   "model_price",
@@ -13,7 +14,7 @@ export const modelPrice = pgTable(
     id: primaryId(),
     /** e.g. `anthropic`. */
     provider: text().notNull(),
-    /** The provider's model id, e.g. `claude-sonnet-4-5`. */
+    /** The provider's model id, e.g. `claude-sonnet-5-5`. */
     modelId: text().notNull(),
     /** Prices as published by `source` (per-token rates, cache rates, ...). */
     pricing: jsonb().$type<Record<string, unknown>>().notNull(),
@@ -36,3 +37,35 @@ export const modelPrice = pgTable(
 
 export type ModelPrice = typeof modelPrice.$inferSelect;
 export type NewModelPrice = typeof modelPrice.$inferInsert;
+
+/**
+ * One row per provider: the state of the upstream price list as a whole.
+ *
+ * - `etag` and `checkedAt` drive conditional refetches: a 304 moves
+ *   `checkedAt` forward without touching any price.
+ * - `leaseUntil` is a cross-instance lock and a retry backoff in one. An
+ *   instance claims a refresh with a single conditional UPDATE that only
+ *   succeeds while the lease is free, so concurrent servers never fetch the
+ *   catalogue at the same time. After a failure the lease is set to a later
+ *   time, which spaces out retries.
+ */
+export const modelPriceSync = pgTable("model_price_sync", {
+  /** e.g. `anthropic`. */
+  provider: text().primaryKey(),
+  /** Where prices are fetched from, e.g. `https://models.dev/api.json`. */
+  source: text().notNull(),
+  /** ETag of the last full (200) response. */
+  etag: text(),
+  /** Last full (200) response whose prices were stored. */
+  fetchedAt: timestamptz(),
+  /** Last successful check, 200 or 304. Refreshes are due a day after it. */
+  checkedAt: timestamptz(),
+  /** While in the future, no instance starts another refresh. */
+  leaseUntil: timestamptz(),
+  /** The most recent refresh failure, cleared by the next success. */
+  lastError: text(),
+  lastErrorAt: timestamptz(),
+  ...timestamps(),
+});
+
+export type ModelPriceSync = typeof modelPriceSync.$inferSelect;

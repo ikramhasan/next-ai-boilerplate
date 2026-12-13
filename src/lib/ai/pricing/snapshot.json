@@ -1,0 +1,196 @@
+{
+  "provider": "anthropic",
+  "source": "models.dev",
+  "etag": "W/\"6f0cd9c7cb8a927cde49ae5da2b48719\"",
+  "fetchedAt": "2026-12-13T21:23:12.841Z",
+  "models": {
+    "claude-fable-5": {
+      "standard": {
+        "input": 10,
+        "output": 50,
+        "cacheRead": 1,
+        "cacheWrite": 12.5,
+        "contextTiers": []
+      },
+      "fast": null
+    },
+    "claude-fable-5-1": {
+      "standard": {
+        "input": 10,
+        "output": 50,
+        "cacheRead": 0.25,
+        "cacheWrite": 12.5,
+        "contextTiers": []
+      },
+      "fast": null
+    },
+    "claude-fable-5-2": {
+      "standard": {
+        "input": 8,
+        "output": 40,
+        "cacheRead": 0.2,
+        "cacheWrite": 10,
+        "contextTiers": []
+      },
+      "fast": {
+        "input": 16,
+        "output": 80,
+        "cacheRead": 0.4,
+        "cacheWrite": 20,
+        "contextTiers": []
+      }
+    },
+    "claude-haiku-4-5": {
+      "standard": {
+        "input": 1,
+        "output": 5,
+        "cacheRead": 0.1,
+        "cacheWrite": 1.25,
+        "contextTiers": []
+      },
+      "fast": null
+    },
+    "claude-haiku-4-5-20251001": {
+      "standard": {
+        "input": 1,
+        "output": 5,
+        "cacheRead": 0.1,
+        "cacheWrite": 1.25,
+        "contextTiers": []
+      },
+      "fast": null
+    },
+    "claude-haiku-5-5": {
+      "standard": {
+        "input": 0.1,
+        "output": 0.5,
+        "cacheRead": 0.01,
+        "cacheWrite": 0.125,
+        "contextTiers": [
+          {
+            "aboveInputTokens": 100000,
+            "rates": {
+              "input": 0.5,
+              "output": 2.5,
+              "cacheRead": 0.05,
+              "cacheWrite": 0.625
+            }
+          }
+        ]
+      },
+      "fast": null
+    },
+    "claude-opus-4-5": {
+      "standard": {
+        "input": 5,
+        "output": 25,
+        "cacheRead": 0.5,
+        "cacheWrite": 6.25,
+        "contextTiers": []
+      },
+      "fast": null
+    },
+    "claude-opus-4-5-20251101": {
+      "standard": {
+        "input": 5,
+        "output": 25,
+        "cacheRead": 0.5,
+        "cacheWrite": 6.25,
+        "contextTiers": []
+      },
+      "fast": null
+    },
+    "claude-opus-4-6": {
+      "standard": {
+        "input": 5,
+        "output": 25,
+        "cacheRead": 0.5,
+        "cacheWrite": 6.25,
+        "contextTiers": []
+      },
+      "fast": null
+    },
+    "claude-opus-4-7": {
+      "standard": {
+        "input": 5,
+        "output": 25,
+        "cacheRead": 0.5,
+        "cacheWrite": 6.25,
+        "contextTiers": []
+      },
+      "fast": null
+    },
+    "claude-opus-4-8": {
+      "standard": {
+        "input": 5,
+        "output": 25,
+        "cacheRead": 0.5,
+        "cacheWrite": 6.25,
+        "contextTiers": []
+      },
+      "fast": null
+    },
+    "claude-opus-5": {
+      "standard": {
+        "input": 5,
+        "output": 25,
+        "cacheRead": 0.5,
+        "cacheWrite": 6.25,
+        "contextTiers": []
+      },
+      "fast": {
+        "input": 10,
+        "output": 50,
+        "cacheRead": 1,
+        "cacheWrite": 12.5,
+        "contextTiers": []
+      }
+    },
+    "claude-opus-5-5": {
+      "standard": {
+        "input": 4,
+        "output": 20,
+        "cacheRead": 0.2,
+        "cacheWrite": 5,
+        "contextTiers": []
+      },
+      "fast": {
+        "input": 8,
+        "output": 40,
+        "cacheRead": 0.4,
+        "cacheWrite": 10,
+        "contextTiers": []
+      }
+    },
+    "claude-sonnet-4-6": {
+      "standard": {
+        "input": 3,
+        "output": 15,
+        "cacheRead": 0.3,
+        "cacheWrite": 3.75,
+        "contextTiers": []
+      },
+      "fast": null
+    },
+    "claude-sonnet-5": {
+      "standard": {
+        "input": 2,
+        "output": 10,
+        "cacheRead": 0.2,
+        "cacheWrite": 2.5,
+        "contextTiers": []
+      },
+      "fast": null
+    },
+    "claude-sonnet-5-5": {
+      "standard": {
+        "input": 2,
+        "output": 10,
+        "cacheRead": 0.1,
+        "cacheWrite": 2.5,
+        "contextTiers": []
+      },
+      "fast": null
+    }
+  }
+}
