@@ -17,6 +17,11 @@ type CarouselProps = {
   opts?: CarouselOptions;
   plugins?: CarouselPlugin;
   orientation?: "horizontal" | "vertical";
+  /**
+   * HeroUI layout: `in-place` puts the arrows inside the slide, `modal` puts
+   * them outside it (for focused, overlay-style viewing).
+   */
+  type?: "in-place" | "modal";
   setApi?: (api: CarouselApi) => void;
 };
 
@@ -27,6 +32,9 @@ type CarouselContextProps = {
   scrollNext: () => void;
   canScrollPrev: boolean;
   canScrollNext: boolean;
+  selectedIndex: number;
+  scrollSnapCount: number;
+  scrollTo: (index: number) => void;
 } & CarouselProps;
 
 const CarouselContext = React.createContext<CarouselContextProps | null>(null);
@@ -43,6 +51,7 @@ function useCarousel() {
 
 function Carousel({
   orientation = "horizontal",
+  type = "in-place",
   opts,
   setApi,
   plugins,
@@ -59,11 +68,15 @@ function Carousel({
   );
   const [canScrollPrev, setCanScrollPrev] = React.useState(false);
   const [canScrollNext, setCanScrollNext] = React.useState(false);
+  const [selectedIndex, setSelectedIndex] = React.useState(0);
+  const [scrollSnapCount, setScrollSnapCount] = React.useState(0);
 
   const onSelect = React.useCallback((api: CarouselApi) => {
     if (!api) return;
     setCanScrollPrev(api.canScrollPrev());
     setCanScrollNext(api.canScrollNext());
+    setSelectedIndex(api.selectedScrollSnap());
+    setScrollSnapCount(api.scrollSnapList().length);
   }, []);
 
   const scrollPrev = React.useCallback(() => {
@@ -73,6 +86,13 @@ function Carousel({
   const scrollNext = React.useCallback(() => {
     api?.scrollNext();
   }, [api]);
+
+  const scrollTo = React.useCallback(
+    (index: number) => {
+      api?.scrollTo(index);
+    },
+    [api],
+  );
 
   const handleKeyDown = React.useCallback(
     (event: React.KeyboardEvent<HTMLDivElement>) => {
@@ -99,6 +119,7 @@ function Carousel({
     api.on("select", onSelect);
 
     return () => {
+      api?.off("reInit", onSelect);
       api?.off("select", onSelect);
     };
   }, [api, onSelect]);
@@ -111,18 +132,31 @@ function Carousel({
         opts,
         orientation:
           orientation || (opts?.axis === "y" ? "vertical" : "horizontal"),
+        type,
         scrollPrev,
         scrollNext,
+        scrollTo,
         canScrollPrev,
         canScrollNext,
+        selectedIndex,
+        scrollSnapCount,
       }}
     >
+      {/*
+       * A one-column grid: the viewport and both arrows share the first cell,
+       * so the arrows center on the slides even when dots or thumbnails follow.
+       */}
       <div
         onKeyDownCapture={handleKeyDown}
-        className={cn("relative", className)}
+        className={cn(
+          "relative grid grid-cols-1 outline-none focus-visible:focus-ring",
+          className,
+        )}
         role="region"
         aria-roledescription="carousel"
         data-slot="carousel"
+        data-type={type}
+        tabIndex={0}
         {...props}
       >
         {children}
@@ -137,7 +171,7 @@ function CarouselContent({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       ref={carouselRef}
-      className="overflow-hidden"
+      className="col-start-1 row-start-1 min-w-0 overflow-hidden"
       data-slot="carousel-content"
     >
       <div
@@ -161,7 +195,7 @@ function CarouselItem({ className, ...props }: React.ComponentProps<"div">) {
       aria-roledescription="slide"
       data-slot="carousel-item"
       className={cn(
-        "min-w-0 shrink-0 grow-0 basis-full",
+        "relative min-w-0 shrink-0 grow-0 basis-full",
         orientation === "horizontal" ? "pl-4" : "pt-4",
         className,
       )}
@@ -170,13 +204,43 @@ function CarouselItem({ className, ...props }: React.ComponentProps<"div">) {
   );
 }
 
+// HeroUI: tertiary, small, icon-only arrows. In place they sit 20px inside
+// the slide edge; in the modal type they sit 60px outside it.
+const carouselArrowClassName =
+  "z-10 col-start-1 row-start-1 touch-manipulation rtl:[&_svg]:-scale-x-100";
+
+function carouselArrowPosition(
+  orientation: CarouselProps["orientation"],
+  type: CarouselProps["type"],
+  edge: "start" | "end",
+) {
+  if (orientation === "vertical") {
+    if (type === "modal") {
+      return edge === "start"
+        ? "-mt-15 rotate-90 self-start justify-self-center"
+        : "-mb-15 rotate-90 self-end justify-self-center";
+    }
+    return edge === "start"
+      ? "mt-5 rotate-90 self-start justify-self-center"
+      : "mb-5 rotate-90 self-end justify-self-center";
+  }
+  if (edge === "start") {
+    return type === "modal"
+      ? "self-center justify-self-start -ms-15"
+      : "self-center justify-self-start ms-5";
+  }
+  return type === "modal"
+    ? "self-center justify-self-end -me-15"
+    : "self-center justify-self-end me-5";
+}
+
 function CarouselPrevious({
   className,
-  variant = "outline",
+  variant = "tertiary",
   size = "icon-sm",
   ...props
 }: React.ComponentProps<typeof Button>) {
-  const { orientation, scrollPrev, canScrollPrev } = useCarousel();
+  const { orientation, type, scrollPrev, canScrollPrev } = useCarousel();
 
   return (
     <Button
@@ -184,10 +248,8 @@ function CarouselPrevious({
       variant={variant}
       size={size}
       className={cn(
-        "absolute touch-manipulation rounded-full",
-        orientation === "horizontal"
-          ? "inset-y-0 -left-12 my-auto"
-          : "-top-12 left-1/2 -translate-x-1/2 rotate-90",
+        carouselArrowClassName,
+        carouselArrowPosition(orientation, type, "start"),
         className,
       )}
       disabled={!canScrollPrev}
@@ -202,11 +264,11 @@ function CarouselPrevious({
 
 function CarouselNext({
   className,
-  variant = "outline",
+  variant = "tertiary",
   size = "icon-sm",
   ...props
 }: React.ComponentProps<typeof Button>) {
-  const { orientation, scrollNext, canScrollNext } = useCarousel();
+  const { orientation, type, scrollNext, canScrollNext } = useCarousel();
 
   return (
     <Button
@@ -214,10 +276,8 @@ function CarouselNext({
       variant={variant}
       size={size}
       className={cn(
-        "absolute touch-manipulation rounded-full",
-        orientation === "horizontal"
-          ? "inset-y-0 -right-12 my-auto"
-          : "-bottom-12 left-1/2 -translate-x-1/2 rotate-90",
+        carouselArrowClassName,
+        carouselArrowPosition(orientation, type, "end"),
         className,
       )}
       disabled={!canScrollNext}
@@ -230,12 +290,115 @@ function CarouselNext({
   );
 }
 
+// HeroUI dots: 8px, default fill, primary when selected. Hidden with one snap.
+function CarouselDots({ className, ...props }: React.ComponentProps<"div">) {
+  const { scrollSnapCount, selectedIndex, scrollTo } = useCarousel();
+
+  if (scrollSnapCount <= 1) {
+    return null;
+  }
+
+  return (
+    <div
+      role="tablist"
+      aria-label="Slide indicators"
+      data-slot="carousel-dots"
+      className={cn("mt-4 flex items-center justify-center gap-2", className)}
+      {...props}
+    >
+      {Array.from({ length: scrollSnapCount }, (_, index) => (
+        <button
+          // Snap points have no identity beyond their position.
+          // biome-ignore lint/suspicious/noArrayIndexKey: see above
+          key={index}
+          type="button"
+          role="tab"
+          aria-selected={index === selectedIndex}
+          aria-label={`Go to slide ${index + 1}`}
+          data-slot="carousel-dot"
+          data-selected={index === selectedIndex ? "true" : undefined}
+          className="size-2 rounded-full bg-default outline-none no-highlight [transition:background-color_200ms] hover:bg-default-hover focus-visible:focus-ring data-selected:bg-primary motion-reduce:transition-none"
+          onClick={() => scrollTo(index)}
+        />
+      ))}
+    </div>
+  );
+}
+
+function CarouselThumbnails({
+  className,
+  ...props
+}: React.ComponentProps<"div">) {
+  return (
+    <div
+      role="tablist"
+      aria-label="Slide thumbnails"
+      data-slot="carousel-thumbnails"
+      className={cn(
+        "-mx-1 mt-4 flex items-center gap-3 overflow-x-auto p-1 scrollbar-none",
+        className,
+      )}
+      {...props}
+    />
+  );
+}
+
+// HeroUI thumbnail: 64px, 16px radius, a 2px primary ring when selected (no
+// layout shift), 0.85 opacity on hover, 0.95 scale on press.
+function CarouselThumbnail({
+  index,
+  src,
+  alt = "",
+  className,
+  children,
+  ...props
+}: React.ComponentProps<"button"> & {
+  index: number;
+  src?: string;
+  alt?: string;
+}) {
+  const { selectedIndex, scrollTo } = useCarousel();
+  const selected = index === selectedIndex;
+
+  return (
+    <button
+      type="button"
+      role="tab"
+      aria-selected={selected}
+      aria-label={`Go to slide ${index + 1}`}
+      data-slot="carousel-thumbnail"
+      data-selected={selected ? "true" : undefined}
+      className={cn(
+        "relative size-16 shrink-0 overflow-hidden rounded-2xl outline-none no-highlight [transition:box-shadow_150ms,opacity_150ms,scale_150ms] hover:opacity-85 focus-visible:focus-ring active:scale-95 data-selected:shadow-[0_0_0_2px_var(--primary)] motion-reduce:transition-none",
+        className,
+      )}
+      onClick={() => scrollTo(index)}
+      {...props}
+    >
+      {src ? (
+        // biome-ignore lint/performance/noImgElement: thumbnails take any URL; next/image needs configured hosts.
+        <img
+          src={src}
+          alt={alt}
+          draggable={false}
+          className="pointer-events-none absolute inset-0 size-full rounded-2xl object-cover select-none"
+        />
+      ) : (
+        children
+      )}
+    </button>
+  );
+}
+
 export {
   Carousel,
   type CarouselApi,
   CarouselContent,
+  CarouselDots,
   CarouselItem,
   CarouselNext,
   CarouselPrevious,
+  CarouselThumbnail,
+  CarouselThumbnails,
   useCarousel,
 };

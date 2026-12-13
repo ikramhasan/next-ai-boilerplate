@@ -3,6 +3,12 @@ import { cva } from "class-variance-authority";
 import { cn } from "cn";
 import { ChevronDownIcon } from "lucide-react";
 
+// No direct HeroUI equivalent. Derived from HeroUI Pro's Navbar (muted
+// text-sm items that turn foreground on hover / when current) and HeroUI's
+// Dropdown popover (bg-overlay, shadow-overlay, 22px radius, `motion-popup`
+// enter/exit, rounded-2xl menu-item rows that press to 0.98). Moving between
+// triggers slides the popup and resizes it with the 250ms fluid ease HeroUI
+// uses for its tab indicator.
 function NavigationMenu({
   align = "start",
   className,
@@ -33,7 +39,7 @@ function NavigationMenuList({
     <NavigationMenuPrimitive.List
       data-slot="navigation-menu-list"
       className={cn(
-        "group flex flex-1 list-none items-center justify-center gap-0",
+        "group flex flex-1 list-none items-center justify-center gap-1",
         className,
       )}
       {...props}
@@ -54,8 +60,9 @@ function NavigationMenuItem({
   );
 }
 
+// HeroUI Pro `.navbar__item`: no background, color changes instantly.
 const navigationMenuTriggerStyle = cva(
-  "group/navigation-menu-trigger inline-flex h-9 w-max items-center justify-center rounded-lg px-2.5 py-1.5 text-sm font-medium transition-all outline-none hover:bg-muted focus:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-1 disabled:pointer-events-none disabled:opacity-50 data-popup-open:bg-muted/50 data-popup-open:hover:bg-muted data-open:bg-muted/50 data-open:hover:bg-muted data-open:focus:bg-muted",
+  "group/navigation-menu-trigger relative inline-flex w-max items-center justify-center gap-2 rounded-lg px-3 py-1.5 text-sm font-normal text-muted-foreground no-highlight outline-none hover:text-foreground focus-visible:focus-ring active:text-foreground disabled:status-disabled aria-disabled:status-disabled data-active:text-foreground data-disabled:status-disabled data-popup-open:text-foreground aria-[current=page]:text-foreground [&_svg:not([class*='size-'])]:size-4",
 );
 
 function NavigationMenuTrigger({
@@ -66,12 +73,12 @@ function NavigationMenuTrigger({
   return (
     <NavigationMenuPrimitive.Trigger
       data-slot="navigation-menu-trigger"
-      className={cn(navigationMenuTriggerStyle(), "group", className)}
+      className={cn(navigationMenuTriggerStyle(), "group gap-1", className)}
       {...props}
     >
-      {children}{" "}
+      {children}
       <ChevronDownIcon
-        className="relative top-px ml-1 size-3 transition duration-300 group-data-popup-open/navigation-menu-trigger:rotate-180 group-data-open/navigation-menu-trigger:rotate-180"
+        className="size-3.5 shrink-0 transition duration-250 group-data-popup-open/navigation-menu-trigger:-rotate-180 motion-reduce:transition-none"
         aria-hidden="true"
       />
     </NavigationMenuPrimitive.Trigger>
@@ -86,7 +93,7 @@ function NavigationMenuContent({
     <NavigationMenuPrimitive.Content
       data-slot="navigation-menu-content"
       className={cn(
-        "data-ending-style:data-activation-direction=left:translate-x-[50%] data-ending-style:data-activation-direction=right:translate-x-[-50%] data-starting-style:data-activation-direction=left:translate-x-[-50%] data-starting-style:data-activation-direction=right:translate-x-[50%] h-full w-auto p-1 transition-[opacity,transform,translate] duration-[0.35s] ease-[cubic-bezier(0.22,1,0.36,1)] group-data-[viewport=false]/navigation-menu:rounded-lg group-data-[viewport=false]/navigation-menu:bg-popover group-data-[viewport=false]/navigation-menu:text-popover-foreground group-data-[viewport=false]/navigation-menu:shadow group-data-[viewport=false]/navigation-menu:ring-1 group-data-[viewport=false]/navigation-menu:ring-foreground/10 group-data-[viewport=false]/navigation-menu:duration-300 data-ending-style:opacity-0 data-starting-style:opacity-0 data-[motion=from-end]:slide-in-from-right-52 data-[motion=from-start]:slide-in-from-left-52 data-[motion=to-end]:slide-out-to-right-52 data-[motion=to-start]:slide-out-to-left-52 data-[motion^=from-]:animate-in data-[motion^=from-]:fade-in data-[motion^=to-]:animate-out data-[motion^=to-]:fade-out **:data-[slot=navigation-menu-link]:focus:ring-0 **:data-[slot=navigation-menu-link]:focus:outline-none group-data-[viewport=false]/navigation-menu:data-open:animate-in group-data-[viewport=false]/navigation-menu:data-open:fade-in-0 group-data-[viewport=false]/navigation-menu:data-open:zoom-in-95 group-data-[viewport=false]/navigation-menu:data-closed:animate-out group-data-[viewport=false]/navigation-menu:data-closed:fade-out-0 group-data-[viewport=false]/navigation-menu:data-closed:zoom-out-95",
+        "h-full w-auto p-1.5 [transition:opacity_150ms_var(--ease-smooth),translate_250ms_var(--ease-out-fluid)] motion-reduce:transition-none data-ending-style:opacity-0 data-starting-style:opacity-0 data-ending-style:data-[activation-direction=left]:translate-x-8 data-ending-style:data-[activation-direction=right]:-translate-x-8 data-starting-style:data-[activation-direction=left]:-translate-x-8 data-starting-style:data-[activation-direction=right]:translate-x-8",
         className,
       )}
       {...props}
@@ -110,19 +117,21 @@ function NavigationMenuPositioner({
         align={align}
         alignOffset={alignOffset}
         className={cn(
-          "isolate z-50 h-(--positioner-height) w-(--positioner-width) max-w-(--available-width) transition-[top,left,right,bottom] duration-[0.35s] ease-[cubic-bezier(0.22,1,0.36,1)] data-instant:transition-none data-[side=bottom]:before:top-[-10px] data-[side=bottom]:before:right-0 data-[side=bottom]:before:left-0",
+          "isolate z-50 h-(--positioner-height) w-(--positioner-width) max-w-(--available-width) [transition:top_250ms_var(--ease-out-fluid),left_250ms_var(--ease-out-fluid),right_250ms_var(--ease-out-fluid),bottom_250ms_var(--ease-out-fluid)] motion-reduce:transition-none data-instant:transition-none data-[side=bottom]:before:absolute data-[side=bottom]:before:inset-x-0 data-[side=bottom]:before:-top-2 data-[side=bottom]:before:h-2 data-[side=top]:before:absolute data-[side=top]:before:inset-x-0 data-[side=top]:before:-bottom-2 data-[side=top]:before:h-2",
           className,
         )}
         {...props}
       >
-        <NavigationMenuPrimitive.Popup className="data-[ending-style]:easing-[ease] xs:w-(--popup-width) relative h-(--popup-height) w-(--popup-width) origin-(--transform-origin) rounded-lg bg-popover text-popover-foreground shadow ring-1 ring-foreground/10 transition-[opacity,transform,width,height,scale,translate] duration-[0.35s] ease-[cubic-bezier(0.22,1,0.36,1)] outline-none data-ending-style:scale-90 data-ending-style:opacity-0 data-ending-style:duration-150 data-starting-style:scale-90 data-starting-style:opacity-0">
-          <NavigationMenuPrimitive.Viewport className="relative size-full overflow-hidden" />
+        <NavigationMenuPrimitive.Popup className="relative h-(--popup-height) w-(--popup-width) min-w-55 rounded-[min(32px,calc(var(--radius-2xl)+var(--spacing)*1.5))] bg-overlay text-sm text-overlay-foreground shadow-overlay outline-none motion-popup [transition:width_250ms_var(--ease-out-fluid),height_250ms_var(--ease-out-fluid)] motion-reduce:transition-none">
+          <NavigationMenuPrimitive.Viewport className="relative size-full overflow-hidden rounded-[inherit]" />
         </NavigationMenuPrimitive.Popup>
       </NavigationMenuPrimitive.Positioner>
     </NavigationMenuPrimitive.Portal>
   );
 }
 
+// Top-level links share the trigger look; inside a content panel they become
+// HeroUI menu-item rows.
 function NavigationMenuLink({
   className,
   ...props
@@ -131,7 +140,8 @@ function NavigationMenuLink({
     <NavigationMenuPrimitive.Link
       data-slot="navigation-menu-link"
       className={cn(
-        "flex items-center gap-2 rounded-lg p-2 text-sm transition-all outline-none hover:bg-muted focus:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-1 in-data-[slot=navigation-menu-content]:rounded-md data-active:bg-muted/50 data-active:hover:bg-muted data-active:focus:bg-muted [&_svg:not([class*='size-'])]:size-4",
+        "relative flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm text-muted-foreground no-highlight outline-none hover:text-foreground focus-visible:focus-ring active:text-foreground data-active:text-foreground [&_svg:not([class*='size-'])]:size-4",
+        "in-data-[slot=navigation-menu-content]:min-h-9 in-data-[slot=navigation-menu-content]:w-full in-data-[slot=navigation-menu-content]:gap-3 in-data-[slot=navigation-menu-content]:rounded-2xl in-data-[slot=navigation-menu-content]:px-2.5 in-data-[slot=navigation-menu-content]:text-overlay-foreground in-data-[slot=navigation-menu-content]:[transition:transform_250ms_var(--ease-out-quart),scale_250ms_var(--ease-out-quart),box-shadow_150ms_var(--ease-out)] in-data-[slot=navigation-menu-content]:hover:bg-default in-data-[slot=navigation-menu-content]:active:scale-[0.98] in-data-[slot=navigation-menu-content]:active:will-change-transform in-data-[slot=navigation-menu-content]:data-active:bg-default in-data-[slot=navigation-menu-content]:motion-reduce:transition-none",
         className,
       )}
       {...props}
@@ -147,12 +157,12 @@ function NavigationMenuIndicator({
     <NavigationMenuPrimitive.Icon
       data-slot="navigation-menu-indicator"
       className={cn(
-        "top-full z-1 flex h-1.5 items-end justify-center overflow-hidden data-[state=hidden]:animate-out data-[state=hidden]:fade-out data-[state=visible]:animate-in data-[state=visible]:fade-in",
+        "top-full z-1 flex h-1.5 items-end justify-center overflow-hidden",
         className,
       )}
       {...props}
     >
-      <div className="relative top-[60%] h-2 w-2 rotate-45 rounded-tl-sm bg-border shadow-md" />
+      <div className="relative top-[60%] h-2 w-2 rotate-45 rounded-tl-sm bg-overlay shadow-overlay" />
     </NavigationMenuPrimitive.Icon>
   );
 }

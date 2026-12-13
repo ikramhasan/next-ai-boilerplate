@@ -4,32 +4,66 @@ import { Radio as RadioPrimitive } from "@base-ui/react/radio";
 import { RadioGroup as RadioGroupPrimitive } from "@base-ui/react/radio-group";
 import { cn } from "cn";
 
-function RadioGroup({ className, ...props }: RadioGroupPrimitive.Props) {
+// HeroUI RadioGroup: a column where each radio row after the group's label and
+// description sits 16px below the previous one, or a wrapping row with a 16px
+// gap. `secondary` is the lower-emphasis look for use on surfaces.
+function RadioGroup({
+  className,
+  orientation = "vertical",
+  variant = "default",
+  ...props
+}: RadioGroupPrimitive.Props & {
+  orientation?: "vertical" | "horizontal";
+  variant?: "default" | "secondary";
+}) {
   return (
     <RadioGroupPrimitive
       data-slot="radio-group"
-      className={cn("grid w-full gap-2", className)}
+      data-orientation={orientation}
+      data-variant={variant}
+      aria-orientation={orientation}
+      className={cn(
+        "group/radio-group flex w-full",
+        orientation === "horizontal"
+          ? "flex-row flex-wrap gap-4"
+          : "flex-col *:data-[slot=field]:not-first:mt-4 *:data-[slot=radio-group-item]:not-first:mt-4",
+        className,
+      )}
       {...props}
     />
   );
 }
 
+// HeroUI radio: a 16px field-colored circle. Selecting fills it with the
+// primary color while the inner disc shrinks from full size to a 6px dot
+// (200ms); pressing a selected radio grows the dot to 8px and snaps the
+// control to 95%.
 function RadioGroupItem({ className, ...props }: RadioPrimitive.Root.Props) {
   return (
     <RadioPrimitive.Root
       data-slot="radio-group-item"
       className={cn(
-        "group/radio-group-item peer relative flex aspect-square size-4 shrink-0 rounded-full border border-input outline-none group-has-[:focus-visible]/field-label:ring-0 group-has-[:focus-visible]/field-label:not-data-checked:border-input after:absolute after:-inset-x-3 after:-inset-y-2 focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 aria-invalid:aria-checked:border-primary dark:bg-input/30 dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40 data-checked:border-primary data-checked:bg-primary data-checked:text-primary-foreground group-has-[:focus-visible]/field-label:data-checked:border-primary dark:data-checked:bg-primary",
+        "group/radio-group-item peer relative inline-flex size-4 shrink-0 items-center justify-center rounded-full border-(length:--border-width-field) border-field-border bg-field shadow-field outline-none no-highlight [transition:background-color_200ms_var(--ease-out),border-color_200ms_var(--ease-out),transform_100ms_var(--ease-out)] select-none motion-reduce:transition-none",
+        "after:absolute after:-inset-x-3 after:-inset-y-2",
+        "group-data-[variant=secondary]/radio-group:shadow-none group-data-[variant=secondary]/radio-group:data-unchecked:bg-default",
+        "hover:border-field-border-hover group-hover/field:border-field-border-hover focus-visible:focus-ring active:scale-95 group-active/field:scale-95",
+        "data-checked:border-transparent data-checked:bg-primary data-checked:active:bg-primary-hover data-checked:group-active/field:bg-primary-hover",
+        "aria-invalid:invalid-field-ring data-invalid:invalid-field-ring data-disabled:status-disabled",
         className,
       )}
       {...props}
     >
       <RadioPrimitive.Indicator
+        keepMounted
         data-slot="radio-group-indicator"
-        className="flex size-4 items-center justify-center"
-      >
-        <span className="absolute top-1/2 left-1/2 size-2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-primary-foreground" />
-      </RadioPrimitive.Indicator>
+        className={cn(
+          "pointer-events-none absolute inset-0 flex items-center justify-center",
+          "before:size-full before:scale-100 before:rounded-full before:bg-field before:content-[''] before:[transition:scale_200ms_var(--ease-out),background-color_200ms_var(--ease-out)] motion-reduce:before:transition-none",
+          "group-hover/field:data-unchecked:before:bg-field-hover group-hover/radio-group-item:data-unchecked:before:bg-field-hover",
+          "data-checked:before:scale-[0.4286] data-checked:before:bg-primary-foreground group-active/field:data-checked:before:scale-[0.5714] group-active/radio-group-item:data-checked:before:scale-[0.5714]",
+          "group-data-[variant=secondary]/radio-group:data-unchecked:before:bg-default group-data-[variant=secondary]/radio-group:group-hover/radio-group-item:data-unchecked:before:bg-default-hover group-data-[variant=secondary]/radio-group:group-hover/field:data-unchecked:before:bg-default-hover",
+        )}
+      />
     </RadioPrimitive.Root>
   );
 }

@@ -26,8 +26,9 @@ import { useIsMobile } from "@/hooks/use-mobile";
 
 const SIDEBAR_COOKIE_NAME = "sidebar_state";
 const SIDEBAR_COOKIE_MAX_AGE = 60 * 60 * 24 * 7;
-const SIDEBAR_WIDTH = "16rem";
-const SIDEBAR_WIDTH_MOBILE = "18rem";
+// HeroUI Pro sidebar: 240px wide, 48px icon rail, 80vw (max 500px) sheet on mobile.
+const SIDEBAR_WIDTH = "15rem";
+const SIDEBAR_WIDTH_MOBILE = "80vw";
 const SIDEBAR_WIDTH_ICON = "3rem";
 const SIDEBAR_KEYBOARD_SHORTCUT = "b";
 
@@ -186,10 +187,13 @@ function Sidebar({
           data-sidebar="sidebar"
           data-slot="sidebar"
           data-mobile="true"
-          className="w-(--sidebar-width) bg-sidebar p-0 text-sidebar-foreground [&>button]:hidden"
+          showCloseButton={false}
+          className="gap-0 rounded-none p-0 text-sidebar-foreground"
           style={
             {
               "--sidebar-width": SIDEBAR_WIDTH_MOBILE,
+              width: SIDEBAR_WIDTH_MOBILE,
+              maxWidth: "500px",
             } as React.CSSProperties
           }
           side={side}
@@ -217,11 +221,11 @@ function Sidebar({
       <div
         data-slot="sidebar-gap"
         className={cn(
-          "relative w-(--sidebar-width) bg-transparent transition-[width] duration-200 ease-linear",
+          "relative w-(--sidebar-width) bg-transparent transition-[width] duration-200 ease-smooth motion-reduce:transition-none",
           "group-data-[collapsible=offcanvas]:w-0",
           "group-data-[side=right]:rotate-180",
-          variant === "floating" || variant === "inset"
-            ? "group-data-[collapsible=icon]:w-[calc(var(--sidebar-width-icon)+(--spacing(4)))]"
+          variant === "floating"
+            ? "w-[calc(var(--sidebar-width)+--spacing(4))] group-data-[collapsible=icon]:w-[calc(var(--sidebar-width-icon)+--spacing(4))]"
             : "group-data-[collapsible=icon]:w-(--sidebar-width-icon)",
         )}
       />
@@ -229,11 +233,12 @@ function Sidebar({
         data-slot="sidebar-container"
         data-side={side}
         className={cn(
-          "fixed inset-y-0 z-10 hidden h-svh w-(--sidebar-width) transition-[left,right,width] duration-200 ease-linear data-[side=left]:left-0 data-[side=left]:group-data-[collapsible=offcanvas]:left-[calc(var(--sidebar-width)*-1)] data-[side=right]:right-0 data-[side=right]:group-data-[collapsible=offcanvas]:right-[calc(var(--sidebar-width)*-1)] md:flex",
-          // Adjust the padding for floating and inset variants.
-          variant === "floating" || variant === "inset"
-            ? "p-2 group-data-[collapsible=icon]:w-[calc(var(--sidebar-width-icon)+(--spacing(4))+2px)]"
-            : "group-data-[collapsible=icon]:w-(--sidebar-width-icon) group-data-[side=left]:border-r group-data-[side=right]:border-l",
+          // Icon mode animates the width; offcanvas slides the panel out and hides it once it's gone.
+          "fixed inset-y-0 z-10 hidden h-svh w-(--sidebar-width) transition-[translate,width,visibility] duration-200 ease-smooth motion-reduce:transition-none data-[side=left]:left-0 data-[side=right]:right-0 group-data-[collapsible=offcanvas]:invisible data-[side=left]:group-data-[collapsible=offcanvas]:-translate-x-full data-[side=right]:group-data-[collapsible=offcanvas]:translate-x-full md:flex",
+          // Floating detaches the panel with an 8px margin around it.
+          variant === "floating"
+            ? "w-[calc(var(--sidebar-width)+--spacing(4))] p-2 group-data-[collapsible=icon]:w-[calc(var(--sidebar-width-icon)+--spacing(4))]"
+            : "group-data-[collapsible=icon]:w-(--sidebar-width-icon)",
           className,
         )}
         {...props}
@@ -241,7 +246,13 @@ function Sidebar({
         <div
           data-sidebar="sidebar"
           data-slot="sidebar-inner"
-          className="flex size-full flex-col bg-sidebar group-data-[variant=floating]:rounded-lg group-data-[variant=floating]:shadow-sm group-data-[variant=floating]:ring-1 group-data-[variant=floating]:ring-sidebar-border"
+          className={cn(
+            "flex size-full flex-col bg-sidebar transition-shadow duration-150 ease-out group-data-[collapsible=icon]:overflow-x-clip motion-reduce:transition-none",
+            // Default: a 1px inset edge that darkens while the rail is hovered.
+            "[--sidebar-edge:var(--sidebar-border)] has-[[data-sidebar=rail]:hover]:[--sidebar-edge:var(--default-hover)] group-data-[variant=sidebar]:group-data-[side=left]:shadow-[inset_-1px_0_0_var(--sidebar-edge)] group-data-[variant=sidebar]:group-data-[side=right]:shadow-[inset_1px_0_0_var(--sidebar-edge)]",
+            "group-data-[variant=floating]:rounded-2xl group-data-[variant=floating]:border group-data-[variant=floating]:border-border group-data-[variant=floating]:bg-surface group-data-[variant=floating]:shadow-lg",
+            "group-data-[variant=inset]:bg-transparent",
+          )}
         >
           {children}
         </div>
@@ -288,12 +299,9 @@ function SidebarRail({ className, ...props }: React.ComponentProps<"button">) {
       onClick={toggleSidebar}
       title="Toggle Sidebar"
       className={cn(
-        "absolute inset-y-0 z-20 hidden w-4 transition-all ease-linear group-data-[side=left]:-right-4 group-data-[side=right]:left-0 after:absolute after:inset-y-0 after:start-1/2 after:w-[2px] hover:after:bg-sidebar-border sm:flex ltr:-translate-x-1/2 rtl:-translate-x-1/2",
+        "absolute inset-y-0 z-10 hidden w-4 appearance-none border-0 bg-transparent p-0 outline-none no-highlight group-data-[side=left]:-right-0.5 group-data-[side=right]:-left-0.5 sm:flex",
         "in-data-[side=left]:cursor-w-resize in-data-[side=right]:cursor-e-resize",
         "[[data-side=left][data-state=collapsed]_&]:cursor-e-resize [[data-side=right][data-state=collapsed]_&]:cursor-w-resize",
-        "group-data-[collapsible=offcanvas]:translate-x-0 group-data-[collapsible=offcanvas]:after:left-full hover:group-data-[collapsible=offcanvas]:bg-sidebar",
-        "[[data-side=left][data-collapsible=offcanvas]_&]:-right-2",
-        "[[data-side=right][data-collapsible=offcanvas]_&]:-left-2",
         className,
       )}
       {...props}
@@ -306,7 +314,9 @@ function SidebarInset({ className, ...props }: React.ComponentProps<"main">) {
     <main
       data-slot="sidebar-inset"
       className={cn(
-        "relative flex w-full flex-1 flex-col bg-background md:peer-data-[variant=inset]:m-2 md:peer-data-[variant=inset]:ml-0 md:peer-data-[variant=inset]:rounded-xl md:peer-data-[variant=inset]:shadow-sm md:peer-data-[variant=inset]:peer-data-[state=collapsed]:ml-2",
+        "relative flex w-full min-w-0 flex-1 flex-col bg-background",
+        // Inset: the content sits on a surface card; its start margin opens up as the sidebar collapses.
+        "md:peer-data-[variant=inset]:m-2 md:peer-data-[variant=inset]:ms-0 md:peer-data-[variant=inset]:min-h-[calc(100svh-1rem)] md:peer-data-[variant=inset]:rounded-2xl md:peer-data-[variant=inset]:border md:peer-data-[variant=inset]:border-transparent md:peer-data-[variant=inset]:bg-surface md:peer-data-[variant=inset]:shadow-surface md:peer-data-[variant=inset]:transition-[margin] md:peer-data-[variant=inset]:duration-200 md:peer-data-[variant=inset]:ease-smooth md:peer-data-[variant=inset]:peer-data-[state=collapsed]:ms-2 motion-reduce:transition-none",
         className,
       )}
       {...props}
@@ -322,7 +332,7 @@ function SidebarInput({
     <Input
       data-slot="sidebar-input"
       data-sidebar="input"
-      className={cn("h-8 w-full bg-background shadow-none", className)}
+      className={cn("w-full", className)}
       {...props}
     />
   );
@@ -333,7 +343,12 @@ function SidebarHeader({ className, ...props }: React.ComponentProps<"div">) {
     <div
       data-slot="sidebar-header"
       data-sidebar="header"
-      className={cn("flex flex-col gap-2 p-2", className)}
+      className={cn(
+        "flex flex-col gap-2 px-4 pt-4 pb-2",
+        // Icon mode: center the children and drop anything marked as a label.
+        "group-data-[collapsible=icon]:items-center group-data-[collapsible=icon]:px-1.5 group-data-[collapsible=icon]:*:w-auto group-data-[collapsible=icon]:*:justify-center group-data-[collapsible=icon]:*:gap-0 group-data-[collapsible=icon]:*:px-0 group-data-[collapsible=icon]:**:data-[sidebar=label]:hidden",
+        className,
+      )}
       {...props}
     />
   );
@@ -344,7 +359,11 @@ function SidebarFooter({ className, ...props }: React.ComponentProps<"div">) {
     <div
       data-slot="sidebar-footer"
       data-sidebar="footer"
-      className={cn("flex flex-col gap-2 p-2", className)}
+      className={cn(
+        "flex flex-col gap-1 px-3 pt-2 pb-4",
+        "group-data-[collapsible=icon]:px-1.5 group-data-[collapsible=icon]:*:not-data-[sidebar=menu]:justify-center group-data-[collapsible=icon]:*:not-data-[sidebar=menu]:gap-0 group-data-[collapsible=icon]:**:data-[sidebar=label]:hidden",
+        className,
+      )}
       {...props}
     />
   );
@@ -358,7 +377,10 @@ function SidebarSeparator({
     <Separator
       data-slot="sidebar-separator"
       data-sidebar="separator"
-      className={cn("mx-2 w-auto bg-sidebar-border", className)}
+      className={cn(
+        "mx-3 my-2 w-auto bg-separator in-data-[slot=sidebar-content]:mx-0",
+        className,
+      )}
       {...props}
     />
   );
@@ -370,7 +392,7 @@ function SidebarContent({ className, ...props }: React.ComponentProps<"div">) {
       data-slot="sidebar-content"
       data-sidebar="content"
       className={cn(
-        "no-scrollbar flex min-h-0 flex-1 flex-col gap-0 overflow-auto group-data-[collapsible=icon]:overflow-hidden",
+        "flex min-h-0 flex-1 flex-col gap-1 overflow-auto px-3 scrollbar-none group-data-[collapsible=icon]:gap-0.5 group-data-[collapsible=icon]:overflow-hidden group-data-[collapsible=icon]:px-1.5",
         className,
       )}
       {...props}
@@ -383,7 +405,10 @@ function SidebarGroup({ className, ...props }: React.ComponentProps<"div">) {
     <div
       data-slot="sidebar-group"
       data-sidebar="group"
-      className={cn("relative flex w-full min-w-0 flex-col p-2", className)}
+      className={cn(
+        "relative flex w-full min-w-0 flex-col gap-1 [[data-slot=sidebar-group]+&]:mt-2 group-data-[collapsible=icon]:[[data-slot=sidebar-group]+&]:mt-0",
+        className,
+      )}
       {...props}
     />
   );
@@ -399,7 +424,7 @@ function SidebarGroupLabel({
     props: mergeProps<"div">(
       {
         className: cn(
-          "flex h-8 shrink-0 items-center rounded-md px-2 text-xs font-medium text-sidebar-foreground/70 ring-sidebar-ring outline-hidden transition-[margin,opacity] duration-200 ease-linear group-data-[collapsible=icon]:-mt-8 group-data-[collapsible=icon]:opacity-0 focus-visible:ring-2 [&>svg]:size-4 [&>svg]:shrink-0",
+          "flex min-h-7 shrink-0 items-center gap-2 truncate rounded-lg px-2 py-1.5 text-xs font-medium text-muted-foreground outline-none select-none group-data-[collapsible=icon]:hidden focus-visible:focus-ring [&>svg]:size-4 [&>svg]:shrink-0",
           className,
         ),
       },
@@ -423,7 +448,7 @@ function SidebarGroupAction({
     props: mergeProps<"button">(
       {
         className: cn(
-          "absolute top-3.5 right-3 flex aspect-square w-5 items-center justify-center rounded-md p-0 text-sidebar-foreground ring-sidebar-ring outline-hidden transition-transform group-data-[collapsible=icon]:hidden after:absolute after:-inset-2 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 md:after:hidden [&>svg]:size-4 [&>svg]:shrink-0",
+          "absolute top-0.5 right-1 flex size-6 items-center justify-center rounded-lg p-1 text-default-foreground outline-none no-highlight [transition:transform_250ms_var(--ease-smooth),scale_250ms_var(--ease-smooth),background-color_100ms_var(--ease-out),box-shadow_100ms_var(--ease-out)] group-data-[collapsible=icon]:hidden after:absolute after:-inset-2 hover:bg-default-hover focus-visible:focus-ring active:scale-[0.98] active:bg-default-hover data-popup-open:bg-default-hover motion-reduce:transition-none md:after:hidden [&>svg]:size-4 [&>svg]:shrink-0",
           className,
         ),
       },
@@ -456,7 +481,7 @@ function SidebarMenu({ className, ...props }: React.ComponentProps<"ul">) {
     <ul
       data-slot="sidebar-menu"
       data-sidebar="menu"
-      className={cn("flex w-full min-w-0 flex-col gap-0", className)}
+      className={cn("flex w-full min-w-0 flex-col gap-0.5", className)}
       {...props}
     />
   );
@@ -467,25 +492,31 @@ function SidebarMenuItem({ className, ...props }: React.ComponentProps<"li">) {
     <li
       data-slot="sidebar-menu-item"
       data-sidebar="menu-item"
-      className={cn("group/menu-item relative", className)}
+      className={cn(
+        "group/menu-item relative",
+        // A collapsible submenu panel expands like HeroUI's tree: height eases out, opacity fades in.
+        "[&>[data-slot=collapsible-content]]:h-(--collapsible-panel-height) [&>[data-slot=collapsible-content]]:overflow-hidden [&>[data-slot=collapsible-content]]:[transition:height_250ms_var(--ease-out-quart),opacity_150ms_var(--ease-out)] motion-reduce:[&>[data-slot=collapsible-content]]:transition-none [&>[data-slot=collapsible-content][data-ending-style]]:h-0 [&>[data-slot=collapsible-content][data-ending-style]]:opacity-0 [&>[data-slot=collapsible-content][data-starting-style]]:h-0 [&>[data-slot=collapsible-content][data-starting-style]]:opacity-0",
+        className,
+      )}
       {...props}
     />
   );
 }
 
 const sidebarMenuButtonVariants = cva(
-  "peer/menu-button group/menu-button flex w-full items-center gap-2 overflow-hidden rounded-md p-2 text-left text-sm ring-sidebar-ring outline-hidden transition-[width,height,padding] group-has-data-[sidebar=menu-action]/menu-item:pr-8 group-data-[collapsible=icon]:size-8! group-data-[collapsible=icon]:p-2! hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 active:bg-sidebar-accent active:text-sidebar-accent-foreground disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 data-open:hover:bg-sidebar-accent data-open:hover:text-sidebar-accent-foreground data-active:bg-sidebar-accent data-active:font-medium data-active:text-sidebar-accent-foreground [&_svg]:size-4 [&_svg]:shrink-0 [&>span:last-child]:truncate",
+  // HeroUI Pro menu item: 36px row, 16px radius, muted 16px icon in a 20px slot, 12px gap.
+  // Hover, current, and open-menu rows share the default fill; current is also medium weight.
+  "peer/menu-button group/menu-button flex w-full items-center gap-3 overflow-hidden rounded-2xl px-2 py-1.5 text-left text-sm text-sidebar-foreground outline-none no-highlight [transition:box-shadow_150ms_var(--ease-out)] group-has-data-[sidebar=menu-action]/menu-item:pr-9 group-has-[>[data-sidebar=menu-action]:hover]/menu-item:bg-sidebar-accent group-has-[>[data-sidebar=menu-action][data-popup-open]]/menu-item:bg-sidebar-accent group-data-[collapsible=icon]:h-9! group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0! hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:focus-ring active:bg-sidebar-accent disabled:status-disabled aria-disabled:status-disabled data-active:bg-sidebar-accent data-active:font-medium data-active:text-sidebar-accent-foreground data-popup-open:bg-sidebar-accent motion-reduce:transition-none group-data-[collapsible=icon]:[&>:not(:first-child)]:hidden [&>span:last-child]:truncate [&>svg]:shrink-0 [&>svg]:text-muted-foreground [&>svg:first-child]:mx-0.5 [&>svg:not([class*='size-'])]:size-4 data-active:[&>svg]:text-sidebar-foreground",
   {
     variants: {
       variant: {
-        default: "hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
-        outline:
-          "bg-background shadow-[0_0_0_1px_var(--sidebar-border)] hover:bg-sidebar-accent hover:text-sidebar-accent-foreground hover:shadow-[0_0_0_1px_var(--sidebar-accent)]",
+        default: "",
+        outline: "bg-surface shadow-surface",
       },
       size: {
-        default: "h-8 text-sm",
-        sm: "h-7 text-xs",
-        lg: "h-12 text-sm group-data-[collapsible=icon]:p-0!",
+        default: "h-9 text-sm",
+        sm: "h-8 text-xs",
+        lg: "h-12 text-sm",
       },
     },
     defaultVariants: {
@@ -563,9 +594,10 @@ function SidebarMenuAction({
     props: mergeProps<"button">(
       {
         className: cn(
-          "absolute top-1.5 right-1 flex aspect-square w-5 items-center justify-center rounded-md p-0 text-sidebar-foreground ring-sidebar-ring outline-hidden transition-transform group-data-[collapsible=icon]:hidden peer-hover/menu-button:text-sidebar-accent-foreground peer-data-[size=default]/menu-button:top-1.5 peer-data-[size=lg]/menu-button:top-2.5 peer-data-[size=sm]/menu-button:top-1 after:absolute after:-inset-2 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 md:after:hidden [&>svg]:size-4 [&>svg]:shrink-0",
+          "absolute top-1.5 right-2 flex size-6 items-center justify-center rounded-lg p-1 text-default-foreground outline-none no-highlight [transition:transform_250ms_var(--ease-smooth),scale_250ms_var(--ease-smooth),background-color_100ms_var(--ease-out),box-shadow_100ms_var(--ease-out)] group-data-[collapsible=icon]:hidden peer-data-[size=default]/menu-button:top-1.5 peer-data-[size=lg]/menu-button:top-3 peer-data-[size=sm]/menu-button:top-1 after:absolute after:-inset-2 hover:bg-default-hover focus-visible:focus-ring active:scale-[0.98] active:bg-default-hover data-popup-open:bg-default-hover motion-reduce:transition-none md:after:hidden [&>svg]:size-4 [&>svg]:shrink-0",
+          // HeroUI shows row actions on hover, focus, an open menu, or the current row.
           showOnHover &&
-            "group-focus-within/menu-item:opacity-100 group-hover/menu-item:opacity-100 peer-data-active/menu-button:text-sidebar-accent-foreground aria-expanded:opacity-100 md:opacity-0",
+            "group-focus-within/menu-item:opacity-100 group-hover/menu-item:opacity-100 peer-data-active/menu-button:opacity-100 aria-expanded:opacity-100 data-popup-open:opacity-100 md:opacity-0",
           className,
         ),
       },
@@ -588,7 +620,7 @@ function SidebarMenuBadge({
       data-slot="sidebar-menu-badge"
       data-sidebar="menu-badge"
       className={cn(
-        "pointer-events-none absolute right-1 flex h-5 min-w-5 items-center justify-center rounded-md px-1 text-xs font-medium text-sidebar-foreground tabular-nums select-none group-data-[collapsible=icon]:hidden peer-hover/menu-button:text-sidebar-accent-foreground peer-data-[size=default]/menu-button:top-1.5 peer-data-[size=lg]/menu-button:top-2.5 peer-data-[size=sm]/menu-button:top-1 peer-data-active/menu-button:text-sidebar-accent-foreground",
+        "pointer-events-none absolute right-2 flex h-5 min-w-5 items-center justify-center rounded-2xl px-1 text-xs text-muted-foreground tabular-nums select-none group-data-[collapsible=icon]:hidden peer-data-[size=default]/menu-button:top-2 peer-data-[size=lg]/menu-button:top-3.5 peer-data-[size=sm]/menu-button:top-1.5 peer-data-active/menu-button:text-sidebar-foreground",
         className,
       )}
       {...props}
@@ -612,12 +644,12 @@ function SidebarMenuSkeleton({
     <div
       data-slot="sidebar-menu-skeleton"
       data-sidebar="menu-skeleton"
-      className={cn("flex h-8 items-center gap-2 rounded-md px-2", className)}
+      className={cn("flex h-9 items-center gap-3 rounded-2xl px-2", className)}
       {...props}
     >
       {showIcon && (
         <Skeleton
-          className="size-4 rounded-md"
+          className="mx-0.5 size-4 rounded-md"
           data-sidebar="menu-skeleton-icon"
         />
       )}
@@ -640,7 +672,8 @@ function SidebarMenuSub({ className, ...props }: React.ComponentProps<"ul">) {
       data-slot="sidebar-menu-sub"
       data-sidebar="menu-sub"
       className={cn(
-        "mx-3.5 flex min-w-0 translate-x-px flex-col gap-1 border-l border-sidebar-border px-2.5 py-0.5 group-data-[collapsible=icon]:hidden",
+        // Indented one step (16px) with a 1px guide line at the midpoint, like HeroUI's tree levels.
+        "ms-2 mt-0.5 flex min-w-0 flex-col border-s border-current/10 ps-[7px] group-data-[collapsible=icon]:hidden",
         className,
       )}
       {...props}
@@ -678,7 +711,7 @@ function SidebarMenuSubButton({
     props: mergeProps<"a">(
       {
         className: cn(
-          "flex h-7 min-w-0 -translate-x-px items-center gap-2 overflow-hidden rounded-md px-2 text-sidebar-foreground ring-sidebar-ring outline-hidden group-data-[collapsible=icon]:hidden hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 active:bg-sidebar-accent active:text-sidebar-accent-foreground disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 data-[size=md]:text-sm data-[size=sm]:text-xs data-active:bg-sidebar-accent data-active:text-sidebar-accent-foreground [&>span:last-child]:truncate [&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:text-sidebar-accent-foreground",
+          "flex h-9 min-w-0 items-center gap-3 overflow-hidden rounded-2xl px-2 text-sidebar-foreground outline-none no-highlight [transition:box-shadow_150ms_var(--ease-out)] group-data-[collapsible=icon]:hidden hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:focus-ring active:bg-sidebar-accent disabled:status-disabled aria-disabled:status-disabled data-[size=md]:text-sm data-[size=sm]:h-8 data-[size=sm]:text-xs data-active:bg-sidebar-accent data-active:font-medium data-active:text-sidebar-accent-foreground motion-reduce:transition-none [&>span:last-child]:truncate [&>svg]:shrink-0 [&>svg]:text-muted-foreground [&>svg:first-child]:mx-0.5 [&>svg:not([class*='size-'])]:size-4 data-active:[&>svg]:text-sidebar-foreground",
           className,
         ),
       },

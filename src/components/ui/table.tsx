@@ -1,19 +1,38 @@
 "use client";
 
 import { cn } from "cn";
-import * as React from "react";
+import type * as React from "react";
 
-function Table({ className, ...props }: React.ComponentProps<"table">) {
+// HeroUI Table. `primary` (default): a surface-secondary shell (20px radius,
+// 4px sides and bottom) with the header on the shell and the body as a white
+// card inside it. `secondary`: no shell; the header is a standalone rounded
+// pill and rows are transparent with a divider under each.
+// Backgrounds, dividers and corners live on the cells, not the rows: with
+// `border-separate`, rows can't paint either.
+function Table({
+  className,
+  variant = "primary",
+  ...props
+}: React.ComponentProps<"table"> & { variant?: "primary" | "secondary" }) {
   return (
     <div
       data-slot="table-container"
-      className="relative w-full overflow-x-auto"
+      data-variant={variant}
+      className="group/table relative grid w-full grid-cols-[minmax(0,1fr)] overflow-clip data-[variant=primary]:rounded-[min(32px,calc(var(--radius)*2.5))] data-[variant=primary]:bg-surface-secondary data-[variant=primary]:px-1 data-[variant=primary]:pb-1"
     >
-      <table
-        data-slot="table"
-        className={cn("w-full caption-bottom text-sm", className)}
-        {...props}
-      />
+      <div
+        data-slot="table-scroll-container"
+        className="scrollbar-thin overflow-x-auto"
+      >
+        <table
+          data-slot="table"
+          className={cn(
+            "w-full caption-bottom border-separate border-spacing-0 text-sm group-data-[variant=primary]/table:overflow-clip",
+            className,
+          )}
+          {...props}
+        />
+      </div>
     </div>
   );
 }
@@ -22,7 +41,10 @@ function TableHeader({ className, ...props }: React.ComponentProps<"thead">) {
   return (
     <thead
       data-slot="table-header"
-      className={cn("[&_tr]:border-b", className)}
+      className={cn(
+        "group-data-[variant=primary]/table:bg-surface-secondary",
+        className,
+      )}
       {...props}
     />
   );
@@ -32,31 +54,39 @@ function TableBody({ className, ...props }: React.ComponentProps<"tbody">) {
   return (
     <tbody
       data-slot="table-body"
-      className={cn("[&_tr:last-child]:border-0", className)}
-      {...props}
-    />
-  );
-}
-
-function TableFooter({ className, ...props }: React.ComponentProps<"tfoot">) {
-  return (
-    <tfoot
-      data-slot="table-footer"
       className={cn(
-        "border-t bg-muted/50 font-medium [&>tr]:last:border-b-0",
+        "group-data-[variant=primary]/table:[&>tr:first-child>td:first-child]:rounded-ss-[min(32px,var(--radius-2xl))] group-data-[variant=primary]/table:[&>tr:first-child>td:last-child]:rounded-se-[min(32px,var(--radius-2xl))] group-data-[variant=primary]/table:[&>tr:last-child>td:first-child]:rounded-es-[min(32px,var(--radius-2xl))] group-data-[variant=primary]/table:[&>tr:last-child>td:last-child]:rounded-ee-[min(32px,var(--radius-2xl))]",
         className,
       )}
       {...props}
     />
   );
 }
+
+// Sits below the body like HeroUI's Table.Footer: on the shell, not in a cell.
+function TableFooter({ className, ...props }: React.ComponentProps<"tfoot">) {
+  return (
+    <tfoot
+      data-slot="table-footer"
+      className={cn(
+        "text-sm text-foreground [&_td]:border-0 [&_td]:bg-transparent [&_td]:py-2.5 [&_th]:border-0 [&_th]:bg-transparent",
+        className,
+      )}
+      {...props}
+    />
+  );
+}
+
+const rowFocus =
+  "focus-visible:outline-none focus-visible:[&>*]:shadow-[inset_0_2px_0_0_var(--focus),inset_0_-2px_0_0_var(--focus)] focus-visible:[&>*:first-child]:rounded-s-lg focus-visible:[&>*:first-child]:shadow-[inset_2px_0_0_0_var(--focus),inset_0_2px_0_0_var(--focus),inset_0_-2px_0_0_var(--focus)] focus-visible:[&>*:last-child]:rounded-e-lg focus-visible:[&>*:last-child]:shadow-[inset_-2px_0_0_0_var(--focus),inset_0_2px_0_0_var(--focus),inset_0_-2px_0_0_var(--focus)]";
 
 function TableRow({ className, ...props }: React.ComponentProps<"tr">) {
   return (
     <tr
       data-slot="table-row"
       className={cn(
-        "border-b transition-colors hover:bg-muted/50 has-aria-expanded:bg-muted/50 data-[state=selected]:bg-muted",
+        "relative h-full hover:[&>td]:bg-surface/40 has-aria-expanded:[&>td]:bg-surface/40 aria-selected:[&>td]:bg-surface/10 data-selected:[&>td]:bg-surface/10 data-[state=selected]:[&>td]:bg-surface/10 has-[[data-slot=checkbox][data-checked]]:[&>td]:bg-surface/10 group-data-[variant=secondary]/table:hover:[&>td]:bg-default/50 group-data-[variant=secondary]/table:has-aria-expanded:[&>td]:bg-default/50 aria-disabled:status-disabled data-disabled:status-disabled",
+        rowFocus,
         className,
       )}
       {...props}
@@ -64,12 +94,18 @@ function TableRow({ className, ...props }: React.ComponentProps<"tr">) {
   );
 }
 
+const cellFocus =
+  "focus-visible:rounded-lg focus-visible:shadow-[inset_0_0_0_2px_var(--focus)] focus-visible:outline-none";
+
+// Column header: small muted label with a short divider on its trailing edge.
 function TableHead({ className, ...props }: React.ComponentProps<"th">) {
   return (
     <th
       data-slot="table-head"
       className={cn(
-        "h-10 px-2 text-left align-middle font-medium whitespace-nowrap text-foreground [&:has([role=checkbox])]:pr-0",
+        "relative px-4 py-2.5 text-start align-middle text-xs font-medium whitespace-nowrap text-muted-foreground after:pointer-events-none after:absolute after:end-0 after:top-1/2 after:h-4 after:w-px after:-translate-y-1/2 after:rounded-sm after:bg-separator [&:has([role=checkbox])]:pe-0 [&:last-child:not(:only-child)]:after:hidden",
+        "group-data-[variant=secondary]/table:bg-surface-secondary group-data-[variant=secondary]/table:first:rounded-s-[min(32px,var(--radius-2xl))] group-data-[variant=secondary]/table:last:rounded-e-[min(32px,var(--radius-2xl))]",
+        cellFocus,
         className,
       )}
       {...props}
@@ -82,7 +118,8 @@ function TableCell({ className, ...props }: React.ComponentProps<"td">) {
     <td
       data-slot="table-cell"
       className={cn(
-        "p-2 align-middle whitespace-nowrap [&:has([role=checkbox])]:pr-0",
+        "h-full border-b border-separator-tertiary/50 bg-surface px-4 py-3 align-middle text-sm text-foreground group-data-[variant=secondary]/table:bg-transparent [&:has([role=checkbox])]:pe-0",
+        cellFocus,
         className,
       )}
       {...props}
@@ -97,7 +134,7 @@ function TableCaption({
   return (
     <caption
       data-slot="table-caption"
-      className={cn("mt-4 text-sm text-muted-foreground", className)}
+      className={cn("px-4 pt-2.5 text-sm text-muted-foreground", className)}
       {...props}
     />
   );

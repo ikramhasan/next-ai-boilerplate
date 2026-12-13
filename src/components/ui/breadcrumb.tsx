@@ -20,7 +20,7 @@ function BreadcrumbList({ className, ...props }: React.ComponentProps<"ol">) {
     <ol
       data-slot="breadcrumb-list"
       className={cn(
-        "flex flex-wrap items-center gap-1.5 text-sm wrap-break-word text-muted-foreground",
+        "flex flex-wrap items-center gap-1.5 text-sm leading-5 font-medium wrap-break-word text-muted-foreground",
         className,
       )}
       {...props}
@@ -32,7 +32,10 @@ function BreadcrumbItem({ className, ...props }: React.ComponentProps<"li">) {
   return (
     <li
       data-slot="breadcrumb-item"
-      className={cn("inline-flex items-center gap-1", className)}
+      className={cn(
+        "flex shrink-0 items-center justify-center gap-1",
+        className,
+      )}
       {...props}
     />
   );
@@ -47,7 +50,10 @@ function BreadcrumbLink({
     defaultTagName: "a",
     props: mergeProps<"a">(
       {
-        className: cn("transition-colors hover:text-foreground", className),
+        className: cn(
+          "relative inline-flex w-fit items-center rounded-xl text-sm leading-5 font-medium text-muted-foreground no-underline decoration-separator-tertiary decoration-[1.5px] underline-offset-4 no-highlight outline-none [transition:color_100ms_var(--ease-smooth),background-color_150ms_var(--ease-smooth),box-shadow_150ms_var(--ease-out),opacity_100ms_var(--ease-out)] hover:underline hover:decoration-muted-foreground/50 focus-visible:focus-ring active:underline active:decoration-muted-foreground motion-reduce:transition-none aria-disabled:status-disabled",
+          className,
+        ),
       },
       props,
     ),
@@ -65,7 +71,7 @@ function BreadcrumbPage({ className, ...props }: React.ComponentProps<"span">) {
       role="link"
       aria-disabled="true"
       aria-current="page"
-      className={cn("font-normal text-foreground", className)}
+      className={cn("text-sm leading-5 font-medium text-link", className)}
       {...props}
     />
   );
@@ -81,7 +87,10 @@ function BreadcrumbSeparator({
       data-slot="breadcrumb-separator"
       role="presentation"
       aria-hidden="true"
-      className={cn("[&>svg]:size-3.5", className)}
+      className={cn(
+        "-ms-0.5 flex shrink-0 items-center text-muted-foreground rtl:[&>svg]:rotate-180 [&>svg:not([class*='size-'])]:size-3",
+        className,
+      )}
       {...props}
     >
       {children ?? <ChevronRightIcon />}
@@ -99,7 +108,7 @@ function BreadcrumbEllipsis({
       role="presentation"
       aria-hidden="true"
       className={cn(
-        "flex size-5 items-center justify-center [&>svg]:size-4",
+        "flex size-5 items-center justify-center text-muted-foreground [&>svg]:size-4",
         className,
       )}
       {...props}

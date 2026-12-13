@@ -2,27 +2,44 @@
 
 import { cn } from "cn";
 import { OTPInput, OTPInputContext } from "input-otp";
-import { MinusIcon } from "lucide-react";
 import * as React from "react";
 
+type InputOTPVariant = "primary" | "secondary";
+
+const InputOTPStyleContext = React.createContext<{
+  variant: InputOTPVariant;
+  invalid: boolean;
+}>({ variant: "primary", invalid: false });
+
+// HeroUI InputOTP: standalone field slots (fill, hairline shadow ring, 12px
+// radius) that share the row width, 8px apart. A typed character rises in
+// (`slot-value-in`); the active slot takes the field focus ring and a blinking
+// caret. `aria-invalid` on the root outlines every slot in danger.
 function InputOTP({
   className,
   containerClassName,
+  variant = "primary",
   ...props
 }: React.ComponentProps<typeof OTPInput> & {
   containerClassName?: string;
+  variant?: InputOTPVariant;
 }) {
+  const invalid =
+    props["aria-invalid"] === true || props["aria-invalid"] === "true";
+
   return (
-    <OTPInput
-      data-slot="input-otp"
-      containerClassName={cn(
-        "cn-input-otp flex items-center has-disabled:opacity-50",
-        containerClassName,
-      )}
-      spellCheck={false}
-      className={cn("disabled:cursor-not-allowed", className)}
-      {...props}
-    />
+    <InputOTPStyleContext value={{ variant, invalid }}>
+      <OTPInput
+        data-slot="input-otp"
+        containerClassName={cn(
+          "cn-input-otp group/input-otp relative flex w-full items-center gap-2",
+          containerClassName,
+        )}
+        spellCheck={false}
+        className={cn("disabled:cursor-not-allowed", className)}
+        {...props}
+      />
+    </InputOTPStyleContext>
   );
 }
 
@@ -30,10 +47,7 @@ function InputOTPGroup({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       data-slot="input-otp-group"
-      className={cn(
-        "flex items-center rounded-lg has-aria-invalid:border-destructive has-aria-invalid:ring-3 has-aria-invalid:ring-destructive/20 dark:has-aria-invalid:ring-destructive/40",
-        className,
-      )}
+      className={cn("flex min-w-0 items-center gap-2", className)}
       {...props}
     />
   );
@@ -47,38 +61,53 @@ function InputOTPSlot({
   index: number;
 }) {
   const inputOTPContext = React.useContext(OTPInputContext);
+  const { variant, invalid } = React.useContext(InputOTPStyleContext);
   const { char, hasFakeCaret, isActive } = inputOTPContext?.slots[index] ?? {};
 
   return (
     <div
       data-slot="input-otp-slot"
       data-active={isActive}
+      data-filled={char != null}
+      data-invalid={invalid || undefined}
       className={cn(
-        "relative flex size-8 items-center justify-center border-y border-r border-input text-sm transition-all outline-none first:rounded-l-lg first:border-l last:rounded-r-lg aria-invalid:border-destructive data-[active=true]:z-10 data-[active=true]:border-ring data-[active=true]:ring-3 data-[active=true]:ring-ring/50 data-[active=true]:aria-invalid:border-destructive data-[active=true]:aria-invalid:ring-destructive/20 dark:bg-input/30 dark:data-[active=true]:aria-invalid:ring-destructive/40",
+        "relative flex h-10 w-9.5 min-w-0 flex-1 items-center justify-center rounded-(--field-radius) text-sm font-semibold text-field-foreground outline-none [transition:background-color_150ms_var(--ease-smooth),border-color_150ms_var(--ease-smooth),box-shadow_150ms_var(--ease-out)] group-has-disabled/input-otp:status-disabled data-[active=true]:z-10 data-[active=true]:focus-field-ring motion-reduce:transition-none",
+        variant === "secondary"
+          ? "bg-fill hover:bg-fill-hover data-[active=true]:bg-fill data-[filled=true]:bg-fill"
+          : "bg-field shadow-(--field-shadow) hover:bg-field-hover data-[active=true]:bg-field-focus data-[filled=true]:bg-field-focus",
+        "aria-invalid:outline-1 aria-invalid:outline-danger aria-invalid:outline-solid data-invalid:outline-1 data-invalid:outline-danger data-invalid:outline-solid",
         className,
       )}
       {...props}
     >
-      {char}
+      {char != null && (
+        <span
+          data-slot="input-otp-slot-value"
+          className="origin-bottom animate-[slot-value-in_250ms_var(--ease-smooth)_both] text-lg leading-6 tracking-[-0.27px] motion-reduce:animate-none"
+        >
+          {char}
+        </span>
+      )}
       {hasFakeCaret && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-          <div className="h-4 w-px animate-caret-blink bg-foreground duration-1000" />
+          <div className="h-4 w-0.5 animate-caret-blink rounded-sm bg-field-placeholder" />
         </div>
       )}
     </div>
   );
 }
 
-function InputOTPSeparator({ ...props }: React.ComponentProps<"div">) {
+function InputOTPSeparator({
+  className,
+  ...props
+}: React.ComponentProps<"div">) {
   return (
     <div
       data-slot="input-otp-separator"
-      className="flex items-center [&_svg:not([class*='size-'])]:size-4"
       role="separator"
+      className={cn("h-0.5 w-1.5 shrink-0 rounded-sm bg-separator", className)}
       {...props}
-    >
-      <MinusIcon />
-    </div>
+    />
   );
 }
 

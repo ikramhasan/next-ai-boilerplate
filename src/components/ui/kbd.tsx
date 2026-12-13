@@ -1,13 +1,34 @@
+import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "cn";
 
-function Kbd({ className, ...props }: React.ComponentProps<"kbd">) {
+// HeroUI kbd: a 24px neutral key in muted text. Put modifier glyphs in an
+// `<abbr title="Command">⌘</abbr>` for screen readers; it renders without the
+// dotted underline.
+const kbdVariants = cva(
+  "pointer-events-none inline-flex h-6 w-fit items-center justify-center gap-0.5 rounded-lg px-2 text-center font-sans text-sm font-medium whitespace-nowrap text-muted-foreground [word-spacing:-0.25rem] select-none [&_abbr]:no-underline [&_svg:not([class*='size-'])]:size-3.5",
+  {
+    variants: {
+      variant: {
+        default: "bg-default",
+        light: "bg-transparent",
+      },
+    },
+    defaultVariants: {
+      variant: "default",
+    },
+  },
+);
+
+function Kbd({
+  className,
+  variant = "default",
+  ...props
+}: React.ComponentProps<"kbd"> & VariantProps<typeof kbdVariants>) {
   return (
     <kbd
       data-slot="kbd"
-      className={cn(
-        "pointer-events-none inline-flex h-5 w-fit min-w-5 items-center justify-center gap-1 rounded-sm bg-muted px-1 font-sans text-xs font-medium text-muted-foreground select-none in-data-[slot=tooltip-content]:bg-background/20 in-data-[slot=tooltip-content]:text-background dark:in-data-[slot=tooltip-content]:bg-background/10 [&_svg:not([class*='size-'])]:size-3",
-        className,
-      )}
+      data-variant={variant}
+      className={cn(kbdVariants({ variant }), className)}
       {...props}
     />
   );

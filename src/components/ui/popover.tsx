@@ -2,7 +2,11 @@
 
 import { Popover as PopoverPrimitive } from "@base-ui/react/popover";
 import { cn } from "cn";
-import * as React from "react";
+import type * as React from "react";
+
+// HeroUI Popover: a 24px-radius overlay surface with 16px padding, 8px from
+// its trigger, scaling in from the trigger (`motion-popup`). The optional
+// arrow is HeroUI's curved 12px notch, filled with the surface color.
 
 function Popover({ ...props }: PopoverPrimitive.Root.Props) {
   return <PopoverPrimitive.Root data-slot="popover" {...props} />;
@@ -17,13 +21,17 @@ function PopoverContent({
   align = "center",
   alignOffset = 0,
   side = "bottom",
-  sideOffset = 4,
+  sideOffset = 8,
+  showArrow = false,
+  children,
   ...props
 }: PopoverPrimitive.Popup.Props &
   Pick<
     PopoverPrimitive.Positioner.Props,
     "align" | "alignOffset" | "side" | "sideOffset"
-  >) {
+  > & {
+    showArrow?: boolean;
+  }) {
   return (
     <PopoverPrimitive.Portal>
       <PopoverPrimitive.Positioner
@@ -36,11 +44,21 @@ function PopoverContent({
         <PopoverPrimitive.Popup
           data-slot="popover-content"
           className={cn(
-            "z-50 flex w-72 origin-(--transform-origin) flex-col gap-2.5 rounded-lg bg-popover p-2.5 text-sm text-popover-foreground shadow-md ring-1 ring-foreground/10 outline-hidden duration-100 data-[side=bottom]:slide-in-from-top-2 data-[side=inline-end]:slide-in-from-left-2 data-[side=inline-start]:slide-in-from-right-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
+            "z-50 flex w-72 flex-col gap-3 rounded-3xl bg-overlay p-4 text-sm text-overlay-foreground shadow-overlay outline-hidden motion-popup",
             className,
           )}
           {...props}
-        />
+        >
+          {showArrow && (
+            <PopoverPrimitive.Arrow
+              data-slot="popover-arrow"
+              className={overlayArrowClassName}
+            >
+              <OverlayArrowIcon />
+            </PopoverPrimitive.Arrow>
+          )}
+          {children}
+        </PopoverPrimitive.Popup>
       </PopoverPrimitive.Positioner>
     </PopoverPrimitive.Portal>
   );
@@ -50,7 +68,7 @@ function PopoverHeader({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       data-slot="popover-header"
-      className={cn("flex flex-col gap-0.5 text-sm", className)}
+      className={cn("flex flex-col gap-2 text-sm", className)}
       {...props}
     />
   );
@@ -79,7 +97,30 @@ function PopoverDescription({
   );
 }
 
+// The notch sits just outside the popup edge facing the trigger. The glyph
+// points down, so it turns to face the other sides.
+const overlayArrowClassName =
+  "flex size-3 data-[side=bottom]:-top-3 data-[side=bottom]:rotate-180 data-[side=inline-end]:-left-3 data-[side=inline-end]:rotate-90 data-[side=inline-start]:-right-3 data-[side=inline-start]:-rotate-90 data-[side=left]:-right-3 data-[side=left]:-rotate-90 data-[side=right]:-left-3 data-[side=right]:rotate-90 data-[side=top]:-bottom-3 [&>svg]:fill-overlay";
+
+// HeroUI's overlay arrow: a 12px curved notch.
+function OverlayArrowIcon() {
+  return (
+    <svg
+      aria-hidden="true"
+      fill="none"
+      height="12"
+      viewBox="0 0 12 12"
+      width="12"
+      xmlns="http://www.w3.org/2000/svg"
+    >
+      <path d="M0 0C5.48483 8 6.5 8 12 0Z" />
+    </svg>
+  );
+}
+
 export {
+  OverlayArrowIcon,
+  overlayArrowClassName,
   Popover,
   PopoverContent,
   PopoverDescription,

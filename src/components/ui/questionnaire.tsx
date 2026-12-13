@@ -2,10 +2,15 @@
 
 import { Questionnaire as QuestionnairePrimitive } from "@shadcn/react/questionnaire";
 import { cn } from "cn";
-import { CheckIcon } from "lucide-react";
 import * as React from "react";
 import { type Button, buttonVariants } from "@/components/ui/button";
 
+// HeroUI Pro ApprovalCard: a `surface` card (24px radius, shadow-surface, 8px
+// padding) with a 16px semibold question, option rows (8px radius, 8px/6px
+// padding, `default` at 60% on hover) holding HeroUI's secondary radio or
+// checkbox, and a footer of step dots, a "2/3" count, and small Skip (ghost)
+// and Continue (primary) buttons. A new question fades in, rising 4px out of a
+// 2px blur over 200ms; the current dot stretches into a 20px pill.
 function Questionnaire({
   className,
   ...props
@@ -13,25 +18,79 @@ function Questionnaire({
   return (
     <QuestionnairePrimitive.Root
       data-slot="questionnaire"
-      className={cn("flex w-full min-w-0 flex-col gap-4", className)}
+      className={cn(
+        "flex w-full min-w-0 flex-col gap-1 rounded-3xl bg-surface p-2 text-surface-foreground shadow-surface",
+        className,
+      )}
       {...props}
     />
   );
 }
 
+// Without children, the progress renders HeroUI's step dots and count. The
+// progressbar's `aria-valuetext` ("Question 2 of 3") stays its accessible name.
 function QuestionnaireProgress({
   className,
+  children,
+  render,
   ...props
 }: React.ComponentProps<typeof QuestionnairePrimitive.Progress>) {
   return (
     <QuestionnairePrimitive.Progress
       data-slot="questionnaire-progress"
       className={cn(
-        "min-h-[1lh] w-fit min-w-[14ch] text-xs font-medium text-muted-foreground tabular-nums",
+        "flex min-h-6 w-fit min-w-0 items-center gap-2.5 text-xs text-muted-foreground/60 tabular-nums",
         className,
       )}
+      render={
+        render ??
+        (children === undefined
+          ? (renderProps, state) => (
+              <div {...renderProps}>
+                <QuestionnaireSteps
+                  current={state.current}
+                  total={state.total}
+                />
+                <span aria-hidden="true">
+                  <span className="text-muted-foreground">{state.current}</span>
+                  /{state.total}
+                </span>
+              </div>
+            )
+          : undefined)
+      }
       {...props}
-    />
+    >
+      {children}
+    </QuestionnairePrimitive.Progress>
+  );
+}
+
+function QuestionnaireSteps({
+  current,
+  total,
+}: {
+  current: number;
+  total: number;
+}) {
+  if (total < 2) {
+    return null;
+  }
+
+  return (
+    <span aria-hidden="true" className="flex items-center gap-1.5">
+      {Array.from({ length: total }, (_, index) => {
+        const step = index + 1;
+        return (
+          <span
+            key={step}
+            data-current={step === current || undefined}
+            data-answered={step < current || undefined}
+            className="flex h-6 w-1.5 shrink-0 items-center justify-center [transition:width_200ms_var(--ease-in-out-quart)] before:h-1.5 before:w-full before:rounded-full before:bg-default before:[transition:background-color_150ms_var(--ease-smooth)] data-answered:before:bg-muted-foreground/45 data-current:w-5 data-current:before:bg-muted-foreground motion-reduce:transition-none"
+          />
+        );
+      })}
+    </span>
   );
 }
 
@@ -43,7 +102,7 @@ function QuestionnaireItem({
     <QuestionnairePrimitive.Item
       data-slot="questionnaire-item"
       className={cn(
-        "flex min-w-0 flex-col gap-4 border-0 p-0 outline-none",
+        "flex min-w-0 flex-col gap-1 rounded-2xl border-0 p-0 outline-none [transition:opacity_200ms_var(--ease-out-quint),translate_200ms_var(--ease-out-quint),filter_200ms_var(--ease-out-quint)] focus-visible:focus-ring starting:translate-y-1 starting:opacity-0 starting:blur-[2px] motion-reduce:[transition:opacity_120ms_linear] motion-reduce:starting:translate-y-0 motion-reduce:starting:blur-none",
         className,
       )}
       {...props}
@@ -59,7 +118,7 @@ function QuestionnaireTitle({
     <QuestionnairePrimitive.Title
       data-slot="questionnaire-title"
       className={cn(
-        "font-heading text-base leading-snug font-medium text-pretty [&:not(:has(~[data-slot=questionnaire-description]))]:mb-4",
+        "px-2 pt-2 pb-1 font-heading text-base font-semibold text-pretty text-foreground [&:not(:has(~[data-slot=questionnaire-description]))]:mb-1",
         className,
       )}
       {...props}
@@ -74,7 +133,10 @@ function QuestionnaireDescription({
   return (
     <QuestionnairePrimitive.Description
       data-slot="questionnaire-description"
-      className={cn("text-sm text-pretty text-muted-foreground", className)}
+      className={cn(
+        "px-2 pb-1 text-sm text-pretty text-muted-foreground",
+        className,
+      )}
       {...props}
     />
   );
@@ -88,7 +150,7 @@ function QuestionnaireChoices({
     <QuestionnairePrimitive.Choices
       data-slot="questionnaire-choices"
       className={cn(
-        "group/questionnaire-choices grid min-w-0 gap-2",
+        "group/questionnaire-choices flex min-w-0 flex-col",
         className,
       )}
       {...props}
@@ -105,39 +167,49 @@ function QuestionnaireChoice({
     <QuestionnairePrimitive.Choice
       data-slot="questionnaire-choice"
       className={cn(
-        "group/questionnaire-choice relative flex min-h-11 cursor-pointer items-start gap-2.5 rounded-lg border border-input bg-transparent px-3 py-2.5 text-start text-sm transition-colors outline-none select-none hover:bg-muted/50 has-[>input:focus-visible]:border-ring has-[>input:focus-visible]:ring-3 has-[>input:focus-visible]:ring-ring/50 data-invalid:border-destructive dark:bg-input/20 data-checked:border-primary/40 data-checked:bg-muted dark:data-checked:bg-muted",
-        "data-disabled:pointer-events-none data-disabled:cursor-not-allowed data-disabled:opacity-50",
+        "group/questionnaire-choice relative flex cursor-pointer items-start gap-3 rounded-lg px-2 py-1.5 text-start text-sm no-highlight outline-none select-none hover:bg-default/60",
+        "data-disabled:status-disabled",
         className,
       )}
       {...props}
     >
       <QuestionnairePrimitive.ChoiceInput
         data-slot="questionnaire-choice-input"
-        className="absolute inset-0 z-10 size-full cursor-pointer opacity-0"
+        className="peer absolute inset-0 z-10 size-full cursor-pointer opacity-0"
       />
       <span
         aria-hidden="true"
         data-slot="questionnaire-choice-indicator"
-        className="pointer-events-none relative flex size-4 shrink-0 translate-y-[--spacing(0.45)] items-center justify-center rounded-[4px] border border-input group-has-data-[slot=questionnaire-choice-description]/questionnaire-choice:translate-y-0.5 group-data-[type=radio]/questionnaire-choice:rounded-full group-data-checked/questionnaire-choice:border-primary group-data-checked/questionnaire-choice:bg-primary group-data-checked/questionnaire-choice:text-primary-foreground dark:bg-input/30 dark:group-data-checked/questionnaire-choice:bg-primary"
+        className="pointer-events-none relative my-0.5 flex size-4 shrink-0 items-center justify-center overflow-hidden rounded-full bg-default [transition:background-color_200ms_var(--ease-out),scale_100ms_var(--ease-out)] group-active/questionnaire-choice:scale-95 group-data-invalid/questionnaire-choice:outline-1 group-data-invalid/questionnaire-choice:outline-danger group-data-invalid/questionnaire-choice:outline-solid group-data-[type=checkbox]/questionnaire-choice:rounded-md group-data-[type=radio]/questionnaire-choice:group-data-checked/questionnaire-choice:bg-primary peer-focus-visible:focus-ring motion-reduce:transition-none before:pointer-events-none before:absolute before:inset-0 before:hidden before:scale-70 before:rounded-md before:bg-primary before:opacity-0 before:[transition:scale_100ms_linear,opacity_200ms_linear] group-data-[type=checkbox]/questionnaire-choice:before:block group-data-checked/questionnaire-choice:before:scale-100 group-data-checked/questionnaire-choice:before:opacity-100 motion-reduce:before:transition-none"
       >
         <span
           data-slot="questionnaire-choice-indicator-dot"
-          className="hidden size-2 rounded-full bg-primary-foreground group-data-[type=checkbox]/questionnaire-choice:hidden group-data-checked/questionnaire-choice:block"
+          className="size-full rounded-full bg-default [transition:scale_200ms_var(--ease-out),background-color_200ms_var(--ease-out)] group-data-[type=checkbox]/questionnaire-choice:hidden group-data-checked/questionnaire-choice:scale-[0.4286] group-data-checked/questionnaire-choice:bg-primary-foreground group-active/questionnaire-choice:group-data-checked/questionnaire-choice:scale-[0.5714] motion-reduce:transition-none"
         />
-        <CheckIcon
+        <svg
           data-slot="questionnaire-choice-indicator-check"
-          className="hidden size-3.5 group-data-[type=radio]/questionnaire-choice:hidden group-data-checked/questionnaire-choice:block"
-        />
+          aria-hidden="true"
+          viewBox="0 0 17 18"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth={2.5}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          strokeDasharray={22}
+          className="relative z-10 hidden size-2.5 text-primary-foreground [stroke-dashoffset:22] [transition:stroke-dashoffset_200ms_var(--ease-out)] group-data-[type=checkbox]/questionnaire-choice:block group-data-checked/questionnaire-choice:[stroke-dashoffset:0] group-data-checked/questionnaire-choice:[transition:stroke-dashoffset_150ms_linear_15ms] motion-reduce:transition-none"
+        >
+          <polyline points="1 9 7 14 15 4" />
+        </svg>
       </span>
       <QuestionnairePrimitive.ChoiceLabel
         data-slot="questionnaire-choice-label"
-        className="flex min-w-0 flex-1 flex-col gap-0.5 leading-snug"
+        className="flex min-w-0 flex-1 flex-col gap-1 leading-5 text-foreground"
       >
         {children}
       </QuestionnairePrimitive.ChoiceLabel>
       <QuestionnairePrimitive.ChoiceShortcut
         data-slot="questionnaire-choice-shortcut"
-        className="pointer-events-none ms-auto hidden size-5 shrink-0 translate-y-[--spacing(0.45)] items-center justify-center rounded-md border border-input bg-background font-mono text-[0.625rem] leading-none font-medium text-muted-foreground group-has-data-[slot=questionnaire-choice-description]/questionnaire-choice:translate-y-0.5 group-data-[shortcut]/questionnaire-choice:inline-flex"
+        className="pointer-events-none ms-auto hidden h-5 min-w-5 shrink-0 items-center justify-center rounded-md bg-default px-1 font-sans text-xs leading-none font-medium text-muted-foreground group-data-[shortcut]/questionnaire-choice:inline-flex"
       />
     </QuestionnairePrimitive.Choice>
   );
@@ -150,12 +222,13 @@ function QuestionnaireChoiceDescription({
   return (
     <span
       data-slot="questionnaire-choice-description"
-      className={cn("text-muted-foreground", className)}
+      className={cn("text-xs leading-4 text-muted-foreground", className)}
       {...props}
     />
   );
 }
 
+// HeroUI's secondary Input, used for typed answers on a surface.
 function QuestionnaireInput({
   className,
   ...props
@@ -163,13 +236,13 @@ function QuestionnaireInput({
   return (
     <div
       data-slot="questionnaire-input-wrapper"
-      className="group/questionnaire-input relative w-full min-w-0"
+      className="group/questionnaire-input relative w-full min-w-0 px-2 pt-1"
     >
       <QuestionnairePrimitive.Input
         data-slot="questionnaire-input"
         className={cn(
-          "h-8 min-h-11 w-full min-w-0 rounded-lg border border-input bg-transparent px-2.5 py-1 text-base transition-[color,box-shadow,background-color] outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:cursor-not-allowed disabled:bg-input/50 disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 sm:min-h-0 md:text-sm dark:bg-input/30 dark:disabled:bg-input/80 dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40",
-          "selection:bg-primary selection:text-primary-foreground placeholder:text-muted-foreground",
+          "h-10 w-full min-w-0 rounded-field bg-fill px-3 py-2 text-base text-field-foreground no-highlight outline-none [transition:background-color_150ms_var(--ease-smooth),box-shadow_150ms_var(--ease-out)] placeholder:text-field-placeholder hover:not-focus:bg-fill-hover focus:focus-field-ring disabled:status-disabled aria-invalid:invalid-field-ring motion-reduce:transition-none sm:text-sm md:h-9",
+          "selection:bg-primary selection:text-primary-foreground",
           className,
         )}
         {...props}
@@ -185,12 +258,14 @@ function QuestionnaireError({
   return (
     <QuestionnairePrimitive.Error
       data-slot="questionnaire-error"
-      className={cn("mt-2 text-sm text-destructive", className)}
+      className={cn("px-2 pt-1 text-xs text-danger", className)}
       {...props}
     />
   );
 }
 
+// The footer row: progress (or Previous) on the start side, Skip and
+// Next/Submit at the end.
 function QuestionnaireActions({
   className,
   ...props
@@ -199,7 +274,7 @@ function QuestionnaireActions({
     <div
       data-slot="questionnaire-actions"
       className={cn(
-        "grid min-h-11 w-full grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-2 sm:min-h-8",
+        "flex min-h-12 w-full min-w-0 items-center justify-end gap-2 p-2 *:data-[slot=questionnaire-progress]:me-auto not-has-data-[slot=questionnaire-progress]:*:data-[slot=questionnaire-previous]:me-auto has-data-[slot=questionnaire-progress]:*:data-[slot=questionnaire-previous]:order-first",
         className,
       )}
       {...props}
@@ -210,8 +285,8 @@ function QuestionnaireActions({
 function QuestionnairePrevious({
   children,
   className,
-  size = "default",
-  variant = "outline",
+  size = "sm",
+  variant = "ghost",
   ...props
 }: React.ComponentProps<typeof QuestionnairePrimitive.Previous> &
   Pick<React.ComponentProps<typeof Button>, "size" | "variant">) {
@@ -220,11 +295,7 @@ function QuestionnairePrevious({
       data-slot="questionnaire-previous"
       data-size={size}
       data-variant={variant}
-      className={cn(
-        buttonVariants({ size, variant }),
-        "col-start-1 row-start-1 min-h-11 justify-self-start sm:min-h-0",
-        className,
-      )}
+      className={cn(buttonVariants({ size, variant }), className)}
       {...props}
     >
       {children ?? "Previous"}
@@ -235,8 +306,8 @@ function QuestionnairePrevious({
 function QuestionnaireSkip({
   children,
   className,
-  size = "default",
-  variant = "outline",
+  size = "sm",
+  variant = "ghost",
   ...props
 }: React.ComponentProps<typeof QuestionnairePrimitive.Skip> &
   Pick<React.ComponentProps<typeof Button>, "size" | "variant">) {
@@ -245,11 +316,7 @@ function QuestionnaireSkip({
       data-slot="questionnaire-skip"
       data-size={size}
       data-variant={variant}
-      className={cn(
-        buttonVariants({ size, variant }),
-        "col-start-2 row-start-1 min-h-11 justify-self-end sm:min-h-0",
-        className,
-      )}
+      className={cn(buttonVariants({ size, variant }), className)}
       {...props}
     >
       {children ?? "Skip"}
@@ -260,7 +327,7 @@ function QuestionnaireSkip({
 function QuestionnaireNext({
   children,
   className,
-  size = "default",
+  size = "sm",
   variant = "default",
   ...props
 }: React.ComponentProps<typeof QuestionnairePrimitive.Next> &
@@ -270,11 +337,7 @@ function QuestionnaireNext({
       data-slot="questionnaire-next"
       data-size={size}
       data-variant={variant}
-      className={cn(
-        buttonVariants({ size, variant }),
-        "col-start-3 row-start-1 min-h-11 justify-self-end sm:min-h-0",
-        className,
-      )}
+      className={cn(buttonVariants({ size, variant }), className)}
       {...props}
     >
       {children ?? "Next"}
@@ -285,7 +348,7 @@ function QuestionnaireNext({
 function QuestionnaireSubmit({
   children,
   className,
-  size = "default",
+  size = "sm",
   variant = "default",
   ...props
 }: React.ComponentProps<typeof QuestionnairePrimitive.Submit> &
@@ -295,11 +358,7 @@ function QuestionnaireSubmit({
       data-slot="questionnaire-submit"
       data-size={size}
       data-variant={variant}
-      className={cn(
-        buttonVariants({ size, variant }),
-        "col-start-3 row-start-1 min-h-11 justify-self-end sm:min-h-0",
-        className,
-      )}
+      className={cn(buttonVariants({ size, variant }), className)}
       {...props}
     >
       {children ?? "Submit"}

@@ -1,130 +1,1384 @@
 @import "tailwindcss";
-@import "tw-animate-css";
 @import "shadcn/tailwind.css";
 
 @custom-variant dark (&:is(.dark *));
 
+/*
+ * First/last child among the *visible* siblings. An open Base UI popup inserts
+ * hidden focus-guard and aria-owns spans around its trigger, and Select keeps
+ * a hidden input next to it, so plain `first:`/`last:` stop matching a menu
+ * trigger at the end of a group while its menu is open.
+ */
+@custom-variant not-first-item (
+  &:not(
+    :nth-child(
+      1 of :not(
+        [data-base-ui-focus-guard],
+        [aria-owns],
+        input[aria-hidden="true"],
+        select[aria-hidden="true"]
+      )
+    )
+  )
+);
+@custom-variant not-last-item (
+  &:not(
+    :nth-last-child(
+      1 of :not(
+        [data-base-ui-focus-guard],
+        [aria-owns],
+        input[aria-hidden="true"],
+        select[aria-hidden="true"]
+      )
+    )
+  )
+);
+
+/*
+ * Design tokens follow the HeroUI v3 default theme
+ * (https://heroui.com/react/DESIGN.md), exposed under shadcn/ui token names so
+ * components added with `shadcn add` pick up the same look.
+ *
+ * HeroUI → this file, where the names collide:
+ *   accent (brand blue)   → primary        accent-hover / accent-soft* → primary-hover / primary-soft*
+ *   muted (text color)    → muted-foreground
+ *   default (neutral bg)  → default (also behind secondary / muted / accent)
+ * Everything else (surface, overlay, field, success, warning, danger, separator,
+ * fill, backdrop, focus, shadows, easings) keeps its HeroUI name.
+ */
+
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
   --font-heading: var(--font-sans);
-  --color-sidebar-ring: var(--sidebar-ring);
-  --color-sidebar-border: var(--sidebar-border);
-  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
-  --color-sidebar-accent: var(--sidebar-accent);
-  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
-  --color-sidebar-primary: var(--sidebar-primary);
-  --color-sidebar-foreground: var(--sidebar-foreground);
-  --color-sidebar: var(--sidebar);
-  --color-chart-5: var(--chart-5);
-  --color-chart-4: var(--chart-4);
-  --color-chart-3: var(--chart-3);
-  --color-chart-2: var(--chart-2);
-  --color-chart-1: var(--chart-1);
-  --color-ring: var(--ring);
-  --color-input: var(--input);
-  --color-border: var(--border);
-  --color-destructive: var(--destructive);
-  --color-accent-foreground: var(--accent-foreground);
-  --color-accent: var(--accent);
-  --color-muted-foreground: var(--muted-foreground);
-  --color-muted: var(--muted);
-  --color-secondary-foreground: var(--secondary-foreground);
-  --color-secondary: var(--secondary);
-  --color-primary-foreground: var(--primary-foreground);
-  --color-primary: var(--primary);
-  --color-popover-foreground: var(--popover-foreground);
-  --color-popover: var(--popover);
-  --color-card-foreground: var(--card-foreground);
+
+  /* shadcn/ui tokens */
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
   --color-card: var(--card);
-  --radius-sm: calc(var(--radius) * 0.6);
-  --radius-md: calc(var(--radius) * 0.8);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+
+  /* HeroUI tokens */
+  --color-background-secondary: var(--background-secondary);
+  --color-background-tertiary: var(--background-tertiary);
+  --color-background-inverse: var(--background-inverse);
+
+  --color-surface: var(--surface);
+  --color-surface-foreground: var(--surface-foreground);
+  --color-surface-hover: var(--surface-hover);
+  --color-surface-secondary: var(--surface-secondary);
+  --color-surface-secondary-foreground: var(--surface-secondary-foreground);
+  --color-surface-tertiary: var(--surface-tertiary);
+  --color-surface-tertiary-foreground: var(--surface-tertiary-foreground);
+
+  --color-overlay: var(--overlay);
+  --color-overlay-foreground: var(--overlay-foreground);
+
+  --color-default: var(--default);
+  --color-default-foreground: var(--default-foreground);
+  --color-default-hover: var(--default-hover);
+  --color-default-soft: var(--default-soft);
+  --color-default-soft-foreground: var(--default-soft-foreground);
+  --color-default-soft-hover: var(--default-soft-hover);
+
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-soft: var(--primary-soft);
+  --color-primary-soft-foreground: var(--primary-soft-foreground);
+  --color-primary-soft-hover: var(--primary-soft-hover);
+
+  --color-success: var(--success);
+  --color-success-foreground: var(--success-foreground);
+  --color-success-hover: var(--success-hover);
+  --color-success-soft: var(--success-soft);
+  --color-success-soft-foreground: var(--success-soft-foreground);
+  --color-success-soft-hover: var(--success-soft-hover);
+
+  --color-warning: var(--warning);
+  --color-warning-foreground: var(--warning-foreground);
+  --color-warning-hover: var(--warning-hover);
+  --color-warning-soft: var(--warning-soft);
+  --color-warning-soft-foreground: var(--warning-soft-foreground);
+  --color-warning-soft-hover: var(--warning-soft-hover);
+
+  --color-danger: var(--danger);
+  --color-danger-foreground: var(--danger-foreground);
+  --color-danger-hover: var(--danger-hover);
+  --color-danger-soft: var(--danger-soft);
+  --color-danger-soft-foreground: var(--danger-soft-foreground);
+  --color-danger-soft-hover: var(--danger-soft-hover);
+
+  --color-field: var(--field-background);
+  --color-field-foreground: var(--field-foreground);
+  --color-field-placeholder: var(--field-placeholder);
+  --color-field-hover: var(--field-hover);
+  --color-field-focus: var(--field-focus);
+  --color-field-border: var(--field-border);
+  --color-field-border-hover: var(--field-border-hover);
+  --color-field-border-focus: var(--field-border-focus);
+
+  --color-fill: var(--fill);
+  --color-fill-hover: var(--fill-hover);
+  --color-segment: var(--segment);
+  --color-segment-foreground: var(--segment-foreground);
+  --color-separator: var(--separator);
+  --color-separator-secondary: var(--separator-secondary);
+  --color-separator-tertiary: var(--separator-tertiary);
+  --color-border-secondary: var(--border-secondary);
+  --color-border-tertiary: var(--border-tertiary);
+  --color-focus: var(--focus);
+  --color-link: var(--link);
+  --color-backdrop: var(--backdrop);
+
+  --shadow-surface: var(--surface-shadow);
+  --shadow-overlay: var(--overlay-shadow);
+  --shadow-field: var(--field-shadow);
+
+  /* Radius: every step scales from --radius (8px) */
+  --radius-xs: calc(var(--radius) * 0.25);
+  --radius-sm: calc(var(--radius) * 0.5);
+  --radius-md: calc(var(--radius) * 0.75);
   --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) * 1.4);
-  --radius-2xl: calc(var(--radius) * 1.8);
-  --radius-3xl: calc(var(--radius) * 2.2);
-  --radius-4xl: calc(var(--radius) * 2.6);
+  --radius-xl: calc(var(--radius) * 1.5);
+  --radius-2xl: calc(var(--radius) * 2);
+  --radius-3xl: calc(var(--radius) * 3);
+  --radius-4xl: calc(var(--radius) * 4);
+  --radius-field: var(--field-radius);
+
+  --border-width-field: var(--field-border-width);
+
+  /* Easing curves (HeroUI) */
+  --ease-smooth: ease;
+  --ease-in-quad: cubic-bezier(0.55, 0.085, 0.68, 0.53);
+  --ease-in-cubic: cubic-bezier(0.55, 0.055, 0.675, 0.19);
+  --ease-in-quart: cubic-bezier(0.895, 0.03, 0.685, 0.22);
+  --ease-in-quint: cubic-bezier(0.755, 0.05, 0.855, 0.06);
+  --ease-in-expo: cubic-bezier(0.95, 0.05, 0.795, 0.035);
+  --ease-in-circ: cubic-bezier(0.6, 0.04, 0.98, 0.335);
+  --ease-out-quad: cubic-bezier(0.25, 0.46, 0.45, 0.94);
+  --ease-out-cubic: cubic-bezier(0.215, 0.61, 0.355, 1);
+  --ease-out-quart: cubic-bezier(0.165, 0.84, 0.44, 1);
+  --ease-out-quint: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-out-expo: cubic-bezier(0.19, 1, 0.22, 1);
+  --ease-out-circ: cubic-bezier(0.075, 0.82, 0.165, 1);
+  --ease-out-fluid: cubic-bezier(0.32, 0.72, 0, 1);
+  --ease-in-out-quad: cubic-bezier(0.455, 0.03, 0.515, 0.955);
+  --ease-in-out-cubic: cubic-bezier(0.645, 0.045, 0.355, 1);
+  --ease-in-out-quart: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-in-out-quint: cubic-bezier(0.86, 0, 0.07, 1);
+  --ease-in-out-expo: cubic-bezier(1, 0, 0, 1);
+  --ease-in-out-circ: cubic-bezier(0.785, 0.135, 0.15, 0.86);
+
+  --animate-spin-fast: spin 0.75s linear infinite;
+  --animate-skeleton: skeleton 2s linear infinite;
+  --animate-caret-blink: caret-blink 1.2s ease-out infinite;
+
+  @keyframes skeleton {
+    100% {
+      transform: translateX(200%);
+    }
+  }
+
+  @keyframes caret-blink {
+    0%,
+    70%,
+    100% {
+      opacity: 1;
+    }
+    20%,
+    50% {
+      opacity: 0;
+    }
+  }
 }
 
+/* == Theme values == */
+
 :root {
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.205 0 0);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
+  /* Primitives, identical in light and dark */
+  --white: oklch(100% 0 0);
+  --black: oklch(0% 0 0);
+  --snow: oklch(0.9911 0 0);
+  --eclipse: oklch(0.2103 0.0059 285.89);
+
+  --radius: 0.5rem;
+  --field-radius: calc(var(--radius) * 1.5);
+  --border-width: 1px;
+  --field-border-width: 0px;
+  --ring-offset-width: 2px;
+  --disabled-opacity: 0.5;
+  --cursor-interactive: pointer;
+  --cursor-disabled: not-allowed;
+
+  --primary: oklch(0.6204 0.195 253.83);
+  --primary-foreground: var(--snow);
+  --success: oklch(0.7329 0.1935 150.81);
+  --success-foreground: var(--eclipse);
+  --field-border: transparent;
+
+  /* Light */
+  color-scheme: light;
+
+  --background: oklch(0.9702 0 0);
+  --foreground: var(--eclipse);
+
+  --surface: var(--white);
+  --surface-foreground: var(--foreground);
+  --surface-secondary: oklch(0.9524 0.0013 286.37);
+  --surface-secondary-foreground: var(--foreground);
+  --surface-tertiary: oklch(0.9373 0.0013 286.37);
+  --surface-tertiary-foreground: var(--foreground);
+
+  --overlay: var(--white);
+  --overlay-foreground: var(--foreground);
+
+  --muted-foreground: oklch(0.5517 0.0138 285.94);
+
+  --default: oklch(94% 0.001 286.375);
+  --default-foreground: var(--eclipse);
+
+  --field-background: var(--white);
+  --field-foreground: oklch(0.2103 0.0059 285.89);
+
+  --warning: oklch(0.7819 0.1585 72.33);
+  --warning-foreground: var(--eclipse);
+  --danger: oklch(0.6532 0.2328 25.74);
+  --danger-foreground: var(--snow);
+
+  --segment: var(--white);
+  --segment-foreground: var(--eclipse);
+
+  --border: oklch(90% 0.004 286.32);
+  --separator: oklch(92% 0.004 286.32);
+  --backdrop: rgba(0, 0, 0, 0.5);
+  /* HeroUI Pro sidebar edge */
+  --sidebar-border: rgba(0, 0, 0, 0.08);
+
+  --fill: color-mix(in oklab, var(--foreground) 4.5%, transparent);
+  --fill-hover: color-mix(in oklab, var(--foreground) 7%, transparent);
+
+  --primary-soft: color-mix(in oklab, var(--primary) 15%, transparent);
+  --primary-soft-foreground: color-mix(
+    in oklab,
+    var(--primary) 70%,
+    var(--foreground) 30%
+  );
+  --primary-soft-hover: color-mix(in oklab, var(--primary) 20%, transparent);
+  --danger-soft: color-mix(in oklab, var(--danger) 15%, transparent);
+  --danger-soft-foreground: color-mix(
+    in oklab,
+    var(--danger) 70%,
+    var(--foreground) 40%
+  );
+  --danger-soft-hover: color-mix(in oklab, var(--danger) 20%, transparent);
+  --warning-soft: color-mix(in oklab, var(--warning) 15%, transparent);
+  --warning-soft-foreground: color-mix(
+    in oklab,
+    var(--warning) 80%,
+    var(--foreground) 70%
+  );
+  --warning-soft-hover: color-mix(in oklab, var(--warning) 20%, transparent);
+  --success-soft: color-mix(in oklab, var(--success) 15%, transparent);
+  --success-soft-foreground: color-mix(
+    in oklab,
+    var(--success) 80%,
+    var(--foreground) 60%
+  );
+  --success-soft-hover: color-mix(in oklab, var(--success) 20%, transparent);
+
+  /* A 1px ring draws the edge, a 1px drop adds a little lift */
+  --surface-shadow:
+    0 0 0 1px rgba(0, 0, 0, 0.04), 0 1px 2px 0 rgba(0, 0, 0, 0.04);
+  --field-shadow:
+    0 0 0 1px rgba(0, 0, 0, 0.04), 0 1px 2px 0 rgba(0, 0, 0, 0.04);
+  --overlay-shadow:
+    0 2px 8px 0 rgba(0, 0, 0, 0.06), 0 -6px 12px 0 rgba(0, 0, 0, 0.03),
+    0 14px 28px 0 rgba(0, 0, 0, 0.08);
+
+  /* Charts keep the shadcn palette for now */
   --chart-1: oklch(0.87 0 0);
   --chart-2: oklch(0.556 0 0);
   --chart-3: oklch(0.439 0 0);
   --chart-4: oklch(0.371 0 0);
   --chart-5: oklch(0.269 0 0);
-  --radius: 0.625rem;
-  --sidebar: oklch(0.985 0 0);
-  --sidebar-foreground: oklch(0.145 0 0);
-  --sidebar-primary: oklch(0.205 0 0);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.97 0 0);
-  --sidebar-accent-foreground: oklch(0.205 0 0);
-  --sidebar-border: oklch(0.922 0 0);
-  --sidebar-ring: oklch(0.708 0 0);
 }
 
 .dark {
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.205 0 0);
-  --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.922 0 0);
-  --primary-foreground: oklch(0.205 0 0);
-  --secondary: oklch(0.269 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.269 0 0);
-  --accent-foreground: oklch(0.985 0 0);
-  --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.556 0 0);
-  --chart-1: oklch(0.87 0 0);
-  --chart-2: oklch(0.556 0 0);
-  --chart-3: oklch(0.439 0 0);
-  --chart-4: oklch(0.371 0 0);
-  --chart-5: oklch(0.269 0 0);
-  --sidebar: oklch(0.205 0 0);
-  --sidebar-foreground: oklch(0.985 0 0);
-  --sidebar-primary: oklch(0.488 0.243 264.376);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.269 0 0);
-  --sidebar-accent-foreground: oklch(0.985 0 0);
-  --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.556 0 0);
+  color-scheme: dark;
+
+  --background: oklch(12% 0.005 285.823);
+  --foreground: var(--snow);
+
+  --surface: oklch(0.2103 0.0059 285.89);
+  --surface-foreground: var(--foreground);
+  --surface-secondary: oklch(0.257 0.0037 286.14);
+  --surface-secondary-foreground: var(--foreground);
+  --surface-tertiary: oklch(0.2721 0.0024 247.91);
+  --surface-tertiary-foreground: var(--foreground);
+
+  --overlay: oklch(0.2103 0.0059 285.89);
+  --overlay-foreground: var(--foreground);
+
+  --muted-foreground: oklch(70.5% 0.015 286.067);
+
+  --default: oklch(27.4% 0.006 286.033);
+  --default-foreground: var(--snow);
+
+  --field-background: oklch(0.2103 0.0059 285.89);
+  --field-foreground: var(--foreground);
+
+  --warning: oklch(0.8203 0.1388 76.34);
+  --warning-foreground: var(--eclipse);
+  --danger: oklch(0.594 0.1967 24.63);
+  --danger-foreground: var(--snow);
+
+  --segment: oklch(0.3964 0.01 285.93);
+  --segment-foreground: var(--foreground);
+
+  --border: oklch(28% 0.006 286.033);
+  --separator: oklch(25% 0.006 286.033);
+  --backdrop: rgba(0, 0, 0, 0.6);
+  --sidebar-border: rgba(255, 255, 255, 0.1);
+
+  /* Higher than light: near-black backgrounds swallow small additions */
+  --fill: color-mix(in oklab, var(--foreground) 9%, transparent);
+  --fill-hover: color-mix(in oklab, var(--foreground) 12%, transparent);
+
+  --primary-soft: color-mix(in oklab, var(--primary) 12%, transparent);
+  --primary-soft-foreground: color-mix(
+    in oklab,
+    var(--primary) 80%,
+    var(--foreground) 30%
+  );
+  --primary-soft-hover: color-mix(in oklab, var(--primary) 16%, transparent);
+  --danger-soft: color-mix(in oklab, var(--danger) 15%, transparent);
+  --danger-soft-foreground: color-mix(
+    in oklab,
+    var(--danger) 80%,
+    var(--foreground) 30%
+  );
+  --danger-soft-hover: color-mix(in oklab, var(--danger) 20%, transparent);
+  --warning-soft: color-mix(in oklab, var(--warning) 12%, transparent);
+  --warning-soft-foreground: color-mix(
+    in oklab,
+    var(--warning) 80%,
+    var(--foreground) 30%
+  );
+  --warning-soft-hover: color-mix(in oklab, var(--warning) 16%, transparent);
+  --success-soft: color-mix(in oklab, var(--success) 12%, transparent);
+  --success-soft-foreground: color-mix(
+    in oklab,
+    var(--success) 80%,
+    var(--foreground) 30%
+  );
+  --success-soft-hover: color-mix(in oklab, var(--success) 16%, transparent);
+
+  /* A light 1px ring draws the edge on a dark page, a dark drop adds lift */
+  --surface-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.14), 0 1px 2px 0 rgba(0, 0, 0, 0.4);
+  --field-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.14), 0 1px 2px 0 rgba(0, 0, 0, 0.4);
+  --overlay-shadow: 0 0 1px 0 rgba(255, 255, 255, 0.3) inset;
 }
 
+/*
+ * Derived tokens. Declared on both scopes so they recompute against the
+ * values of whichever theme is in effect, including a nested `.dark`.
+ */
+:root,
+.dark {
+  --background-secondary: color-mix(
+    in oklab,
+    var(--background) 96%,
+    var(--foreground) 4%
+  );
+  --background-tertiary: color-mix(
+    in oklab,
+    var(--background) 92%,
+    var(--foreground) 8%
+  );
+  --background-inverse: var(--foreground);
+  --surface-hover: color-mix(
+    in oklab,
+    var(--surface) 92%,
+    var(--surface-foreground) 8%
+  );
+
+  --default-hover: color-mix(
+    in oklab,
+    var(--default) 96%,
+    var(--default-foreground) 4%
+  );
+  --default-soft: color-mix(in oklab, var(--default) 50%, transparent);
+  --default-soft-foreground: var(--default-foreground);
+  --default-soft-hover: color-mix(in oklab, var(--default) 60%, transparent);
+
+  --primary-hover: color-mix(
+    in oklab,
+    var(--primary) 90%,
+    var(--primary-foreground) 10%
+  );
+  --success-hover: color-mix(
+    in oklab,
+    var(--success) 90%,
+    var(--success-foreground) 10%
+  );
+  --warning-hover: color-mix(
+    in oklab,
+    var(--warning) 90%,
+    var(--warning-foreground) 10%
+  );
+  --danger-hover: color-mix(
+    in oklab,
+    var(--danger) 90%,
+    var(--danger-foreground) 10%
+  );
+
+  --field-placeholder: var(--muted-foreground);
+  --field-hover: color-mix(
+    in oklab,
+    var(--field-background) 90%,
+    var(--field-foreground) 2%
+  );
+  --field-focus: var(--field-background);
+  --field-border-hover: color-mix(
+    in oklab,
+    var(--field-border) 88%,
+    var(--field-foreground) 10%
+  );
+  --field-border-focus: color-mix(
+    in oklab,
+    var(--field-border) 74%,
+    var(--field-foreground) 22%
+  );
+
+  --separator-secondary: color-mix(
+    in oklab,
+    var(--surface) 85%,
+    var(--surface-foreground) 15%
+  );
+  --separator-tertiary: color-mix(
+    in oklab,
+    var(--surface) 81%,
+    var(--surface-foreground) 19%
+  );
+  --border-secondary: color-mix(
+    in oklab,
+    var(--surface) 78%,
+    var(--surface-foreground) 22%
+  );
+  --border-tertiary: color-mix(
+    in oklab,
+    var(--surface) 66%,
+    var(--surface-foreground) 34%
+  );
+
+  --focus: var(--primary);
+  --link: var(--foreground);
+
+  --scrollbar-thumb: color-mix(in oklch, var(--foreground) 15%, transparent);
+  --scrollbar-track: transparent;
+
+  /* shadcn/ui names mapped onto the HeroUI palette */
+  --card: var(--surface);
+  --card-foreground: var(--surface-foreground);
+  --popover: var(--overlay);
+  --popover-foreground: var(--overlay-foreground);
+  --secondary: var(--default);
+  --secondary-foreground: var(--default-foreground);
+  --muted: var(--default);
+  --accent: var(--default);
+  --accent-foreground: var(--default-foreground);
+  --destructive: var(--danger);
+  --input: var(--border);
+  --ring: var(--focus);
+
+  --sidebar: var(--background);
+  --sidebar-foreground: var(--foreground);
+  --sidebar-primary: var(--primary);
+  --sidebar-primary-foreground: var(--primary-foreground);
+  --sidebar-accent: var(--default);
+  --sidebar-accent-foreground: var(--default-foreground);
+  --sidebar-ring: var(--focus);
+}
+
+/* == Utilities (HeroUI) == */
+
+/* Focus ring for buttons and other controls: 2px focus color, offset from the page */
+@utility focus-ring {
+  @apply ring-2 ring-focus ring-offset-0 ring-offset-background outline-none;
+  --tw-ring-offset-width: var(--ring-offset-width);
+}
+
+/* Focus ring for fields: sits directly against the element */
+@utility focus-field-ring {
+  @apply ring-2 ring-focus ring-offset-0 outline-none;
+  --tw-ring-offset-width: 0px;
+}
+
+/* Invalid field: 1px danger outline, 2px danger ring while focused */
+@utility invalid-field-ring {
+  @apply outline-1 outline-danger outline-solid;
+
+  &:focus,
+  &:focus-visible,
+  &:focus-within {
+    @apply ring-2 ring-danger ring-offset-0 outline-none;
+    --tw-ring-offset-width: 0px;
+  }
+}
+
+@utility status-disabled {
+  opacity: var(--disabled-opacity);
+  cursor: var(--cursor-disabled);
+  pointer-events: none;
+}
+
+@utility no-highlight {
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Widens the hit area of a control smaller than 24px. The host must be positioned. */
+@utility touch-target {
+  &::after {
+    content: "";
+    @apply absolute top-1/2 left-1/2 size-6 -translate-x-1/2 -translate-y-1/2;
+  }
+}
+
+@utility scrollbar-thin {
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+}
+
+@utility scrollbar-none {
+  scrollbar-width: none;
+}
+
+/*
+ * Overlay motion. Opacity and transform only: no filter, so popups stay on the
+ * compositor. The enter animation starts 0.25rem toward the trigger, based on
+ * the `data-side` Base UI sets on the popup (picked through `--overlay-enter`).
+ * Keyframes spell out literal values: WebKit won't composite keyframes that
+ * read custom properties.
+ *
+ *   motion-popup     popover, dropdown/context menu, tooltip, hover card (scale 0.9, 150ms)
+ *   motion-listbox   select, combobox, date picker popups (scale 0.95, 150ms)
+ *   motion-dialog    dialog, alert dialog (scale 1.05, 250ms)
+ *   motion-backdrop  dialog backdrops (fade)
+ */
+@utility motion-popup {
+  --overlay-enter: heroui-overlay-enter-90;
+  transform-origin: var(--transform-origin, center);
+
+  &[data-side="top"] {
+    --overlay-enter: heroui-overlay-enter-90-y;
+  }
+  &[data-side="bottom"] {
+    --overlay-enter: heroui-overlay-enter-90-ny;
+  }
+  &:is([data-side="left"], [data-side="inline-start"]) {
+    --overlay-enter: heroui-overlay-enter-90-x;
+  }
+  &:is([data-side="right"], [data-side="inline-end"]) {
+    --overlay-enter: heroui-overlay-enter-90-nx;
+  }
+  &[data-open] {
+    animation: var(--overlay-enter) 150ms var(--ease-smooth);
+  }
+  &[data-closed] {
+    animation: heroui-overlay-exit 100ms var(--ease-smooth);
+    pointer-events: none;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    &[data-open] {
+      animation-name: heroui-overlay-fade-in;
+    }
+    &[data-closed] {
+      animation-name: heroui-overlay-fade-out;
+    }
+  }
+}
+
+@utility motion-listbox {
+  --overlay-enter: heroui-overlay-enter-95;
+  transform-origin: var(--transform-origin, center);
+
+  &[data-side="top"] {
+    --overlay-enter: heroui-overlay-enter-95-y;
+  }
+  &[data-side="bottom"] {
+    --overlay-enter: heroui-overlay-enter-95-ny;
+  }
+  &:is([data-side="left"], [data-side="inline-start"]) {
+    --overlay-enter: heroui-overlay-enter-95-x;
+  }
+  &:is([data-side="right"], [data-side="inline-end"]) {
+    --overlay-enter: heroui-overlay-enter-95-nx;
+  }
+  &[data-open] {
+    animation: var(--overlay-enter) 150ms var(--ease-smooth);
+  }
+  &[data-closed] {
+    animation: heroui-overlay-exit 100ms var(--ease-smooth);
+    pointer-events: none;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    &[data-open] {
+      animation-name: heroui-overlay-fade-in;
+    }
+    &[data-closed] {
+      animation-name: heroui-overlay-fade-out;
+    }
+  }
+}
+
+@utility motion-dialog {
+  &[data-open] {
+    animation: heroui-overlay-enter-105 250ms var(--ease-out-quad);
+  }
+  &[data-closed] {
+    animation: heroui-overlay-exit 100ms var(--ease-out-quad);
+    pointer-events: none;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    &[data-open] {
+      animation-name: heroui-overlay-fade-in;
+    }
+    &[data-closed] {
+      animation-name: heroui-overlay-fade-out;
+    }
+  }
+}
+
+@utility motion-backdrop {
+  &[data-open] {
+    animation: heroui-overlay-fade-in 150ms var(--ease-out);
+  }
+  &[data-closed] {
+    animation: heroui-overlay-fade-out 100ms var(--ease-out);
+    pointer-events: none;
+  }
+}
+
+/* == Keyframes (HeroUI overlay motion) == */
+
+@keyframes heroui-overlay-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes heroui-overlay-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+
+/* Both ends are set: an implicit `transform: none` start doesn't interpolate on WebKit. */
+@keyframes heroui-overlay-exit {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(0, 0, 0) scale(0.95);
+  }
+}
+
+@keyframes heroui-overlay-enter-90 {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 0, 0) scale(0.9);
+  }
+}
+
+@keyframes heroui-overlay-enter-90-y {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 0.25rem, 0) scale(0.9);
+  }
+}
+
+@keyframes heroui-overlay-enter-90-ny {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -0.25rem, 0) scale(0.9);
+  }
+}
+
+@keyframes heroui-overlay-enter-90-x {
+  from {
+    opacity: 0;
+    transform: translate3d(0.25rem, 0, 0) scale(0.9);
+  }
+}
+
+@keyframes heroui-overlay-enter-90-nx {
+  from {
+    opacity: 0;
+    transform: translate3d(-0.25rem, 0, 0) scale(0.9);
+  }
+}
+
+@keyframes heroui-overlay-enter-95 {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 0, 0) scale(0.95);
+  }
+}
+
+@keyframes heroui-overlay-enter-95-y {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 0.25rem, 0) scale(0.95);
+  }
+}
+
+@keyframes heroui-overlay-enter-95-ny {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -0.25rem, 0) scale(0.95);
+  }
+}
+
+@keyframes heroui-overlay-enter-95-x {
+  from {
+    opacity: 0;
+    transform: translate3d(0.25rem, 0, 0) scale(0.95);
+  }
+}
+
+@keyframes heroui-overlay-enter-95-nx {
+  from {
+    opacity: 0;
+    transform: translate3d(-0.25rem, 0, 0) scale(0.95);
+  }
+}
+
+@keyframes heroui-overlay-enter-105 {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 0, 0) scale(1.05);
+  }
+}
+
+@keyframes heroui-overlay-enter-105-y {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 0.25rem, 0) scale(1.05);
+  }
+}
+
+@keyframes heroui-overlay-enter-105-ny {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -0.25rem, 0) scale(1.05);
+  }
+}
+
+@keyframes heroui-overlay-enter-100 {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes heroui-overlay-enter-100-y {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 0.25rem, 0) scale(1);
+  }
+}
+
+@keyframes heroui-overlay-enter-100-ny {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -0.25rem, 0) scale(1);
+  }
+}
+
+/* == Base == */
+
 @layer base {
-  * {
+  *,
+  ::after,
+  ::before,
+  ::backdrop,
+  ::file-selector-button {
     @apply border-border outline-ring/50;
+  }
+  html {
+    @apply font-sans;
   }
   body {
     @apply bg-background text-foreground;
   }
-  html {
-    @apply font-sans;
+  button:not(:disabled),
+  [role="button"]:not(:disabled) {
+    cursor: var(--cursor-interactive);
+  }
+}
+
+/*
+ * == Component additions ==
+ * Component-specific keyframes and utilities go below, one block per
+ * component, each headed by a comment naming the component file.
+ */
+
+/*
+ * input.tsx, textarea.tsx, input-group.tsx, native-select.tsx: HeroUI field autofill.
+ * The browser paints its own autofill background over ours. Cover it with the
+ * field's current fill (`--field-bg`, which each field sets per state; a
+ * translucent fill sits on `--field-autofill-base`), keep shadow-field and the
+ * focus ring, and stop Chromium's highlight from fading in. box-shadow is not
+ * transitioned so the inset cover appears at once.
+ */
+@utility field-autofill {
+  &:-webkit-autofill,
+  &:autofill,
+  &:-webkit-autofill:hover,
+  &:-webkit-autofill:focus,
+  &:-webkit-autofill:active,
+  &:autofill:hover,
+  &:autofill:focus,
+  &:autofill:active {
+    background-color: var(--field-bg);
+    box-shadow:
+      0 0 0 1000px var(--field-bg) inset,
+      0 0 0 1000px var(--field-autofill-base, transparent) inset,
+      var(--tw-inset-shadow, 0 0 #0000),
+      var(--tw-inset-ring-shadow, 0 0 #0000),
+      var(--tw-ring-offset-shadow, 0 0 #0000),
+      var(--tw-ring-shadow, 0 0 #0000),
+      var(--tw-shadow, 0 0 #0000);
+    -webkit-text-fill-color: var(--field-foreground);
+    caret-color: var(--field-foreground);
+    transition:
+      background-color 9999s ease-in-out 0s,
+      border-color 150ms var(--ease-smooth);
+
+    @media (prefers-reduced-motion: reduce) {
+      transition: background-color 9999s ease-in-out 0s;
+    }
+  }
+}
+
+/* input-otp.tsx: a typed character rises into its slot (HeroUI `slot-value-in`) */
+@keyframes slot-value-in {
+  0% {
+    opacity: 0;
+    transform: translateY(8px) scale(0.8);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+/*
+ * dialog.tsx, alert-dialog.tsx: HeroUI Modal placement motion, on top of
+ * `motion-dialog`. `auto` rises from below on phones and scales in from the
+ * center from `sm`; `top` drops in, `bottom` rises. The `full` size skips the
+ * scale and fades out instead of shrinking. Popups set `data-placement` and
+ * `data-size`.
+ */
+@utility motion-dialog-placement {
+  &[data-open][data-placement="auto"],
+  &[data-open][data-placement="bottom"] {
+    animation-name: heroui-overlay-enter-105-y;
+  }
+  &[data-open][data-placement="top"] {
+    animation-name: heroui-overlay-enter-105-ny;
+  }
+  &[data-open][data-size="full"][data-placement="center"] {
+    animation-name: heroui-overlay-enter-100;
+  }
+  &[data-open][data-size="full"][data-placement="auto"],
+  &[data-open][data-size="full"][data-placement="bottom"] {
+    animation-name: heroui-overlay-enter-100-y;
+  }
+  &[data-open][data-size="full"][data-placement="top"] {
+    animation-name: heroui-overlay-enter-100-ny;
+  }
+  @media (width >= 40rem) {
+    &[data-open][data-placement="auto"] {
+      animation-name: heroui-overlay-enter-105;
+    }
+    &[data-open][data-size="full"][data-placement="auto"] {
+      animation-name: heroui-overlay-enter-100;
+    }
+  }
+  &[data-closed][data-size="full"] {
+    animation-name: heroui-overlay-fade-out;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    &[data-open][data-size][data-placement] {
+      animation-name: heroui-overlay-fade-in;
+    }
+  }
+}
+
+/*
+ * sheet.tsx: HeroUI Drawer. The panel slides in from its edge with a keyframe
+ * (250ms) and slides back out with a `translate` transition (200ms), both on
+ * HeroUI's fluid curve. `data-side` picks the edge.
+ */
+@keyframes heroui-drawer-enter-bottom {
+  from {
+    translate: 0 100%;
+  }
+}
+
+@keyframes heroui-drawer-enter-top {
+  from {
+    translate: 0 -100%;
+  }
+}
+
+@keyframes heroui-drawer-enter-left {
+  from {
+    translate: -100% 0;
+  }
+}
+
+@keyframes heroui-drawer-enter-right {
+  from {
+    translate: 100% 0;
+  }
+}
+
+@utility motion-drawer {
+  --drawer-enter: heroui-drawer-enter-bottom;
+  --drawer-enter-duration: 250ms;
+  --drawer-exit-duration: 200ms;
+  --drawer-enter-ease: cubic-bezier(0.32, 0.72, 0, 1);
+  --drawer-exit-ease: cubic-bezier(0.32, 0.72, 0, 1);
+  translate: 0 0;
+  transition: translate var(--drawer-enter-duration) var(--drawer-enter-ease);
+  will-change: translate;
+
+  &[data-side="top"] {
+    --drawer-enter: heroui-drawer-enter-top;
+  }
+  &[data-side="left"] {
+    --drawer-enter: heroui-drawer-enter-left;
+  }
+  &[data-side="right"] {
+    --drawer-enter: heroui-drawer-enter-right;
+  }
+  &[data-open] {
+    animation: var(--drawer-enter) var(--drawer-enter-duration)
+      var(--drawer-enter-ease);
+  }
+  &[data-closed] {
+    transition-duration: var(--drawer-exit-duration);
+    transition-timing-function: var(--drawer-exit-ease);
+    pointer-events: none;
+  }
+  &[data-closed][data-side="bottom"] {
+    translate: 0 100%;
+  }
+  &[data-closed][data-side="top"] {
+    translate: 0 -100%;
+  }
+  &[data-closed][data-side="left"] {
+    translate: -100% 0;
+  }
+  &[data-closed][data-side="right"] {
+    translate: 100% 0;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    transition: none;
+    &[data-open] {
+      animation: none;
+    }
+  }
+}
+
+/*
+ * hover-card.tsx: HeroUI Pro HoverCard. Like `motion-popup`, but a subtler
+ * zoom (0.97) on ease-out, 150ms in and 100ms out, starting 0.25rem toward
+ * the trigger.
+ */
+@keyframes heroui-hover-card-enter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 0, 0) scale(0.97);
+  }
+}
+
+@keyframes heroui-hover-card-enter-y {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 0.25rem, 0) scale(0.97);
+  }
+}
+
+@keyframes heroui-hover-card-enter-ny {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -0.25rem, 0) scale(0.97);
+  }
+}
+
+@keyframes heroui-hover-card-enter-x {
+  from {
+    opacity: 0;
+    transform: translate3d(0.25rem, 0, 0) scale(0.97);
+  }
+}
+
+@keyframes heroui-hover-card-enter-nx {
+  from {
+    opacity: 0;
+    transform: translate3d(-0.25rem, 0, 0) scale(0.97);
+  }
+}
+
+@keyframes heroui-hover-card-exit {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(0, 0, 0) scale(0.97);
+  }
+}
+
+@utility motion-hover-card {
+  --hover-card-enter: heroui-hover-card-enter;
+  transform-origin: var(--transform-origin, center);
+
+  &[data-side="top"] {
+    --hover-card-enter: heroui-hover-card-enter-y;
+  }
+  &[data-side="bottom"] {
+    --hover-card-enter: heroui-hover-card-enter-ny;
+  }
+  &[data-side="left"],
+  &[data-side="inline-start"] {
+    --hover-card-enter: heroui-hover-card-enter-x;
+  }
+  &[data-side="right"],
+  &[data-side="inline-end"] {
+    --hover-card-enter: heroui-hover-card-enter-nx;
+  }
+  &[data-open] {
+    animation: var(--hover-card-enter) 150ms var(--ease-out);
+  }
+  &[data-closed] {
+    animation: heroui-hover-card-exit 100ms var(--ease-out);
+    pointer-events: none;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    &[data-open],
+    &[data-closed] {
+      animation: none;
+    }
+  }
+}
+
+/* -- progress.tsx: HeroUI ProgressBar indeterminate sweep -- */
+
+/* The sweep runs toward inline-end: progress.tsx sets the direction to -1 in RTL */
+@utility animate-progress-indeterminate {
+  animation: progress-indeterminate 1.5s cubic-bezier(0.65, 0, 0.35, 1) infinite;
+}
+
+@keyframes progress-indeterminate {
+  from {
+    transform: translateX(calc(var(--progress-sweep-direction, 1) * -100%));
+  }
+  to {
+    transform: translateX(calc(var(--progress-sweep-direction, 1) * 350%));
+  }
+}
+
+/*
+ * avatar.tsx: HeroUI AvatarGroup `clip` overlap. Each covered avatar gets a
+ * transparent seam (`--avatar-group-seam`) traced along the next avatar's own
+ * outline (`--avatar-size`, `--avatar-radius`), assembled from two bars and
+ * four corner arcs that are XOR-ed out of an opaque layer.
+ */
+@utility avatar-group-clip {
+  & > [data-slot="avatar"]:not(:last-child) {
+    --avatar-group-cut-size: calc(
+      var(--avatar-size, 2.5rem) +
+      2 *
+      var(--avatar-group-seam, 2px)
+    );
+    --avatar-group-cut-radius: calc(
+      min(
+        var(--avatar-radius, calc(var(--avatar-size, 2.5rem) / 2)),
+        calc(var(--avatar-size, 2.5rem) / 2)
+      ) +
+      var(--avatar-group-seam, 2px)
+    );
+    --avatar-group-cut-diameter: calc(2 * var(--avatar-group-cut-radius));
+    --avatar-group-cut-span: calc(
+      var(--avatar-group-cut-size) -
+      var(--avatar-group-cut-diameter)
+    );
+    --avatar-group-cut-x: calc(
+      var(--avatar-size, 2.5rem) -
+      var(--avatar-group-overlap, 0.5rem) -
+      var(--avatar-group-seam, 2px)
+    );
+    --avatar-group-cut-y: calc(-1 * var(--avatar-group-seam, 2px));
+    --avatar-group-cut-x2: calc(
+      var(--avatar-group-cut-x) +
+      var(--avatar-group-cut-span)
+    );
+    --avatar-group-cut-y2: calc(
+      var(--avatar-group-cut-y) +
+      var(--avatar-group-cut-span)
+    );
+    --avatar-group-cut-fill: linear-gradient(#000 0 0);
+    --avatar-group-cut-arc: radial-gradient(
+      circle closest-side,
+      #000 99%,
+      #0000
+    );
+
+    mask:
+      var(--avatar-group-cut-fill) 0 0 / 100% 100% no-repeat exclude,
+      var(--avatar-group-cut-fill)
+      calc(var(--avatar-group-cut-x) + var(--avatar-group-cut-radius))
+      var(--avatar-group-cut-y) / var(--avatar-group-cut-span)
+      var(--avatar-group-cut-size) no-repeat add,
+      var(--avatar-group-cut-fill) var(--avatar-group-cut-x)
+      calc(var(--avatar-group-cut-y) + var(--avatar-group-cut-radius)) /
+      var(--avatar-group-cut-size) var(--avatar-group-cut-span) no-repeat add,
+      var(--avatar-group-cut-arc) var(--avatar-group-cut-x)
+      var(--avatar-group-cut-y) / var(--avatar-group-cut-diameter)
+      var(--avatar-group-cut-diameter) no-repeat add,
+      var(--avatar-group-cut-arc) var(--avatar-group-cut-x2)
+      var(--avatar-group-cut-y) / var(--avatar-group-cut-diameter)
+      var(--avatar-group-cut-diameter) no-repeat add,
+      var(--avatar-group-cut-arc) var(--avatar-group-cut-x)
+      var(--avatar-group-cut-y2) / var(--avatar-group-cut-diameter)
+      var(--avatar-group-cut-diameter) no-repeat add,
+      var(--avatar-group-cut-arc) var(--avatar-group-cut-x2)
+      var(--avatar-group-cut-y2) / var(--avatar-group-cut-diameter)
+      var(--avatar-group-cut-diameter) no-repeat add;
+  }
+
+  &:dir(rtl) > [data-slot="avatar"]:not(:last-child) {
+    --avatar-group-cut-x: calc(
+      var(--avatar-group-overlap, 0.5rem) -
+      var(--avatar-size, 2.5rem) -
+      var(--avatar-group-seam, 2px)
+    );
+  }
+
+  /* Nudge fallback glyphs away from the cut */
+  & > [data-slot="avatar"]:not(:last-child) [data-slot="avatar-fallback"] {
+    box-sizing: border-box;
+    padding-inline-end: calc(var(--avatar-group-overlap, 0.5rem) * 0.35);
+  }
+}
+
+/*
+ * attachment.tsx, trace.tsx: HeroUI Pro TextShimmer. The text sits at 45% of
+ * its color and a full-strength highlight (4ch falloff each side) sweeps across
+ * it every 2.5s with the default `ease`. HeroUI moves a masked copy of the text
+ * with `translate`; this paints the same gradient through `background-clip`.
+ * Under reduced motion the text is solid.
+ */
+@utility heroui-shimmer {
+  --_spread: var(--shimmer-spread, 4ch);
+  --_base: oklch(from currentColor l c h / calc(alpha * 0.45));
+  background-image: linear-gradient(
+    90deg,
+    var(--_base) calc(50% - var(--_spread)),
+    currentColor 50%,
+    var(--_base) calc(50% + var(--_spread))
+  );
+  background-repeat: no-repeat;
+  background-size: 300% 100%;
+  background-position: 100% 0;
+  background-clip: text;
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  animation: heroui-shimmer 2.5s infinite;
+
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+    background-image: none;
+    -webkit-text-fill-color: currentColor;
+  }
+}
+
+@keyframes heroui-shimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: 0 0;
+  }
+}
+
+/*
+ * message-scroller.tsx: HeroUI Pro ChatConversation fade. The top and bottom
+ * 32px fade out; a 10px strip on the end edge stays unmasked so the scrollbar
+ * remains fully visible.
+ */
+@utility message-scroller-fade {
+  --message-scroller-fade-size: 32px;
+  --message-scroller-scrollbar-size: 10px;
+  mask-image:
+    linear-gradient(
+      to bottom,
+      transparent,
+      black var(--message-scroller-fade-size),
+      black calc(100% - var(--message-scroller-fade-size)),
+      transparent
+    ),
+    linear-gradient(black, black);
+  mask-position:
+    0 0,
+    100% 0;
+  mask-repeat: no-repeat;
+  mask-size:
+    100% 100%,
+    var(--message-scroller-scrollbar-size) 100%;
+}
+
+/*
+ * command.tsx: HeroUI Pro Command. The palette drops in 8px from above while
+ * scaling up from 0.95 (200ms ease-out-quad); it closes with `motion-dialog`'s
+ * exit. Tripled class so it outranks `motion-dialog` and its placement rules.
+ */
+@keyframes heroui-command-enter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -0.5rem, 0) scale(0.95);
+  }
+}
+
+@utility motion-command {
+  &&&[data-open] {
+    animation: heroui-command-enter 200ms var(--ease-out-quad);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    &&&[data-open] {
+      animation-name: heroui-overlay-fade-in;
+    }
+  }
+}
+
+/*
+ * scroll-area.tsx: HeroUI ScrollShadow fade. Each edge that has more to scroll
+ * fades over `--scroll-shadow-size` (40px). The fade grows with the distance
+ * Base UI reports in `--scroll-area-overflow-*`, so it ramps in over the first
+ * 40px of scroll exactly like HeroUI's scroll-driven fade. The scrollbar sits
+ * outside the viewport, so it is never masked.
+ */
+@utility scroll-shadow-y {
+  --scroll-shadow-top: min(
+    var(--scroll-shadow-size, 40px),
+    var(--scroll-area-overflow-y-start, 0px)
+  );
+  --scroll-shadow-bottom: min(
+    var(--scroll-shadow-size, 40px),
+    var(--scroll-area-overflow-y-end, 0px)
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    transparent 0,
+    #000 var(--scroll-shadow-top),
+    #000 calc(100% - var(--scroll-shadow-bottom)),
+    transparent 100%
+  );
+}
+
+@utility scroll-shadow-x {
+  --scroll-shadow-left: min(
+    var(--scroll-shadow-size, 40px),
+    var(--scroll-area-overflow-x-start, 0px)
+  );
+  --scroll-shadow-right: min(
+    var(--scroll-shadow-size, 40px),
+    var(--scroll-area-overflow-x-end, 0px)
+  );
+  mask-image: linear-gradient(
+    to right,
+    transparent 0,
+    #000 var(--scroll-shadow-left),
+    #000 calc(100% - var(--scroll-shadow-right)),
+    transparent 100%
+  );
+}
+
+@utility scroll-shadow-both {
+  @apply scroll-shadow-y;
+  --scroll-shadow-left: min(
+    var(--scroll-shadow-size, 40px),
+    var(--scroll-area-overflow-x-start, 0px)
+  );
+  --scroll-shadow-right: min(
+    var(--scroll-shadow-size, 40px),
+    var(--scroll-area-overflow-x-end, 0px)
+  );
+  mask-image:
+    linear-gradient(
+      to bottom,
+      transparent 0,
+      #000 var(--scroll-shadow-top),
+      #000 calc(100% - var(--scroll-shadow-bottom)),
+      transparent 100%
+    ),
+    linear-gradient(
+      to right,
+      transparent 0,
+      #000 var(--scroll-shadow-left),
+      #000 calc(100% - var(--scroll-shadow-right)),
+      transparent 100%
+    );
+  mask-composite: intersect;
+}
+
+/*
+ * toast.tsx: HeroUI Toast. When a loading toast settles, its new status icon
+ * fades in (150ms) and scales up from 0.92 (200ms).
+ */
+@keyframes toast-indicator-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes toast-indicator-scale {
+  from {
+    scale: 0.92;
   }
 }

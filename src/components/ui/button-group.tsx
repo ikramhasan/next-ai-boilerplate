@@ -5,15 +5,18 @@ import { cn } from "cn";
 
 import { Separator } from "@/components/ui/separator";
 
+// HeroUI button group: children touch (no gap), only the outer corners stay
+// rounded (each child keeps its own radius there), outline borders between
+// children are dropped, and buttons don't scale down while pressed.
 const buttonGroupVariants = cva(
-  "flex w-fit items-stretch *:focus-visible:relative *:focus-visible:z-10 has-[>[data-slot=button-group]]:gap-2 has-[select[aria-hidden=true]:last-child]:[&>[data-slot=select-trigger]:last-of-type]:rounded-r-lg [&>[data-slot=select-trigger]:not([class*='w-'])]:w-fit [&>input]:flex-1",
+  "group/button-group inline-flex w-fit items-center justify-center *:focus-visible:z-10 has-[>[data-slot=button-group]]:gap-2 [&>[data-slot]:active]:scale-100 [&>[data-slot=select-trigger]:not([class*='w-'])]:w-fit [&>input]:flex-1",
   {
     variants: {
       orientation: {
         horizontal:
-          "*:data-slot:rounded-r-none [&>[data-slot]:not(:has(~[data-slot]))]:rounded-r-lg! [&>[data-slot]~[data-slot]]:rounded-l-none [&>[data-slot]~[data-slot]]:border-l-0",
+          "flex-row *:not-first-item:rounded-s-none *:not-first-item:border-s-0 *:not-last-item:rounded-e-none *:not-last-item:border-e-0",
         vertical:
-          "flex-col *:data-slot:rounded-b-none [&>[data-slot]:not(:has(~[data-slot]))]:rounded-b-lg! [&>[data-slot]~[data-slot]]:rounded-t-none [&>[data-slot]~[data-slot]]:border-t-0",
+          "flex-col *:not-first-item:rounded-t-none *:not-first-item:border-t-0 *:not-last-item:rounded-b-none *:not-last-item:border-b-0",
       },
     },
     defaultVariants: {
@@ -24,7 +27,7 @@ const buttonGroupVariants = cva(
 
 function ButtonGroup({
   className,
-  orientation,
+  orientation = "horizontal",
   ...props
 }: React.ComponentProps<"div"> & VariantProps<typeof buttonGroupVariants>) {
   return (
@@ -48,7 +51,7 @@ function ButtonGroupText({
     props: mergeProps<"div">(
       {
         className: cn(
-          "flex items-center gap-2 rounded-lg border bg-muted px-2.5 text-sm font-medium [&_svg]:pointer-events-none [&_svg:not([class*='size-'])]:size-4",
+          "flex h-10 items-center gap-2 rounded-3xl bg-default px-4 text-sm font-medium text-default-foreground md:h-9 [&_svg]:pointer-events-none [&_svg:not([class*='size-'])]:size-4",
           className,
         ),
       },
@@ -61,6 +64,12 @@ function ButtonGroupText({
   });
 }
 
+// HeroUI places the divider inside the button that follows it, so it picks up
+// that button's text color: render it as the first child of every button
+// except the first. Like shadcn, its orientation is the line's direction:
+// `vertical` (default) in a horizontal group, `horizontal` in a vertical one.
+// As a direct child of the group (the shadcn placement) it still draws a short
+// divider over the seam between its neighbours.
 function ButtonGroupSeparator({
   className,
   orientation = "vertical",
@@ -70,8 +79,15 @@ function ButtonGroupSeparator({
     <Separator
       data-slot="button-group-separator"
       orientation={orientation}
+      aria-hidden
+      render={<span />}
       className={cn(
-        "relative self-stretch bg-input data-horizontal:mx-px data-horizontal:w-auto data-vertical:my-px data-vertical:h-auto",
+        "pointer-events-none absolute rounded-sm bg-current opacity-15 [transition:opacity_150ms_var(--ease-smooth)] motion-reduce:transition-none",
+        "data-vertical:-start-px data-vertical:top-1/4 data-vertical:h-1/2 data-vertical:w-px data-vertical:self-center",
+        "data-horizontal:start-1/4 data-horizontal:-top-px data-horizontal:h-px data-horizontal:w-1/2 data-horizontal:self-center",
+        "[[data-slot=button-group]>&[data-orientation]]:relative [[data-slot=button-group]>&[data-orientation]]:inset-auto [[data-slot=button-group]>&[data-orientation]]:z-10",
+        "[[data-slot=button-group]>&[data-orientation=vertical]]:-me-px [[data-slot=button-group]>&[data-orientation=vertical]]:h-4.5",
+        "[[data-slot=button-group]>&[data-orientation=horizontal]]:-mb-px [[data-slot=button-group]>&[data-orientation=horizontal]]:w-4.5",
         className,
       )}
       {...props}

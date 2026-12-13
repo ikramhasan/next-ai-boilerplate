@@ -35,6 +35,7 @@ Run `pnpm check` (lint, typecheck, knip, unit tests). If you touched routes, ren
 | `src/lib/`            | Framework-agnostic logic and utilities.                                                           |
 | `src/config/`         | Static, non-secret configuration (`site.ts`).                                                     |
 | `src/env.ts`          | The only place that reads `process.env`.                                                          |
+| `src/stories/`        | Storyboard stories (`components/*.stories.tsx`, `pages/*.stories.tsx`). See "Storyboard" below.   |
 | `e2e/`                | Playwright tests (`*.spec.ts`), run against a production build.                                   |
 | `src/**/*.test.ts(x)` | Vitest unit tests, colocated with the code they test.                                             |
 
@@ -54,8 +55,30 @@ Run `pnpm check` (lint, typecheck, knip, unit tests). If you touched routes, ren
 ### UI
 
 - Use shadcn/ui components from `@/components/ui` before writing your own. They are built on **Base UI**, not Radix: compose with the `render` prop (`<DialogTrigger render={<Button />} />`), not `asChild`.
-- Add components with `pnpm ui:add <name>`, then run `pnpm lint:fix` to format them.
+- Add components with `pnpm ui:add <name>`, then run `pnpm lint:fix` to format them. A newly added component arrives in stock shadcn style: restyle it to the HeroUI look (below) and give it stories.
+- **Never re-run `shadcn add` for a component that already exists** (and never pass `--overwrite`): every file in `src/components/ui/` has been restyled by hand, and regenerating it discards that.
 - `src/components/ui/**` and the shadcn-generated helpers (`src/hooks/use-mobile.ts`, `src/hooks/use-highlighted-code.ts`, `src/lib/highlighter.tsx`, `src/lib/utils.ts`) are formatted but **not linted**, because `shadcn add` regenerates them. Customize them deliberately; wrap them in `src/components/` when the change is app-specific.
 - Toasts: `toast.add({ title, description, type })` from `@/components/ui/toast` (Base UI toast manager; `<Toaster>` is mounted in `providers.tsx`).
 - Theme: `useTheme()` from `@/hooks/use-theme`. The inline script in `src/lib/theme.ts` applies the `dark` class before first paint. Style dark mode with Tailwind's `dark:` variant.
 - Design and animation skills are available in `.agents/skills/` (for example `emil-design-eng`, `make-interfaces-feel-better`, `animate`).
+
+### Design system (HeroUI look)
+
+The components look and move like [HeroUI v3](https://heroui.com/docs/react/components) / [HeroUI Pro](https://heroui.pro/docs/react/components). All tokens, utilities, and motion live in `src/app/globals.css`:
+
+- **Tokens** follow HeroUI's default theme under shadcn names. HeroUI's `accent` (brand blue) is our `primary`, and HeroUI's `muted` (a text color) is our `muted-foreground`. Our `accent` and `muted` keep their shadcn meaning (neutral hover/background). Everything else uses HeroUI names: `surface*`, `overlay`, `default*`, `field*`, `success`/`warning`/`danger` (+ `-soft`, `-hover`), `separator`, `fill`, `backdrop`, `shadow-surface`/`shadow-overlay`/`shadow-field`, `rounded-field`, and the `ease-*` curves. Use these instead of raw colors or one-off shadows and radii.
+- **Surfaces:** the page is `bg-background` (light grey). Cards and containers are `bg-surface shadow-surface`, popups are `bg-overlay shadow-overlay`, and fields are `bg-field shadow-field rounded-field` with no border.
+- **States:** `focus-visible:focus-ring` (controls), `focus-visible:focus-field-ring` (fields), `invalid-field-ring`, `disabled:status-disabled`.
+- **Overlay motion:** `motion-popup` (popover, menu, tooltip), `motion-listbox` (select, combobox), `motion-dialog` + `motion-backdrop` (dialogs), `motion-drawer` (sheets). They animate opacity and transform only, from Base UI's `data-open`/`data-closed`/`data-side`. Don't use tw-animate-css-style classes (`animate-in`, `zoom-in-95`, …); the package isn't installed.
+- Tailwind v4's `scale-*`/`rotate-*`/`translate-*` set the `scale`/`rotate`/`translate` properties, not `transform`, so list those in transitions.
+- shadcn's `data-selected:` variant matches only `data-selected="true"`, which Base UI never sets. Use `data-[selected]:` (or `group-data-[selected]/…`).
+
+### Storyboard
+
+`/storyboard` renders every component and page story in isolation. It's always on in development; production builds include it only with `ENABLE_STORYBOARD=true` (the e2e build sets this, and `e2e/storyboard.spec.ts` fails on any console error or warning in any story).
+
+- A story file is `src/stories/components/<slug>.stories.tsx` or `src/stories/pages/<slug>.stories.tsx`, exporting `stories: StoryFile` (`src/components/storyboard/types.ts`). Register it in `src/stories/manifest.ts` (slug, title, sidebar group) and `src/stories/registry.ts`.
+- Stories render on the client only, so they can use hooks. Server code imports only the manifest; **never import `registry.ts` or a story file from a Server Component.**
+- Layouts: `centered` (default; single components), `padded` (forms, lists, tables), `fullscreen` (whole app screens; rendered in an iframe with mobile/tablet/desktop widths so breakpoints behave).
+- `/storyboard/view/<slug>?story=<story-slug>` shows one story with no chrome, for screenshots.
+- When you add or change a component, update its stories and check them in the storyboard in light and dark mode.

@@ -22,6 +22,9 @@ const nextConfig: NextConfig = {
   reactCompiler: true,
   typedRoutes: true,
   poweredByHeader: false,
+  // Let `next dev` serve HMR and dev assets through an opentunnel.xyz tunnel
+  // (dev only; production ignores this).
+  allowedDevOrigins: ["**.opentunnel.xyz"],
   turbopack: {
     rules: {
       "*.css": {
@@ -31,7 +34,14 @@ const nextConfig: NextConfig = {
     },
   },
   headers() {
-    return [{ source: "/:path*", headers: securityHeaders }];
+    return [
+      { source: "/:path*", headers: securityHeaders },
+      // The storyboard frames full-page stories from the same origin.
+      {
+        source: "/storyboard/view/:path*",
+        headers: [{ key: "X-Frame-Options", value: "SAMEORIGIN" }],
+      },
+    ];
   },
 };
 
