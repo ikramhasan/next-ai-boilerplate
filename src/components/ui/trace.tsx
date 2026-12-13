@@ -128,6 +128,10 @@ function TraceCollapsible({
   );
 }
 
+// The Reasoning trigger pill, shared with `reasoning.tsx`.
+const traceCollapsibleTriggerClassName =
+  "-ms-2 inline-flex min-h-8 w-fit max-w-[calc(100%+--spacing(2))] min-w-0 cursor-pointer items-center gap-2 rounded-[10px] px-2 text-left text-sm font-medium text-muted-foreground [transition:background-color_150ms_var(--ease-out-quint),color_150ms_var(--ease-out-quint)] hover:bg-default/60 hover:text-foreground focus-visible:text-foreground active:bg-default/60 active:text-foreground motion-reduce:transition-none";
+
 function TraceCollapsibleTrigger({
   className,
   children,
@@ -137,7 +141,8 @@ function TraceCollapsibleTrigger({
     <CollapsibleTrigger
       data-slot="trace-collapsible-trigger"
       className={cn(
-        "group/trace-collapsible-trigger -ms-2 inline-flex min-h-8 w-fit max-w-[calc(100%+--spacing(2))] min-w-0 cursor-pointer items-center gap-2 rounded-[10px] px-2 text-left text-sm font-medium text-muted-foreground [transition:background-color_150ms_var(--ease-out-quint),color_150ms_var(--ease-out-quint)] hover:bg-default/60 hover:text-foreground focus-visible:text-foreground active:bg-default/60 active:text-foreground motion-reduce:transition-none",
+        "group/trace-collapsible-trigger",
+        traceCollapsibleTriggerClassName,
         className,
       )}
       {...props}
@@ -183,4 +188,5 @@ export {
   TraceIcon,
   TraceLine,
   TraceTitle,
+  traceCollapsibleTriggerClassName,
 };

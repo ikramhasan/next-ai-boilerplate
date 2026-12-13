@@ -27,6 +27,7 @@ import { stories as commandStories } from "@/stories/components/command.stories"
 import { stories as contextMenuStories } from "@/stories/components/context-menu.stories";
 import { stories as dialogStories } from "@/stories/components/dialog.stories";
 import { stories as drawerStories } from "@/stories/components/drawer.stories";
+import { stories as dropZoneStories } from "@/stories/components/drop-zone.stories";
 import { stories as dropdownMenuStories } from "@/stories/components/dropdown-menu.stories";
 import { stories as emptyStories } from "@/stories/components/empty.stories";
 import { stories as fieldStories } from "@/stories/components/field.stories";
@@ -55,6 +56,7 @@ import { stories as promptInputStories } from "@/stories/components/prompt-input
 import { stories as promptSuggestionStories } from "@/stories/components/prompt-suggestion.stories";
 import { stories as questionnaireStories } from "@/stories/components/questionnaire.stories";
 import { stories as radioGroupStories } from "@/stories/components/radio-group.stories";
+import { stories as reasoningStories } from "@/stories/components/reasoning.stories";
 import { stories as resizableStories } from "@/stories/components/resizable.stories";
 import { stories as scrollAreaStories } from "@/stories/components/scroll-area.stories";
 import { stories as selectStories } from "@/stories/components/select.stories";
@@ -77,6 +79,7 @@ import { stories as tooltipStories } from "@/stories/components/tooltip.stories"
 import { stories as traceStories } from "@/stories/components/trace.stories";
 import { stories as voiceVisualizerStories } from "@/stories/components/voice-visualizer.stories";
 import { stories as waveformStories } from "@/stories/components/waveform.stories";
+import { stories as widgetStories } from "@/stories/components/widget.stories";
 import type { StorySlug } from "@/stories/manifest";
 import { stories as signInStories } from "@/stories/pages/sign-in.stories";
 
@@ -87,6 +90,9 @@ import { stories as signInStories } from "@/stories/pages/sign-in.stories";
  */
 export const storyFiles: Record<StorySlug, StoryFile> = {
   button: buttonStories,
+  reasoning: reasoningStories,
+  "drop-zone": dropZoneStories,
+  widget: widgetStories,
   "button-group": buttonGroupStories,
   toggle: toggleStories,
   "toggle-group": toggleGroupStories,
