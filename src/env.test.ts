@@ -1,0 +1,74 @@
+// @vitest-environment node
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+// Optional variables are unset explicitly so the shell's values never leak in.
+const valid: Record<string, string | undefined> = {
+  DATABASE_URL: "postgres://app:app@127.0.0.1:54329/app",
+  BETTER_AUTH_SECRET: "x".repeat(32),
+  BETTER_AUTH_URL: "http://localhost:3000",
+  S3_ENDPOINT: "http://127.0.0.1:54330",
+  S3_ACCESS_KEY_ID: "access",
+  S3_SECRET_ACCESS_KEY: "secret",
+  S3_BUCKET: "app-private",
+  SMTP_HOST: "127.0.0.1",
+  SMTP_PORT: "54332",
+  EMAIL_FROM: "App <no-reply@localhost>",
+  TURNSTILE_SECRET_KEY: "1x0000000000000000000000000000000AA",
+  NEXT_PUBLIC_TURNSTILE_SITE_KEY: "1x00000000000000000000AA",
+  TOOL_APPROVAL_SECRET: "y".repeat(32),
+  AI_MOCK: "true",
+  ANTHROPIC_API_KEY: undefined,
+  GOOGLE_CLIENT_ID: undefined,
+  GOOGLE_CLIENT_SECRET: undefined,
+};
+
+async function loadEnv(overrides: Record<string, string | undefined>) {
+  vi.resetModules();
+  for (const [name, value] of Object.entries({ ...valid, ...overrides })) {
+    vi.stubEnv(name, value);
+  }
+  const { env } = await import("@/env");
+  return env;
+}
+
+describe("env", () => {
+  beforeEach(() => {
+    // Keep validation errors out of the test output.
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("parses a complete development environment", async () => {
+    const env = await loadEnv({});
+    expect(env.SMTP_PORT).toBe(54_332);
+    expect(env.S3_FORCE_PATH_STYLE).toBe(true);
+    expect(env.S3_REGION).toBe("auto");
+    expect(env.TRUST_CLOUDFLARE_PROXY).toBe(false);
+  });
+
+  it("refuses to fall back to the mock model without an API key", async () => {
+    await expect(loadEnv({ AI_MOCK: undefined })).rejects.toThrow();
+    await expect(loadEnv({ AI_MOCK: "false" })).rejects.toThrow();
+    const env = await loadEnv({ AI_MOCK: "false", ANTHROPIC_API_KEY: "sk" });
+    expect(env.AI_MOCK).toBe(false);
+  });
+
+  it("requires Google credentials in pairs", async () => {
+    await expect(loadEnv({ GOOGLE_CLIENT_ID: "id" })).rejects.toThrow();
+    const env = await loadEnv({
+      GOOGLE_CLIENT_ID: "id",
+      GOOGLE_CLIENT_SECRET: "secret",
+    });
+    expect(env.GOOGLE_CLIENT_ID).toBe("id");
+  });
+
+  it("rejects short secrets and non-Postgres database URLs", async () => {
+    await expect(loadEnv({ BETTER_AUTH_SECRET: "short" })).rejects.toThrow();
+    await expect(
+      loadEnv({ DATABASE_URL: "mysql://app@localhost/app" }),
+    ).rejects.toThrow();
+  });
+});

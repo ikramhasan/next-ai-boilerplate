@@ -1,0 +1,88 @@
+# Local development services. Start with `pnpm services:up`.
+#
+# Every port binds to 127.0.0.1 only, and the credentials below are fixed
+# development values that `.env.example` mirrors. They never leave this machine
+# and are not used in production (Postgres, Cloudflare R2 and Resend there).
+name: next-ai-boilerplate
+
+services:
+  postgres:
+    image: postgres:18.7-alpine
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: app
+      POSTGRES_DB: app
+    ports:
+      - "127.0.0.1:54329:5432"
+    volumes:
+      # Postgres 18 images keep data in /var/lib/postgresql/18/docker, so the
+      # volume mounts the parent directory (not .../data as before v18). This
+      # also lets a future major upgrade live alongside it.
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U app -d app"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+      start_period: 5s
+    restart: unless-stopped
+
+  # S3-compatible object store (RustFS). Production uses Cloudflare R2; the app
+  # talks to both through the same S3 API with path-style addressing.
+  s3:
+    image: rustfs/rustfs:1.0.7
+    environment:
+      RUSTFS_ACCESS_KEY: rustfs-dev-access
+      RUSTFS_SECRET_KEY: rustfs-dev-secret-key
+      RUSTFS_ADDRESS: 0.0.0.0:9000
+      RUSTFS_CONSOLE_ADDRESS: 0.0.0.0:9001
+      RUSTFS_CONSOLE_ENABLE: "true"
+    ports:
+      - "127.0.0.1:54330:9000" # S3 API
+      - "127.0.0.1:54331:9001" # Web console at /rustfs/console/
+    volumes:
+      - s3-data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:9000/health/ready"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+      start_period: 5s
+    restart: unless-stopped
+
+  # One-shot job: creates the private bucket, then exits. Idempotent.
+  s3-init:
+    image: rustfs/rustfs:1.0.7
+    depends_on:
+      s3:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        rc alias set local http://s3:9000 rustfs-dev-access rustfs-dev-secret-key
+        rc bucket create local/app-private --ignore-existing
+    restart: "no"
+
+  # Development mail catcher. The app only speaks SMTP (Resend in production).
+  mailpit:
+    image: axllent/mailpit:v1.35.1
+    environment:
+      MP_DATABASE: /data/mailpit.db
+      MP_SMTP_AUTH_ACCEPT_ANY: "true"
+      MP_SMTP_AUTH_ALLOW_INSECURE: "true"
+    ports:
+      - "127.0.0.1:54332:1025" # SMTP
+      - "127.0.0.1:54333:8025" # Web UI
+    volumes:
+      - mailpit-data:/data
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+
+volumes:
+  postgres-data:
+  s3-data:
+  mailpit-data:

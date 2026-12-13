@@ -12,6 +12,28 @@ concurrency:
 permissions:
   contents: read
 
+# `next.config.ts` validates src/env.ts, so every job needs the required
+# variables. These are throwaway CI values, not secrets: they match the local
+# services in docker-compose.yml (used by the integration job) and use
+# Cloudflare's always-pass Turnstile test keys and the mock AI model.
+env:
+  DATABASE_URL: postgres://app:app@127.0.0.1:54329/app
+  BETTER_AUTH_SECRET: ci-only-better-auth-secret-not-used-anywhere
+  BETTER_AUTH_URL: http://localhost:3000
+  S3_ENDPOINT: http://127.0.0.1:54330
+  S3_REGION: us-east-1
+  S3_ACCESS_KEY_ID: rustfs-dev-access
+  S3_SECRET_ACCESS_KEY: rustfs-dev-secret-key
+  S3_BUCKET: app-private
+  S3_FORCE_PATH_STYLE: "true"
+  SMTP_HOST: 127.0.0.1
+  SMTP_PORT: "54332"
+  EMAIL_FROM: CI <no-reply@localhost>
+  TURNSTILE_SECRET_KEY: 1x0000000000000000000000000000000AA
+  NEXT_PUBLIC_TURNSTILE_SITE_KEY: 1x00000000000000000000AA
+  AI_MOCK: "true"
+  TOOL_APPROVAL_SECRET: ci-only-tool-approval-secret-not-used-anywhere
+
 jobs:
   check:
     name: Lint, typecheck, unit tests
@@ -54,3 +76,21 @@ jobs:
           name: playwright-report
           path: playwright-report
           retention-days: 7
+
+  integration:
+    name: Integration tests (Postgres, S3, Mailpit)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm services:up
+      - run: pnpm db:push
+      - run: pnpm test:integration
+      - if: failure()
+        run: docker compose logs
