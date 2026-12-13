@@ -81,6 +81,11 @@ export const storyManifest = [
   { slug: "loader", title: "Loader", group: "AI" },
   { slug: "text-shimmer", title: "Text Shimmer", group: "AI" },
   { slug: "chat-list-view", title: "Chat List View", group: "AI" },
+  { slug: "waveform", title: "Waveform", group: "Voice" },
+  { slug: "audio-player", title: "Audio Player", group: "Voice" },
+  { slug: "speech-input", title: "Speech Input", group: "Voice" },
+  { slug: "mic-selector", title: "Mic Selector", group: "Voice" },
+  { slug: "voice-visualizer", title: "Voice Visualizer", group: "Voice" },
   { slug: "sign-in", title: "Sign in", group: "Pages" },
 ] as const;
 

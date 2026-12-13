@@ -1,0 +1,1462 @@
+"use client";
+
+import { mergeProps } from "@base-ui/react/merge-props";
+import { useRender } from "@base-ui/react/use-render";
+import { cn } from "cn";
+import {
+  CheckIcon,
+  CircleAlertIcon,
+  MicIcon,
+  MicOffIcon,
+  XIcon,
+} from "lucide-react";
+import {
+  type ComponentProps,
+  createContext,
+  type ReactNode,
+  type RefObject,
+  use,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
+
+import { Button } from "@/components/ui/button";
+import { Toggle } from "@/components/ui/toggle";
+import {
+  WaveformParentContext,
+  type WaveformProps,
+} from "@/components/ui/waveform";
+import { useAudioLevels } from "@/hooks/use-audio-levels";
+
+// HeroUI Pro SpeechInput: voice dictation, as a floating capsule or inside
+// PromptInput. It records the microphone with MediaRecorder and hands the
+// clip to `onTranscribe` with an AbortSignal (Cancel, Escape and unmount
+// abort it).
+//
+// Capsule: a 48px pill (24px radius, `surface` + `shadow-surface`). The
+// recording bar is 22.5rem wide with 16px/6px insets, 12px gaps (8px between
+// the dot, label and timer, 4px between Cancel and Confirm), 36px buttons, a
+// 6px danger dot pulsing to 40% over 1.4s, a 12px/16px medium muted label,
+// a 13px/18px medium timer and status, and a flexible `sm` Waveform (48px
+// minimum). Notices (denied, no-speech, unavailable) fit their words with
+// 8px insets around a 32px secondary Retry button.
+//
+// Toggle motion: the shell grows about its centre from the trigger to the bar
+// on Apple's Spring(0.36, bounce 0.3) over 530ms and folds back on
+// Spring(0.29, bounce 0.1) over 270ms; the bar's parts ride its edges from a
+// 0.95 scale, the waveform fades in after 100ms, and the mic icon fades out
+// and back. Hold mode keeps the trigger and pops the bar in from 0.95 on a
+// 350ms spring. Composer (in PromptInput) cross-fades the bar (rising 4px,
+// 200ms out-quint) with the field, in the same grid cell. Status changes fade
+// the parts in over 120ms; Confirm swaps Stop for a check (scale 0.5) while
+// silence counts down. The CSS lives in the `speech-input.tsx` block of
+// `globals.css`.
+
+type SpeechInputState =
+  | "idle"
+  | "requesting"
+  | "recording"
+  | "transcribing"
+  | "ready"
+  | "denied"
+  | "no-speech"
+  | "unavailable";
+
+type SpeechInputNotice = "denied" | "no-speech" | "unavailable";
+type SpeechInputVariant = "capsule" | "composer";
+type SpeechInputColor = "accent" | "default" | "current";
+type SpeechInputMode = "toggle" | "hold";
+
+interface SpeechInputRecording {
+  /** The clip in the browser's default MediaRecorder format. */
+  audio: Blob;
+  /** Length in seconds. */
+  duration: number;
+  /** Aborted by Cancel, Escape, or unmount. */
+  signal: AbortSignal;
+}
+
+interface SpeechInputStatusLabelProps {
+  status: SpeechInputState;
+  /** Seconds left before silence stops the recording, or null. */
+  countdown: number | null;
+  defaultLabel: string;
+}
+
+interface SpeechInputRenderProps {
+  status: SpeechInputState;
+  isActive: boolean;
+  isExiting: boolean;
+  isRecording: boolean;
+  isTranscribing: boolean;
+}
+
+type StatusLabel = (props: SpeechInputStatusLabelProps) => ReactNode;
+
+interface SpeechInputContextValue {
+  status: SpeechInputState;
+  /** What the bar shows; it keeps an active status while it leaves. */
+  barStatus: SpeechInputState;
+  variant: SpeechInputVariant;
+  color: SpeechInputColor;
+  mode: SpeechInputMode;
+  disabled: boolean;
+  isEntering: boolean;
+  isExiting: boolean;
+  countdown: number | null;
+  startedAt: number | null;
+  maxDuration: number | undefined;
+  stream: MediaStream | null;
+  statusLabel: StatusLabel | undefined;
+  start: () => void;
+  confirm: () => void;
+  cancel: () => void;
+  retry: () => void;
+  holdStart: () => void;
+  holdEnd: (commit: boolean) => void;
+  setCancelling: (cancelling: boolean) => void;
+  triggerRef: RefObject<HTMLButtonElement | null>;
+  confirmRef: RefObject<HTMLButtonElement | null>;
+  retryRef: RefObject<HTMLButtonElement | null>;
+  fieldRef: RefObject<HTMLElement | null>;
+  barRef: RefObject<HTMLDivElement | null>;
+}
+
+const SpeechInputContext = createContext<SpeechInputContextValue | null>(null);
+// Parts inside the bar show the bar's (possibly leaving) status.
+const SpeechInputBarContext = createContext(false);
+
+function useSpeechInput() {
+  const context = use(SpeechInputContext);
+  if (!context) {
+    throw new Error("SpeechInput parts must be used inside <SpeechInput>.");
+  }
+  return context;
+}
+
+function usePartStatus() {
+  const context = useSpeechInput();
+  return use(SpeechInputBarContext) ? context.barStatus : context.status;
+}
+
+function isNotice(status: SpeechInputState): status is SpeechInputNotice {
+  return (
+    status === "denied" || status === "no-speech" || status === "unavailable"
+  );
+}
+
+/** The bar shows while recording, transcribing, or showing a notice. */
+function isActiveStatus(status: SpeechInputState) {
+  return (
+    status === "recording" || status === "transcribing" || isNotice(status)
+  );
+}
+
+const STATUS_TEXT: Record<SpeechInputState, string> = {
+  idle: "",
+  requesting: "",
+  recording: "",
+  transcribing: "Transcribing…",
+  ready: "",
+  denied: "Microphone access is off",
+  "no-speech": "No speech detected",
+  unavailable: "Microphone unavailable",
+};
+
+const ANNOUNCEMENT: Record<SpeechInputState, string> = {
+  idle: "",
+  requesting: "",
+  recording: "Recording",
+  transcribing: "Transcribing",
+  ready: "Ready",
+  denied: STATUS_TEXT.denied,
+  "no-speech": STATUS_TEXT["no-speech"],
+  unavailable: STATUS_TEXT.unavailable,
+};
+
+/** Seconds as `0:42`, or `1:02:03` from an hour. */
+function formatTime(seconds: number) {
+  const whole = Math.max(0, Math.floor(seconds));
+  const hours = Math.floor(whole / 3600);
+  const minutes = Math.floor((whole % 3600) / 60);
+  const rest = String(whole % 60).padStart(2, "0");
+  return hours > 0
+    ? `${hours}:${String(minutes).padStart(2, "0")}:${rest}`
+    : `${minutes}:${rest}`;
+}
+
+function openMicrophone() {
+  if (!navigator.mediaDevices?.getUserMedia) {
+    return Promise.reject(
+      new DOMException("No microphone is available.", "NotFoundError"),
+    );
+  }
+  return navigator.mediaDevices.getUserMedia({ audio: true });
+}
+
+// Permission errors are `denied`; a missing or busy microphone `unavailable`.
+function noticeFor(error: unknown): SpeechInputNotice {
+  const name = error instanceof Error ? error.name : "";
+  return name === "NotAllowedError" ||
+    name === "SecurityError" ||
+    name === "PermissionDeniedError"
+    ? "denied"
+    : "unavailable";
+}
+
+function stopTracks(stream: MediaStream | undefined) {
+  for (const track of stream?.getTracks() ?? []) {
+    track.stop();
+  }
+}
+
+function stopRecorder(recorder: MediaRecorder) {
+  return new Promise<void>((resolve) => {
+    if (recorder.state === "inactive") {
+      resolve();
+      return;
+    }
+    recorder.addEventListener("stop", () => resolve(), { once: true });
+    recorder.stop();
+  });
+}
+
+// Calls `done` once the root's enter or exit transitions finish (the bar, the
+// shell, the field, the trigger icon; not the waveform's own), or after a
+// second at most.
+function afterTransitions(root: HTMLElement, done: () => void) {
+  let cancelled = false;
+  const finish = () => {
+    if (!cancelled) {
+      cancelled = true;
+      done();
+    }
+  };
+  const timeout = window.setTimeout(finish, 1000);
+  const frame = requestAnimationFrame(() => {
+    const transitions = root
+      .getAnimations({ subtree: true })
+      .filter((animation) => {
+        if (!(animation instanceof CSSTransition)) return false;
+        const target =
+          animation.effect instanceof KeyframeEffect
+            ? animation.effect.target
+            : null;
+        return !target?.closest('[data-slot="waveform"]');
+      });
+    void Promise.allSettled(
+      transitions.map((animation) => animation.finished),
+    ).then(finish);
+  });
+  return () => {
+    cancelled = true;
+    window.clearTimeout(timeout);
+    cancelAnimationFrame(frame);
+  };
+}
+
+function focusFieldEnd(field: HTMLElement | null) {
+  const control = field?.querySelector<HTMLElement>(
+    'textarea, input, [contenteditable=""], [contenteditable="true"]',
+  );
+  if (!control) return false;
+  control.focus();
+  if (
+    control instanceof HTMLTextAreaElement ||
+    control instanceof HTMLInputElement
+  ) {
+    const end = control.value.length;
+    control.setSelectionRange(end, end);
+  } else {
+    const selection = window.getSelection();
+    selection?.selectAllChildren(control);
+    selection?.collapseToEnd();
+  }
+  return true;
+}
+
+interface Session {
+  controller: AbortController;
+  chunks: Blob[];
+  stream?: MediaStream;
+  recorder?: MediaRecorder;
+  startedAt: number;
+}
+
+type FocusTarget = "confirm" | "field" | "trigger" | "retry" | null;
+
+const SPEECH_MIN_LEVEL = 0.12;
+const SPEECH_ABOVE_FLOOR = 0.12;
+const COUNTDOWN_MS = 3000;
+
+function SpeechInput({
+  onTranscribe,
+  onCancel,
+  variant = "capsule",
+  color = "accent",
+  mode = "toggle",
+  silenceTimeout,
+  maxDuration,
+  getStream,
+  status: statusProp,
+  disabled = false,
+  onStatusChange,
+  onError,
+  statusLabel,
+  className,
+  children,
+  onKeyDown,
+  ...props
+}: Omit<ComponentProps<"div">, "children" | "color"> & {
+  /**
+   * Called with the recording on confirm. The status is `transcribing` until
+   * a returned promise settles, then `ready`; a rejection returns to `idle`
+   * and calls `onError`. Put the text where it belongs, such as the prompt.
+   */
+  onTranscribe?: (recording: SpeechInputRecording) => unknown;
+  /** Called when Cancel, Escape, or a hold released off the trigger drops it. */
+  onCancel?: () => void;
+  /** A floating pill, or a row in place of a prompt's text field. */
+  variant?: SpeechInputVariant;
+  /** Ink for Confirm and the transcribing crest. */
+  color?: SpeechInputColor;
+  /** Start and stop with separate presses, or record while pressed. */
+  mode?: SpeechInputMode;
+  /**
+   * Milliseconds of silence before the recording stops on its own, counting
+   * down its last three seconds. With no speech at all it turns `no-speech`.
+   */
+  silenceTimeout?: number;
+  /** Longest recording in seconds; it stops and transcribes when reached. */
+  maxDuration?: number;
+  /**
+   * Opens the microphone (default `getUserMedia({ audio: true })`). Return
+   * your own stream to pick a device. Its tracks stop when recording ends.
+   */
+  getStream?: () => Promise<MediaStream>;
+  /** Overrides the status the recording derives, such as for a preview. */
+  status?: SpeechInputState;
+  /** Dims the trigger, shows a crossed-out microphone, and ignores presses. */
+  disabled?: boolean;
+  onStatusChange?: (status: SpeechInputState) => void;
+  /** Called when the microphone, the recorder, or `onTranscribe` fails. */
+  onError?: (error: unknown) => void;
+  /** Replaces the words announced when the status changes. */
+  statusLabel?: StatusLabel;
+  /** The parts, or a function of the status. */
+  children?: ReactNode | ((values: SpeechInputRenderProps) => ReactNode);
+}) {
+  const [ownStatus, setOwnStatus] = useState<SpeechInputState>("idle");
+  const status = statusProp ?? ownStatus;
+  const active = isActiveStatus(status);
+  const [stream, setStream] = useState<MediaStream | null>(null);
+  const [startedAt, setStartedAt] = useState<number | null>(null);
+  const [countdown, setCountdown] = useState<number | null>(null);
+  const [cancelling, setCancelling] = useState(false);
+
+  // The bar keeps showing an active status while it leaves (`exiting`), and
+  // `entering` holds while it comes in, so the parts only fade on later
+  // changes. `changed` gates all motion, so a mount shows its status as is.
+  const [lastStatus, setLastStatus] = useState(status);
+  const [barStatus, setBarStatus] = useState(status);
+  const [entering, setEntering] = useState(false);
+  const [exiting, setExiting] = useState(false);
+  const [changed, setChanged] = useState(false);
+  if (status !== lastStatus) {
+    const barShowing = isActiveStatus(barStatus);
+    setLastStatus(status);
+    setChanged(true);
+    if (active) {
+      setBarStatus(status);
+      setExiting(false);
+      if (!barShowing) setEntering(true);
+    } else if (barShowing) {
+      setExiting(true);
+      setEntering(false);
+    } else {
+      setBarStatus(status);
+    }
+  }
+
+  const rootRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const confirmRef = useRef<HTMLButtonElement>(null);
+  const retryRef = useRef<HTMLButtonElement>(null);
+  const fieldRef = useRef<HTMLElement>(null);
+  const barRef = useRef<HTMLDivElement>(null);
+  const session = useRef<Session | null>(null);
+  const holding = useRef(false);
+  const focusTarget = useRef<FocusTarget>(null);
+  const silence = useRef({ last: 0, heard: false, floor: -1, fired: false });
+  const countdownRef = useRef<number | null>(null);
+
+  const setStatus = (next: SpeechInputState) => {
+    setOwnStatus(next);
+    if (next !== "recording") {
+      countdownRef.current = null;
+      setCountdown(null);
+    }
+  };
+
+  const release = (current: Session) => {
+    if (current.recorder && current.recorder.state !== "inactive") {
+      current.recorder.stop();
+    }
+    stopTracks(current.stream);
+    setStream(null);
+  };
+
+  const start = async () => {
+    if (disabled || session.current) return;
+    const current: Session = {
+      controller: new AbortController(),
+      chunks: [],
+      startedAt: 0,
+    };
+    session.current = current;
+    setStatus("requesting");
+
+    let opened: MediaStream;
+    try {
+      if (typeof MediaRecorder === "undefined") {
+        throw new DOMException(
+          "MediaRecorder is unavailable.",
+          "NotFoundError",
+        );
+      }
+      opened = await (getStream ?? openMicrophone)();
+    } catch (error) {
+      if (session.current !== current) return;
+      session.current = null;
+      focusTarget.current = "retry";
+      setStatus(noticeFor(error));
+      onError?.(error);
+      return;
+    }
+    // Cancelled (or a hold released) while the microphone was opening.
+    if (session.current !== current) {
+      stopTracks(opened);
+      return;
+    }
+
+    try {
+      const recorder = new MediaRecorder(opened);
+      recorder.addEventListener("dataavailable", (event) => {
+        if (event.data.size > 0) current.chunks.push(event.data);
+      });
+      recorder.start();
+      current.recorder = recorder;
+    } catch (error) {
+      stopTracks(opened);
+      session.current = null;
+      focusTarget.current = "retry";
+      setStatus("unavailable");
+      onError?.(error);
+      return;
+    }
+
+    current.stream = opened;
+    current.startedAt = performance.now();
+    silence.current = {
+      last: current.startedAt,
+      heard: false,
+      floor: -1,
+      fired: false,
+    };
+    if (mode === "toggle") focusTarget.current = "confirm";
+    setStream(opened);
+    setStartedAt(Date.now());
+    setStatus("recording");
+  };
+
+  const confirm = async () => {
+    const current = session.current;
+    if (!current) return;
+    const recorder = current.recorder;
+    if (!recorder) {
+      // Still opening the microphone: nothing to transcribe.
+      cancel();
+      return;
+    }
+    const duration = (performance.now() - current.startedAt) / 1000;
+    const stopped = stopRecorder(recorder);
+    stopTracks(current.stream);
+    setStream(null);
+    setCancelling(false);
+    setStatus("transcribing");
+    await stopped;
+    if (session.current !== current) return;
+
+    const audio = new Blob(current.chunks, {
+      type: recorder.mimeType || current.chunks[0]?.type || "audio/webm",
+    });
+    const { signal } = current.controller;
+    try {
+      await onTranscribe?.({ audio, duration, signal });
+    } catch (error) {
+      if (signal.aborted || session.current !== current) return;
+      session.current = null;
+      focusTarget.current = "trigger";
+      setStatus("idle");
+      onError?.(error);
+      return;
+    }
+    if (signal.aborted || session.current !== current) return;
+    session.current = null;
+    focusTarget.current = "field";
+    setStatus("ready");
+  };
+
+  const endWithoutSpeech = () => {
+    const current = session.current;
+    if (!current) return;
+    session.current = null;
+    current.controller.abort();
+    release(current);
+    focusTarget.current = "retry";
+    setStatus("no-speech");
+  };
+
+  function cancel() {
+    const current = session.current;
+    session.current = null;
+    holding.current = false;
+    setCancelling(false);
+    if (current) {
+      current.controller.abort();
+      release(current);
+    }
+    focusTarget.current = "trigger";
+    setStatus("idle");
+    onCancel?.();
+  }
+
+  const retry = () => {
+    if (mode === "hold") {
+      focusTarget.current = "trigger";
+      setStatus("idle");
+      return;
+    }
+    void start();
+  };
+
+  const holdStart = () => {
+    if (disabled || holding.current) return;
+    holding.current = true;
+    setCancelling(false);
+    void start();
+  };
+
+  const holdEnd = (commit: boolean) => {
+    if (!holding.current) return;
+    holding.current = false;
+    setCancelling(false);
+    if (!session.current) return;
+    if (commit && session.current.recorder) void confirm();
+    else cancel();
+  };
+
+  // Clean up on unmount: abort the transcription, stop the recorder and mic.
+  useEffect(
+    () => () => {
+      const current = session.current;
+      session.current = null;
+      if (current) {
+        current.controller.abort();
+        if (current.recorder && current.recorder.state !== "inactive") {
+          current.recorder.stop();
+        }
+        stopTracks(current.stream);
+      }
+    },
+    [],
+  );
+
+  // A hold ends if the window loses focus or the page hides.
+  const endHold = useEffectEvent(() => holdEnd(false));
+  useEffect(() => {
+    if (mode !== "hold") return;
+    const onBlur = () => endHold();
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") endHold();
+    };
+    window.addEventListener("blur", onBlur);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.removeEventListener("blur", onBlur);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [mode]);
+
+  // maxDuration stops and transcribes.
+  const confirmEvent = useEffectEvent(() => void confirm());
+  useEffect(() => {
+    if (ownStatus !== "recording" || !maxDuration || startedAt === null) {
+      return;
+    }
+    const id = window.setTimeout(
+      () => confirmEvent(),
+      Math.max(0, startedAt + maxDuration * 1000 - Date.now()),
+    );
+    return () => window.clearTimeout(id);
+  }, [ownStatus, maxDuration, startedAt]);
+
+  // Silence: track an adaptive noise floor; speech is well above it. The
+  // last three seconds count down, then it confirms (or turns no-speech).
+  useAudioLevels(
+    silenceTimeout !== undefined && ownStatus === "recording" ? stream : null,
+    (levels) => {
+      if (silenceTimeout === undefined) return;
+      const level = levels[0] ?? 0;
+      const now = performance.now();
+      const state = silence.current;
+      if (state.fired) return;
+      state.floor =
+        state.floor < 0 || level < state.floor
+          ? level
+          : state.floor + (level - state.floor) * 0.0005;
+      if (
+        level > Math.max(SPEECH_MIN_LEVEL, state.floor + SPEECH_ABOVE_FLOOR)
+      ) {
+        state.last = now;
+        state.heard = true;
+      }
+      const remaining = silenceTimeout - (now - state.last);
+      if (remaining <= 0) {
+        state.fired = true;
+        if (state.heard) void confirm();
+        else endWithoutSpeech();
+        return;
+      }
+      const next =
+        remaining <= COUNTDOWN_MS ? Math.ceil(remaining / 1000) : null;
+      if (next !== countdownRef.current) {
+        countdownRef.current = next;
+        setCountdown(next);
+      }
+    },
+    { bands: 1, smoothing: 0.5 },
+  );
+
+  // Finish the enter or exit once its transitions end.
+  useEffect(() => {
+    const root = rootRef.current;
+    if (!root || (!entering && !exiting)) return;
+    return afterTransitions(root, () => {
+      if (exiting) {
+        setExiting(false);
+        setBarStatus(lastStatus);
+      } else {
+        setEntering(false);
+      }
+    });
+  }, [entering, exiting, lastStatus]);
+
+  // A toggle capsule's shell grows from the trigger's width to the bar's.
+  useLayoutEffect(() => {
+    const root = rootRef.current;
+    if (!root || variant !== "capsule" || mode !== "toggle") return;
+    const trigger = triggerRef.current;
+    if (trigger && !isActiveStatus(barStatus)) {
+      root.style.setProperty("--_rest-width", `${trigger.offsetWidth}px`);
+    }
+    const bar = barRef.current;
+    if (bar && isActiveStatus(barStatus) && !exiting) {
+      root.style.setProperty("--_open-width", `${bar.offsetWidth}px`);
+    }
+  }, [variant, mode, barStatus, exiting]);
+
+  // Focus follows the session: Confirm once recording, a notice's Retry, the
+  // end of the field's text after a transcript, the trigger after Cancel.
+  useEffect(() => {
+    const target = focusTarget.current;
+    const root = rootRef.current;
+    if (!target || !root) return;
+    const focused = document.activeElement;
+    if (focused && focused !== document.body && !root.contains(focused)) {
+      focusTarget.current = null;
+      return;
+    }
+    if (target === "confirm" && status !== "recording") return;
+    if (target === "retry" && !isNotice(status)) return;
+    focusTarget.current = null;
+    if (target === "confirm") confirmRef.current?.focus();
+    else if (target === "retry") retryRef.current?.focus();
+    else if (target === "field" && focusFieldEnd(fieldRef.current)) return;
+    else triggerRef.current?.focus();
+  }, [status]);
+
+  const notifyStatus = useEffectEvent((next: SpeechInputState) =>
+    onStatusChange?.(next),
+  );
+  useEffect(() => {
+    if (changed) notifyStatus(status);
+  }, [status, changed]);
+
+  const defaultAnnouncement = changed ? ANNOUNCEMENT[status] : "";
+  const announcement = statusLabel
+    ? statusLabel({ status, countdown, defaultLabel: defaultAnnouncement }) ||
+      defaultAnnouncement
+    : defaultAnnouncement;
+
+  const context: SpeechInputContextValue = {
+    status,
+    barStatus,
+    variant,
+    color,
+    mode,
+    disabled,
+    isEntering: entering,
+    isExiting: exiting,
+    countdown: status === "recording" ? countdown : null,
+    startedAt,
+    maxDuration,
+    stream,
+    statusLabel,
+    start: () => void start(),
+    confirm: () => void confirm(),
+    cancel,
+    retry,
+    holdStart,
+    holdEnd,
+    setCancelling,
+    triggerRef,
+    confirmRef,
+    retryRef,
+    fieldRef,
+    barRef,
+  };
+
+  const values: SpeechInputRenderProps = {
+    status,
+    isActive: active,
+    isExiting: exiting,
+    isRecording: status === "recording",
+    isTranscribing: status === "transcribing",
+  };
+
+  return (
+    <SpeechInputContext value={context}>
+      <div
+        ref={rootRef}
+        data-slot="speech-input"
+        data-status={status}
+        data-variant={variant}
+        data-color={color}
+        data-mode={mode}
+        data-disabled={disabled || undefined}
+        data-changed={changed || undefined}
+        data-entering={entering || undefined}
+        data-exiting={exiting || undefined}
+        data-cancelling={cancelling || undefined}
+        className={cn("speech-input", className)}
+        onKeyDown={(event) => {
+          onKeyDown?.(event);
+          if (
+            event.key === "Escape" &&
+            !event.defaultPrevented &&
+            (session.current || isActiveStatus(ownStatus))
+          ) {
+            event.preventDefault();
+            event.stopPropagation();
+            cancel();
+          }
+        }}
+        {...props}
+      >
+        {typeof children === "function" ? children(values) : children}
+        <span
+          data-slot="speech-input-announcer"
+          role="status"
+          className="sr-only"
+        >
+          {announcement}
+        </span>
+      </div>
+    </SpeechInputContext>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Trigger and its shortcut
+
+interface Shortcut {
+  key: string;
+  mod: boolean;
+  ctrl: boolean;
+  meta: boolean;
+  shift: boolean;
+  alt: boolean;
+}
+
+function parseShortcut(value: string): Shortcut {
+  const parts = value
+    .toLowerCase()
+    .split("+")
+    .map((part) => part.trim())
+    .filter(Boolean);
+  const key = parts.at(-1) ?? "";
+  const has = (...names: string[]) => names.some((n) => parts.includes(n));
+  return {
+    key: key === "space" ? " " : key,
+    mod: has("mod"),
+    ctrl: has("ctrl", "control"),
+    meta: has("meta", "cmd", "command"),
+    shift: has("shift"),
+    alt: has("alt", "option"),
+  };
+}
+
+function isApple() {
+  return /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent);
+}
+
+function eventKey(event: KeyboardEvent) {
+  if (event.code === "Space") return " ";
+  if (event.code.startsWith("Key")) return event.code.slice(3).toLowerCase();
+  if (event.code.startsWith("Digit")) return event.code.slice(5);
+  return event.key.toLowerCase();
+}
+
+function matchesShortcut(event: KeyboardEvent, shortcut: Shortcut) {
+  const apple = isApple();
+  const meta = shortcut.meta || (shortcut.mod && apple);
+  const ctrl = shortcut.ctrl || (shortcut.mod && !apple);
+  return (
+    event.metaKey === meta &&
+    event.ctrlKey === ctrl &&
+    event.shiftKey === shortcut.shift &&
+    event.altKey === shortcut.alt &&
+    eventKey(event) === shortcut.key
+  );
+}
+
+// `aria-keyshortcuts`; `mod` lists both the Meta and the Control combo.
+function ariaShortcut(shortcut: Shortcut) {
+  const key =
+    shortcut.key === " "
+      ? "Space"
+      : shortcut.key.length === 1
+        ? shortcut.key.toUpperCase()
+        : shortcut.key.charAt(0).toUpperCase() + shortcut.key.slice(1);
+  const combo = (meta: boolean, ctrl: boolean) =>
+    [
+      meta && "Meta",
+      ctrl && "Control",
+      shortcut.alt && "Alt",
+      shortcut.shift && "Shift",
+      key,
+    ]
+      .filter(Boolean)
+      .join("+");
+  if (shortcut.mod) {
+    return `${combo(true, shortcut.ctrl)} ${combo(shortcut.meta, true)}`;
+  }
+  return combo(shortcut.meta, shortcut.ctrl);
+}
+
+function isEditable(target: EventTarget | null) {
+  return (
+    target instanceof HTMLElement &&
+    (target.isContentEditable ||
+      target instanceof HTMLTextAreaElement ||
+      (target instanceof HTMLInputElement &&
+        !["button", "checkbox", "radio", "range", "submit"].includes(
+          target.type,
+        )))
+  );
+}
+
+// When two instances share a combo, the first mounted takes it.
+const claimedShortcuts = new Map<string, symbol>();
+
+function useShortcut(
+  shortcut: string | undefined,
+  onPress: () => void,
+  onRelease: () => void,
+) {
+  const press = useEffectEvent(onPress);
+  const releaseHold = useEffectEvent(onRelease);
+  useEffect(() => {
+    if (!shortcut) return;
+    const parsed = parseShortcut(shortcut);
+    const id = ariaShortcut(parsed);
+    const token = Symbol(id);
+    if (!claimedShortcuts.has(id)) claimedShortcuts.set(id, token);
+    let down = false;
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (claimedShortcuts.get(id) !== token || event.isComposing) return;
+      if (!matchesShortcut(event, parsed)) return;
+      // In text fields, only combos with mod, ctrl or meta apply.
+      if (
+        isEditable(event.target) &&
+        !parsed.mod &&
+        !parsed.ctrl &&
+        !parsed.meta
+      ) {
+        return;
+      }
+      event.preventDefault();
+      if (event.repeat || down) return;
+      down = true;
+      press();
+    };
+    const onKeyUp = (event: KeyboardEvent) => {
+      if (!down) return;
+      const key = eventKey(event);
+      const modifier =
+        (event.key === "Meta" && (parsed.meta || parsed.mod)) ||
+        (event.key === "Control" && (parsed.ctrl || parsed.mod)) ||
+        (event.key === "Shift" && parsed.shift) ||
+        (event.key === "Alt" && parsed.alt);
+      if (key !== parsed.key && !modifier) return;
+      down = false;
+      releaseHold();
+    };
+    const onBlur = () => {
+      down = false;
+    };
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keyup", onKeyUp);
+    window.addEventListener("blur", onBlur);
+    return () => {
+      if (claimedShortcuts.get(id) === token) claimedShortcuts.delete(id);
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keyup", onKeyUp);
+      window.removeEventListener("blur", onBlur);
+    };
+  }, [shortcut]);
+  return shortcut ? ariaShortcut(parseShortcut(shortcut)) : undefined;
+}
+
+function SpeechInputTrigger({
+  shortcut,
+  children,
+  className,
+  onClick,
+  onPointerDown,
+  onPointerMove,
+  onPointerUp,
+  onPointerCancel,
+  onKeyDown,
+  onKeyUp,
+  onContextMenu,
+  "aria-label": ariaLabel,
+  ...props
+}: Omit<
+  ComponentProps<typeof Toggle>,
+  "pressed" | "defaultPressed" | "onPressedChange" | "variant" | "size"
+> & {
+  /**
+   * Presses the trigger from anywhere on the page, such as
+   * `"mod+shift+space"`. Holds in hold mode, toggles in toggle mode. In text
+   * fields it needs mod, ctrl, or meta.
+   */
+  shortcut?: string;
+}) {
+  const context = useSpeechInput();
+  const { status, mode, variant, disabled } = context;
+  const hold = mode === "hold";
+  // A press already handled as a hold, so its click is ignored.
+  const handled = useRef(false);
+  const idle = !isActiveStatus(status) && status !== "requesting";
+  const hidden = !hold && isActiveStatus(status);
+
+  const toggle = () => {
+    if (status === "recording") context.confirm();
+    else if (status === "requesting") context.cancel();
+    else if (idle || isNotice(status)) context.start();
+  };
+
+  const keyshortcuts = useShortcut(
+    shortcut,
+    () => (hold ? context.holdStart() : toggle()),
+    () => {
+      if (hold) context.holdEnd(true);
+    },
+  );
+
+  const endPress = (commit: boolean) => {
+    context.holdEnd(commit);
+    window.setTimeout(() => {
+      handled.current = false;
+    });
+  };
+
+  return (
+    <Toggle
+      ref={context.triggerRef}
+      data-slot="speech-input-trigger"
+      data-hidden={hidden || undefined}
+      variant="ghost"
+      size={children === undefined ? "icon" : "default"}
+      pressed={hold ? status === "recording" || status === "requesting" : false}
+      disabled={disabled}
+      aria-label={ariaLabel ?? (children === undefined ? "Dictate" : undefined)}
+      aria-keyshortcuts={keyshortcuts}
+      tabIndex={hidden ? -1 : undefined}
+      className={cn(
+        variant === "capsule" &&
+          "h-(--speech-input-height) min-w-(--speech-input-height) md:h-(--speech-input-height)",
+        variant === "capsule" &&
+          children === undefined &&
+          "size-(--speech-input-height) md:size-(--speech-input-height)",
+        className,
+      )}
+      onClick={(event) => {
+        onClick?.(event);
+        if (handled.current) {
+          handled.current = false;
+          return;
+        }
+        // A press that can't hold (a screen reader's, Enter) toggles.
+        toggle();
+      }}
+      onPointerDown={(event) => {
+        onPointerDown?.(event);
+        if (!hold || disabled || event.button !== 0 || !event.isPrimary) {
+          return;
+        }
+        handled.current = true;
+        event.currentTarget.setPointerCapture(event.pointerId);
+        context.holdStart();
+      }}
+      onPointerMove={(event) => {
+        onPointerMove?.(event);
+        if (!hold || !handled.current) return;
+        const rect = event.currentTarget.getBoundingClientRect();
+        const inside =
+          event.clientX >= rect.left &&
+          event.clientX <= rect.right &&
+          event.clientY >= rect.top &&
+          event.clientY <= rect.bottom;
+        context.setCancelling(!inside);
+      }}
+      onPointerUp={(event) => {
+        onPointerUp?.(event);
+        if (!hold || !handled.current) return;
+        const rect = event.currentTarget.getBoundingClientRect();
+        endPress(
+          event.clientX >= rect.left &&
+            event.clientX <= rect.right &&
+            event.clientY >= rect.top &&
+            event.clientY <= rect.bottom,
+        );
+      }}
+      onPointerCancel={(event) => {
+        onPointerCancel?.(event);
+        if (hold && handled.current) endPress(false);
+      }}
+      onKeyDown={(event) => {
+        onKeyDown?.(event);
+        if (!hold || event.key !== " ") return;
+        event.preventDefault();
+        if (event.repeat || handled.current) return;
+        handled.current = true;
+        context.holdStart();
+      }}
+      onKeyUp={(event) => {
+        onKeyUp?.(event);
+        if (!hold || event.key !== " ") return;
+        event.preventDefault();
+        if (handled.current) endPress(true);
+      }}
+      onContextMenu={(event) => {
+        onContextMenu?.(event);
+        // A long press on touch screens is a hold, not a menu.
+        if (hold) event.preventDefault();
+      }}
+      {...props}
+    >
+      {children ??
+        (disabled ? (
+          <MicOffIcon data-slot="speech-input-trigger-icon" />
+        ) : (
+          <MicIcon data-slot="speech-input-trigger-icon" />
+        ))}
+    </Toggle>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Bar and its parts
+
+function SpeechInputBar({
+  className,
+  render,
+  ...props
+}: useRender.ComponentProps<"div">) {
+  const context = useSpeechInput();
+  const shown = context.barStatus;
+  const waveform: Partial<WaveformProps> = {
+    stream: context.stream,
+    state:
+      shown === "transcribing"
+        ? "processing"
+        : shown === "recording"
+          ? "listening"
+          : "idle",
+    size: "sm",
+    color: context.color,
+    className: "w-auto min-w-(--speech-input-waveform-min) flex-1",
+  };
+  const element = useRender({
+    defaultTagName: "div",
+    ref: context.barRef,
+    props: mergeProps<"div">(
+      {
+        inert: context.isExiting || undefined,
+        className: cn(
+          "flex min-w-0 items-center gap-(--speech-input-gap)",
+          className,
+        ),
+      },
+      props,
+    ),
+    render,
+    // Entering and exiting sit on the bar too: its `@starting-style` must
+    // match in the same update that shows it.
+    state: {
+      slot: "speech-input-bar",
+      status: shown,
+      hidden: !isActiveStatus(shown) || undefined,
+      entering: context.isEntering || undefined,
+      exiting: context.isExiting || undefined,
+    },
+  });
+  return (
+    <SpeechInputBarContext value={true}>
+      <WaveformParentContext value={waveform}>{element}</WaveformParentContext>
+    </SpeechInputBarContext>
+  );
+}
+
+function SpeechInputIndicator({ className, ...props }: ComponentProps<"span">) {
+  const status = usePartStatus();
+  return (
+    <span
+      aria-hidden
+      data-slot="speech-input-indicator"
+      data-recording={status === "recording" || undefined}
+      data-hidden={status !== "recording" || undefined}
+      className={cn(
+        "size-(--speech-input-indicator-size) shrink-0 rounded-full bg-danger",
+        className,
+      )}
+      {...props}
+    />
+  );
+}
+
+// Your text beside the dot, such as "REC". Readable but never announced, so
+// the status is announced once.
+function SpeechInputLabel({ className, ...props }: ComponentProps<"span">) {
+  const status = usePartStatus();
+  return (
+    <span
+      data-slot="speech-input-label"
+      data-hidden={status !== "recording" || undefined}
+      className={cn(
+        "shrink-0 text-xs font-medium whitespace-nowrap text-muted-foreground",
+        className,
+      )}
+      {...props}
+    />
+  );
+}
+
+function SpeechInputTimer({
+  className,
+  children,
+  ...props
+}: ComponentProps<"span">) {
+  const context = useSpeechInput();
+  const status = usePartStatus();
+  const { startedAt, maxDuration } = context;
+  const [now, setNow] = useState(0);
+  const running = status === "recording" && startedAt !== null;
+
+  useEffect(() => {
+    if (!running) return;
+    const tick = () => setNow(Date.now());
+    tick();
+    const id = window.setInterval(tick, 250);
+    return () => window.clearInterval(id);
+  }, [running]);
+
+  const elapsed =
+    startedAt === null ? 0 : Math.max(0, Math.floor((now - startedAt) / 1000));
+  const limit =
+    maxDuration !== undefined && maxDuration - elapsed <= 10 && running;
+
+  return (
+    <span
+      role="timer"
+      data-slot="speech-input-timer"
+      data-limit={limit || undefined}
+      data-hidden={status !== "recording" || undefined}
+      className={cn(
+        "shrink-0 text-(length:--speech-input-text-size) leading-(--speech-input-text-leading) font-medium whitespace-nowrap text-foreground tabular-nums",
+        className,
+      )}
+      {...props}
+    >
+      {children ?? (
+        <>
+          {formatTime(elapsed)}
+          {limit && maxDuration !== undefined ? (
+            <span
+              data-slot="speech-input-timer-limit"
+              className="text-muted-foreground"
+            >
+              {` / ${formatTime(maxDuration)}`}
+            </span>
+          ) : null}
+        </>
+      )}
+    </span>
+  );
+}
+
+function SpeechInputStatus({
+  statusLabel: statusLabelProp,
+  className,
+  children,
+  ...props
+}: ComponentProps<"span"> & {
+  /** Replaces the text, keeping the icon. Return `defaultLabel` to keep it. */
+  statusLabel?: StatusLabel;
+}) {
+  const context = useSpeechInput();
+  const status = usePartStatus();
+  const countdown = status === "recording" ? context.countdown : null;
+  const defaultLabel =
+    countdown !== null ? `Stopping in ${countdown}` : STATUS_TEXT[status];
+  const statusLabel = statusLabelProp ?? context.statusLabel;
+  const label =
+    (statusLabel && statusLabel({ status, countdown, defaultLabel })) ||
+    defaultLabel;
+  const notice = isNotice(status);
+  const hidden = !(status === "transcribing" || notice || countdown !== null);
+  const Icon =
+    status === "no-speech" ? CircleAlertIcon : notice ? MicOffIcon : undefined;
+
+  return (
+    <span
+      data-slot="speech-input-status"
+      data-hidden={hidden || undefined}
+      className={cn(
+        "inline-flex min-w-0 shrink items-center gap-2 text-(length:--speech-input-text-size) leading-(--speech-input-text-leading) font-medium whitespace-nowrap text-muted-foreground",
+        notice && "text-balance whitespace-normal text-foreground",
+        className,
+      )}
+      {...props}
+    >
+      {children ?? (
+        <>
+          {Icon ? (
+            <Icon
+              aria-hidden
+              data-slot="speech-input-status-icon"
+              className={cn(
+                "size-4 shrink-0",
+                status === "denied" && "text-danger",
+              )}
+            />
+          ) : null}
+          <span
+            data-slot="speech-input-status-text"
+            className={cn(
+              "truncate",
+              notice && "text-balance whitespace-normal",
+            )}
+          >
+            {label}
+          </span>
+        </>
+      )}
+    </span>
+  );
+}
+
+function SpeechInputRetryButton({
+  className,
+  children,
+  onClick,
+  ...props
+}: ComponentProps<typeof Button>) {
+  const context = useSpeechInput();
+  const status = usePartStatus();
+  return (
+    <Button
+      ref={context.retryRef}
+      data-slot="speech-input-retry-button"
+      data-hidden={!isNotice(status) || undefined}
+      variant="secondary"
+      size="sm"
+      className={cn("shrink-0", className)}
+      onClick={(event) => {
+        onClick?.(event);
+        context.retry();
+      }}
+      {...props}
+    >
+      {children ?? (status === "denied" ? "Allow microphone" : "Try again")}
+    </Button>
+  );
+}
+
+function SpeechInputCancelButton({
+  className,
+  children,
+  onClick,
+  "aria-label": ariaLabel,
+  ...props
+}: ComponentProps<typeof Button>) {
+  const context = useSpeechInput();
+  const status = usePartStatus();
+  const notice = isNotice(status);
+  const shown =
+    (status === "recording" && context.mode !== "hold") ||
+    status === "transcribing" ||
+    (notice && context.variant === "composer");
+  return (
+    <Button
+      data-slot="speech-input-cancel-button"
+      data-hidden={!shown || undefined}
+      variant="ghost"
+      size="icon"
+      aria-label={ariaLabel ?? (notice ? "Dismiss" : "Cancel dictation")}
+      className={cn("shrink-0 text-muted-foreground", className)}
+      onClick={(event) => {
+        onClick?.(event);
+        context.cancel();
+      }}
+      {...props}
+    >
+      {children ?? <XIcon aria-hidden data-slot="speech-input-cancel-icon" />}
+    </Button>
+  );
+}
+
+function StopIcon(props: ComponentProps<"svg">) {
+  return (
+    <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden {...props}>
+      <rect x="1.5" y="1.5" width="13" height="13" rx="3" />
+    </svg>
+  );
+}
+
+const confirmIconClass =
+  "[grid-area:1/1] [transition:opacity_var(--speech-input-status-duration)_var(--speech-input-exit-ease),scale_var(--speech-input-status-duration)_var(--speech-input-exit-ease)] data-hidden:scale-50 data-hidden:opacity-0 motion-reduce:data-hidden:scale-100";
+
+function SpeechInputConfirmButton({
+  className,
+  children,
+  onClick,
+  "aria-label": ariaLabel,
+  ...props
+}: ComponentProps<typeof Button>) {
+  const context = useSpeechInput();
+  const status = usePartStatus();
+  const counting = status === "recording" && context.countdown !== null;
+  return (
+    <Button
+      ref={context.confirmRef}
+      data-slot="speech-input-confirm-button"
+      data-hidden={status !== "recording" || undefined}
+      data-countdown={counting || undefined}
+      size="icon"
+      aria-label={ariaLabel ?? "Stop recording"}
+      className={cn(
+        "grid shrink-0 grid-flow-col place-items-center",
+        className,
+      )}
+      onClick={(event) => {
+        onClick?.(event);
+        context.confirm();
+      }}
+      {...props}
+    >
+      {children ?? (
+        <>
+          <StopIcon
+            data-slot="speech-input-confirm-icon"
+            data-hidden={counting || undefined}
+            className={confirmIconClass}
+          />
+          <CheckIcon
+            aria-hidden
+            data-slot="speech-input-confirm-icon"
+            data-hidden={!counting || undefined}
+            className={confirmIconClass}
+          />
+        </>
+      )}
+    </Button>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Field
+
+/**
+ * Your text field, or what the bar takes the place of. It stays mounted: while
+ * the bar shows it is inert and fades out, and it fades back as the bar
+ * starts leaving. Render it as `PromptInputContent` with
+ * `render={<PromptInputContent />}`.
+ */
+function SpeechInputField({
+  className,
+  render,
+  inert,
+  ...props
+}: useRender.ComponentProps<"div"> & {
+  /** Keeps focus and the pointer out of the field (default: while the bar shows). */
+  inert?: boolean;
+}) {
+  const context = useSpeechInput();
+  const hidden = isActiveStatus(context.status);
+  return useRender({
+    defaultTagName: "div",
+    ref: context.fieldRef,
+    props: mergeProps<"div">(
+      {
+        inert: (inert ?? hidden) || undefined,
+        className,
+      },
+      props,
+    ),
+    render,
+    state: {
+      slot: "speech-input-field",
+      hidden: hidden || undefined,
+    },
+  });
+}
+
+export {
+  SpeechInput,
+  SpeechInputBar,
+  SpeechInputCancelButton,
+  type SpeechInputColor,
+  SpeechInputConfirmButton,
+  SpeechInputField,
+  SpeechInputIndicator,
+  SpeechInputLabel,
+  type SpeechInputMode,
+  type SpeechInputRecording,
+  type SpeechInputRenderProps,
+  SpeechInputRetryButton,
+  type SpeechInputState,
+  SpeechInputStatus,
+  type SpeechInputStatusLabelProps,
+  SpeechInputTimer,
+  SpeechInputTrigger,
+  type SpeechInputVariant,
+  useSpeechInput,
+};

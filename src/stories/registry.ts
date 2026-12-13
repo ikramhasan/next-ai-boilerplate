@@ -4,6 +4,7 @@ import { stories as agentProgressStories } from "@/stories/components/agent-prog
 import { stories as alertStories } from "@/stories/components/alert.stories";
 import { stories as alertDialogStories } from "@/stories/components/alert-dialog.stories";
 import { stories as attachmentStories } from "@/stories/components/attachment.stories";
+import { stories as audioPlayerStories } from "@/stories/components/audio-player.stories";
 import { stories as avatarStories } from "@/stories/components/avatar.stories";
 import { stories as badgeStories } from "@/stories/components/badge.stories";
 import { stories as breadcrumbStories } from "@/stories/components/breadcrumb.stories";
@@ -43,6 +44,7 @@ import { stories as markerStories } from "@/stories/components/marker.stories";
 import { stories as menubarStories } from "@/stories/components/menubar.stories";
 import { stories as messageStories } from "@/stories/components/message.stories";
 import { stories as messageScrollerStories } from "@/stories/components/message-scroller.stories";
+import { stories as micSelectorStories } from "@/stories/components/mic-selector.stories";
 import { stories as modelSelectorStories } from "@/stories/components/model-selector.stories";
 import { stories as nativeSelectStories } from "@/stories/components/native-select.stories";
 import { stories as navigationMenuStories } from "@/stories/components/navigation-menu.stories";
@@ -61,6 +63,7 @@ import { stories as sheetStories } from "@/stories/components/sheet.stories";
 import { stories as sidebarStories } from "@/stories/components/sidebar.stories";
 import { stories as skeletonStories } from "@/stories/components/skeleton.stories";
 import { stories as sliderStories } from "@/stories/components/slider.stories";
+import { stories as speechInputStories } from "@/stories/components/speech-input.stories";
 import { stories as spinnerStories } from "@/stories/components/spinner.stories";
 import { stories as switchStories } from "@/stories/components/switch.stories";
 import { stories as tableStories } from "@/stories/components/table.stories";
@@ -72,6 +75,8 @@ import { stories as toggleStories } from "@/stories/components/toggle.stories";
 import { stories as toggleGroupStories } from "@/stories/components/toggle-group.stories";
 import { stories as tooltipStories } from "@/stories/components/tooltip.stories";
 import { stories as traceStories } from "@/stories/components/trace.stories";
+import { stories as voiceVisualizerStories } from "@/stories/components/voice-visualizer.stories";
+import { stories as waveformStories } from "@/stories/components/waveform.stories";
 import type { StorySlug } from "@/stories/manifest";
 import { stories as signInStories } from "@/stories/pages/sign-in.stories";
 
@@ -154,5 +159,10 @@ export const storyFiles: Record<StorySlug, StoryFile> = {
   loader: loaderStories,
   "text-shimmer": textShimmerStories,
   "chat-list-view": chatListViewStories,
+  waveform: waveformStories,
+  "audio-player": audioPlayerStories,
+  "speech-input": speechInputStories,
+  "mic-selector": micSelectorStories,
+  "voice-visualizer": voiceVisualizerStories,
   "sign-in": signInStories,
 };

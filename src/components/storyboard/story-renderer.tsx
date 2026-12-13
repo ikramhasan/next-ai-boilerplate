@@ -14,9 +14,11 @@ function findStoryFile(slug: string) {
 }
 
 /**
- * Stories render only on the client, so story files can use hooks and
- * client-only APIs freely. Server pages pass in a slug they've validated
- * against the manifest.
+ * Stories are client components, so story files can use hooks. They are still
+ * server-rendered like any client component (which also checks that the
+ * components are SSR-safe), so touch browser-only APIs (`window`, `URL`,
+ * `AudioContext`, …) only in effects or event handlers. Server pages pass in a
+ * slug they've validated against the manifest.
  */
 export function StoryFileView({ slug }: { slug: string }) {
   const found = findStoryFile(slug);

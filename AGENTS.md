@@ -78,7 +78,8 @@ The components look and move like [HeroUI v3](https://heroui.com/docs/react/comp
 `/storyboard` renders every component and page story in isolation. It's always on in development; production builds include it only with `ENABLE_STORYBOARD=true` (the e2e build sets this, and `e2e/storyboard.spec.ts` fails on any console error or warning in any story).
 
 - A story file is `src/stories/components/<slug>.stories.tsx` or `src/stories/pages/<slug>.stories.tsx`, exporting `stories: StoryFile` (`src/components/storyboard/types.ts`). Register it in `src/stories/manifest.ts` (slug, title, sidebar group) and `src/stories/registry.ts`.
-- Stories render on the client only, so they can use hooks. Server code imports only the manifest; **never import `registry.ts` or a story file from a Server Component.**
+- Stories are client components, so they can use hooks, but they are still server-rendered: touch browser-only APIs (`window`, `URL.createObjectURL`, `AudioContext`, …) only in effects or event handlers, or hydration fails. Server code imports only the manifest; **never import `registry.ts` or a story file from a Server Component.**
+- Shared story helpers live in `src/stories/` (e.g. `sample-voice.ts`, a generated voice clip and fake microphone stream for the audio stories). Never import them from `src/components`.
 - Layouts: `centered` (default; single components), `padded` (forms, lists, tables), `fullscreen` (whole app screens; rendered in an iframe with mobile/tablet/desktop widths so breakpoints behave).
 - `/storyboard/view/<slug>?story=<story-slug>` shows one story with no chrome, for screenshots.
 - When you add or change a component, update its stories and check them in the storyboard in light and dark mode.

@@ -3113,3 +3113,1891 @@
       var(--agent-progress-ease);
   }
 }
+
+/*
+ * voice-visualizer.tsx: HeroUI Pro Voice Visualizer. A fixed box of bars that
+ * are clipped to round dots at rest and grow to `--_vv-level` of the tallest
+ * bar. The component's frame loop writes `--_vv-level` (and `--_vv-pulse`
+ * while connecting) and sets `data-drawing`; without it, CSS eases the bars
+ * between states. Inks cross-fade over 200ms (160ms out-quint into listening,
+ * 240ms back to idle). Under reduced motion each state draws one still shape
+ * and states change by an opacity fade.
+ */
+@property --_vv-level {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 0;
+}
+
+@property --_vv-ink {
+  syntax: "<color>";
+  inherits: false;
+  initial-value: #0000;
+}
+
+@property --_vv-alpha {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 1;
+}
+
+@property --_vv-pulse {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 1;
+}
+
+@property --_vv-glow {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 0;
+}
+
+@layer components {
+  [data-slot="voice-visualizer"] {
+    --voice-visualizer-bar-width: 3px;
+    --voice-visualizer-bar-max: 30px;
+    --voice-visualizer-bar-radius: calc(var(--voice-visualizer-bar-width) / 2);
+    --voice-visualizer-voice: var(--foreground);
+    --voice-visualizer-emphasis: var(--primary);
+    --voice-visualizer-rest: color-mix(
+      in oklab,
+      var(--foreground) 20%,
+      transparent
+    );
+    --voice-visualizer-muted: var(--muted-foreground);
+    --voice-visualizer-duration: 200ms;
+    --voice-visualizer-enter-duration: 160ms;
+    --voice-visualizer-exit-duration: 240ms;
+    --voice-visualizer-ease: var(--ease-out);
+    --voice-visualizer-enter-ease: var(--ease-out-quint);
+    --_vv-emphasis: var(--voice-visualizer-emphasis);
+    --_vv-duration: var(--voice-visualizer-duration);
+    --_vv-ease: var(--voice-visualizer-ease);
+    position: relative;
+    display: inline-flex;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    width: 40px;
+    height: 32px;
+    vertical-align: middle;
+  }
+  [data-slot="voice-visualizer"][data-size="sm"] {
+    --voice-visualizer-bar-width: 2px;
+    --voice-visualizer-bar-max: 15px;
+    width: 20px;
+    height: 16px;
+  }
+  [data-slot="voice-visualizer"][data-size="lg"] {
+    --voice-visualizer-bar-width: 6px;
+    --voice-visualizer-bar-max: 60px;
+    width: 96px;
+    height: 64px;
+  }
+  [data-slot="voice-visualizer"][data-color="default"] {
+    --voice-visualizer-emphasis: var(--foreground);
+  }
+  [data-slot="voice-visualizer"][data-color="current"] {
+    --voice-visualizer-emphasis: currentColor;
+  }
+  /* The accent ink is capped at 65% lightness in light mode so bars stay legible */
+  [data-slot="voice-visualizer"][data-color="accent"] {
+    --_vv-emphasis: oklch(
+      from var(--voice-visualizer-emphasis) min(l, 0.65) c h
+    );
+  }
+  .dark [data-slot="voice-visualizer"][data-color="accent"] {
+    --_vv-emphasis: var(--voice-visualizer-emphasis);
+  }
+  [data-slot="voice-visualizer"][data-state="listening"] {
+    --_vv-duration: var(--voice-visualizer-enter-duration);
+    --_vv-ease: var(--voice-visualizer-enter-ease);
+  }
+  [data-slot="voice-visualizer"][data-state="idle"] {
+    --_vv-duration: var(--voice-visualizer-exit-duration);
+  }
+
+  [data-slot="voice-visualizer-bars"] {
+    --_vv-center: calc((var(--_vv-count) - 1) / 2);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--voice-visualizer-bar-width);
+    height: 100%;
+    transition: opacity var(--_vv-duration) var(--_vv-ease);
+  }
+  [data-slot="voice-visualizer"][data-disabled]
+    [data-slot="voice-visualizer-bars"] {
+    opacity: 0.5;
+  }
+
+  /* Bars brighten from the ink to the emphasis color as they crest (thinking) */
+  [data-slot="voice-visualizer-bar"] {
+    --_vv-ink: var(--voice-visualizer-rest);
+    --_vv-bar-height: max(
+      var(--voice-visualizer-bar-width),
+      calc(var(--_vv-level) * var(--voice-visualizer-bar-max))
+    );
+    --_vv-crest: clamp(0, (var(--_vv-level) - 0.167) / 0.4, 1);
+    flex-shrink: 0;
+    width: var(--voice-visualizer-bar-width);
+    height: var(--voice-visualizer-bar-max);
+    background-color: color-mix(
+      in oklab,
+      var(--_vv-emphasis) calc(var(--_vv-crest) * var(--_vv-glow) * 100%),
+      var(--_vv-ink)
+    );
+    opacity: calc(var(--_vv-alpha) * var(--_vv-pulse));
+    clip-path: inset(
+      calc((var(--voice-visualizer-bar-max) - var(--_vv-bar-height)) / 2) 0
+        round var(--voice-visualizer-bar-radius)
+    );
+    transition:
+      --_vv-level var(--_vv-duration) var(--_vv-ease),
+      --_vv-ink var(--_vv-duration) var(--_vv-ease),
+      --_vv-alpha var(--_vv-duration) var(--_vv-ease),
+      --_vv-pulse var(--_vv-duration) var(--_vv-ease),
+      --_vv-glow var(--_vv-duration) var(--_vv-ease);
+  }
+  [data-slot="voice-visualizer"][data-state="connecting"]
+    [data-slot="voice-visualizer-bar"] {
+    --_vv-ink: var(--voice-visualizer-muted);
+  }
+  [data-slot="voice-visualizer"][data-state="listening"]
+    [data-slot="voice-visualizer-bar"] {
+    --_vv-ink: var(--voice-visualizer-voice);
+    --_vv-alpha: calc(0.45 + var(--_vv-level) * 0.55);
+  }
+  [data-slot="voice-visualizer"][data-state="speaking"]
+    [data-slot="voice-visualizer-bar"] {
+    --_vv-ink: var(--_vv-emphasis);
+    --_vv-alpha: calc(0.45 + var(--_vv-level) * 0.55);
+  }
+  [data-slot="voice-visualizer"][data-state="thinking"]
+    [data-slot="voice-visualizer-bar"] {
+    --_vv-glow: 1;
+  }
+  /* The frame loop draws the level, so only the inks still cross-fade */
+  [data-slot="voice-visualizer"][data-drawing]
+    [data-slot="voice-visualizer-bar"] {
+    transition-property: --_vv-ink, --_vv-alpha, --_vv-glow;
+  }
+  [data-slot="voice-visualizer"][data-disabled]
+    [data-slot="voice-visualizer-bar"] {
+    --_vv-ink: var(--voice-visualizer-muted);
+    --_vv-alpha: 1;
+    --_vv-glow: 0;
+  }
+
+  /* One still shape per state: a fading row while connecting, a hump otherwise */
+  @media (prefers-reduced-motion: reduce) {
+    [data-slot="voice-visualizer"][data-state]
+      [data-slot="voice-visualizer-bar"] {
+      --_vv-glow: 0;
+      transition:
+        --_vv-ink 200ms linear,
+        --_vv-alpha 200ms linear,
+        --_vv-pulse 200ms linear;
+    }
+    [data-slot="voice-visualizer"][data-state="connecting"]:not([data-disabled])
+      [data-slot="voice-visualizer-bar"] {
+      --_vv-pulse: max(
+        0.3,
+        1 -
+        var(--_vv-index) *
+        0.3 +
+        var(--_vv-index) *
+        (var(--_vv-index) - 1) *
+        0.025
+      );
+    }
+    [data-slot="voice-visualizer"][data-state="listening"]:not([data-disabled])
+      [data-slot="voice-visualizer-bar"] {
+      --_vv-reach: max(
+        var(--_vv-index) -
+        var(--_vv-center),
+        var(--_vv-center) -
+        var(--_vv-index)
+      );
+      --_vv-bar-height: max(
+        var(--voice-visualizer-bar-width),
+        calc(
+          (0.467 - var(--_vv-reach) * 0.133) *
+          var(--voice-visualizer-bar-max)
+        )
+      );
+      --_vv-alpha: 0.6;
+    }
+    [data-slot="voice-visualizer"][data-state="thinking"]:not([data-disabled])
+      [data-slot="voice-visualizer-bar"] {
+      --_vv-reach: max(
+        var(--_vv-index) -
+        var(--_vv-center),
+        var(--_vv-center) -
+        var(--_vv-index)
+      );
+      --_vv-bar-height: max(
+        var(--voice-visualizer-bar-width),
+        calc(
+          (0.467 - var(--_vv-reach) * 0.133) *
+          var(--voice-visualizer-bar-max)
+        )
+      );
+      --_vv-ink: var(--_vv-emphasis);
+      --_vv-alpha: 0.55;
+    }
+    [data-slot="voice-visualizer"][data-state="speaking"]:not([data-disabled])
+      [data-slot="voice-visualizer-bar"] {
+      --_vv-reach: max(
+        var(--_vv-index) -
+        var(--_vv-center),
+        var(--_vv-center) -
+        var(--_vv-index)
+      );
+      --_vv-bar-height: max(
+        var(--voice-visualizer-bar-width),
+        calc(
+          (0.467 - var(--_vv-reach) * 0.133) *
+          var(--voice-visualizer-bar-max)
+        )
+      );
+      --_vv-alpha: 1;
+    }
+  }
+
+  @media (forced-colors: active) {
+    [data-slot="voice-visualizer"][data-state]
+      [data-slot="voice-visualizer-bar"] {
+      background-color: CanvasText;
+    }
+    [data-slot="voice-visualizer"][data-state="thinking"]:not([data-disabled])
+      [data-slot="voice-visualizer-bar"],
+    [data-slot="voice-visualizer"][data-state="speaking"]:not([data-disabled])
+      [data-slot="voice-visualizer-bar"] {
+      background-color: Highlight;
+    }
+  }
+}
+
+/* audio-player.tsx: HeroUI Pro AudioPlayer. The variant-dependent sizes (gap,
+   padding, play size, waveform width) are Tailwind classes on the root so a
+   className can override them. Motion runs only once the status or speed has
+   changed since mount (`data-changed`): the play/pause icons cross-fade from
+   0.9 scale, the error row and the controls cross-fade, and a new speed rolls
+   up 4px. Under reduced motion the icons swap at once and the rest only fades. */
+@utility audio-player {
+  --audio-player-radius: min(32px, var(--radius-3xl));
+  --audio-player-icon-size: 16px;
+  --audio-player-waveform-min-width: 48px;
+  --audio-player-waveform-max-width: 186px;
+  --audio-player-waveform-growth: 3px;
+  --audio-player-chip-height: 24px;
+  --audio-player-volume-size: 32px;
+  --audio-player-buffering-opacity: 0.5;
+  --audio-player-swap-duration: 150ms;
+  --audio-player-swap-scale: 0.9;
+  --audio-player-rate-duration: 160ms;
+  --audio-player-rate-offset: 4px;
+  --audio-player-ease: cubic-bezier(0.23, 1, 0.32, 1);
+  --audio-player-reduced-duration: 200ms;
+
+  /* Loading its source for the first time: the controls keep their space */
+  &[data-pending] > [data-slot="audio-player-controls"],
+  &[data-variant="compact"][data-pending]
+    > :not([data-slot="audio-player-error"]) {
+    visibility: hidden;
+  }
+
+  &[data-disabled] {
+    opacity: var(--disabled-opacity);
+    cursor: var(--cursor-disabled);
+    pointer-events: none;
+  }
+  &[data-disabled] :disabled {
+    opacity: 1;
+  }
+
+  &[data-changed] > [data-slot="audio-player-controls"],
+  &[data-changed] > [data-slot="audio-player-error"] {
+    transition: opacity var(--audio-player-swap-duration)
+      var(--audio-player-ease);
+    @starting-style {
+      opacity: 0;
+    }
+  }
+  &[data-changed] [data-slot="audio-player-speed-value"] {
+    transition:
+      opacity var(--audio-player-rate-duration) var(--audio-player-ease),
+      translate var(--audio-player-rate-duration) var(--audio-player-ease);
+    @starting-style {
+      opacity: 0;
+      translate: 0 var(--audio-player-rate-offset);
+    }
+  }
+
+  /* The error row takes the controls' cell, so the two cross-fade in place */
+  &[data-variant="card"]:has(> [data-slot="audio-player-error"]) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "controls";
+  }
+  &[data-variant="card"] > [data-slot="audio-player-error"] {
+    grid-area: controls;
+  }
+  &:has(> [data-slot="audio-player-error"])
+    > [data-slot="audio-player-controls"] {
+    display: none;
+  }
+  &[data-variant="card"]:has(> [data-slot="audio-player-meta"]):has(
+    > [data-slot="audio-player-error"]
+  ) {
+    grid-template-areas: "meta" "controls";
+  }
+  &[data-variant="card"]:has(> [data-slot="audio-player-error"])
+    > [data-slot="audio-player-meta"] {
+    grid-area: meta;
+  }
+  &[data-variant="card"]:has(> [data-slot="audio-player-error"])
+    > [data-slot="audio-player-controls"] {
+    grid-area: controls;
+  }
+
+  &[data-changed]:has(> [data-slot="audio-player-error"])
+    > [data-slot="audio-player-controls"] {
+    pointer-events: none;
+    opacity: 0;
+    transition:
+      opacity var(--audio-player-swap-duration) var(--audio-player-ease),
+      display var(--audio-player-swap-duration) allow-discrete;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    &[data-changed] > [data-slot="audio-player-controls"],
+    &[data-changed] > [data-slot="audio-player-error"],
+    &[data-changed] [data-slot="audio-player-speed-value"] {
+      transition: opacity var(--audio-player-reduced-duration) ease-out;
+      @starting-style {
+        translate: none;
+      }
+    }
+    &[data-changed]:has(> [data-slot="audio-player-error"])
+      > [data-slot="audio-player-controls"] {
+      transition:
+        opacity var(--audio-player-reduced-duration) ease-out,
+        display var(--audio-player-reduced-duration) allow-discrete;
+    }
+  }
+
+  @media (forced-colors: active) {
+    outline: 1px solid CanvasText;
+  }
+}
+
+/* The surface shadow sits under the utilities, so `shadow-none` (as on a
+   colored chat bubble) overrides it: `cn` can't tell `shadow-surface` and
+   `shadow-none` apart */
+@layer components {
+  [data-slot="audio-player"] {
+    box-shadow: var(--surface-shadow);
+  }
+}
+
+/* A play or pause icon: both share one cell, the hidden one faded to 0.9 */
+@utility audio-player-icon {
+  grid-area: 1 / 1;
+  margin: 0;
+
+  &[data-hidden] {
+    opacity: 0;
+    scale: var(--audio-player-swap-scale);
+  }
+  [data-slot="audio-player"][data-changed] & {
+    transition:
+      opacity var(--audio-player-swap-duration) var(--audio-player-ease),
+      scale var(--audio-player-swap-duration) var(--audio-player-ease);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    &[data-hidden] {
+      scale: none;
+    }
+    [data-slot="audio-player"][data-changed] & {
+      transition: none;
+    }
+  }
+}
+
+/* An icon on a `current`-colored play button: black or white, whichever reads
+   on the text color it sits on */
+@utility audio-player-contrast {
+  color: var(--background);
+  @supports (color: oklch(from red l c h)) {
+    color: oklch(from currentcolor clamp(0, 1000 * (0.62 - l), 1) 0 0);
+  }
+  @supports (color: contrast-color(red)) {
+    color: contrast-color(currentcolor);
+  }
+}
+
+/* waveform.tsx: HeroUI Pro Waveform. Bars are drawn full height and clipped to
+ * their level, so heights animate on the compositor-friendly `clip-path`. The
+ * played copy is revealed by sliding a clip window (`--waveform-progress`,
+ * written every frame while playing), the hover copy likewise
+ * (`--waveform-hover`). Inks, sizes, durations, and the spring match HeroUI. */
+@property --waveform-progress {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 0;
+}
+
+@property --waveform-hover {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 0;
+}
+
+/* Registered so scripts read them resolved (px, s) for bar count and sweep. */
+@property --waveform-bar-width {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 3px;
+}
+
+@property --waveform-sweep-duration {
+  syntax: "<time>";
+  inherits: true;
+  initial-value: 1200ms;
+}
+
+@layer components {
+  [data-slot="waveform"] {
+    --waveform-height: 32px;
+    --waveform-bar-max: 28px;
+    --waveform-bar-width: 3px;
+    --waveform-bar-radius: min(
+      calc(var(--waveform-bar-width) / 2),
+      calc(var(--radius) / 4)
+    );
+    --waveform-edge-fade: 20px;
+    --waveform-handle-size: 8px;
+    --waveform-playhead-rest: 0.889;
+    --waveform-playhead-rest-width: 0.5;
+    --waveform-playhead-hover-width: 0.75;
+    --waveform-handle-rest: 0.125;
+    --waveform-handle-hover: 0.75;
+    --waveform-ease: var(--ease-out-quint);
+    --waveform-enter-duration: 160ms;
+    --waveform-process-duration: 240ms;
+    --waveform-settle-duration: 200ms;
+    --waveform-scrub-duration: 120ms;
+    --waveform-sweep-duration: 1200ms;
+    --waveform-spring: linear(
+      0,
+      0.0112 2.5%,
+      0.0486 5.5%,
+      0.1249 9.5%,
+      0.3039 17%,
+      0.494 25%,
+      0.617 31%,
+      0.7185 37%,
+      0.8045 43.5%,
+      0.8726 50.5%,
+      0.9256 58.5%,
+      0.9639 68%,
+      0.9893 81%,
+      1
+    );
+    --waveform-reach-duration: 160ms;
+    --waveform-press-duration: 200ms;
+    --waveform-badge-duration: 240ms;
+    --waveform-fade-in-duration: 80ms;
+    --waveform-dismiss-duration: 100ms;
+    --waveform-dismiss-ease: var(--ease-out);
+    --waveform-badge-appear-scale: 0.5;
+    --waveform-rest: color-mix(in oklab, var(--foreground) 20%, transparent);
+    --waveform-track: color-mix(in oklab, var(--foreground) 22%, transparent);
+    --waveform-preview: color-mix(in oklab, var(--foreground) 32%, transparent);
+    --waveform-rollback-opacity: 0.4;
+    --waveform-muted: color-mix(
+      in oklab,
+      var(--muted-foreground) 50%,
+      transparent
+    );
+    --waveform-emphasis: var(--primary);
+    --_duration: var(--waveform-settle-duration);
+    --_dir: 1;
+    position: relative;
+    display: flex;
+    align-items: center;
+    width: 100%;
+    min-width: 0;
+    height: var(--waveform-height);
+    border-radius: calc(var(--radius) / 2);
+
+    &[data-size="sm"] {
+      --waveform-height: 24px;
+      --waveform-bar-max: 20px;
+      --waveform-playhead-rest: 0.857;
+    }
+    &[data-size="lg"] {
+      --waveform-height: 40px;
+      --waveform-bar-max: 34px;
+      --waveform-playhead-rest: 0.909;
+    }
+    &[data-color="default"] {
+      --waveform-emphasis: var(--foreground);
+    }
+    &[data-color="current"] {
+      --waveform-emphasis: currentColor;
+      --waveform-track: color-mix(in oklab, currentColor 40%, transparent);
+      --waveform-rest: color-mix(in oklab, currentColor 36%, transparent);
+      --waveform-preview: color-mix(in oklab, currentColor 56%, transparent);
+    }
+    &[data-variant="static"] {
+      cursor: var(--cursor-interactive);
+      touch-action: none;
+      user-select: none;
+      container-type: inline-size;
+    }
+    &[data-variant="static"]:dir(rtl) {
+      --_dir: -1;
+    }
+    &[data-variant="static"][data-disabled] {
+      cursor: default;
+    }
+    &[data-state="listening"] {
+      --_duration: var(--waveform-enter-duration);
+    }
+    &[data-state="processing"] {
+      --_duration: var(--waveform-process-duration);
+    }
+    &[data-state="scrubbing"] {
+      --_duration: var(--waveform-scrub-duration);
+    }
+  }
+
+  /* The accent ink is capped at 65% lightness in light mode for contrast. */
+  @supports (color: oklch(from red l c h)) {
+    [data-slot="waveform"][data-color="accent"] {
+      --waveform-emphasis: oklch(from var(--primary) min(l, 0.65) c h);
+    }
+    .dark [data-slot="waveform"][data-color="accent"] {
+      --waveform-emphasis: var(--primary);
+    }
+  }
+
+  [data-slot="waveform-bars"] {
+    position: relative;
+    display: flex;
+    flex: 1 1 0%;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--waveform-bar-width);
+    min-width: 0;
+    height: 100%;
+    overflow: clip;
+  }
+
+  [data-slot="waveform"][data-variant="live"] [data-slot="waveform-bars"] {
+    --_fade: min(var(--waveform-edge-fade), 20%);
+    mask-image: linear-gradient(
+      to right,
+      transparent,
+      black var(--_fade),
+      black calc(100% - var(--_fade)),
+      transparent
+    );
+  }
+
+  /* A bar inside a disabled container that already dims dims only once. */
+  [data-slot="waveform"][data-disabled]:not([data-disabled] *)
+    [data-slot="waveform-bars"] {
+    opacity: 0.5;
+  }
+
+  [data-slot="waveform-bar"] {
+    --_level: 0;
+    --_height: max(
+      var(--waveform-bar-width),
+      calc(var(--_level) * var(--waveform-bar-max))
+    );
+    flex-shrink: 0;
+    width: var(--waveform-bar-width);
+    height: var(--waveform-bar-max);
+    background-color: var(--waveform-track);
+    clip-path: inset(
+      calc((var(--waveform-bar-max) - var(--_height)) / 2) 0 round
+        var(--waveform-bar-radius)
+    );
+    transition:
+      clip-path var(--_duration) var(--waveform-ease),
+      opacity var(--_duration) var(--waveform-ease),
+      background-color var(--_duration) var(--waveform-ease);
+  }
+
+  /* Played and hover copies: the outer box slides a clip window over the
+   * track while the inner row slides back by the same amount, so the bars
+   * stay put and only transforms change. */
+  [data-slot="waveform-played"],
+  [data-slot="waveform-preview"] {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    clip-path: inset(0);
+  }
+
+  [data-slot="waveform-played"] {
+    transform: translateX(
+      calc((var(--waveform-progress) - 1) * 100% * var(--_dir))
+    );
+  }
+
+  [data-slot="waveform-preview"] {
+    opacity: 0;
+    transform: translateX(
+      calc((var(--waveform-hover) - 1) * 100% * var(--_dir))
+    );
+    transition: opacity var(--waveform-dismiss-duration)
+      var(--waveform-dismiss-ease);
+  }
+
+  [data-slot="waveform-played-row"],
+  [data-slot="waveform-preview-row"] {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--waveform-bar-width);
+    height: 100%;
+  }
+
+  [data-slot="waveform-played-row"] {
+    transform: translateX(
+      calc((1 - var(--waveform-progress)) * 100% * var(--_dir))
+    );
+  }
+
+  [data-slot="waveform-preview-row"] {
+    transform: translateX(
+      calc((1 - var(--waveform-hover)) * 100% * var(--_dir))
+    );
+  }
+
+  [data-slot="waveform-preview-row"] > [data-slot="waveform-bar"] {
+    background-color: var(--waveform-preview);
+  }
+
+  [data-slot="waveform-played-row"] > [data-slot="waveform-bar"] {
+    background-color: var(--waveform-emphasis);
+  }
+
+  /* Hovering a playing clip previews the seek: bars a click would play light
+   * up, and played bars a click would rewind keep 40% of their ink. */
+  @media (hover: hover) and (pointer: fine) and (forced-colors: none) {
+    [data-slot="waveform"][data-hovering][data-state="playing"][data-measured]:not(
+        [data-disabled]
+      )
+      [data-slot="waveform-preview"] {
+      opacity: 1;
+      transition: opacity var(--waveform-fade-in-duration) var(--waveform-ease);
+    }
+    [data-slot="waveform"][data-hovering][data-state="playing"][data-measured]:not(
+        [data-disabled]
+      )
+      [data-slot="waveform-played-row"] {
+      mask-image: linear-gradient(
+        calc(var(--_dir) * 90deg),
+        black calc(var(--waveform-hover) * 100%),
+        color-mix(
+            in oklab,
+            black calc(var(--waveform-rollback-opacity) * 100%),
+            transparent
+          )
+          0
+      );
+    }
+  }
+
+  [data-slot="waveform"][data-state="listening"] [data-slot="waveform-bar"] {
+    background-color: var(--foreground);
+    opacity: calc(0.38 + var(--_level) * 0.62);
+    transition-property: background-color;
+  }
+
+  [data-slot="waveform"]:is(
+      [data-state="idle"],
+      [data-state="processing"],
+      [data-state="muted"]
+    )
+    [data-slot="waveform-bar"] {
+    --_height: var(--waveform-bar-width);
+    background-color: var(--waveform-rest);
+  }
+
+  [data-slot="waveform"][data-state="muted"] [data-slot="waveform-bar"] {
+    background-color: var(--waveform-muted);
+  }
+
+  [data-slot="waveform"][data-disabled] [data-slot="waveform-bar"] {
+    --_height: var(--waveform-bar-width);
+    background-color: var(--waveform-rest);
+    opacity: 1;
+  }
+
+  /* Processing: bars within 2.6 of the sweep (set by the script) rise up to
+   * 13px and take the emphasis ink. */
+  [data-slot="waveform"][data-state="processing"] [data-slot="waveform-bar"] {
+    --_distance: max(
+      var(--_index) -
+      var(--_sweep, -100),
+      var(--_sweep, -100) -
+      var(--_index)
+    );
+    --_rise: max(0, 1 - var(--_distance) * 5 / 13);
+    --_height: calc(var(--waveform-bar-width) + var(--_rise) * 13px);
+    background-color: color-mix(
+      in oklab,
+      var(--waveform-emphasis) calc(var(--_rise) * 100%),
+      var(--waveform-rest)
+    );
+  }
+
+  [data-slot="waveform-playhead"] {
+    --_reach: var(--waveform-reach-duration) var(--waveform-spring);
+    --_grow: var(--_reach);
+    --_badge-grow: var(--_reach);
+    --_fade: var(--waveform-dismiss-duration) var(--waveform-dismiss-ease);
+    --_line-x: var(--waveform-playhead-rest-width);
+    --_line-y: var(--waveform-playhead-rest);
+    --_handle: var(--waveform-handle-rest);
+    --_badge-scale: var(--waveform-badge-appear-scale);
+    position: absolute;
+    top: 50%;
+    inset-inline-start: 0;
+    width: 24px;
+    height: 100%;
+    touch-action: none;
+    transform: translate(
+      calc((var(--waveform-progress) * 100cqw - 50%) * var(--_dir)),
+      -50%
+    );
+
+    &::before {
+      content: "";
+      position: absolute;
+      inset-block: -2px;
+      left: calc(50% - 1px);
+      width: 2px;
+      border-radius: 1px;
+      background-color: var(--waveform-emphasis);
+      scale: var(--_line-x) var(--_line-y);
+      transition:
+        scale var(--_grow),
+        background-color var(--_duration) var(--waveform-ease);
+    }
+
+    &::after {
+      content: "";
+      position: absolute;
+      top: calc(-2px - var(--waveform-handle-size) / 2);
+      left: calc(50% - var(--waveform-handle-size) / 2);
+      width: var(--waveform-handle-size);
+      height: var(--waveform-handle-size);
+      border-radius: calc(var(--radius) / 2);
+      background-color: var(--waveform-emphasis);
+      opacity: 0;
+      transform-origin: 50% calc(2px + var(--waveform-handle-size) / 2);
+      scale: var(--_handle);
+      transition:
+        opacity var(--_fade),
+        scale var(--_grow),
+        background-color var(--_duration) var(--waveform-ease);
+    }
+
+    &[data-hovered] {
+      --_line-x: var(--waveform-playhead-hover-width);
+      --_handle: var(--waveform-handle-hover);
+      --_badge-grow: var(--waveform-badge-duration) var(--waveform-spring);
+      --_fade: var(--waveform-fade-in-duration) var(--waveform-ease);
+      --_badge-scale: 1;
+    }
+
+    &[data-hovered]::after {
+      opacity: 1;
+    }
+  }
+
+  [data-slot="waveform"][data-state="scrubbing"]
+    [data-slot="waveform-playhead"] {
+    --_grow: var(--waveform-press-duration) var(--waveform-spring);
+    --_line-x: 1;
+    --_line-y: 1;
+    --_handle: 1;
+    --_badge-grow: var(--waveform-badge-duration) var(--waveform-spring);
+    --_fade: var(--waveform-fade-in-duration) var(--waveform-ease);
+    --_badge-scale: 1;
+
+    &::after {
+      opacity: 1;
+    }
+  }
+
+  [data-slot="waveform"][data-dragging] [data-slot="waveform-playhead"],
+  [data-slot="waveform"][data-dragging] [data-slot="waveform-played"],
+  [data-slot="waveform"][data-dragging] [data-slot="waveform-played-row"] {
+    will-change: transform;
+  }
+
+  [data-slot="waveform-playhead-label"] {
+    position: absolute;
+    bottom: calc(100% + 12px);
+    left: 50%;
+    display: flex;
+    align-items: center;
+    height: 20px;
+    padding-inline: calc(var(--spacing) * 1.5);
+    padding-block: calc(var(--spacing) * 0.5);
+    border-radius: calc(var(--radius) * 0.75);
+    background-color: var(--overlay);
+    box-shadow: var(--overlay-shadow);
+    color: var(--overlay-foreground);
+    font-size: 11px;
+    font-weight: var(--font-weight-medium);
+    font-variant-numeric: tabular-nums;
+    line-height: 16px;
+    white-space: nowrap;
+    pointer-events: none;
+    opacity: 0;
+    transform-origin: 50%
+      calc(100% + 12px - 2px - var(--waveform-handle-size) / 2);
+    translate: -50%;
+    scale: var(--_badge-scale);
+    transition:
+      opacity var(--_fade),
+      scale var(--_badge-grow);
+  }
+
+  [data-slot="waveform-playhead"][data-hovered]
+    [data-slot="waveform-playhead-label"],
+  [data-slot="waveform"][data-state="scrubbing"]
+    [data-slot="waveform-playhead-label"] {
+    opacity: 1;
+  }
+
+  /* The playhead hides unless the clip plays or is scrubbed, once measured,
+   * and at the clip's ends only on hover or keyboard focus. */
+  :is(
+      [data-slot="waveform"]:not(
+        [data-state="playing"],
+        [data-state="scrubbing"]
+      ),
+      [data-slot="waveform"]:not([data-measured]),
+      [data-slot="waveform"][data-at-edge]:not(
+        [data-hovering],
+        [data-focus-visible]
+      ),
+      [data-slot="waveform"][data-disabled]
+    )
+    [data-slot="waveform-playhead"] {
+    &::before,
+    &::after,
+    & [data-slot="waveform-playhead-label"] {
+      visibility: hidden;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    [data-slot="waveform"][data-state] [data-slot="waveform-bar"],
+    [data-slot="waveform"] [data-slot="waveform-playhead"]::before,
+    [data-slot="waveform"] [data-slot="waveform-playhead"]::after,
+    [data-slot="waveform"] [data-slot="waveform-playhead-label"] {
+      transition:
+        opacity 200ms linear,
+        background-color 200ms linear;
+    }
+    [data-slot="waveform"] [data-slot="waveform-playhead"] {
+      --_line-x: var(--waveform-playhead-rest-width);
+      --_line-y: var(--waveform-playhead-rest);
+      --_handle: 1;
+      --_badge-scale: 1;
+    }
+  }
+
+  @media (forced-colors: active) {
+    [data-slot="waveform"][data-state] [data-slot="waveform-bar"] {
+      background-color: CanvasText;
+    }
+    [data-slot="waveform"][data-state]
+      [data-slot="waveform-played-row"]
+      > [data-slot="waveform-bar"],
+    [data-slot="waveform"] [data-slot="waveform-playhead"]::before,
+    [data-slot="waveform"] [data-slot="waveform-playhead"]::after {
+      background-color: Highlight;
+    }
+    [data-slot="waveform-playhead-label"] {
+      outline: 1px solid CanvasText;
+    }
+    [data-slot="waveform"][data-focus-visible] {
+      outline: 2px solid Highlight;
+      outline-offset: 2px;
+    }
+  }
+}
+
+/* mic-selector.tsx: HeroUI Pro Mic Selector. The meter's sixteen capsules
+ * light as one fill from the left: each reads the meter's
+ * `--mic-selector-level` (written per frame by `useAudioLevels`) and its own
+ * index, so a capsule can be partly lit. While clipping, the leading three lit
+ * capsules take a warning tint. The mute glyphs cross-fade with a 0.9 scale
+ * (150ms in, 100ms out) once something changed; parts that appear in the open
+ * popover fade in over 150ms. The call waveform is five 2px bars, clipped to
+ * their level so drawing never touches layout; muted, they give way to one
+ * flat muted line. Under reduced motion the glyph only fades. */
+@property --mic-selector-fade-start {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --mic-selector-fade-end {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --mic-selector-wave {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 0;
+}
+
+@keyframes mic-selector-fade-start {
+  from {
+    --mic-selector-fade-start: 0px;
+  }
+  to {
+    --mic-selector-fade-start: 40px;
+  }
+}
+
+@keyframes mic-selector-fade-end {
+  from {
+    --mic-selector-fade-end: 40px;
+  }
+  to {
+    --mic-selector-fade-end: 0px;
+  }
+}
+
+/* The device list fades its scrolled edges over 40px (HeroUI ScrollShadow) */
+@utility mic-selector-scroll-fade {
+  mask-image: linear-gradient(
+    to bottom,
+    transparent 0,
+    #000 var(--mic-selector-fade-start),
+    #000 calc(100% - var(--mic-selector-fade-end)),
+    transparent 100%
+  );
+
+  @supports (animation-timeline: scroll(self)) {
+    animation:
+      mic-selector-fade-start linear both,
+      mic-selector-fade-end linear both;
+    animation-timeline: scroll(self), scroll(self);
+    animation-range:
+      0 40px,
+      calc(100% - 40px) 100%;
+  }
+}
+
+/* A status, the list or the footer arriving in the already open popover */
+@utility mic-selector-swap {
+  transition: opacity 150ms var(--ease-out-quint);
+
+  [data-slot="mic-selector-popover"]:not([data-starting-style]) & {
+    @starting-style {
+      opacity: 0;
+    }
+  }
+}
+
+/* "Input level" and "Clipping" trade places */
+@utility mic-selector-meter-swap {
+  transition:
+    opacity 150ms var(--ease-out-quint),
+    visibility 150ms var(--ease-out-quint);
+
+  @media (prefers-reduced-motion: reduce) {
+    transition: none;
+  }
+}
+
+@utility mic-selector-mute-glyph {
+  grid-area: 1 / 1;
+
+  &[data-hidden] {
+    opacity: 0;
+    scale: 0.9;
+  }
+  [data-slot="mic-selector"][data-changed] &,
+  [data-slot="mic-selector-popover"][data-changed] & {
+    transition:
+      opacity 150ms var(--ease-out-quint),
+      scale 150ms var(--ease-out-quint);
+  }
+  [data-slot="mic-selector"][data-changed] &[data-hidden],
+  [data-slot="mic-selector-popover"][data-changed] &[data-hidden] {
+    transition-duration: 100ms;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    &[data-hidden] {
+      scale: none;
+    }
+  }
+}
+
+@layer components {
+  [data-slot="mic-selector-meter-segment"] {
+    --mic-selector-fill: calc(
+      var(--mic-selector-level, 0) *
+      var(--mic-selector-segments, 16) -
+      var(--mic-selector-segment-index, 0)
+    );
+    --mic-selector-lit: clamp(0, var(--mic-selector-fill), 1);
+    --mic-selector-tint: 0;
+    position: relative;
+    isolation: isolate;
+    flex: none;
+    width: calc(var(--spacing) * 1.5);
+    height: calc(var(--spacing) * 3.5);
+    border-radius: min(var(--radius), calc(var(--spacing) * 0.75));
+    background-color: color-mix(in oklab, var(--foreground) 16%, transparent);
+  }
+  [data-slot="mic-selector-meter-segment"]::before,
+  [data-slot="mic-selector-meter-segment"]::after {
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    content: "";
+  }
+  /* The fill, and over it the clipping tint */
+  [data-slot="mic-selector-meter-segment"]::after {
+    background-color: var(--mic-selector-emphasis, var(--color-primary));
+    opacity: var(--mic-selector-lit);
+  }
+  [data-slot="mic-selector-meter-segment"]::before {
+    z-index: 1;
+    background-color: var(--warning);
+    opacity: calc(var(--mic-selector-lit) * var(--mic-selector-tint));
+  }
+  [data-slot="mic-selector-meter"][data-muted]
+    [data-slot="mic-selector-meter-segment"],
+  [data-slot="mic-selector-meter"]:not([data-live])
+    [data-slot="mic-selector-meter-segment"] {
+    --mic-selector-lit: 0;
+  }
+  [data-slot="mic-selector-meter"][data-clipping][data-live]
+    [data-slot="mic-selector-meter-segment"] {
+    --mic-selector-tint: clamp(0, 1 + 3 - var(--mic-selector-fill), 1);
+  }
+
+  [data-slot="mic-selector-waveform"] {
+    position: relative;
+    display: inline-flex;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    width: 20px;
+    height: 16px;
+  }
+  /* The muted line: five bar widths long, one tall */
+  [data-slot="mic-selector-waveform"]::after {
+    position: absolute;
+    inset: 0;
+    width: 10px;
+    height: 2px;
+    margin: auto;
+    border-radius: 1px;
+    background-color: var(--muted-foreground);
+    opacity: 0;
+    content: "";
+    transition: opacity 240ms var(--ease-out);
+  }
+  [data-slot="mic-selector-waveform"][data-state="listening"]::after {
+    transition: opacity 160ms var(--ease-out-quint);
+  }
+  [data-slot="mic-selector-waveform"][data-silent]::after {
+    opacity: 1;
+  }
+  [data-slot="mic-selector-waveform-bars"] {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    height: 100%;
+    transition: opacity 240ms var(--ease-out);
+  }
+  [data-slot="mic-selector-waveform"][data-silent]
+    [data-slot="mic-selector-waveform-bars"] {
+    opacity: 0;
+  }
+  [data-slot="mic-selector-waveform-bar"] {
+    --mic-selector-wave-height: max(2px, calc(var(--mic-selector-wave) * 15px));
+    flex: none;
+    width: 2px;
+    height: 15px;
+    background-color: color-mix(in oklab, var(--foreground) 20%, transparent);
+    clip-path: inset(
+      calc((15px - var(--mic-selector-wave-height)) / 2) 0 round 1px
+    );
+    transition:
+      --mic-selector-wave 240ms var(--ease-out),
+      background-color 240ms var(--ease-out),
+      opacity 240ms var(--ease-out);
+  }
+  [data-slot="mic-selector-waveform"][data-state="listening"]
+    [data-slot="mic-selector-waveform-bar"] {
+    background-color: var(--foreground);
+    opacity: calc(0.45 + var(--mic-selector-wave) * 0.55);
+    transition-duration: 160ms;
+    transition-timing-function: var(--ease-out-quint);
+  }
+  /* Drawn per frame: the level follows the voice without lag */
+  [data-slot="mic-selector-waveform"][data-drawing]
+    [data-slot="mic-selector-waveform-bar"] {
+    transition-property: background-color, opacity;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    [data-slot="mic-selector-waveform"]
+      [data-slot="mic-selector-waveform-bar"] {
+      transition:
+        background-color 200ms linear,
+        opacity 200ms linear;
+    }
+  }
+
+  @media (forced-colors: active) {
+    [data-slot="mic-selector-meter-segment"] {
+      forced-color-adjust: none;
+      background-color: transparent;
+      box-shadow: inset 0 0 0 1px GrayText;
+    }
+    [data-slot="mic-selector-meter-segment"]::after {
+      background-color: CanvasText;
+    }
+    [data-slot="mic-selector-meter-segment"]::before {
+      background-color: Highlight;
+    }
+    [data-slot="mic-selector-waveform"]::after {
+      forced-color-adjust: none;
+      background-color: GrayText;
+    }
+    [data-slot="mic-selector-waveform"]
+      [data-slot="mic-selector-waveform-bar"] {
+      background-color: CanvasText;
+    }
+  }
+
+  /* Disabled dims the whole control once, not each part again */
+  [data-slot="mic-selector"][data-disabled] :disabled {
+    opacity: 1;
+  }
+}
+
+/* speech-input.tsx: HeroUI Pro SpeechInput. A toggle capsule's shell (its
+ * `::before`) grows about its centre from the trigger (`--_rest-width`) to the
+ * bar (`--_open-width`, both measured) on Apple's Spring(0.36, bounce 0.3) over
+ * 530ms and folds back on Spring(0.29, bounce 0.1) over 270ms. The bar rides
+ * the shell's trailing edge from a 0.95 scale, clipped to it; the dot, label,
+ * timer and status ride the leading edge, and the waveform fades in at the
+ * centre after 100ms. Hold mode pops the bar in from 0.95 on a 350ms spring;
+ * the composer cross-fades it (rising 4px, 200ms out-quint) with the field in
+ * one grid cell. Rules run from least to most specific per part. */
+@keyframes speech-input-pulse {
+  50% {
+    opacity: 0.4;
+  }
+}
+
+@utility speech-input {
+  --speech-input-height: 48px;
+  --speech-input-padding: 6px;
+  --speech-input-notice-padding: 8px;
+  --speech-input-action-size: calc(
+    var(--speech-input-height) -
+    var(--speech-input-padding) *
+    2
+  );
+  --speech-input-radius: calc(var(--speech-input-height) / 2);
+  --speech-input-capsule-width: 22.5rem;
+  --speech-input-inset: 16px;
+  --speech-input-gap: 12px;
+  --speech-input-pair-gap: 8px;
+  --speech-input-action-gap: 4px;
+  --speech-input-indicator-size: 6px;
+  --speech-input-waveform-min: 48px;
+  --speech-input-text-size: 13px;
+  --speech-input-text-leading: 18px;
+  --speech-input-ease: var(--ease-out-quint);
+  --speech-input-exit-ease: var(--ease-out);
+  /* Apple's Spring(duration: 0.35, bounce: 0) */
+  --speech-input-spring: linear(
+    0,
+    0.0113 2.5%,
+    0.0407 5%,
+    0.0827 7.5%,
+    0.1331 10%,
+    0.2 13%,
+    0.2816 16.5%,
+    0.374 20.5%,
+    0.472 25%,
+    0.5697 30%,
+    0.6541 35%,
+    0.7253 40%,
+    0.7895 45.5%,
+    0.8449 51.5%,
+    0.8937 58.5%,
+    0.9333 66.5%,
+    0.9644 76%,
+    0.9868 87.5%,
+    1
+  );
+  /* Apple's Spring(duration: 0.36, bounce: 0.3) */
+  --speech-input-open-spring: linear(
+    0,
+    0.0068 1.3%,
+    0.0277 2.7%,
+    0.0627 4.2%,
+    0.1112 5.8%,
+    0.1607 7.2%,
+    0.2188 8.7%,
+    0.478 14.9%,
+    0.589 17.7%,
+    0.6925 20.6%,
+    0.7792 23.4%,
+    0.8518 26.2%,
+    0.9106 29%,
+    0.958 31.9%,
+    0.9941 34.9%,
+    1.0175 37.7%,
+    1.0333 40.6%,
+    1.0427 43.8%,
+    1.046 47.4%,
+    1.0416 52.9%,
+    1.0155 67.3%,
+    1.0047 75.9%,
+    0.9989 86.1%,
+    1
+  );
+  /* Apple's Spring(duration: 0.29, bounce: 0.1) */
+  --speech-input-close-spring: linear(
+    0,
+    0.0041 1.6%,
+    0.0176 3.4%,
+    0.0399 5.3%,
+    0.0724 7.4%,
+    0.1148 9.7%,
+    0.171 12.4%,
+    0.3824 21.7%,
+    0.4635 25.4%,
+    0.5294 28.6%,
+    0.5867 31.6%,
+    0.6574 35.7%,
+    0.7193 39.8%,
+    0.7726 43.9%,
+    0.8197 48.2%,
+    0.8629 53%,
+    0.8987 58%,
+    0.9284 63.4%,
+    0.952 69.2%,
+    0.9702 75.5%,
+    0.9835 82.5%,
+    0.9927 90.5%,
+    1
+  );
+  --speech-input-open-duration: 530ms;
+  --speech-input-close-duration: 270ms;
+  --speech-input-enter-duration: 350ms;
+  --speech-input-swap-duration: 200ms;
+  --speech-input-exit-duration: 200ms;
+  --speech-input-status-duration: 120ms;
+  --speech-input-pulse-duration: 1400ms;
+  --speech-input-handoff-scale: 0.95;
+  --speech-input-handoff-delay: 100ms;
+  --speech-input-cancelling-opacity: 0.4;
+  --speech-input-emphasis: var(--primary);
+  --speech-input-emphasis-foreground: var(--primary-foreground);
+  --_enter: var(--speech-input-swap-duration) var(--speech-input-ease);
+  --_exit: var(--speech-input-exit-duration) var(--speech-input-exit-ease);
+  --_from-scale: var(--speech-input-handoff-scale);
+  --_from-translate: none;
+  position: relative;
+
+  /* Root: colors, variants, and the toggle capsule's shell geometry */
+  &[data-color="default"] {
+    --speech-input-emphasis: var(--foreground);
+    --speech-input-emphasis-foreground: var(--background);
+  }
+  &[data-color="current"] {
+    --speech-input-emphasis: currentColor;
+    --speech-input-emphasis-foreground: var(--background);
+    @supports (color: contrast-color(red)) {
+      --speech-input-emphasis-foreground: contrast-color(currentColor);
+    }
+  }
+  &[data-variant="composer"] {
+    --_from-scale: 1;
+    --_from-translate: 0 var(--spacing);
+  }
+  &[data-variant="capsule"] {
+    display: inline-flex;
+    max-width: 100%;
+    align-items: center;
+    justify-content: center;
+    vertical-align: middle;
+  }
+  &[data-variant="capsule"][data-mode="hold"] {
+    --_enter: var(--speech-input-enter-duration) var(--speech-input-spring);
+  }
+  &[data-variant="capsule"][data-mode="toggle"] {
+    --_dir: 1;
+    --_open: var(--_open-width, var(--speech-input-capsule-width));
+    --_rest: var(--_rest-width, var(--speech-input-height));
+    --_moved: calc((var(--_open) - var(--_rest)) / 2);
+    --_s: var(--speech-input-handoff-scale);
+    --_cut: calc(
+      var(--_open) /
+      2 -
+      (var(--_open) / 2 - var(--_moved) * 2) /
+      var(--_s)
+    );
+    --_folded-clip: inset(
+      0 calc(max(0, -1 * var(--_dir)) * var(--_cut)) 0
+        calc(max(0, var(--_dir)) * var(--_cut)) round
+        calc(var(--speech-input-radius) / var(--_s))
+    );
+    --_shell: 0s;
+    --_enter: var(--speech-input-swap-duration) var(--speech-input-spring);
+  }
+  &[data-variant="capsule"][data-mode="toggle"]:dir(rtl) {
+    --_dir: -1;
+  }
+  &[data-variant="capsule"][data-mode="toggle"][data-changed] {
+    --_shell: var(--speech-input-open-duration) var(--speech-input-open-spring);
+  }
+  &[data-variant="capsule"][data-mode="toggle"][data-changed]:is(
+    [data-status="idle"],
+    [data-status="requesting"],
+    [data-status="ready"]
+  ) {
+    --_shell: var(--speech-input-close-duration)
+      var(--speech-input-close-spring);
+  }
+
+  /* The toggle capsule's pill surface, from the trigger's width to the bar's */
+  &[data-variant="capsule"][data-mode="toggle"]::before {
+    content: "";
+    pointer-events: none;
+    position: absolute;
+    inset-block: 0;
+    left: 50%;
+    translate: -50%;
+    width: var(--_open);
+    border-radius: var(--speech-input-radius);
+    background-color: var(--surface);
+    box-shadow: var(--surface-shadow);
+    transition: width var(--_shell);
+  }
+  &[data-variant="capsule"][data-mode="toggle"]:is(
+    [data-status="idle"],
+    [data-status="requesting"],
+    [data-status="ready"]
+  )::before {
+    width: var(--_rest);
+  }
+  &[data-variant="capsule"][data-mode="toggle"][data-disabled]::before {
+    opacity: var(--disabled-opacity);
+  }
+
+  /* Bar. It comes in from `--_from-*` and leaves to it; parts stay mounted
+   * and hide for the status they don't show. */
+  & [data-slot="speech-input-bar"] {
+    transition:
+      opacity var(--_enter),
+      scale var(--_enter),
+      translate var(--_enter);
+  }
+  &
+    :is(
+      [data-slot="speech-input-bar"],
+      [data-slot="speech-input-indicator"],
+      [data-slot="speech-input-label"],
+      [data-slot="speech-input-timer"],
+      [data-slot="speech-input-status"],
+      [data-slot="speech-input-retry-button"],
+      [data-slot="speech-input-cancel-button"],
+      [data-slot="speech-input-confirm-button"]
+    )[data-hidden] {
+    display: none;
+  }
+  & [data-slot="speech-input-bar"][data-entering] {
+    @starting-style {
+      opacity: 0;
+      scale: var(--_from-scale);
+      translate: var(--_from-translate);
+    }
+  }
+  &[data-exiting] [data-slot="speech-input-bar"] {
+    pointer-events: none;
+    opacity: 0;
+    scale: var(--_from-scale);
+    translate: var(--_from-translate);
+    transition:
+      opacity var(--_exit),
+      scale var(--_exit),
+      translate var(--_exit);
+  }
+  &[data-variant="composer"] [data-slot="speech-input-bar"] {
+    height: calc(var(--spacing) * 6);
+  }
+  &[data-variant="composer"]
+    :is([data-slot="speech-input-bar"], [data-slot="speech-input-field"]) {
+    grid-area: 1 / 1;
+  }
+  &[data-variant="capsule"] [data-slot="speech-input-bar"] {
+    flex-shrink: 0;
+    width: var(--speech-input-capsule-width);
+    max-width: 100%;
+    height: var(--speech-input-height);
+    padding-block: var(--speech-input-padding);
+    padding-inline: var(--speech-input-inset) var(--speech-input-padding);
+    border-radius: var(--speech-input-radius);
+  }
+  &[data-variant="composer"]
+    [data-slot="speech-input-bar"]:is(
+      [data-status="denied"],
+      [data-status="no-speech"],
+      [data-status="unavailable"]
+    ) {
+    height: auto;
+    min-height: calc(var(--spacing) * 6);
+  }
+  /* A notice fits its words, with 8px around its Retry button */
+  &[data-variant="capsule"]
+    [data-slot="speech-input-bar"]:is(
+      [data-status="denied"],
+      [data-status="no-speech"],
+      [data-status="unavailable"]
+    ) {
+    width: auto;
+    height: auto;
+    min-height: var(--speech-input-height);
+    padding-block: var(--speech-input-notice-padding);
+    padding-inline-end: var(--speech-input-notice-padding);
+  }
+  /* Hold capsule: the trigger and the bar are separate surfaces */
+  &[data-variant="capsule"][data-mode="hold"]
+    :is([data-slot="speech-input-trigger"], [data-slot="speech-input-bar"]) {
+    box-shadow: var(--surface-shadow);
+  }
+  &[data-variant="capsule"][data-mode="hold"] [data-slot="speech-input-bar"] {
+    background-color: var(--surface);
+  }
+  &[data-variant="capsule"][data-mode="toggle"]
+    :is([data-slot="speech-input-trigger"], [data-slot="speech-input-bar"]) {
+    position: relative;
+  }
+  /* Toggle capsule: the bar rides the shell's trailing edge, clipped to it */
+  &[data-variant="capsule"][data-mode="toggle"] [data-slot="speech-input-bar"] {
+    clip-path: inset(0 round var(--speech-input-radius));
+    transition:
+      translate var(--_shell),
+      scale var(--_shell),
+      clip-path var(--_shell),
+      opacity 80ms linear var(--speech-input-handoff-delay);
+  }
+  /* Inside PromptInput the bar takes the textarea's box, per size and layout */
+  [data-slot="prompt-input"]
+    &[data-variant="composer"]
+    [data-slot="speech-input-bar"] {
+    box-sizing: content-box;
+    margin-bottom: calc(var(--spacing) * 14);
+    padding: calc(var(--spacing) * 3) calc(var(--spacing) * 3)
+      calc(var(--spacing) * 5);
+  }
+  &[data-variant="capsule"][data-mode="toggle"]
+    [data-slot="speech-input-bar"][data-entering] {
+    @starting-style {
+      opacity: 0;
+      scale: var(--_s);
+      translate: calc(var(--_dir) * var(--_moved) * -1) 0;
+      clip-path: var(--_folded-clip);
+    }
+  }
+  &[data-variant="capsule"][data-mode="toggle"][data-exiting]
+    [data-slot="speech-input-bar"] {
+    opacity: 0;
+    scale: var(--_s);
+    translate: calc(var(--_dir) * var(--_moved) * -1) 0;
+    clip-path: var(--_folded-clip);
+    transition:
+      translate var(--_shell),
+      scale var(--_shell),
+      clip-path var(--_shell),
+      opacity 60ms linear;
+  }
+  [data-slot="prompt-input"][data-size="sm"]
+    &[data-variant="composer"]
+    [data-slot="speech-input-bar"] {
+    margin-bottom: calc(var(--spacing) * 10);
+    padding-bottom: calc(var(--spacing) * 3);
+  }
+  [data-slot="prompt-input"][data-size="lg"]
+    &[data-variant="composer"]
+    [data-slot="speech-input-bar"] {
+    padding-bottom: calc(var(--spacing) * 9);
+  }
+  [data-slot="prompt-input"][data-layout="compact"]:is(
+      [data-expanded],
+      :has([data-slot="prompt-input-attachments"] > *)
+    )
+    &[data-variant="composer"]
+    [data-slot="speech-input-bar"] {
+    margin-bottom: calc(var(--spacing) * 12);
+    padding-bottom: calc(var(--spacing) * 9);
+  }
+  /* The one-row layouts put the bar in the input's grid area */
+  [data-slot="prompt-input"]:is(
+      [data-layout="inline"],
+      [data-layout="compact"]:not(
+        [data-expanded],
+        :has([data-slot="prompt-input-attachments"] > *)
+      )
+    )
+    &[data-variant="composer"]
+    [data-slot="speech-input-bar"] {
+    grid-area: input;
+    margin: 0;
+    padding: calc(var(--spacing) * 3) calc(var(--spacing) * 2);
+  }
+
+  /* Field: fades out of reach while the bar shows, back as it leaves */
+  & [data-slot="speech-input-field"] {
+    transition: opacity var(--speech-input-exit-duration)
+      var(--speech-input-exit-ease);
+  }
+  & [data-slot="speech-input-field"][data-hidden] {
+    opacity: 0;
+    transition: opacity var(--speech-input-swap-duration)
+      var(--speech-input-ease);
+  }
+  /* A stacked PromptInput shell becomes one grid cell for the bar and field */
+  [data-slot="prompt-input"]:is(
+      [data-layout="stacked"],
+      [data-layout="compact"]:is(
+        [data-expanded],
+        :has([data-slot="prompt-input-attachments"] > *)
+      )
+    )
+    &[data-variant="composer"]
+    > [data-slot="prompt-input-shell"]:has(> [data-slot="speech-input-field"]) {
+    display: grid;
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  }
+
+  /* Dot, label, timer, status, waveform */
+  &
+    [data-slot="speech-input-indicator"]
+    + :is([data-slot="speech-input-label"], [data-slot="speech-input-timer"]),
+  & [data-slot="speech-input-label"] + [data-slot="speech-input-timer"] {
+    margin-inline-start: calc(
+      var(--speech-input-pair-gap) -
+      var(--speech-input-gap)
+    );
+  }
+  &[data-status="recording"] [data-slot="speech-input-indicator"] {
+    animation: speech-input-pulse var(--speech-input-pulse-duration) ease-in-out
+      infinite;
+  }
+  /* A hold whose pointer is off the trigger: releasing it cancels */
+  &[data-cancelling]
+    :is(
+      [data-slot="speech-input-indicator"],
+      [data-slot="speech-input-label"],
+      [data-slot="speech-input-timer"],
+      [data-slot="waveform"]
+    ) {
+    opacity: var(--speech-input-cancelling-opacity);
+    animation: none;
+  }
+  /* Parts fade in when the status changes after the bar came in */
+  &[data-changed]:not([data-entering])
+    :is(
+      [data-slot="speech-input-indicator"],
+      [data-slot="speech-input-label"],
+      [data-slot="speech-input-timer"],
+      [data-slot="speech-input-timer-limit"],
+      [data-slot="speech-input-status-icon"],
+      [data-slot="speech-input-status-text"],
+      [data-slot="waveform"]
+    ) {
+    transition: opacity var(--speech-input-status-duration)
+      var(--speech-input-exit-ease);
+    @starting-style {
+      opacity: 0;
+    }
+  }
+  &
+    [data-slot="speech-input-bar"]:not(
+      [data-status="recording"],
+      [data-status="transcribing"]
+    )
+    [data-slot="waveform"] {
+    display: none;
+  }
+  /* Toggle capsule: the dot, label, timer and status ride the leading edge */
+  &[data-variant="capsule"][data-mode="toggle"]
+    :is(
+      [data-slot="speech-input-indicator"],
+      [data-slot="speech-input-label"],
+      [data-slot="speech-input-timer"],
+      [data-slot="speech-input-status"]
+    ) {
+    transition:
+      translate var(--_shell),
+      opacity var(--speech-input-status-duration) var(--speech-input-exit-ease);
+  }
+  &[data-variant="capsule"][data-mode="toggle"]
+    [data-slot="speech-input-bar"][data-entering]
+    :is(
+      [data-slot="speech-input-indicator"],
+      [data-slot="speech-input-label"],
+      [data-slot="speech-input-timer"],
+      [data-slot="speech-input-status"]
+    ) {
+    @starting-style {
+      translate: calc(var(--_dir) * var(--_moved) * 2 / var(--_s)) 0;
+    }
+  }
+  &[data-variant="capsule"][data-mode="toggle"][data-exiting]
+    :is(
+      [data-slot="speech-input-indicator"],
+      [data-slot="speech-input-label"],
+      [data-slot="speech-input-timer"],
+      [data-slot="speech-input-status"]
+    ) {
+    translate: calc(var(--_dir) * var(--_moved) * 2 / var(--_s)) 0;
+  }
+  /* ...and the waveform holds the centre, fading in once they slide clear */
+  &[data-variant="capsule"][data-mode="toggle"]
+    [data-slot="speech-input-bar"]
+    [data-slot="waveform"] {
+    transition:
+      translate var(--_shell),
+      opacity var(--_enter) var(--speech-input-handoff-delay);
+  }
+  &[data-variant="capsule"][data-mode="toggle"]
+    [data-slot="speech-input-bar"][data-entering]
+    [data-slot="waveform"] {
+    @starting-style {
+      opacity: 0;
+      translate: calc(var(--_dir) * var(--_moved) / var(--_s)) 0;
+    }
+  }
+  &[data-variant="capsule"][data-mode="toggle"][data-exiting]
+    [data-slot="speech-input-bar"]
+    [data-slot="waveform"] {
+    opacity: 0;
+    translate: calc(var(--_dir) * var(--_moved) / var(--_s)) 0;
+    transition:
+      translate var(--_shell),
+      opacity 40ms linear;
+  }
+
+  /* Buttons */
+  &
+    [data-slot="speech-input-cancel-button"]
+    + [data-slot="speech-input-confirm-button"] {
+    margin-inline-start: calc(
+      var(--speech-input-action-gap) -
+      var(--speech-input-gap)
+    );
+  }
+  &[data-variant="capsule"]
+    :is(
+      [data-slot="speech-input-cancel-button"],
+      [data-slot="speech-input-confirm-button"]
+    ) {
+    width: var(--speech-input-action-size);
+    min-width: var(--speech-input-action-size);
+    height: var(--speech-input-action-size);
+  }
+  &[data-variant="capsule"] [data-slot="speech-input-retry-button"] {
+    height: calc(
+      var(--speech-input-height) -
+      var(--speech-input-notice-padding) *
+      2
+    );
+  }
+  /* Confirm's ink for color="default" and color="current" */
+  &[data-color="default"] [data-slot="speech-input-confirm-button"] {
+    background-color: var(--speech-input-emphasis);
+    color: var(--speech-input-emphasis-foreground);
+  }
+  &[data-color="current"] [data-slot="speech-input-confirm-button"] {
+    background-color: var(--speech-input-emphasis);
+    color: inherit;
+  }
+  &[data-color="current"] [data-slot="speech-input-confirm-icon"] {
+    color: var(--speech-input-emphasis-foreground);
+  }
+  &:is([data-color="default"], [data-color="current"])
+    [data-slot="speech-input-confirm-button"]:active {
+    background-color: color-mix(
+      in oklab,
+      var(--speech-input-emphasis) 88%,
+      var(--speech-input-emphasis-foreground)
+    );
+  }
+  @media (hover: hover) {
+    &:is([data-color="default"], [data-color="current"])
+      [data-slot="speech-input-confirm-button"]:hover {
+      background-color: color-mix(
+        in oklab,
+        var(--speech-input-emphasis) 88%,
+        var(--speech-input-emphasis-foreground)
+      );
+    }
+  }
+
+  /* Trigger. A toggle capsule's steps out of the flow while the bar shows;
+   * its icon fades out as the shell opens and back in as it lands. */
+  &[data-mode="hold"] [data-slot="speech-input-trigger"] {
+    touch-action: none;
+  }
+  &[data-variant="capsule"][data-mode="hold"]
+    [data-slot="speech-input-trigger"]:not([data-pressed], :hover) {
+    background-color: var(--surface);
+  }
+  &[data-variant="capsule"][data-mode="toggle"]
+    [data-slot="speech-input-trigger"][data-hidden],
+  &[data-variant="capsule"][data-mode="toggle"][data-exiting]
+    [data-slot="speech-input-trigger"] {
+    position: absolute;
+    background-color: transparent;
+  }
+  &[data-variant="capsule"][data-mode="toggle"]
+    [data-slot="speech-input-trigger"][data-hidden] {
+    visibility: hidden;
+  }
+  &:not([data-variant="capsule"][data-mode="toggle"])
+    [data-slot="speech-input-trigger"][data-hidden] {
+    display: none;
+  }
+  &[data-variant="capsule"][data-mode="toggle"]
+    [data-slot="speech-input-trigger"]
+    > * {
+    transition:
+      opacity 60ms linear var(--speech-input-handoff-delay),
+      scale 60ms linear var(--speech-input-handoff-delay);
+  }
+  &[data-variant="capsule"][data-mode="toggle"]
+    [data-slot="speech-input-trigger"][data-hidden]
+    > * {
+    visibility: visible;
+    pointer-events: none;
+    opacity: 0;
+    scale: var(--_s);
+    transition:
+      opacity 60ms linear 80ms,
+      scale 60ms linear 80ms;
+  }
+
+  /* A one-row PromptInput's content has no box: its children take its fade */
+  [data-slot="prompt-input"]:is(
+      [data-layout="inline"],
+      [data-layout="compact"]:not(
+        [data-expanded],
+        :has([data-slot="prompt-input-attachments"] > *)
+      )
+    )
+    &[data-variant="composer"]
+    :is(
+      [data-exiting] [data-slot="speech-input-field"],
+      [data-slot="speech-input-field"][data-hidden]
+    )
+    > * {
+    opacity: inherit;
+  }
+
+  /* Reduced motion: widths at once; the bar, field and icon only cross-fade */
+  @media (prefers-reduced-motion: reduce) {
+    --_from-scale: 1;
+    --_from-translate: none;
+    --speech-input-handoff-scale: 1;
+
+    &[data-variant="capsule"][data-mode="toggle"],
+    &[data-variant="capsule"][data-mode="toggle"][data-changed],
+    &[data-variant="capsule"][data-mode="toggle"][data-changed]:is(
+      [data-status="idle"],
+      [data-status="requesting"],
+      [data-status="ready"]
+    ) {
+      --_shell: 0s;
+      --_moved: 0px;
+      --_enter: var(--speech-input-swap-duration) linear;
+    }
+    & [data-slot="speech-input-bar"] {
+      transition: opacity var(--speech-input-swap-duration) linear;
+    }
+    &[data-exiting] [data-slot="speech-input-bar"] {
+      transition: opacity var(--speech-input-exit-duration) linear;
+    }
+    &[data-variant="capsule"][data-mode="toggle"]
+      [data-slot="speech-input-bar"] {
+      transition: opacity var(--speech-input-swap-duration) linear;
+    }
+    &[data-variant="capsule"][data-mode="toggle"][data-exiting]
+      [data-slot="speech-input-bar"] {
+      transition: opacity var(--speech-input-exit-duration) linear;
+    }
+    & [data-slot="speech-input-field"] {
+      transition: opacity var(--speech-input-exit-duration) linear;
+    }
+    & [data-slot="speech-input-field"][data-hidden] {
+      transition: opacity var(--speech-input-swap-duration) linear;
+    }
+    &[data-status="recording"] [data-slot="speech-input-indicator"] {
+      animation: none;
+    }
+    &[data-variant="capsule"][data-mode="toggle"]
+      [data-slot="speech-input-trigger"]
+      > * {
+      transition: opacity var(--speech-input-exit-duration) linear;
+    }
+    &[data-variant="capsule"][data-mode="toggle"]
+      [data-slot="speech-input-trigger"][data-hidden]
+      > * {
+      transition: opacity var(--speech-input-swap-duration) linear;
+    }
+  }
+
+  @media (forced-colors: active) {
+    &[data-variant="capsule"][data-mode="toggle"]::before {
+      outline: 1px solid CanvasText;
+      outline-offset: -1px;
+    }
+    &[data-variant="capsule"][data-mode="hold"]
+      :is([data-slot="speech-input-bar"], [data-slot="speech-input-trigger"]) {
+      outline: 1px solid CanvasText;
+      outline-offset: -1px;
+    }
+    & [data-slot="speech-input-indicator"] {
+      forced-color-adjust: none;
+      background-color: CanvasText;
+    }
+    &[data-cancelling] [data-slot="speech-input-indicator"] {
+      background-color: GrayText;
+    }
+  }
+}
