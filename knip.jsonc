@@ -5,26 +5,22 @@
     "src/hooks/use-mobile.ts",
     "src/hooks/use-highlighted-code.ts",
     "src/lib/highlighter.tsx",
-    "src/lib/utils.ts"
+    "src/lib/utils.ts",
+    // Model registry and pricing API, until the chat imports them (AI chat
+    // agent: remove each line once the app uses that module).
+    "src/lib/ai/models.ts",
+    "src/lib/ai/pricing/prices.ts",
+    "src/lib/ai/pricing/cost.ts",
+    "src/lib/ai/pricing/format.ts"
   ],
   // Installed up front so parallel agents never edit package.json at once.
   // Each later agent removes its entries here as soon as it imports them.
   "ignoreDependencies": [
     // AI chat agent
-    "ai",
     "@ai-sdk/anthropic",
     "@ai-sdk/react",
     "@ai-sdk/workflow",
     "workflow",
-    "@workflow/world-postgres",
-    // Auth agent
-    "better-auth",
-    "@better-auth/passkey",
-    // Email (auth agent)
-    "nodemailer",
-    "@types/nodemailer",
-    // Attachments/avatars agent (image processing). Next.js image
-    // optimisation also loads it implicitly when installed.
-    "sharp"
+    "@workflow/world-postgres"
   ]
 }

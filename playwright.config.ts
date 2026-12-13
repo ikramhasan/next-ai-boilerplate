@@ -21,8 +21,13 @@ export default defineConfig({
       ? `pnpm start --port ${PORT}`
       : `pnpm build && pnpm start --port ${PORT}`,
     url: `http://localhost:${PORT}/api/health`,
-    // The storyboard is off in production builds unless opted in.
-    env: { ENABLE_STORYBOARD: "true" },
+    env: {
+      // The storyboard is off in production builds unless opted in.
+      ENABLE_STORYBOARD: "true",
+      // Auth links, origin checks and passkeys are bound to this origin.
+      BETTER_AUTH_URL: `http://localhost:${PORT}`,
+      NEXT_PUBLIC_APP_URL: `http://localhost:${PORT}`,
+    },
     reuseExistingServer: !isCI,
     timeout: 180_000,
   },

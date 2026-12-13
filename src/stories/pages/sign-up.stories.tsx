@@ -1,0 +1,68 @@
+import { CaptchaPlaceholder } from "@/components/auth/form-parts";
+import { SignUpView } from "@/components/auth/sign-up-view";
+import type { StoryFile } from "@/components/storyboard/types";
+import { fail, hang, worstCase } from "@/stories/pages/auth-story-helpers";
+
+// An inline SVG stands in for a chosen photo (stories have no network).
+const SAMPLE_PHOTO =
+  "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><defs><linearGradient id='g' x1='0' y1='0' x2='1' y2='1'><stop offset='0' stop-color='%2393c5fd'/><stop offset='1' stop-color='%23a78bfa'/></linearGradient></defs><rect width='64' height='64' fill='url(%23g)'/><circle cx='32' cy='26' r='11' fill='%23fff' fill-opacity='.85'/><rect x='14' y='42' width='36' height='22' rx='11' fill='%23fff' fill-opacity='.85'/></svg>";
+
+function Default() {
+  return (
+    <SignUpView
+      captcha={<CaptchaPlaceholder />}
+      onSubmit={fail(
+        "This password appears in a known data breach. Choose a different one.",
+        "password",
+      )}
+    />
+  );
+}
+
+function WithPhoto() {
+  return (
+    <SignUpView
+      captcha={<CaptchaPlaceholder />}
+      defaultPhotoUrl={SAMPLE_PHOTO}
+      defaultValues={{ name: "Ada Lovelace", email: "ada@example.com" }}
+      onSubmit={hang}
+    />
+  );
+}
+
+function PhotoError() {
+  return (
+    <SignUpView
+      captcha={<CaptchaPlaceholder />}
+      defaultValues={{ name: "Ada Lovelace", email: "ada@example.com" }}
+      defaultError={{
+        message: "Use a JPEG, PNG, WebP, GIF, AVIF or HEIC photo.",
+        field: "photo",
+      }}
+      onSubmit={hang}
+    />
+  );
+}
+
+function WorstCase() {
+  return (
+    <SignUpView
+      captcha={<CaptchaPlaceholder />}
+      defaultValues={worstCase}
+      defaultError={{ message: "Too many attempts. Try again later." }}
+      onSubmit={hang}
+    />
+  );
+}
+
+export const stories: StoryFile = {
+  description:
+    "Name, optional photo, email and password, sent as one captcha-gated request. The photo is checked and re-encoded on the server.",
+  layout: "fullscreen",
+  stories: [
+    { name: "Default", render: Default },
+    { name: "With photo", render: WithPhoto },
+    { name: "Photo error", render: PhotoError },
+    { name: "Worst case", render: WorstCase },
+  ],
+};

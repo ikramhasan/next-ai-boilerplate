@@ -1,0 +1,69 @@
+import "server-only";
+import { env } from "@/env";
+import {
+  requireApiUser,
+  type SessionUser,
+  UnauthorizedError,
+  unauthorizedResponse,
+} from "@/lib/auth/session";
+
+const appOrigin = new URL(env.BETTER_AUTH_URL).origin;
+
+/**
+ * CSRF guard for our own state-changing route handlers (Better Auth checks
+ * its own; Next.js checks server actions). The browser's `Origin` must be
+ * the app's origin. Without an Origin header we accept only a browser that
+ * says the request is same-origin (`Sec-Fetch-Site`); anything else,
+ * including non-browser clients that send neither, is refused.
+ */
+export function isSameOriginRequest(request: Request): boolean {
+  const origin = request.headers.get("origin");
+  if (origin !== null) {
+    return origin === appOrigin;
+  }
+  return request.headers.get("sec-fetch-site") === "same-origin";
+}
+
+export function forbiddenResponse(): Response {
+  return Response.json(
+    { error: "forbidden" },
+    { status: 403, headers: { "Cache-Control": "no-store" } },
+  );
+}
+
+const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
+
+/**
+ * Wrap a route handler that needs the signed-in user:
+ *
+ *   export const POST = withUser(async (request, { user }) => { ... });
+ *
+ * Anonymous requests get a 401 JSON response, cross-origin state-changing
+ * requests a 403, and unexpected errors a generic 500 (details go to the
+ * server log, never to the client).
+ */
+export function withUser<Context>(
+  handler: (
+    request: Request,
+    context: Context & { user: SessionUser },
+  ) => Promise<Response>,
+) {
+  return async (request: Request, context: Context): Promise<Response> => {
+    if (!(SAFE_METHODS.has(request.method) || isSameOriginRequest(request))) {
+      return forbiddenResponse();
+    }
+    try {
+      const user = await requireApiUser();
+      return await handler(request, { ...context, user });
+    } catch (error) {
+      if (error instanceof UnauthorizedError) {
+        return unauthorizedResponse();
+      }
+      console.error("[api] unhandled error", error);
+      return Response.json(
+        { error: "server_error" },
+        { status: 500, headers: { "Cache-Control": "no-store" } },
+      );
+    }
+  };
+}

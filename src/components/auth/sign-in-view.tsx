@@ -1,0 +1,212 @@
+"use client";
+
+import { FingerprintIcon } from "lucide-react";
+import { type FormEvent, type ReactNode, useState } from "react";
+import { AuthCard, AuthLink } from "@/components/auth/auth-card";
+import {
+  FormMessage,
+  PasswordInput,
+  type SubmitResult,
+} from "@/components/auth/form-parts";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Field, FieldError, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import { Separator } from "@/components/ui/separator";
+import { Spinner } from "@/components/ui/spinner";
+
+export type SignInMethod = "email" | "passkey" | "google";
+
+export type SignInViewProps = {
+  /** From the last-login-method cookie; null when unknown. */
+  lastMethod: SignInMethod | null;
+  googleEnabled?: boolean;
+  /** The Turnstile widget (a placeholder in stories). */
+  captcha: ReactNode;
+  /** Shown above the form on arrival (e.g. "Your session ended"). */
+  notice?: string;
+  defaultEmail?: string;
+  defaultError?: string;
+  onPasswordSignIn: (values: {
+    email: string;
+    password: string;
+  }) => Promise<SubmitResult>;
+  onPasskeySignIn: () => Promise<SubmitResult>;
+  onGoogleSignIn?: () => Promise<SubmitResult>;
+};
+
+function LastUsed() {
+  return (
+    <Badge variant="soft" color="accent" size="sm">
+      Last used
+    </Badge>
+  );
+}
+
+export function SignInView({
+  lastMethod,
+  googleEnabled = false,
+  captcha,
+  notice,
+  defaultEmail = "",
+  defaultError,
+  onPasswordSignIn,
+  onPasskeySignIn,
+  onGoogleSignIn,
+}: SignInViewProps) {
+  const [email, setEmail] = useState(defaultEmail);
+  const [password, setPassword] = useState("");
+  const [pending, setPending] = useState<SignInMethod | null>(null);
+  const [error, setError] = useState<{
+    message: string;
+    field?: string;
+  } | null>(defaultError ? { message: defaultError } : null);
+
+  async function run(
+    method: SignInMethod,
+    action: () => Promise<SubmitResult>,
+  ) {
+    setPending(method);
+    setError(null);
+    try {
+      const result = await action();
+      if (!result.ok) {
+        setError({ message: result.error, field: result.field });
+        setPending(null);
+      }
+      // On success the container navigates away; keep the spinner until then.
+    } catch {
+      setError({ message: "Something went wrong. Try again." });
+      setPending(null);
+    }
+  }
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    void run("email", () => onPasswordSignIn({ email, password }));
+  }
+
+  const busy = pending !== null;
+  const invalid = (field: string) => error?.field === field || undefined;
+  const fieldError = (field: string) =>
+    error?.field === field ? <FieldError>{error.message}</FieldError> : null;
+
+  return (
+    <AuthCard
+      title="Sign in"
+      description="Welcome back."
+      footer={
+        <>
+          New here? <AuthLink href="/sign-up">Create an account</AuthLink>
+        </>
+      }
+    >
+      {notice ? <FormMessage tone="info">{notice}</FormMessage> : null}
+      {error && !error.field ? (
+        <FormMessage>{error.message}</FormMessage>
+      ) : null}
+
+      <OtherMethods
+        lastMethod={lastMethod}
+        pending={pending}
+        onPasskey={() => void run("passkey", onPasskeySignIn)}
+        onGoogle={
+          googleEnabled && onGoogleSignIn
+            ? () => void run("google", onGoogleSignIn)
+            : undefined
+        }
+      />
+
+      <div className="flex items-center gap-3 text-muted-foreground text-xs">
+        <Separator className="flex-1" />
+        or with your email
+        {lastMethod === "email" ? <LastUsed /> : null}
+        <Separator className="flex-1" />
+      </div>
+
+      <form className="flex flex-col gap-4" onSubmit={submit} noValidate>
+        <Field data-invalid={invalid("email")}>
+          <FieldLabel htmlFor="sign-in-email">Email</FieldLabel>
+          <Input
+            id="sign-in-email"
+            name="email"
+            type="email"
+            inputMode="email"
+            autoComplete="username webauthn"
+            autoCapitalize="none"
+            spellCheck={false}
+            required
+            value={email}
+            onChange={(event) => setEmail(event.target.value)}
+            aria-invalid={invalid("email")}
+          />
+          {fieldError("email")}
+        </Field>
+        <Field data-invalid={invalid("password")}>
+          <div className="flex items-center justify-between">
+            <FieldLabel htmlFor="sign-in-password">Password</FieldLabel>
+            <AuthLink href="/forgot-password">Forgot password?</AuthLink>
+          </div>
+          <PasswordInput
+            id="sign-in-password"
+            name="password"
+            autoComplete="current-password webauthn"
+            required
+            value={password}
+            onChange={(event) => setPassword(event.target.value)}
+            aria-invalid={invalid("password")}
+          />
+          {fieldError("password")}
+        </Field>
+        {captcha}
+        {fieldError("captcha")}
+        <Button type="submit" className="w-full" disabled={busy}>
+          {pending === "email" ? <Spinner /> : null}
+          Sign in
+        </Button>
+      </form>
+    </AuthCard>
+  );
+}
+
+function OtherMethods({
+  lastMethod,
+  pending,
+  onPasskey,
+  onGoogle,
+}: {
+  lastMethod: SignInMethod | null;
+  pending: SignInMethod | null;
+  onPasskey: () => void;
+  onGoogle?: () => void;
+}) {
+  const busy = pending !== null;
+  return (
+    <div className="flex flex-col gap-2">
+      <Button
+        type="button"
+        variant="secondary"
+        className="w-full"
+        disabled={busy}
+        onClick={onPasskey}
+      >
+        {pending === "passkey" ? <Spinner /> : <FingerprintIcon />}
+        Sign in with a passkey
+        {lastMethod === "passkey" ? <LastUsed /> : null}
+      </Button>
+      {onGoogle ? (
+        <Button
+          type="button"
+          variant="secondary"
+          className="w-full"
+          disabled={busy}
+          onClick={onGoogle}
+        >
+          {pending === "google" ? <Spinner /> : null}
+          Continue with Google
+          {lastMethod === "google" ? <LastUsed /> : null}
+        </Button>
+      ) : null}
+    </div>
+  );
+}

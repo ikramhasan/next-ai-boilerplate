@@ -1,0 +1,116 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import type { SubmitResult } from "@/components/auth/form-parts";
+import { REAUTH_FIELD } from "@/components/settings/passkeys-section";
+import {
+  SecurityView,
+  type SecurityViewProps,
+} from "@/components/settings/security-view";
+import {
+  confirmPassword,
+  revokeOtherSessions,
+  revokeSession,
+} from "@/lib/auth/actions";
+import { authClient } from "@/lib/auth/client";
+import { describeAuthError } from "@/lib/auth/errors";
+
+type Props = Pick<
+  SecurityViewProps,
+  "email" | "twoFactorEnabled" | "passkeys" | "sessions"
+>;
+
+function failure(error: {
+  code?: string;
+  status?: number;
+  message?: string;
+}): SubmitResult {
+  if (error.code === "SESSION_NOT_FRESH") {
+    return { ok: false, error: "Confirm your password.", field: REAUTH_FIELD };
+  }
+  return { ok: false, ...describeAuthError(error) };
+}
+
+export function SecurityForm(props: Props) {
+  const router = useRouter();
+  const done = (): SubmitResult => {
+    router.refresh();
+    return { ok: true };
+  };
+
+  return (
+    <SecurityView
+      {...props}
+      onChangePassword={async ({ currentPassword, newPassword }) => {
+        const { error } = await authClient.changePassword({
+          currentPassword,
+          newPassword,
+          revokeOtherSessions: true,
+        });
+        if (error) {
+          const described = describeAuthError(error);
+          return {
+            ok: false,
+            ...described,
+            field:
+              error.code === "INVALID_PASSWORD"
+                ? "currentPassword"
+                : described.field,
+          };
+        }
+        return done();
+      }}
+      twoFactor={{
+        onEnable: async (password) => {
+          const { data, error } = await authClient.twoFactor.enable({
+            password,
+          });
+          if (error || !data || !("totpURI" in data)) {
+            return { ok: false, ...describeAuthError(error ?? null) };
+          }
+          return {
+            ok: true,
+            totpURI: data.totpURI,
+            backupCodes: data.backupCodes,
+          };
+        },
+        onVerify: async (code) => {
+          const { error } = await authClient.twoFactor.verifyTotp({ code });
+          return error ? failure(error) : done();
+        },
+        onDisable: async (password) => {
+          const { error } = await authClient.twoFactor.disable({ password });
+          return error ? failure(error) : done();
+        },
+        onRegenerateBackupCodes: async (password) => {
+          const { data, error } =
+            await authClient.twoFactor.generateBackupCodes({ password });
+          if (error || !data) {
+            return { ok: false, ...describeAuthError(error ?? null) };
+          }
+          return { ok: true, backupCodes: data.backupCodes };
+        },
+      }}
+      onAddPasskey={async () => {
+        const { error } = await authClient.passkey.addPasskey();
+        return error ? failure(error) : done();
+      }}
+      onDeletePasskey={async (id) => {
+        const { error } = await authClient.passkey.deletePasskey({ id });
+        return error ? failure(error) : done();
+      }}
+      onConfirmPassword={async (password) => {
+        const result = await confirmPassword({ password });
+        return result.ok ? { ok: true } : { ok: false, error: result.error };
+      }}
+      onRevokeSession={async (sessionId) => {
+        const result = await revokeSession({ sessionId });
+        return result.ok ? done() : { ok: false, error: result.error };
+      }}
+      onRevokeOtherSessions={async () => {
+        const result = await revokeOtherSessions({});
+        return result.ok ? done() : { ok: false, error: result.error };
+      }}
+    />
+  );
+}

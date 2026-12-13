@@ -7,6 +7,7 @@ import { stories as attachmentStories } from "@/stories/components/attachment.st
 import { stories as audioPlayerStories } from "@/stories/components/audio-player.stories";
 import { stories as avatarStories } from "@/stories/components/avatar.stories";
 import { stories as badgeStories } from "@/stories/components/badge.stories";
+import { stories as branchNavigatorStories } from "@/stories/components/branch-navigator.stories";
 import { stories as breadcrumbStories } from "@/stories/components/breadcrumb.stories";
 import { stories as bubbleStories } from "@/stories/components/bubble.stories";
 import { stories as buttonStories } from "@/stories/components/button.stories";
@@ -14,17 +15,22 @@ import { stories as buttonGroupStories } from "@/stories/components/button-group
 import { stories as calendarStories } from "@/stories/components/calendar.stories";
 import { stories as cardStories } from "@/stories/components/card.stories";
 import { stories as carouselStories } from "@/stories/components/carousel.stories";
+import { stories as chatErrorStories } from "@/stories/components/chat-error.stories";
 import { stories as chatListViewStories } from "@/stories/components/chat-list-view.stories";
 import { stories as chatLoaderStories } from "@/stories/components/chat-loader.stories";
 import { stories as chatMessageActionsStories } from "@/stories/components/chat-message-actions.stories";
+import { stories as chatNoticeStories } from "@/stories/components/chat-notice.stories";
 import { stories as chatSourceStories } from "@/stories/components/chat-source.stories";
 import { stories as chatToolStories } from "@/stories/components/chat-tool.stories";
+import { stories as chatTurnStories } from "@/stories/components/chat-turn.stories";
 import { stories as checkboxStories } from "@/stories/components/checkbox.stories";
 import { stories as codeBlockStories } from "@/stories/components/code-block.stories";
 import { stories as collapsibleStories } from "@/stories/components/collapsible.stories";
 import { stories as comboboxStories } from "@/stories/components/combobox.stories";
 import { stories as commandStories } from "@/stories/components/command.stories";
+import { stories as connectionStatusStories } from "@/stories/components/connection-status.stories";
 import { stories as contextMenuStories } from "@/stories/components/context-menu.stories";
+import { stories as contextMeterStories } from "@/stories/components/context-meter.stories";
 import { stories as dialogStories } from "@/stories/components/dialog.stories";
 import { stories as drawerStories } from "@/stories/components/drawer.stories";
 import { stories as dropZoneStories } from "@/stories/components/drop-zone.stories";
@@ -44,7 +50,9 @@ import { stories as markdownStories } from "@/stories/components/markdown.storie
 import { stories as markerStories } from "@/stories/components/marker.stories";
 import { stories as menubarStories } from "@/stories/components/menubar.stories";
 import { stories as messageStories } from "@/stories/components/message.stories";
+import { stories as messageAttachmentStories } from "@/stories/components/message-attachment.stories";
 import { stories as messageScrollerStories } from "@/stories/components/message-scroller.stories";
+import { stories as messageUsageStories } from "@/stories/components/message-usage.stories";
 import { stories as micSelectorStories } from "@/stories/components/mic-selector.stories";
 import { stories as modelSelectorStories } from "@/stories/components/model-selector.stories";
 import { stories as nativeSelectStories } from "@/stories/components/native-select.stories";
@@ -58,6 +66,7 @@ import { stories as questionnaireStories } from "@/stories/components/questionna
 import { stories as radioGroupStories } from "@/stories/components/radio-group.stories";
 import { stories as reasoningStories } from "@/stories/components/reasoning.stories";
 import { stories as resizableStories } from "@/stories/components/resizable.stories";
+import { stories as runInspectorStories } from "@/stories/components/run-inspector.stories";
 import { stories as scrollAreaStories } from "@/stories/components/scroll-area.stories";
 import { stories as selectStories } from "@/stories/components/select.stories";
 import { stories as separatorStories } from "@/stories/components/separator.stories";
@@ -81,7 +90,16 @@ import { stories as voiceVisualizerStories } from "@/stories/components/voice-vi
 import { stories as waveformStories } from "@/stories/components/waveform.stories";
 import { stories as widgetStories } from "@/stories/components/widget.stories";
 import type { StorySlug } from "@/stories/manifest";
+import { stories as checkEmailStories } from "@/stories/pages/check-email.stories";
+import { stories as forgotPasswordStories } from "@/stories/pages/forgot-password.stories";
+import { stories as homeStories } from "@/stories/pages/home.stories";
+import { stories as resetPasswordStories } from "@/stories/pages/reset-password.stories";
+import { stories as settingsProfileStories } from "@/stories/pages/settings-profile.stories";
+import { stories as settingsSecurityStories } from "@/stories/pages/settings-security.stories";
 import { stories as signInStories } from "@/stories/pages/sign-in.stories";
+import { stories as signUpStories } from "@/stories/pages/sign-up.stories";
+import { stories as twoFactorStories } from "@/stories/pages/two-factor.stories";
+import { stories as verifyEmailStories } from "@/stories/pages/verify-email.stories";
 
 /**
  * Story files by slug. Client-only: import this from Client Components, never
@@ -165,10 +183,28 @@ export const storyFiles: Record<StorySlug, StoryFile> = {
   loader: loaderStories,
   "text-shimmer": textShimmerStories,
   "chat-list-view": chatListViewStories,
+  "branch-navigator": branchNavigatorStories,
+  "chat-error": chatErrorStories,
+  "chat-notice": chatNoticeStories,
+  "chat-turn": chatTurnStories,
+  "connection-status": connectionStatusStories,
+  "context-meter": contextMeterStories,
+  "message-attachment": messageAttachmentStories,
+  "message-usage": messageUsageStories,
+  "run-inspector": runInspectorStories,
   waveform: waveformStories,
   "audio-player": audioPlayerStories,
   "speech-input": speechInputStories,
   "mic-selector": micSelectorStories,
   "voice-visualizer": voiceVisualizerStories,
   "sign-in": signInStories,
+  "check-email": checkEmailStories,
+  "forgot-password": forgotPasswordStories,
+  home: homeStories,
+  "reset-password": resetPasswordStories,
+  "settings-profile": settingsProfileStories,
+  "settings-security": settingsSecurityStories,
+  "sign-up": signUpStories,
+  "two-factor": twoFactorStories,
+  "verify-email": verifyEmailStories,
 };

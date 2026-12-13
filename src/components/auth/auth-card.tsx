@@ -1,0 +1,78 @@
+import type { Route } from "next";
+import Link from "next/link";
+import type { ReactNode } from "react";
+import { ThemeToggle } from "@/components/theme-toggle";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { siteConfig } from "@/config/site";
+
+/**
+ * The frame every signed-out page shares: the product name, one card, and an
+ * optional line of links under it. Presentational; safe in stories.
+ */
+export function AuthCard({
+  title,
+  description,
+  children,
+  footer,
+}: {
+  title: ReactNode;
+  description?: ReactNode;
+  children: ReactNode;
+  footer?: ReactNode;
+}) {
+  return (
+    <main className="relative flex min-h-dvh flex-col items-center justify-center px-4 py-14 pb-[max(2.5rem,env(safe-area-inset-bottom))] sm:px-6">
+      <div className="absolute end-3 top-[max(0.75rem,env(safe-area-inset-top))]">
+        <ThemeToggle />
+      </div>
+      <div className="flex w-full max-w-sm flex-col gap-6">
+        <Link
+          href="/"
+          className="self-center rounded-lg px-2 py-1 font-semibold text-foreground text-sm outline-none focus-visible:focus-ring"
+        >
+          {siteConfig.name}
+        </Link>
+        <Card className="gap-5 p-6">
+          <CardHeader className="gap-1">
+            <CardTitle className="text-balance font-semibold text-lg leading-7">
+              {typeof title === "string" ? <h1>{title}</h1> : title}
+            </CardTitle>
+            {description ? (
+              <CardDescription className="text-pretty">
+                {description}
+              </CardDescription>
+            ) : null}
+          </CardHeader>
+          <CardContent className="gap-4">{children}</CardContent>
+        </Card>
+        {footer ? (
+          <p className="text-center text-muted-foreground text-sm">{footer}</p>
+        ) : null}
+      </div>
+    </main>
+  );
+}
+
+/** An inline text link in auth copy. */
+export function AuthLink({
+  href,
+  children,
+}: {
+  href: Route;
+  children: ReactNode;
+}) {
+  return (
+    <Link
+      href={href}
+      className="rounded font-medium text-link underline-offset-4 outline-none hover:underline focus-visible:focus-ring"
+    >
+      {children}
+    </Link>
+  );
+}

@@ -1,0 +1,331 @@
+import "server-only";
+import type { BetterAuthPlugin } from "better-auth";
+import {
+  APIError,
+  createAuthMiddleware,
+  getSessionFromCtx,
+  isAPIError,
+} from "better-auth/api";
+import { z } from "zod";
+import { type AuthEventType, recordAuthEvent } from "@/lib/auth/audit";
+import { notifyPasswordChanged } from "@/lib/auth/notices";
+import { consumeRateLimit, emailKey } from "@/lib/auth/rate-limit";
+import { isSessionFresh } from "@/lib/auth/sudo";
+
+/*
+ * The app's own Better Auth plugin: input rules Better Auth does not have,
+ * per-account rate limits, the "recently re-authenticated" gate for passkey
+ * changes, and the audit log.
+ *
+ * It must come after `twoFactor` in the plugin list. Plugin after-hooks run
+ * in plugin order, and the two-factor plugin is what turns a password sign-in
+ * into a pending second-factor challenge (it deletes the new session). Run
+ * earlier, we would log a sign-in that never happened.
+ */
+
+/** Names: 1-100 visible characters, no control characters. */
+export const nameSchema = z
+  .string()
+  .trim()
+  .min(1, "Enter your name.")
+  .max(100, "Use 100 characters or fewer.")
+  .regex(/^[^\p{Cc}\p{Cf}]+$/u, "Remove the special characters.");
+
+/** Per-email limits, on top of Better Auth's per-IP ones. */
+const EMAIL_LIMITS: Record<string, { window: number; max: number }> = {
+  "/sign-in/email": { window: 15 * 60, max: 10 },
+  "/sign-up/email": { window: 60 * 60, max: 3 },
+  "/request-password-reset": { window: 15 * 60, max: 3 },
+  "/send-verification-email": { window: 15 * 60, max: 3 },
+};
+
+/** Endpoints that need a fresh session (password re-entered recently). */
+const SUDO_PATHS = new Set([
+  "/passkey/generate-register-options",
+  "/passkey/verify-registration",
+  "/passkey/delete-passkey",
+]);
+
+const SIGN_IN_METHOD: Record<string, string> = {
+  "/sign-in/email": "password",
+  "/passkey/verify-authentication": "passkey",
+  "/two-factor/verify-totp": "totp",
+  "/two-factor/verify-backup-code": "backup_code",
+};
+
+/** Successful calls on these paths are logged as these events. */
+const SUCCESS_EVENTS: Record<string, AuthEventType> = {
+  "/change-password": "password_changed",
+  "/two-factor/disable": "two_factor_disabled",
+  "/two-factor/generate-backup-codes": "backup_codes_regenerated",
+  "/passkey/verify-registration": "passkey_added",
+  "/passkey/delete-passkey": "passkey_removed",
+};
+
+function bodyOf(ctx: { body?: unknown }): Record<string, unknown> {
+  return ctx.body && typeof ctx.body === "object"
+    ? (ctx.body as Record<string, unknown>)
+    : {};
+}
+
+function requestHeaders(ctx: {
+  headers?: Headers;
+  request?: Request;
+}): Headers | null {
+  return ctx.request?.headers ?? ctx.headers ?? null;
+}
+
+function errorCode(value: unknown): string | null {
+  if (!isAPIError(value)) {
+    return null;
+  }
+  const code = (value.body as { code?: unknown } | undefined)?.code;
+  return typeof code === "string" ? code : String(value.status);
+}
+
+type Body = Record<string, unknown>;
+type SessionLookup = () => Promise<{
+  user: { id: string; email: string; name: string };
+  session: { createdAt: unknown; reauthenticatedAt?: unknown };
+} | null>;
+
+function reject(code: string, message: string): never {
+  throw APIError.from("BAD_REQUEST", { code, message });
+}
+
+/** Input rules Better Auth does not enforce itself. Throws on violation. */
+function checkInput(path: string, body: Body) {
+  const profileWrite = path === "/sign-up/email" || path === "/update-user";
+  // Profile photos only come through our own upload routes, which decode and
+  // re-encode them. A client-chosen `image` URL would let anyone point their
+  // avatar at a tracking pixel.
+  if (profileWrite && body.image !== undefined) {
+    reject("IMAGE_NOT_ALLOWED", "Change your photo with the photo uploader.");
+  }
+  if (profileWrite && body.name !== undefined) {
+    const parsed = nameSchema.safeParse(body.name);
+    if (!parsed.success) {
+      reject(
+        "INVALID_NAME",
+        parsed.error.issues[0]?.message ?? "Invalid name.",
+      );
+    }
+  }
+  // A trusted device skips the second factor for 30 days. Not offered: every
+  // password sign-in of a 2FA user needs a code.
+  if (path.startsWith("/two-factor/") && body.trustDevice === true) {
+    reject("TRUST_DEVICE_DISABLED", "Remembering devices is turned off.");
+  }
+  // Account deletion always re-checks the password (Better Auth would
+  // otherwise accept a recent session alone).
+  const password = body.password;
+  if (
+    path === "/delete-user" &&
+    (typeof password !== "string" || password.length === 0)
+  ) {
+    reject("PASSWORD_REQUIRED", "Enter your password to delete your account.");
+  }
+}
+
+/** Per-email limits, independent of the caller's IP. */
+async function enforceEmailLimit(path: string, body: Body) {
+  const limit = EMAIL_LIMITS[path];
+  if (!(limit && typeof body.email === "string")) {
+    return;
+  }
+  const result = await consumeRateLimit(
+    `email:${path}:${emailKey(body.email)}`,
+    limit,
+  );
+  if (!result.allowed) {
+    throw new APIError(
+      "TOO_MANY_REQUESTS",
+      {
+        code: "TOO_MANY_REQUESTS",
+        message: "Too many attempts. Try again later.",
+      },
+      { "X-Retry-After": String(result.retryAfter) },
+    );
+  }
+}
+
+/** Sudo gate, sign-out audit, and enrollment detection. */
+async function sessionChecks(
+  path: string,
+  lookup: SessionLookup,
+  headers: Headers | null,
+  enrollment: { set: (userId: string) => void },
+) {
+  const needsSession =
+    SUDO_PATHS.has(path) ||
+    path === "/sign-out" ||
+    path === "/two-factor/verify-totp";
+  if (!needsSession) {
+    return;
+  }
+  const session = await lookup();
+  if (!session) {
+    return;
+  }
+  if (SUDO_PATHS.has(path) && !isSessionFresh(session.session)) {
+    throw APIError.from("FORBIDDEN", {
+      code: "SESSION_NOT_FRESH",
+      message: "Confirm your password to continue.",
+    });
+  }
+  if (path === "/sign-out") {
+    await recordAuthEvent({
+      type: "sign_out",
+      userId: session.user.id,
+      headers,
+    });
+  }
+  if (path === "/two-factor/verify-totp") {
+    // Signed in and verifying a code: this is enrollment, not sign-in.
+    enrollment.set(session.user.id);
+  }
+}
+
+type Outcome = {
+  path: string;
+  failed: boolean;
+  returned: unknown;
+  headers: Headers | null;
+  newUser: { id: string; email: string; name: string } | null;
+  enrollingUserId: string | undefined;
+};
+
+async function auditSignIn(outcome: Outcome, method: string) {
+  const { failed, newUser, headers, returned } = outcome;
+  if (!failed && newUser) {
+    await recordAuthEvent({
+      type: "sign_in",
+      userId: newUser.id,
+      headers,
+      detail: { method },
+    });
+    return;
+  }
+  if (failed) {
+    const secondFactor = method === "totp" || method === "backup_code";
+    await recordAuthEvent({
+      type: secondFactor ? "two_factor_failed" : "sign_in_failed",
+      headers,
+      detail: { method, reason: errorCode(returned) },
+    });
+  }
+}
+
+async function auditOutcome(outcome: Outcome, lookup: SessionLookup) {
+  const { path, failed, headers } = outcome;
+  if (outcome.enrollingUserId) {
+    if (!failed) {
+      await recordAuthEvent({
+        type: "two_factor_enabled",
+        userId: outcome.enrollingUserId,
+        headers,
+      });
+    }
+    return;
+  }
+  const method = SIGN_IN_METHOD[path];
+  if (method) {
+    await auditSignIn(outcome, method);
+    return;
+  }
+  const event = SUCCESS_EVENTS[path];
+  if (!event || failed) {
+    return;
+  }
+  // Changing the password replaces the session, so prefer the new one.
+  const user =
+    outcome.newUser ?? (await lookup().catch(() => null))?.user ?? null;
+  await recordAuthEvent({ type: event, userId: user?.id ?? null, headers });
+  if (path === "/change-password" && user) {
+    notifyPasswordChanged(user, "changed");
+  }
+}
+
+/**
+ * Minimum time (ms) from the end of the captcha and breach checks to the
+ * response, on endpoints whose work differs between a known and an unknown
+ * email (hashing, inserts, sending mail, storing a sign-up photo). Measured
+ * after the third-party calls so their latency cannot widen the gap; the
+ * floors sit well above the slowest branch.
+ */
+const TIMING_FLOORS: Record<string, number> = {
+  "/sign-in/email": 500,
+  "/sign-up/email": 900,
+  "/request-password-reset": 400,
+  "/send-verification-email": 400,
+};
+const startedAt = new WeakMap<object, number>();
+
+async function padToFloor(path: string, key: object) {
+  const floor = TIMING_FLOORS[path];
+  const start = startedAt.get(key);
+  if (floor === undefined || start === undefined) {
+    return;
+  }
+  const remaining = floor - (performance.now() - start);
+  if (remaining > 0) {
+    await new Promise((resolve) => setTimeout(resolve, remaining));
+  }
+}
+
+/**
+ * Users mid-enrollment have a session; users signing in with a second
+ * factor do not. Remembered per request between the before and after hooks.
+ */
+const enrollingUser = new WeakMap<object, string>();
+
+export const appSecurity = () =>
+  ({
+    id: "app-security",
+    hooks: {
+      before: [
+        {
+          matcher: () => true,
+          handler: createAuthMiddleware(async (ctx) => {
+            if (TIMING_FLOORS[ctx.path] !== undefined) {
+              startedAt.set(ctx.context, performance.now());
+            }
+            const body = bodyOf(ctx);
+            checkInput(ctx.path, body);
+            await enforceEmailLimit(ctx.path, body);
+            await sessionChecks(
+              ctx.path,
+              () => getSessionFromCtx(ctx),
+              requestHeaders(ctx),
+              { set: (userId) => enrollingUser.set(ctx.context, userId) },
+            );
+          }),
+        },
+      ],
+      after: [
+        {
+          matcher: () => true,
+          handler: createAuthMiddleware(async (ctx) => {
+            await padToFloor(ctx.path, ctx.context);
+            const returned = ctx.context.returned;
+            await auditOutcome(
+              {
+                path: ctx.path,
+                failed:
+                  isAPIError(returned) ||
+                  (returned instanceof Response && !returned.ok),
+                returned,
+                headers: requestHeaders(ctx),
+                newUser:
+                  ctx.context.newSession?.user ??
+                  ctx.context.session?.user ??
+                  null,
+                enrollingUserId: enrollingUser.get(ctx.context),
+              },
+              () => getSessionFromCtx(ctx),
+            );
+          }),
+        },
+      ],
+    },
+  }) satisfies BetterAuthPlugin;

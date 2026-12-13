@@ -56,6 +56,11 @@ jobs:
     name: Build and end-to-end tests
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    env:
+      # The production server runs on 3939 (playwright.config.ts); auth links,
+      # origin checks and passkeys are bound to it.
+      BETTER_AUTH_URL: http://localhost:3939
+      NEXT_PUBLIC_APP_URL: http://localhost:3939
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
@@ -64,6 +69,9 @@ jobs:
           node-version-file: .node-version
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # e2e/auth.spec.ts signs up through Postgres, S3 and Mailpit.
+      - run: pnpm services:up
+      - run: pnpm db:push
       - run: pnpm build
         env:
           # e2e/storyboard.spec.ts renders every story.
@@ -76,6 +84,8 @@ jobs:
           name: playwright-report
           path: playwright-report
           retention-days: 7
+      - if: failure()
+        run: docker compose logs
 
   integration:
     name: Integration tests (Postgres, S3, Mailpit)
