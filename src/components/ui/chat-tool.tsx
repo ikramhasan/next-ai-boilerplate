@@ -10,17 +10,12 @@ import {
 } from "lucide-react";
 import * as React from "react";
 import { Button } from "@/components/ui/button";
-import {
-  CodeBlock,
-  CodeBlockContent,
-  CodeBlockLine,
-} from "@/components/ui/code-block";
+import { CodeBlock } from "@/components/ui/code-block";
 import {
   CollapsibleContent,
   CollapsibleIndicator,
 } from "@/components/ui/collapsible";
 import { TextShimmer } from "@/components/ui/text-shimmer";
-import { useHighlightedCode } from "@/hooks/use-highlighted-code";
 
 // HeroUI Pro ChatTool: a collapsible tool-call card with a 1px `default`
 // border and a 12px radius (30% `danger` when failed, 40% `warning` when it
@@ -36,6 +31,11 @@ import { useHighlightedCode } from "@/hooks/use-highlighted-code";
 // (height 200ms ease-out-quad, opacity 200ms ease-out, chevron -180deg in
 // 250ms). A tool without content can't expand: its trigger is disabled and has
 // no chevron. ChatToolGroup wraps consecutive tool calls in the same card.
+//
+// Composition: ChatTool > ChatToolTrigger (ChatToolStatusIcon, label text,
+// ChatToolName) + ChatToolContent (ChatToolArgs / ChatToolResult /
+// ChatToolError, each with an optional ChatToolLabel and a ChatToolCode;
+// ChatToolApproval with ChatToolReject and ChatToolApprove; ChatToolMeta).
 
 type ChatToolState =
   | "input-streaming"
@@ -48,27 +48,17 @@ interface ChatToolContextValue {
   state: ChatToolState;
   active: boolean;
   expandable: boolean;
+  setHasContent: (hasContent: boolean) => void;
 }
 
 const ChatToolContext = React.createContext<ChatToolContextValue>({
   state: "output-available",
   active: false,
   expandable: true,
+  setHasContent: () => {},
 });
 
 const ChatToolGroupContext = React.createContext({ active: false });
-
-// Tool values render as pretty-printed JSON; strings render as they are.
-function formatToolValue(value: unknown) {
-  if (value === null) return "null";
-  if (value === undefined) return "";
-  if (typeof value === "string") return value;
-  try {
-    return JSON.stringify(value, null, 2);
-  } catch {
-    return String(value);
-  }
-}
 
 const chatToolCardClassName =
   "w-full overflow-hidden rounded-xl border border-default";
@@ -77,6 +67,10 @@ const chatToolTriggerClassName =
   "group/collapsible-trigger flex min-h-9 w-full cursor-pointer items-center justify-between gap-2 px-3 py-2 text-start text-xs font-normal text-foreground no-highlight outline-none hover:bg-default active:bg-default disabled:status-disabled data-disabled:status-disabled";
 
 const chatToolLabelClassName = "flex min-w-0 items-center gap-2";
+
+// A section of the body (args, result, error): compact text, with an optional
+// ChatToolLabel on top.
+const chatToolSectionClassName = "text-xs";
 
 // The running label: text and icon at 45% with the highlight sweeping the text.
 function ChatToolShimmer({ children }: { children: React.ReactNode }) {
@@ -87,19 +81,24 @@ function ChatToolShimmer({ children }: { children: React.ReactNode }) {
   );
 }
 
+// Whether a ChatToolContent is among these children (fragments included).
+// This lets the first render, on the server too, know the card can open.
+function hasContentChild(children: React.ReactNode): boolean {
+  return React.Children.toArray(children).some(
+    (child) =>
+      React.isValidElement<{ children?: React.ReactNode }>(child) &&
+      (child.type === ChatToolContent ||
+        (child.type === React.Fragment &&
+          hasContentChild(child.props.children))),
+  );
+}
+
+// The root owns the tool call's state. It can open only when it has a
+// ChatToolContent: a direct child, or one nested in another component (which
+// registers itself once mounted). Without one, the trigger is disabled and
+// has no chevron.
 function ChatTool({
   state = "output-available",
-  toolName,
-  triggerPrefix,
-  input,
-  output,
-  argsText,
-  errorText,
-  toolCallId,
-  onApprove,
-  onReject,
-  approveLabel = "Approve",
-  rejectLabel = "Reject",
   active,
   expandable,
   disabled,
@@ -109,47 +108,25 @@ function ChatTool({
 }: CollapsiblePrimitive.Root.Props & {
   /** Where the call is in its lifecycle. Sets the status icon and colors. */
   state?: ChatToolState;
-  /** Tool name, shown in medium weight after `triggerPrefix`. */
-  toolName?: string;
-  /** Label before the tool name, such as "Used tool: ". */
-  triggerPrefix?: React.ReactNode;
-  /** Tool input, rendered as JSON. */
-  input?: unknown;
-  /** Tool output, rendered as JSON. */
-  output?: unknown;
-  /** Preformatted input text, for partial JSON while the input streams. */
-  argsText?: string;
-  /** Error details for the `output-error` state. */
-  errorText?: string;
-  /** Tool call id, shown in mono below the content. */
-  toolCallId?: string;
-  /** Shows the approve action in the `requires-action` state. */
-  onApprove?: () => void;
-  /** Shows the reject action in the `requires-action` state. */
-  onReject?: () => void;
-  approveLabel?: React.ReactNode;
-  rejectLabel?: React.ReactNode;
   /** Shimmers the trigger label. Defaults to true while streaming or running. */
   active?: boolean;
-  /** Whether the card can open. Defaults to true when there is content. */
+  /** Whether the card can open. Defaults to whether it has a ChatToolContent. */
   expandable?: boolean;
 }) {
-  const hasArgs =
-    argsText !== undefined
-      ? argsText.trim() !== ""
-      : input !== undefined && formatToolValue(input) !== "";
-  const hasOutput = output !== undefined && formatToolValue(output) !== "";
-  const hasApproval =
-    state === "requires-action" && Boolean(onApprove || onReject);
-  const hasContent =
-    hasArgs || hasOutput || Boolean(errorText) || hasApproval || !!toolCallId;
-  const isExpandable = expandable ?? (Boolean(children) || hasContent);
+  const [hasMountedContent, setHasContent] = React.useState(false);
+  const isExpandable =
+    expandable ?? (hasMountedContent || hasContentChild(children));
   const isActive =
     active ?? (state === "input-streaming" || state === "input-available");
 
   return (
     <ChatToolContext
-      value={{ state, active: isActive, expandable: isExpandable }}
+      value={{
+        state,
+        active: isActive,
+        expandable: isExpandable,
+        setHasContent,
+      }}
     >
       <CollapsiblePrimitive.Root
         data-slot="chat-tool"
@@ -164,51 +141,7 @@ function ChatTool({
         )}
         {...props}
       >
-        {children ?? (
-          <>
-            <ChatToolTrigger>
-              <ChatToolStatusIcon />
-              {triggerPrefix || toolName ? (
-                <span
-                  data-slot="chat-tool-trigger-title"
-                  className={chatToolLabelClassName}
-                >
-                  {triggerPrefix}
-                  {toolName ? (
-                    <span
-                      data-slot="chat-tool-trigger-name"
-                      className="min-w-0 truncate font-medium"
-                    >
-                      {toolName}
-                    </span>
-                  ) : null}
-                </span>
-              ) : null}
-            </ChatToolTrigger>
-            <ChatToolContent>
-              <ChatToolArgs argsText={argsText} input={input} />
-              <ChatToolResult value={output} />
-              <ChatToolError errorText={errorText} />
-              {hasApproval ? (
-                <ChatToolApproval>
-                  <ChatToolApprovalActions>
-                    {onReject ? (
-                      <ChatToolReject onClick={onReject}>
-                        {rejectLabel}
-                      </ChatToolReject>
-                    ) : null}
-                    {onApprove ? (
-                      <ChatToolApprove onClick={onApprove}>
-                        {approveLabel}
-                      </ChatToolApprove>
-                    ) : null}
-                  </ChatToolApprovalActions>
-                </ChatToolApproval>
-              ) : null}
-              {toolCallId ? <ChatToolMeta>{toolCallId}</ChatToolMeta> : null}
-            </ChatToolContent>
-          </>
-        )}
+        {children}
       </CollapsiblePrimitive.Root>
     </ChatToolContext>
   );
@@ -282,11 +215,29 @@ function ChatToolStatusIcon({
   );
 }
 
+// The tool name in the trigger, in medium weight; truncates when it's long.
+function ChatToolName({ className, ...props }: React.ComponentProps<"span">) {
+  return (
+    <span
+      data-slot="chat-tool-name"
+      className={cn("min-w-0 truncate font-medium", className)}
+      {...props}
+    />
+  );
+}
+
 function ChatToolContent({
   children,
   ...props
 }: CollapsiblePrimitive.Panel.Props) {
-  const { expandable } = React.use(ChatToolContext);
+  const { expandable, setHasContent } = React.use(ChatToolContext);
+
+  // Content nested in another component isn't a direct child of the root, so
+  // it tells the root it's there (before paint).
+  React.useLayoutEffect(() => {
+    setHasContent(true);
+    return () => setHasContent(false);
+  }, [setHasContent]);
 
   if (!expandable) {
     return null;
@@ -304,127 +255,62 @@ function ChatToolContent({
   );
 }
 
-// 10px uppercase label above an input, output, or error.
-function ChatToolLabel({ children }: { children: React.ReactNode }) {
+// 10px uppercase label at the top of a section.
+function ChatToolLabel({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       data-slot="chat-tool-label"
-      className="mb-1 text-[10px] font-medium tracking-wide text-muted-foreground uppercase"
-    >
-      {children}
-    </div>
+      className={cn(
+        "mb-1 text-[10px] font-medium tracking-wide text-muted-foreground uppercase",
+        className,
+      )}
+      {...props}
+    />
   );
 }
 
-// Highlighted JSON in the compact code block. Code lines are positional (line
-// N is always line N and never moves), so the index is a stable key.
-function ChatToolCode({ code }: { code: string }) {
-  const lines = useHighlightedCode(code, "json");
-
-  return (
-    <CodeBlock size="sm" className="my-1">
-      <CodeBlockContent>
-        {lines.map((line, index) => (
-          <CodeBlockLine key={index}>{line}</CodeBlockLine>
-        ))}
-      </CodeBlockContent>
-    </CodeBlock>
-  );
-}
-
-function ChatToolArgs({
-  input,
-  argsText,
-  label,
+// The compact code block for an input or output. Compose CodeBlockContent
+// (and any other CodeBlock part) inside it. It keeps CodeBlock's
+// `data-slot="code-block"`, which the CodeBlock parts select on.
+function ChatToolCode({
   className,
-  children,
   ...props
-}: React.ComponentProps<"div"> & {
-  /** Tool input, rendered as JSON. */
-  input?: unknown;
-  /** Preformatted input text; takes precedence over `input`. */
-  argsText?: string;
-  label?: React.ReactNode;
-}) {
-  const code = argsText ?? formatToolValue(input);
+}: React.ComponentProps<typeof CodeBlock>) {
+  return <CodeBlock size="sm" className={cn("my-1", className)} {...props} />;
+}
 
-  if (!children && !code) {
-    return null;
-  }
-
+function ChatToolArgs({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       data-slot="chat-tool-args"
-      className={cn("text-xs", className)}
+      className={cn(chatToolSectionClassName, className)}
       {...props}
-    >
-      {label ? <ChatToolLabel>{label}</ChatToolLabel> : null}
-      {children ?? <ChatToolCode code={code} />}
-    </div>
+    />
   );
 }
 
-// Hidden in the `output-error` state.
-function ChatToolResult({
-  value,
-  label,
-  className,
-  children,
-  ...props
-}: React.ComponentProps<"div"> & {
-  /** Tool output, rendered as JSON. */
-  value?: unknown;
-  label?: React.ReactNode;
-}) {
-  const { state } = React.use(ChatToolContext);
-  const code = formatToolValue(value);
-
-  if (state === "output-error" || (!children && !code)) {
-    return null;
-  }
-
+function ChatToolResult({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       data-slot="chat-tool-result"
-      className={cn("text-xs", className)}
+      className={cn(chatToolSectionClassName, className)}
       {...props}
-    >
-      {label ? <ChatToolLabel>{label}</ChatToolLabel> : null}
-      {children ?? <ChatToolCode code={code} />}
-    </div>
+    />
   );
 }
 
-// Shown in the `output-error` state, or whenever it has an error to show.
-function ChatToolError({
-  errorText,
-  label,
-  className,
-  children,
-  ...props
-}: React.ComponentProps<"div"> & {
-  errorText?: string;
-  label?: React.ReactNode;
-}) {
-  const { state } = React.use(ChatToolContext);
-
-  if (state !== "output-error" && !errorText && !children) {
-    return null;
-  }
-
+function ChatToolError({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       data-slot="chat-tool-error"
-      className={cn("text-xs text-danger", className)}
+      className={cn(chatToolSectionClassName, "text-danger", className)}
       {...props}
-    >
-      {label ? <ChatToolLabel>{label}</ChatToolLabel> : null}
-      {children ?? errorText}
-    </div>
+    />
   );
 }
 
-// Shown only in the `requires-action` state.
+// The approve/reject row. Rendered only in the `requires-action` state, so it
+// goes away on its own once the call moves on.
 function ChatToolApproval({
   className,
   ...props
@@ -438,20 +324,7 @@ function ChatToolApproval({
   return (
     <div
       data-slot="chat-tool-approval"
-      className={cn("flex flex-col gap-2 pt-3", className)}
-      {...props}
-    />
-  );
-}
-
-function ChatToolApprovalActions({
-  className,
-  ...props
-}: React.ComponentProps<"div">) {
-  return (
-    <div
-      data-slot="chat-tool-approval-actions"
-      className={cn("flex items-center justify-end gap-2", className)}
+      className={cn("flex items-center justify-end gap-2 pt-3", className)}
       {...props}
     />
   );
@@ -571,15 +444,17 @@ function ChatToolGroupContent({
 export {
   ChatTool,
   ChatToolApproval,
-  ChatToolApprovalActions,
   ChatToolApprove,
   ChatToolArgs,
+  ChatToolCode,
   ChatToolContent,
   ChatToolError,
   ChatToolGroup,
   ChatToolGroupContent,
   ChatToolGroupTrigger,
+  ChatToolLabel,
   ChatToolMeta,
+  ChatToolName,
   ChatToolReject,
   ChatToolResult,
   type ChatToolState,

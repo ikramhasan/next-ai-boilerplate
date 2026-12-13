@@ -252,7 +252,7 @@ function PlaybackStory() {
         aria-label="Voice message"
         duration={duration}
         value={value}
-        isPlaying={playing}
+        playing={playing}
         onChange={(next) => {
           seeking.current = true;
           setValue(next);
@@ -315,7 +315,7 @@ function StatesStory() {
       )}
       {cell(
         "disabled",
-        <Waveform {...clip} isDisabled aria-label="Voice message, disabled">
+        <Waveform {...clip} disabled aria-label="Voice message, disabled">
           <WaveformBars peaks={PEAKS} />
           <WaveformPlayhead />
         </Waveform>,
@@ -381,13 +381,13 @@ export const stories: StoryFile = {
     {
       name: "Playback",
       description:
-        "A recorded clip: peaks from getAudioPeaks, with duration, value, and isPlaying kept in sync with the audio, which seeks in onChangeEnd.",
+        "A recorded clip: peaks from getAudioPeaks, with duration, value, and playing kept in sync with the audio, which seeks in onChangeEnd.",
       render: PlaybackStory,
     },
     {
       name: "States",
       description:
-        "state follows stream, duration, and dragging; pass it to override, such as processing while transcribing. isDisabled draws dimmed dots.",
+        "state follows stream, duration, and dragging; pass it to override, such as processing while transcribing. disabled draws dimmed dots.",
       layout: "padded",
       render: StatesStory,
     },

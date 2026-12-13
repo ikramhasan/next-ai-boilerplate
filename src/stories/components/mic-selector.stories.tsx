@@ -1,3 +1,10 @@
+import {
+  BanIcon,
+  CircleAlertIcon,
+  MicIcon,
+  MicOffIcon,
+  UnplugIcon,
+} from "lucide-react";
 import { useEffect, useState } from "react";
 import type { StoryFile } from "@/components/storyboard/types";
 import { Button } from "@/components/ui/button";
@@ -6,22 +13,35 @@ import {
   MicSelectorDescription,
   type MicSelectorDevice,
   MicSelectorFooter,
+  MicSelectorItem,
+  MicSelectorItemChip,
+  MicSelectorItemIcon,
+  MicSelectorItemLabel,
+  MicSelectorItemNote,
   MicSelectorLabel,
   MicSelectorLevelMeter,
   MicSelectorList,
+  MicSelectorListHeader,
   MicSelectorMuteButton,
   MicSelectorMuteIcon,
   MicSelectorPopover,
-  type MicSelectorShownState,
+  type MicSelectorState,
   MicSelectorStatus,
   MicSelectorStatusAction,
   MicSelectorStatusDescription,
   MicSelectorStatusIcon,
   MicSelectorStatusTitle,
   MicSelectorTrigger,
+  MicSelectorValue,
   MicSelectorWaveform,
+  useMicSelector,
 } from "@/components/ui/mic-selector";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import { playSampleVoice } from "@/stories/sample-voice";
 
 // Synthetic devices, so the stories never ask for a microphone.
@@ -66,56 +86,89 @@ function sampleStream(deviceId: string | null) {
   return Promise.resolve(sample.stream);
 }
 
-const STATUS_TEXT: Record<
-  Exclude<MicSelectorShownState, "ready">,
-  { title: string; description: string; action?: string }
-> = {
-  prompt: {
-    title: "Use your microphone",
-    description: "Choose an input and check its level.",
-    action: "Allow microphone",
-  },
-  denied: {
-    title: "Microphone blocked",
-    description: "Allow it in your browser's site settings.",
-    action: "Try again",
-  },
-  empty: {
-    title: "No microphone found",
-    description: "Connect a microphone, then refresh.",
-    action: "Refresh",
-  },
-  unavailable: {
-    title: "Microphone unavailable",
-    description: "Another app may be using it.",
-    action: "Try again",
-  },
-  unsupported: {
-    title: "Microphone not supported",
-    description: "This browser can't record audio here.",
-  },
-};
-
-function StatusBlocks() {
+// One screen per state in place of the list. Each shows only while the
+// selector is in its state; the action asks for the microphone (or, for
+// "empty", reads the devices again).
+function StatusScreens() {
   return (
     <>
-      {(
-        Object.entries(STATUS_TEXT) as [
-          keyof typeof STATUS_TEXT,
-          (typeof STATUS_TEXT)[keyof typeof STATUS_TEXT],
-        ][]
-      ).map(([status, text]) => (
-        <MicSelectorStatus key={status} status={status}>
-          <MicSelectorStatusIcon />
-          <MicSelectorStatusTitle>{text.title}</MicSelectorStatusTitle>
-          <MicSelectorStatusDescription>
-            {text.description}
-          </MicSelectorStatusDescription>
-          {text.action && (
-            <MicSelectorStatusAction>{text.action}</MicSelectorStatusAction>
-          )}
-        </MicSelectorStatus>
-      ))}
+      <MicSelectorStatus status="prompt">
+        <MicSelectorStatusIcon>
+          <MicIcon />
+        </MicSelectorStatusIcon>
+        <MicSelectorStatusTitle>Use your microphone</MicSelectorStatusTitle>
+        <MicSelectorStatusDescription>
+          Choose an input and check its level.
+        </MicSelectorStatusDescription>
+        <MicSelectorStatusAction>Allow microphone</MicSelectorStatusAction>
+      </MicSelectorStatus>
+      <MicSelectorStatus status="denied">
+        <MicSelectorStatusIcon>
+          <MicOffIcon />
+        </MicSelectorStatusIcon>
+        <MicSelectorStatusTitle>Microphone blocked</MicSelectorStatusTitle>
+        <MicSelectorStatusDescription>
+          Allow it in your browser's site settings.
+        </MicSelectorStatusDescription>
+        <MicSelectorStatusAction>Try again</MicSelectorStatusAction>
+      </MicSelectorStatus>
+      <MicSelectorStatus status="empty">
+        <MicSelectorStatusIcon>
+          <UnplugIcon />
+        </MicSelectorStatusIcon>
+        <MicSelectorStatusTitle>No microphone found</MicSelectorStatusTitle>
+        <MicSelectorStatusDescription>
+          Connect a microphone, then refresh.
+        </MicSelectorStatusDescription>
+        <MicSelectorStatusAction>Refresh</MicSelectorStatusAction>
+      </MicSelectorStatus>
+      <MicSelectorStatus status="unavailable">
+        <MicSelectorStatusIcon>
+          <CircleAlertIcon />
+        </MicSelectorStatusIcon>
+        <MicSelectorStatusTitle>Microphone unavailable</MicSelectorStatusTitle>
+        <MicSelectorStatusDescription>
+          Another app may be using it.
+        </MicSelectorStatusDescription>
+        <MicSelectorStatusAction>Try again</MicSelectorStatusAction>
+      </MicSelectorStatus>
+      <MicSelectorStatus status="unsupported">
+        <MicSelectorStatusIcon>
+          <BanIcon />
+        </MicSelectorStatusIcon>
+        <MicSelectorStatusTitle>
+          Microphone not supported
+        </MicSelectorStatusTitle>
+        <MicSelectorStatusDescription>
+          This browser can't record audio here.
+        </MicSelectorStatusDescription>
+      </MicSelectorStatus>
+    </>
+  );
+}
+
+// The rows: the list hands each device to the function.
+function DeviceList() {
+  return (
+    <>
+      <MicSelectorListHeader>Input device</MicSelectorListHeader>
+      <MicSelectorList>
+        {(device) => (
+          <MicSelectorItem key={device.id} value={device.id}>
+            <MicSelectorItemIcon />
+            <MicSelectorItemLabel title={device.label}>
+              {device.label}
+            </MicSelectorItemLabel>
+            {device.isDisconnected ? (
+              <MicSelectorItemNote>Disconnected</MicSelectorItemNote>
+            ) : (
+              device.isDefault && (
+                <MicSelectorItemChip>Default</MicSelectorItemChip>
+              )
+            )}
+          </MicSelectorItem>
+        )}
+      </MicSelectorList>
     </>
   );
 }
@@ -123,13 +176,35 @@ function StatusBlocks() {
 function DevicePopover({ footerMute = false }: { footerMute?: boolean }) {
   return (
     <MicSelectorPopover>
-      <StatusBlocks />
-      <MicSelectorList />
+      <StatusScreens />
+      <DeviceList />
       <MicSelectorFooter>
         <MicSelectorLevelMeter />
         {footerMute && <MicSelectorMuteButton />}
       </MicSelectorFooter>
     </MicSelectorPopover>
+  );
+}
+
+// The mute toggle with a tooltip that follows the mute state. The tooltip
+// stays out of the way while the list is open.
+function MuteButton() {
+  const { muted, open } = useMicSelector();
+  return (
+    <Tooltip disabled={open}>
+      <TooltipTrigger render={<MicSelectorMuteButton />} />
+      <TooltipContent>
+        {muted ? "Unmute microphone" : "Mute microphone"}
+      </TooltipContent>
+    </Tooltip>
+  );
+}
+
+function DeviceTrigger() {
+  return (
+    <MicSelectorTrigger>
+      <MicSelectorValue placeholder="Microphone" />
+    </MicSelectorTrigger>
   );
 }
 
@@ -144,8 +219,8 @@ function Caption({ children }: { children: string }) {
 function Usage() {
   return (
     <MicSelector devices={DEVICES} getStream={sampleStream}>
-      <MicSelectorMuteButton />
-      <MicSelectorTrigger />
+      <MuteButton />
+      <DeviceTrigger />
       <DevicePopover />
     </MicSelector>
   );
@@ -174,7 +249,7 @@ function InCall() {
             <MicSelectorMuteIcon />
             <MicSelectorWaveform />
           </MicSelectorMuteButton>
-          <MicSelectorTrigger />
+          <DeviceTrigger />
           <DevicePopover />
         </MicSelector>
         <Button
@@ -208,14 +283,14 @@ function MuteButtonStory() {
 function YourMicrophone() {
   return (
     <MicSelector>
-      <MicSelectorMuteButton />
-      <MicSelectorTrigger />
+      <MuteButton />
+      <DeviceTrigger />
       <DevicePopover />
     </MicSelector>
   );
 }
 
-const STATES: readonly { value: MicSelectorShownState; label: string }[] = [
+const STATES: readonly { value: MicSelectorState; label: string }[] = [
   { value: "prompt", label: "Prompt" },
   { value: "denied", label: "Blocked" },
   { value: "empty", label: "No mic" },
@@ -224,12 +299,12 @@ const STATES: readonly { value: MicSelectorShownState; label: string }[] = [
 ];
 
 function States() {
-  const [status, setStatus] = useState<MicSelectorShownState>("prompt");
+  const [status, setStatus] = useState<MicSelectorState>("prompt");
   return (
     <div className="flex max-w-full flex-col items-center gap-6">
       <Tabs
         value={status}
-        onValueChange={(value: MicSelectorShownState) => setStatus(value)}
+        onValueChange={(value: MicSelectorState) => setStatus(value)}
       >
         <TabsList aria-label="Microphone state">
           {STATES.map((state) => (
@@ -240,8 +315,8 @@ function States() {
         </TabsList>
       </Tabs>
       <MicSelector devices={DEVICES} status={status}>
-        <MicSelectorMuteButton />
-        <MicSelectorTrigger />
+        <MuteButton />
+        <DeviceTrigger />
         <DevicePopover />
       </MicSelector>
     </div>
@@ -257,7 +332,10 @@ function Settings() {
       className="w-72"
     >
       <MicSelectorLabel>Microphone</MicSelectorLabel>
-      <MicSelectorTrigger />
+      <MicSelectorTrigger>
+        <MicIcon />
+        <MicSelectorValue placeholder="Microphone" />
+      </MicSelectorTrigger>
       <MicSelectorDescription>
         Follows your system default unless you pick one.
       </MicSelectorDescription>
@@ -279,8 +357,8 @@ function Controlled() {
         muted={muted}
         onMutedChange={setMuted}
       >
-        <MicSelectorMuteButton />
-        <MicSelectorTrigger />
+        <MuteButton />
+        <DeviceTrigger />
         <DevicePopover />
       </MicSelector>
       <dl className="grid grid-cols-[auto_auto] items-baseline gap-x-3 gap-y-1 text-xs">
@@ -296,8 +374,8 @@ function Controlled() {
 function Disabled() {
   return (
     <MicSelector devices={DEVICES} getStream={sampleStream} disabled>
-      <MicSelectorMuteButton />
-      <MicSelectorTrigger />
+      <MuteButton />
+      <DeviceTrigger />
       <DevicePopover />
     </MicSelector>
   );
@@ -306,7 +384,10 @@ function Disabled() {
 function IconVariant() {
   return (
     <MicSelector variant="icon" devices={DEVICES} getStream={sampleStream}>
-      <MicSelectorTrigger />
+      <MicSelectorTrigger>
+        <MicIcon />
+        <MicSelectorValue placeholder="Microphone" />
+      </MicSelectorTrigger>
       <DevicePopover footerMute />
     </MicSelector>
   );
@@ -314,18 +395,18 @@ function IconVariant() {
 
 export const stories: StoryFile = {
   description:
-    "A microphone picker with mute and a live input meter, for voice input and settings. The stories use synthetic devices that play a generated voice into the meter, so they never ask for your microphone (except Your microphone).",
+    "A microphone picker with mute and a live input meter, for voice input and settings. The root owns the devices, permission, mute and meter; you compose the trigger, the popover, one MicSelectorStatus per state, the rows (a function on MicSelectorList) and the footer. The stories use synthetic devices that play a generated voice into the meter, so they never ask for your microphone (except Your microphone).",
   stories: [
     {
       name: "Usage",
       description:
-        "Pick the microphone, mute it, and check its level. Open the list to hear each device in the meter.",
+        "Pick the microphone, mute it, and check its level. Open the list to hear each device in the meter. The popover holds the status screens, the list header, a row per device and a footer with the level meter.",
       render: Usage,
     },
     {
       name: "Mute button",
       description:
-        "The mute toggle shows the icon with a tooltip. In a call, a waveform beside it draws the call's own stream, and rests as a flat line while muted.",
+        "The mute toggle shows the icon; wrap it in a TooltipTrigger for a tooltip (read the mute state with useMicSelector). In a call, a waveform beside it draws the call's own stream, and rests as a flat line while muted.",
       render: MuteButtonStory,
     },
     {
@@ -337,7 +418,7 @@ export const stories: StoryFile = {
     {
       name: "States",
       description:
-        "One Status block per state. Here the root's status previews each state, so the actions touch no microphone.",
+        "One MicSelectorStatus per state, composed from an icon, title, description and action; each shows only while the state matches. Here the root's status previews each state, so the actions touch no microphone.",
       render: States,
     },
     {

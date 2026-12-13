@@ -67,7 +67,7 @@ function SessionVisualizer({
 }) {
   const talking = state === "listening" || state === "speaking";
   const level = useSpeechLevel(talking) * (state === "speaking" ? 1 : 0.75);
-  return <VoiceVisualizer state={state} level={level} isDisabled={isMuted} />;
+  return <VoiceVisualizer state={state} level={level} disabled={isMuted} />;
 }
 
 // A voice bar that walks through a session: connecting, then listening,
@@ -239,7 +239,7 @@ function StatesStory() {
         </StateCard>
       ))}
       <StateCard label="disabled">
-        <VoiceVisualizer size="lg" state="speaking" level={level} isDisabled />
+        <VoiceVisualizer size="lg" state="speaking" level={level} disabled />
       </StateCard>
     </div>
   );
@@ -308,7 +308,7 @@ export const stories: StoryFile = {
     {
       name: "States",
       description:
-        "The user's voice stays neutral while listening; thinking and speaking take the accent. `isDisabled` dims to resting dots and stops every motion.",
+        "The user's voice stays neutral while listening; thinking and speaking take the accent. `disabled` dims to resting dots and stops every motion.",
       render: StatesStory,
     },
     {

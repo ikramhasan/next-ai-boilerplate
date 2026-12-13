@@ -1,12 +1,20 @@
+import { FileTextIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import type { StoryFile } from "@/components/storyboard/types";
 import {
   ChatSource,
   ChatSourceIcon,
+  ChatSourceIconFallback,
   ChatSourcePreview,
+  ChatSourcePreviewDescription,
+  ChatSourcePreviewDomain,
+  ChatSourcePreviewHeader,
+  ChatSourcePreviewLink,
+  ChatSourcePreviewTitle,
   ChatSources,
   ChatSourcesContent,
   ChatSourcesList,
+  ChatSourcesMore,
   ChatSourcesTrigger,
   ChatSourceTitle,
   ChatSourceTrigger,
@@ -49,25 +57,29 @@ function VercelMark() {
 
 interface Source {
   href: string;
+  domain: string;
   title: string;
-  description?: string;
+  description: string;
   mark?: ReactNode;
 }
 
 const SOURCES: readonly Source[] = [
   {
     href: "https://heroui.com",
+    domain: "heroui.com",
     title: "HeroUI",
     description: "Beautiful, fast, and modern React UI components.",
   },
   {
     href: "https://react.dev",
+    domain: "react.dev",
     title: "React",
     description: "The library for web and native user interfaces.",
     mark: <ReactMark />,
   },
   {
     href: "https://tailwindcss.com",
+    domain: "tailwindcss.com",
     title: "Tailwind CSS",
     description:
       "A utility-first CSS framework for rapidly building custom designs.",
@@ -75,34 +87,95 @@ const SOURCES: readonly Source[] = [
   },
   {
     href: "https://developer.mozilla.org",
+    domain: "developer.mozilla.org",
     title: "MDN",
     description: "Resources for developers, by developers.",
   },
   {
     href: "https://vercel.com/docs",
+    domain: "vercel.com",
     title: "Vercel docs",
     description: "Deploy, preview, and ship frontend apps.",
     mark: <VercelMark />,
   },
 ];
 
-function Chip({ source }: { source: Source }) {
+// The source's mark, or its first letter.
+function SourceLogo({ source }: { source: Source }) {
+  return source.mark ? (
+    <ChatSourceIcon>{source.mark}</ChatSourceIcon>
+  ) : (
+    <ChatSourceIconFallback>{source.title.charAt(0)}</ChatSourceIconFallback>
+  );
+}
+
+// A link chip with the standard preview, composed as in Usage.
+function SourceChip({ source }: { source: Source }) {
   return (
-    <ChatSource
-      href={source.href}
-      title={source.title}
-      description={source.description}
-      icon={source.mark}
-    />
+    <ChatSource>
+      <ChatSourceTrigger href={source.href}>
+        <SourceLogo source={source} />
+        <ChatSourceTitle>{source.title}</ChatSourceTitle>
+      </ChatSourceTrigger>
+      <ChatSourcePreview>
+        <ChatSourcePreviewLink href={source.href}>
+          <ChatSourcePreviewHeader>
+            <SourceLogo source={source} />
+            <ChatSourcePreviewDomain>{source.domain}</ChatSourcePreviewDomain>
+          </ChatSourcePreviewHeader>
+          <ChatSourcePreviewTitle>{source.title}</ChatSourcePreviewTitle>
+          <ChatSourcePreviewDescription>
+            {source.description}
+          </ChatSourcePreviewDescription>
+        </ChatSourcePreviewLink>
+      </ChatSourcePreview>
+    </ChatSource>
+  );
+}
+
+// A document chip: no `href`, so no link and no preview.
+function DocumentChip({ name }: { name: string }) {
+  return (
+    <ChatSource>
+      <ChatSourceTrigger>
+        <ChatSourceIcon className="text-muted-foreground">
+          <FileTextIcon />
+        </ChatSourceIcon>
+        <ChatSourceTitle>{name}</ChatSourceTitle>
+      </ChatSourceTrigger>
+    </ChatSource>
   );
 }
 
 function Usage() {
-  const heroui = SOURCES[0];
   return (
     <div className="flex flex-wrap items-center gap-2">
-      {heroui && <Chip source={heroui} />}
-      <ChatSource title="Q3-launch-brief.pdf" />
+      <ChatSource>
+        <ChatSourceTrigger href="https://heroui.com">
+          <ChatSourceIconFallback>H</ChatSourceIconFallback>
+          <ChatSourceTitle>HeroUI</ChatSourceTitle>
+        </ChatSourceTrigger>
+        <ChatSourcePreview>
+          <ChatSourcePreviewLink href="https://heroui.com">
+            <ChatSourcePreviewHeader>
+              <ChatSourceIconFallback>H</ChatSourceIconFallback>
+              <ChatSourcePreviewDomain>heroui.com</ChatSourcePreviewDomain>
+            </ChatSourcePreviewHeader>
+            <ChatSourcePreviewTitle>HeroUI</ChatSourcePreviewTitle>
+            <ChatSourcePreviewDescription>
+              Beautiful, fast, and modern React UI components.
+            </ChatSourcePreviewDescription>
+          </ChatSourcePreviewLink>
+        </ChatSourcePreview>
+      </ChatSource>
+      <ChatSource>
+        <ChatSourceTrigger>
+          <ChatSourceIcon className="text-muted-foreground">
+            <FileTextIcon />
+          </ChatSourceIcon>
+          <ChatSourceTitle>Q3-launch-brief.pdf</ChatSourceTitle>
+        </ChatSourceTrigger>
+      </ChatSource>
     </div>
   );
 }
@@ -135,7 +208,7 @@ function Grouped() {
         <ChatSourcesContent>
           <ChatSourcesList>
             {sources.map((source) => (
-              <Chip key={source.href} source={source} />
+              <SourceChip key={source.href} source={source} />
             ))}
           </ChatSourcesList>
         </ChatSourcesContent>
@@ -148,25 +221,29 @@ function MaxVisible() {
   return (
     <ChatSourcesList maxVisible={3}>
       {SOURCES.map((source) => (
-        <Chip key={source.href} source={source} />
+        <SourceChip key={source.href} source={source} />
       ))}
+      <ChatSourcesMore />
     </ChatSourcesList>
   );
 }
 
-// A custom chip label and a custom preview. `enablePreview` mounts the
-// preview even though the source has no title or description of its own.
-function Composable() {
+// Your own chip label and preview markup inside the same parts.
+function CustomPreview() {
   return (
-    <ChatSource href="https://react.dev" icon={<ReactMark />} enablePreview>
-      <ChatSourceTrigger>
-        <ChatSourceIcon />
+    <ChatSource>
+      <ChatSourceTrigger href="https://react.dev">
+        <ChatSourceIcon>
+          <ReactMark />
+        </ChatSourceIcon>
         <ChatSourceTitle>React docs</ChatSourceTitle>
       </ChatSourceTrigger>
       <ChatSourcePreview>
         <div className="flex max-w-72 flex-col gap-2">
           <div className="flex items-center gap-2">
-            <ChatSourceIcon />
+            <ChatSourceIcon>
+              <ReactMark />
+            </ChatSourceIcon>
             <span className="text-sm font-medium text-foreground">
               react.dev
             </span>
@@ -187,12 +264,12 @@ function InAMessage() {
       <p>
         Server Components render on the server and send no JavaScript for
         themselves, so they suit data fetching and static markup{" "}
-        {react && <Chip source={react} />}. Put{" "}
+        {react && <SourceChip source={react} />}. Put{" "}
         <code className="font-mono text-[0.9em]">"use client"</code> on the
         smallest interactive leaf, and style it with utility classes{" "}
-        {tailwind && <Chip source={tailwind} />}. Component libraries built on
-        accessible primitives handle focus and keyboard support for you{" "}
-        {heroui && <Chip source={heroui} />}.
+        {tailwind && <SourceChip source={tailwind} />}. Component libraries
+        built on accessible primitives handle focus and keyboard support for you{" "}
+        {heroui && <SourceChip source={heroui} />}.
       </p>
       <ChatSources>
         <ChatSourcesTrigger>
@@ -202,9 +279,10 @@ function InAMessage() {
         <ChatSourcesContent>
           <ChatSourcesList maxVisible={3}>
             {SOURCES.map((source) => (
-              <Chip key={source.href} source={source} />
+              <SourceChip key={source.href} source={source} />
             ))}
-            <ChatSource title="architecture-notes.md" />
+            <DocumentChip name="architecture-notes.md" />
+            <ChatSourcesMore />
           </ChatSourcesList>
         </ChatSourcesContent>
       </ChatSources>
@@ -214,31 +292,32 @@ function InAMessage() {
 
 export const stories: StoryFile = {
   description:
-    "Citation chips and grouped source lists for AI responses. Link chips preview on hover.",
+    "Citation chips and grouped source lists for AI responses. Compose each chip from a trigger, an icon and a title, plus an optional hover preview.",
   stories: [
     {
       name: "Usage",
       description:
-        "A link chip with a hover preview and a document chip. A source without a logo shows its first letter.",
+        "A link chip (`ChatSourceTrigger` with `href`) with a composed hover preview, and a document chip (no `href`). A source without a logo shows `ChatSourceIconFallback` with its first letter.",
       render: Usage,
     },
     {
       name: "Grouped",
       description:
-        "`ChatSources` folds the list behind stacked logos and a count.",
+        "`ChatSources` folds a `ChatSourcesList` behind stacked logos and a count.",
       layout: "padded",
       render: Grouped,
     },
     {
       name: "Max visible",
       description:
-        '`maxVisible` shows the first sources and a "+N more" chip that turns into "Show less".',
+        '`maxVisible` on `ChatSourcesList` shows the first sources; a `ChatSourcesMore` child shows "+N more" and turns into "Show less".',
       render: MaxVisible,
     },
     {
-      name: "Composable",
-      description: "A custom chip and preview, with `enablePreview`.",
-      render: Composable,
+      name: "Custom preview",
+      description:
+        "Your own chip label and preview markup inside `ChatSourcePreview`, instead of the preview parts.",
+      render: CustomPreview,
     },
     {
       name: "In a message",

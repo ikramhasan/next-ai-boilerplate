@@ -54,7 +54,18 @@ import {
 } from "@/components/ui/dropdown-menu";
 import {
   ModelSelector,
-  type ModelSelectorModel,
+  ModelSelectorGroup,
+  ModelSelectorGroupLabel,
+  ModelSelectorItem,
+  ModelSelectorItemIcon,
+  ModelSelectorItemName,
+  ModelSelectorList,
+  ModelSelectorPopover,
+  ModelSelectorTitle,
+  ModelSelectorTrigger,
+  ModelSelectorTriggerIcon,
+  ModelSelectorTriggerName,
+  ModelSelectorValue,
 } from "@/components/ui/model-selector";
 import {
   Popover,
@@ -157,7 +168,7 @@ function useRun() {
 
 /* -- Model picker ------------------------------------------------------------- */
 
-const MODELS: ModelSelectorModel[] = [
+const MODELS = [
   {
     id: "claude-opus-5-5",
     name: "Claude Opus 5.5",
@@ -187,8 +198,48 @@ const MODELS: ModelSelectorModel[] = [
   },
 ];
 
-function ModelPicker() {
-  return <ModelSelector models={MODELS} defaultValue="claude-opus-5-5" />;
+const PROVIDERS = [...new Set(MODELS.map((model) => model.provider))];
+
+function ComposerModelPicker() {
+  return (
+    <ModelSelector defaultValue="claude-opus-5-5">
+      <ModelSelectorTrigger>
+        <ModelSelectorValue>
+          {(value) => {
+            const model = MODELS.find((item) => item.id === value);
+            return (
+              <>
+                <ModelSelectorTriggerIcon>
+                  {model?.icon}
+                </ModelSelectorTriggerIcon>
+                <ModelSelectorTriggerName>
+                  {model?.shortName ?? model?.name}
+                </ModelSelectorTriggerName>
+              </>
+            );
+          }}
+        </ModelSelectorValue>
+      </ModelSelectorTrigger>
+      <ModelSelectorPopover>
+        <ModelSelectorTitle>Models</ModelSelectorTitle>
+        <ModelSelectorList>
+          {PROVIDERS.map((provider) => (
+            <ModelSelectorGroup key={provider}>
+              <ModelSelectorGroupLabel>{provider}</ModelSelectorGroupLabel>
+              {MODELS.filter((model) => model.provider === provider).map(
+                (model) => (
+                  <ModelSelectorItem key={model.id} value={model.id}>
+                    <ModelSelectorItemIcon>{model.icon}</ModelSelectorItemIcon>
+                    <ModelSelectorItemName>{model.name}</ModelSelectorItemName>
+                  </ModelSelectorItem>
+                ),
+              )}
+            </ModelSelectorGroup>
+          ))}
+        </ModelSelectorList>
+      </ModelSelectorPopover>
+    </ModelSelector>
+  );
 }
 
 /* -- Attachments ------------------------------------------------------------ */
@@ -331,7 +382,7 @@ function Composer({
             />
           </PromptInputToolbarStart>
           <PromptInputToolbarEnd>
-            {showModel && layout === "stacked" ? <ModelPicker /> : null}
+            {showModel && layout === "stacked" ? <ComposerModelPicker /> : null}
             <PromptInputSend />
           </PromptInputToolbarEnd>
         </PromptInputToolbar>

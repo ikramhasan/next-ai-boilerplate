@@ -342,7 +342,7 @@ function VoiceVisualizer({
   color = "accent",
   stream,
   level,
-  isDisabled,
+  disabled,
   statusLabel,
   className,
   children,
@@ -363,13 +363,13 @@ function VoiceVisualizer({
   /** Level from 0 to 1, such as a voice SDK's volume, eased every frame. */
   level?: number;
   /** Dims to resting dots and stops every motion. */
-  isDisabled?: boolean;
+  disabled?: boolean;
   /** Replaces the word announced when the state changes; `null` silences it. */
   statusLabel?: ReactNode;
 }) {
   const rootRef = useRef<HTMLDivElement | null>(null);
   const kick = useBarMotion(rootRef, {
-    motion: isDisabled ? undefined : MOTIONS[state],
+    motion: disabled ? undefined : MOTIONS[state],
     level,
     stream,
   });
@@ -393,7 +393,7 @@ function VoiceVisualizer({
       data-state={state}
       data-size={size}
       data-color={color}
-      data-disabled={isDisabled ? "true" : undefined}
+      data-disabled={disabled ? "true" : undefined}
       className={className}
       {...props}
     >

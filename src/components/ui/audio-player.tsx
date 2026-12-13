@@ -144,9 +144,9 @@ function AudioPlayerWaveformBridge({ children }: { children: ReactNode }) {
         color: color === "accent" && !playing ? "default" : color,
         duration: duration ?? 0,
         value,
-        isPlaying: playing && !buffering,
+        playing: playing && !buffering,
         playbackRate,
-        isDisabled: disabled,
+        disabled,
         onChange: seek,
         className:
           "w-(--audio-player-waveform-width) min-w-(--audio-player-waveform-min-width) flex-[0_1_auto]",

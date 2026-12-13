@@ -2171,6 +2171,20 @@
   }
 }
 
+/* Registered as lengths so getComputedStyle returns resolved px values: the
+ * detail card reads both to decide which side of the popover it fits on. */
+@property --model-selector-detail-gap {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
+
+@property --model-selector-detail-margin {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
+
 @layer components {
   [data-slot="model-selector-detail"] {
     --model-selector-detail-gap: calc(var(--spacing) * 2);
@@ -2220,9 +2234,6 @@
     }
     &[data-side="start"]::before {
       inset-inline: 100% auto;
-    }
-    &[data-side="none"] {
-      display: none;
     }
     &[data-visible] {
       pointer-events: auto;

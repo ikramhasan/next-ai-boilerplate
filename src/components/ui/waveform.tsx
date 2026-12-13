@@ -69,11 +69,11 @@ interface WaveformOwnProps {
   /** Called once when a seek ends. Static only. */
   onChangeEnd?: (value: number) => void;
   /** Playhead runs on its own between `value` updates. Static only. */
-  isPlaying?: boolean;
-  /** Speed while `isPlaying`, as on a media element. Static only. */
+  playing?: boolean;
+  /** Speed while `playing`, as on a media element. Static only. */
   playbackRate?: number;
   /** Draws dimmed dots and stops seeking. */
-  isDisabled?: boolean;
+  disabled?: boolean;
 }
 
 type WaveformProps = WaveformOwnProps &
@@ -92,7 +92,7 @@ interface WaveformContextValue {
   variant: WaveformVariant;
   state: WaveformState;
   stream: MediaStream | null;
-  isDisabled: boolean;
+  disabled: boolean;
   barCount: number | undefined;
   count: number | null;
   setMeasuredCount: (count: number) => void;
@@ -173,9 +173,9 @@ function Waveform(ownProps: WaveformProps) {
     defaultValue = 0,
     onChange,
     onChangeEnd,
-    isPlaying = false,
+    playing = false,
     playbackRate = 1,
-    isDisabled = false,
+    disabled = false,
     children,
     className,
     style,
@@ -208,7 +208,7 @@ function Waveform(ownProps: WaveformProps) {
   const value = clamp(valueProp ?? uncontrolledValue, 0, duration);
   const shownValue = scrubValue ?? value;
   const progress = duration > 0 ? shownValue / duration : 0;
-  const running = isStatic && isPlaying && !dragging && duration > 0;
+  const running = isStatic && playing && !dragging && duration > 0;
 
   const [hovering, setHovering] = useState(false);
   const [focusVisible, setFocusVisible] = useState(false);
@@ -259,7 +259,7 @@ function Waveform(ownProps: WaveformProps) {
     };
   }, [isStatic, running, progress, value, duration, playbackRate, count]);
 
-  const seekable = isStatic && !isDisabled && duration > 0;
+  const seekable = isStatic && !disabled && duration > 0;
 
   const valueAt = (clientX: number) => {
     const root = rootRef.current;
@@ -357,7 +357,7 @@ function Waveform(ownProps: WaveformProps) {
     max: duration,
     step: 0.01,
     value: shownValue,
-    disabled: isDisabled || duration <= 0,
+    disabled: disabled || duration <= 0,
     "aria-labelledby": rootId,
     "aria-valuetext": `${formatTime(shownValue)} of ${formatTime(duration)}`,
     onKeyDown: handleKeyDown,
@@ -376,7 +376,7 @@ function Waveform(ownProps: WaveformProps) {
     variant,
     state,
     stream: state === "listening" ? stream : null,
-    isDisabled,
+    disabled,
     barCount,
     count,
     setMeasuredCount,
@@ -397,7 +397,7 @@ function Waveform(ownProps: WaveformProps) {
         data-state={state}
         data-size={size}
         data-color={color}
-        data-disabled={isDisabled || undefined}
+        data-disabled={disabled || undefined}
         data-measured={count !== null || undefined}
         data-focus-visible={focusVisible || undefined}
         data-playing={running || undefined}
@@ -410,7 +410,7 @@ function Waveform(ownProps: WaveformProps) {
         aria-label={
           ariaLabel ?? (isStatic ? "Playback position" : "Microphone level")
         }
-        aria-disabled={isDisabled || undefined}
+        aria-disabled={disabled || undefined}
         className={cn(
           "outline-none data-[focus-visible]:focus-ring",
           className,

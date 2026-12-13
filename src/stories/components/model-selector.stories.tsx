@@ -1,18 +1,45 @@
 import { ArrowUpIcon, MicIcon, PlusIcon } from "lucide-react";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import type { StoryFile } from "@/components/storyboard/types";
 import { Button } from "@/components/ui/button";
 import {
   ModelSelector,
   ModelSelectorDetail,
+  ModelSelectorDetailContext,
+  ModelSelectorDetailDescription,
+  ModelSelectorDetailHeader,
+  ModelSelectorDetailIcon,
+  ModelSelectorDetailName,
+  ModelSelectorDetailRating,
+  ModelSelectorDetailStats,
+  ModelSelectorDetailTitle,
   ModelSelectorEffort,
+  ModelSelectorEffortEnds,
+  ModelSelectorEffortHeader,
+  ModelSelectorEffortHint,
+  ModelSelectorEffortLabel,
+  type ModelSelectorEffortLevel,
+  ModelSelectorEffortTrack,
+  ModelSelectorEffortValue,
+  ModelSelectorEmpty,
+  ModelSelectorEmptyDescription,
+  ModelSelectorEmptyTitle,
   ModelSelectorGroup,
+  ModelSelectorGroupLabel,
   ModelSelectorItem,
+  ModelSelectorItemBadge,
+  ModelSelectorItemDetail,
+  ModelSelectorItemIcon,
+  ModelSelectorItemMeta,
+  ModelSelectorItemName,
   ModelSelectorList,
-  type ModelSelectorModel,
   ModelSelectorPopover,
   ModelSelectorSearch,
+  ModelSelectorTitle,
   ModelSelectorTrigger,
+  ModelSelectorTriggerIcon,
+  ModelSelectorTriggerName,
+  ModelSelectorValue,
 } from "@/components/ui/model-selector";
 
 // Provider marks, 16px, as HeroUI's demos draw them.
@@ -65,23 +92,41 @@ function MoonshotMark() {
   );
 }
 
-const MAX = {
-  id: "max",
+const LOW: ModelSelectorEffortLevel = { value: "low", label: "Low" };
+const MEDIUM: ModelSelectorEffortLevel = { value: "medium", label: "Medium" };
+const HIGH: ModelSelectorEffortLevel = { value: "high", label: "High" };
+const MAX: ModelSelectorEffortLevel = {
+  value: "max",
   label: "Max",
   description: "Max uses your usage limit faster.",
   tone: "max",
-} as const;
-const ULTRA = {
-  id: "ultra",
+};
+const ULTRA: ModelSelectorEffortLevel = {
+  value: "ultra",
   label: "Ultra",
   description: "Ultra uses your limit fastest.",
   tone: "ultra",
-} as const;
-const LOW = { id: "low", label: "Low" };
-const MEDIUM = { id: "medium", label: "Medium" };
-const HIGH = { id: "high", label: "High" };
+};
 
-const MODELS: ModelSelectorModel[] = [
+// Story data. The selector takes no data: each story composes its parts from
+// these records.
+interface Model {
+  id: string;
+  name: string;
+  /** Name in the trigger. */
+  shortName?: string;
+  provider: string;
+  icon: ReactNode;
+  badge?: string;
+  description: string;
+  intelligence: number;
+  speed: number;
+  contextWindow: string;
+  efforts?: readonly ModelSelectorEffortLevel[];
+  defaultEffort?: string;
+}
+
+const MODELS: Model[] = [
   {
     id: "claude-fable-5-2",
     name: "Claude Fable 5.2",
@@ -92,7 +137,7 @@ const MODELS: ModelSelectorModel[] = [
     description: "For demanding reasoning and long-horizon agentic work.",
     intelligence: 5,
     speed: 2,
-    contextWindow: 1_000_000,
+    contextWindow: "1M",
     efforts: [LOW, MEDIUM, HIGH, MAX, ULTRA],
     defaultEffort: "high",
   },
@@ -105,7 +150,7 @@ const MODELS: ModelSelectorModel[] = [
     description: "Frontier intelligence for complex coding and agents.",
     intelligence: 5,
     speed: 3,
-    contextWindow: 1_000_000,
+    contextWindow: "1M",
     efforts: [LOW, MEDIUM, HIGH, MAX, ULTRA],
     defaultEffort: "high",
   },
@@ -118,7 +163,7 @@ const MODELS: ModelSelectorModel[] = [
     description: "Balanced speed and intelligence for everyday work.",
     intelligence: 4,
     speed: 4,
-    contextWindow: 1_000_000,
+    contextWindow: "1M",
     efforts: [LOW, MEDIUM, HIGH, MAX],
     defaultEffort: "medium",
   },
@@ -131,7 +176,7 @@ const MODELS: ModelSelectorModel[] = [
     description: "The fastest model for quick answers.",
     intelligence: 3,
     speed: 5,
-    contextWindow: 500_000,
+    contextWindow: "500K",
     efforts: [LOW, MEDIUM, HIGH],
     defaultEffort: "low",
   },
@@ -143,11 +188,11 @@ const MODELS: ModelSelectorModel[] = [
     description: "Near-Astra performance for complex work at a lower cost.",
     intelligence: 4,
     speed: 3,
-    contextWindow: 1_050_000,
+    contextWindow: "1.05M",
   },
 ];
 
-const MORE_MODELS: ModelSelectorModel[] = [
+const MORE_MODELS: Model[] = [
   ...MODELS,
   {
     id: "gemini-4-argon",
@@ -157,7 +202,7 @@ const MORE_MODELS: ModelSelectorModel[] = [
     description: "Long-context reasoning across text, images and video.",
     intelligence: 5,
     speed: 3,
-    contextWindow: 2_000_000,
+    contextWindow: "2M",
   },
   {
     id: "gemini-4-flash",
@@ -167,7 +212,7 @@ const MORE_MODELS: ModelSelectorModel[] = [
     description: "Low latency for everyday chat.",
     intelligence: 3,
     speed: 5,
-    contextWindow: 1_000_000,
+    contextWindow: "1M",
   },
   {
     id: "grok-4-7",
@@ -177,7 +222,7 @@ const MORE_MODELS: ModelSelectorModel[] = [
     description: "Real-time knowledge with a direct voice.",
     intelligence: 4,
     speed: 4,
-    contextWindow: 256_000,
+    contextWindow: "256K",
   },
   {
     id: "kimi-k3-1-pro",
@@ -187,7 +232,7 @@ const MORE_MODELS: ModelSelectorModel[] = [
     description: "Open weights tuned for agentic coding.",
     intelligence: 4,
     speed: 3,
-    contextWindow: 256_000,
+    contextWindow: "256K",
   },
 ];
 
@@ -203,6 +248,112 @@ const PRICES: Record<string, string> = {
   "grok-4-7": "$3 / $15",
   "kimi-k3-1-pro": "$1 / $4",
 };
+
+/* -- Story-local helpers: the parts each story repeats ----------------------- */
+
+// The selected model's logo and short name, inside the trigger.
+function SelectedModel({ models }: { models: readonly Model[] }) {
+  return (
+    <ModelSelectorValue>
+      {(value) => {
+        const model = models.find((item) => item.id === value);
+        return (
+          <>
+            {model && (
+              <ModelSelectorTriggerIcon>{model.icon}</ModelSelectorTriggerIcon>
+            )}
+            <ModelSelectorTriggerName>
+              {model ? (model.shortName ?? model.name) : "Model"}
+            </ModelSelectorTriggerName>
+          </>
+        );
+      }}
+    </ModelSelectorValue>
+  );
+}
+
+// One row: logo, name, chip, optional meta, and the detail card's content.
+function ModelItem({ model, meta }: { model: Model; meta?: ReactNode }) {
+  return (
+    <ModelSelectorItem
+      value={model.id}
+      effortLevels={model.efforts}
+      defaultEffort={model.defaultEffort}
+    >
+      <ModelSelectorItemIcon>{model.icon}</ModelSelectorItemIcon>
+      <ModelSelectorItemName>{model.name}</ModelSelectorItemName>
+      {model.badge && (
+        <ModelSelectorItemBadge>{model.badge}</ModelSelectorItemBadge>
+      )}
+      {meta !== undefined && (
+        <ModelSelectorItemMeta>{meta}</ModelSelectorItemMeta>
+      )}
+      <ModelSelectorItemDetail>
+        <ModelSelectorDetailHeader>
+          <ModelSelectorDetailTitle>
+            <ModelSelectorDetailIcon>{model.icon}</ModelSelectorDetailIcon>
+            <ModelSelectorDetailName>{model.name}</ModelSelectorDetailName>
+          </ModelSelectorDetailTitle>
+          <ModelSelectorDetailDescription>
+            {model.description}
+          </ModelSelectorDetailDescription>
+        </ModelSelectorDetailHeader>
+        <ModelSelectorDetailStats>
+          <ModelSelectorDetailRating value={model.intelligence}>
+            Intelligence
+          </ModelSelectorDetailRating>
+          <ModelSelectorDetailRating value={model.speed}>
+            Speed
+          </ModelSelectorDetailRating>
+          <ModelSelectorDetailContext>
+            <strong>{model.contextWindow}</strong> context window
+          </ModelSelectorDetailContext>
+        </ModelSelectorDetailStats>
+      </ModelSelectorItemDetail>
+    </ModelSelectorItem>
+  );
+}
+
+// A group per provider, in the order the models are listed.
+function ProviderGroups({
+  models,
+  meta,
+}: {
+  models: readonly Model[];
+  meta?: (model: Model) => ReactNode;
+}) {
+  const providers = [...new Set(models.map((model) => model.provider))];
+  return providers.map((provider) => (
+    <ModelSelectorGroup key={provider}>
+      <ModelSelectorGroupLabel>{provider}</ModelSelectorGroupLabel>
+      {models
+        .filter((model) => model.provider === provider)
+        .map((model) => (
+          <ModelItem key={model.id} model={model} meta={meta?.(model)} />
+        ))}
+    </ModelSelectorGroup>
+  ));
+}
+
+// The effort slider for the selected model's levels.
+function EffortControl() {
+  return (
+    <ModelSelectorEffort>
+      <ModelSelectorEffortHeader>
+        <ModelSelectorEffortLabel>Effort</ModelSelectorEffortLabel>
+        <ModelSelectorEffortValue />
+      </ModelSelectorEffortHeader>
+      <ModelSelectorEffortTrack />
+      <ModelSelectorEffortEnds>
+        <span>Faster</span>
+        <span>Smarter</span>
+      </ModelSelectorEffortEnds>
+      <ModelSelectorEffortHint />
+    </ModelSelectorEffort>
+  );
+}
+
+/* -- Stories ----------------------------------------------------------------- */
 
 function Composer() {
   const [message, setMessage] = useState("");
@@ -221,11 +372,19 @@ function Composer() {
           <PlusIcon />
         </Button>
         <div className="ms-auto flex items-center gap-2">
-          <ModelSelector
-            models={MODELS}
-            defaultValue="claude-opus-5-5"
-            defaultEffort="ultra"
-          />
+          <ModelSelector defaultValue="claude-opus-5-5" defaultEffort="ultra">
+            <ModelSelectorTrigger>
+              <SelectedModel models={MODELS} />
+            </ModelSelectorTrigger>
+            <ModelSelectorPopover>
+              <ModelSelectorTitle>Models</ModelSelectorTitle>
+              <ModelSelectorList>
+                <ProviderGroups models={MODELS} />
+              </ModelSelectorList>
+              <EffortControl />
+              <ModelSelectorDetail />
+            </ModelSelectorPopover>
+          </ModelSelector>
           <Button variant="tertiary" size="icon" aria-label="Dictate">
             <MicIcon />
           </Button>
@@ -244,42 +403,57 @@ function Composer() {
 
 function EffortLevels() {
   return (
-    <ModelSelector
-      models={MODELS}
-      defaultValue="claude-sonnet-5-5"
-      defaultEffort="max"
-    />
+    <ModelSelector defaultValue="claude-sonnet-5-5" defaultEffort="max">
+      <ModelSelectorTrigger>
+        <SelectedModel models={MODELS} />
+      </ModelSelectorTrigger>
+      <ModelSelectorPopover>
+        <ModelSelectorTitle>Models</ModelSelectorTitle>
+        <ModelSelectorList>
+          <ProviderGroups models={MODELS} />
+        </ModelSelectorList>
+        <EffortControl />
+        <ModelSelectorDetail />
+      </ModelSelectorPopover>
+    </ModelSelector>
   );
 }
 
 function Composition() {
-  const providers = [...new Set(MORE_MODELS.map((model) => model.provider))];
   return (
     <ModelSelector
-      models={MORE_MODELS}
+      searchable
       defaultValue="claude-opus-5-5"
       defaultEffort="medium"
     >
-      <ModelSelectorTrigger />
+      <ModelSelectorTrigger>
+        <SelectedModel models={MORE_MODELS} />
+      </ModelSelectorTrigger>
       <ModelSelectorPopover className="[--model-selector-popover-width:288px]">
         <ModelSelectorSearch />
+        <ModelSelectorTitle>Models</ModelSelectorTitle>
         <ModelSelectorList>
-          {providers.map((provider) => (
-            <ModelSelectorGroup key={provider} title={provider}>
-              {MORE_MODELS.filter((model) => model.provider === provider).map(
-                (model) => (
-                  <ModelSelectorItem key={model.id} model={model}>
-                    {PRICES[model.id]}
-                  </ModelSelectorItem>
-                ),
-              )}
-            </ModelSelectorGroup>
-          ))}
+          <ProviderGroups
+            models={MORE_MODELS}
+            meta={(model) => PRICES[model.id]}
+          />
+          <ModelSelectorEmpty>
+            {(query) => (
+              <>
+                <ModelSelectorEmptyTitle>
+                  No models match “{query}”
+                </ModelSelectorEmptyTitle>
+                <ModelSelectorEmptyDescription>
+                  Try a model or provider name.
+                </ModelSelectorEmptyDescription>
+              </>
+            )}
+          </ModelSelectorEmpty>
         </ModelSelectorList>
         <p className="px-2 pt-1 pb-2 text-xs text-muted-foreground">
           Price per 1M tokens, input / output
         </p>
-        <ModelSelectorEffort />
+        <EffortControl />
         <ModelSelectorDetail />
       </ModelSelectorPopover>
     </ModelSelector>
@@ -290,16 +464,27 @@ function Controlled() {
   const [model, setModel] = useState("claude-opus-5-5");
   const [effort, setEffort] = useState("high");
   const current = MODELS.find((item) => item.id === model);
-  const level = current?.efforts?.find((item) => item.id === effort);
+  const level = current?.efforts?.find((item) => item.value === effort);
   return (
     <div className="flex flex-col items-center gap-4">
       <ModelSelector
-        models={MODELS}
         value={model}
-        onChange={setModel}
+        onValueChange={setModel}
         effort={effort}
         onEffortChange={setEffort}
-      />
+      >
+        <ModelSelectorTrigger>
+          <SelectedModel models={MODELS} />
+        </ModelSelectorTrigger>
+        <ModelSelectorPopover>
+          <ModelSelectorTitle>Models</ModelSelectorTitle>
+          <ModelSelectorList>
+            <ProviderGroups models={MODELS} />
+          </ModelSelectorList>
+          <EffortControl />
+          <ModelSelectorDetail />
+        </ModelSelectorPopover>
+      </ModelSelector>
       <p className="text-sm text-muted-foreground">
         {current?.name}
         {level && ` · ${level.label}`}
@@ -310,30 +495,30 @@ function Controlled() {
 
 export const stories: StoryFile = {
   description:
-    "A model picker for AI composers, with provider groups, search, model details, and per-model effort levels.",
+    "A model picker for AI composers, with provider groups, search, model details, and per-model effort levels. Composed from parts: you write the trigger, groups, rows, detail card content and effort control.",
   stories: [
     {
       name: "Usage",
       description:
-        "In a composer toolbar. Hover a model for its details; Opus starts on Ultra.",
+        "In a composer toolbar. Each `ModelSelectorItem` carries its row, its `ModelSelectorItemDetail` card content and its `effortLevels`. Hover a model for its details; Opus starts on Ultra.",
       render: Composer,
     },
     {
       name: "Effort levels",
       description:
-        "Each model has its own levels. Max and Ultra use more of the usage limit; a model without the current level falls back to its default, and switching back restores it.",
+        "Each item registers its own `effortLevels` and `defaultEffort`. Max and Ultra use more of the usage limit; a model without the current level falls back to its default, and switching back restores it.",
       render: EffortLevels,
     },
     {
       name: "Composition",
       description:
-        "A search field, prices after each name, a pricing note above the slider, and a wider popover.",
+        "A `searchable` root with `ModelSelectorSearch` and `ModelSelectorEmpty`, prices in `ModelSelectorItemMeta`, a pricing note above the slider, and a wider popover.",
       render: Composition,
     },
     {
       name: "Controlled",
       description:
-        "The model and the level are controlled with `value`/`onChange` and `effort`/`onEffortChange`.",
+        "The model and the level are controlled with `value`/`onValueChange` and `effort`/`onEffortChange`.",
       render: Controlled,
     },
   ],

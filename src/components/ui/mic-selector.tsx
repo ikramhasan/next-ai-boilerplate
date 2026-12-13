@@ -4,23 +4,18 @@ import { Select as SelectPrimitive } from "@base-ui/react/select";
 import { cva } from "class-variance-authority";
 import { cn } from "cn";
 import {
-  BanIcon,
   CheckIcon,
   ChevronDownIcon,
-  CircleAlertIcon,
   HeadphonesIcon,
   MicIcon,
   MicOffIcon,
   TriangleAlertIcon,
-  UnplugIcon,
   UsbIcon,
 } from "lucide-react";
 import {
   type ComponentProps,
   type CSSProperties,
   createContext,
-  Fragment,
-  type ReactElement,
   type ReactNode,
   type RefObject,
   use,
@@ -32,11 +27,6 @@ import {
 } from "react";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
 import { useAudioLevels } from "@/hooks/use-audio-levels";
 
 // HeroUI Pro Mic Selector: a microphone picker with mute and a live input
@@ -57,6 +47,12 @@ import { useAudioLevels } from "@/hooks/use-audio-levels";
 // muted line and a small action. Parts arriving in the open popover fade in
 // over 150ms; the mute glyph cross-fades with a 0.9 scale. The meter and
 // waveform read `useAudioLevels` and write straight to the DOM.
+//
+// Composition: the root owns the behaviour (device list, permission state
+// machine, picked device, mute, the meter's preview stream) and exposes it
+// through context and `useMicSelector()`. You compose the trigger, popover,
+// status screens (one `MicSelectorStatus` per state), the device rows (a
+// render function on `MicSelectorList`) and the footer yourself.
 
 type MicSelectorState =
   | "prompt"
@@ -67,7 +63,7 @@ type MicSelectorState =
   | "unavailable"
   | "unsupported";
 
-/** A state a `MicSelectorStatus` can show for (every state but "requesting"). */
+/** A state a status screen can show for (every state but "requesting"). */
 type MicSelectorShownState = Exclude<MicSelectorState, "requesting">;
 
 type MicSelectorDeviceKind = "microphone" | "headset" | "usb";
@@ -231,12 +227,14 @@ interface MicSelectorContextValue {
   descriptionId: string;
   hasDescription: boolean;
   setHasDescription: (has: boolean) => void;
+  listHeaderId: string;
+  hasListHeader: boolean;
+  setHasListHeader: (has: boolean) => void;
 }
 
 const MicSelectorContext = createContext<MicSelectorContextValue | null>(null);
 
-/** Reads the selector's state and actions from a part of your own. */
-function useMicSelector() {
+function useMicSelectorContext() {
   const context = use(MicSelectorContext);
   if (!context) {
     throw new Error("MicSelector parts must be used inside <MicSelector>.");
@@ -244,12 +242,42 @@ function useMicSelector() {
   return context;
 }
 
-interface MicSelectorRenderProps {
-  device: MicSelectorDevice | null;
-  devices: readonly MicSelectorDevice[];
-  muted: boolean;
-  open: boolean;
-  status: MicSelectorState;
+/** Reads the selector's state and actions from a part of your own. */
+function useMicSelector() {
+  const {
+    status,
+    shownStatus,
+    isPending,
+    devices,
+    device,
+    muted,
+    setMuted,
+    silent,
+    open,
+    disabled,
+    request,
+    refresh,
+  } = useMicSelectorContext();
+  return {
+    /** The root state, "requesting" while the browser answers. */
+    status,
+    /** The state the status screens show: the one a pending request started from. */
+    shownStatus,
+    isPending,
+    devices,
+    /** The picked device, or the default one while following the system. */
+    device,
+    muted,
+    setMuted,
+    /** Muted, or no input reaches the page. */
+    silent,
+    open,
+    disabled,
+    /** Asks for the microphone (what a status action does by default). */
+    request,
+    /** Reads the devices again (what the "empty" action does by default). */
+    refresh,
+  };
 }
 
 const rootVariants = cva(
@@ -290,7 +318,7 @@ function MicSelector({
   children,
   "aria-label": ariaLabel,
   ...props
-}: Omit<ComponentProps<"div">, "children" | "color"> & {
+}: Omit<ComponentProps<"div">, "color"> & {
   /** Mute and device in one pill, a labeled settings field, or a 32px button. */
   variant?: MicSelectorVariant;
   /** Ink for the check, the primary action and the lit meter. */
@@ -325,7 +353,6 @@ function MicSelector({
   open?: boolean;
   defaultOpen?: boolean;
   onOpenChange?: (open: boolean) => void;
-  children?: ReactNode | ((values: MicSelectorRenderProps) => ReactNode);
 }) {
   const rootRef = useRef<HTMLDivElement>(null);
   const popupRef = useRef<HTMLDivElement>(null);
@@ -334,6 +361,8 @@ function MicSelector({
   const syncRef = useRef<(() => void) | null>(null);
   const descriptionId = useId();
   const [hasDescription, setHasDescription] = useState(false);
+  const listHeaderId = useId();
+  const [hasListHeader, setHasListHeader] = useState(false);
 
   const [deviceId, setDeviceId] = useControllable(
     deviceIdProp,
@@ -606,6 +635,9 @@ function MicSelector({
     descriptionId,
     hasDescription,
     setHasDescription,
+    listHeaderId,
+    hasListHeader,
+    setHasListHeader,
   };
 
   return (
@@ -639,9 +671,7 @@ function MicSelector({
           className={cn(rootVariants({ variant }), className)}
           {...props}
         >
-          {typeof children === "function"
-            ? children({ device, devices, muted, open, status })
-            : children}
+          {children}
           <span
             ref={announcerRef}
             role="status"
@@ -659,34 +689,21 @@ function MicSelector({
 // A mute button in the popover's footer is 32px and keeps its own corners.
 const MicSelectorFooterContext = createContext(false);
 
+/** Toggles mute. Shows `<MicSelectorMuteIcon />` unless you pass children; wrap it in a `TooltipTrigger` for a tooltip. */
 function MicSelectorMuteButton({
-  tooltip,
   children,
   className,
   "aria-label": ariaLabel = "Mute microphone",
   onClick,
   ...props
-}: Omit<ComponentProps<"button">, "children"> & {
-  /** The tooltip, or a function of the mute state. None with your own children; `null` shows none. */
-  tooltip?: ReactNode | ((muted: boolean) => ReactNode);
-  children?: ReactNode;
-}) {
-  const {
-    variant,
-    muted,
-    setMuted,
-    silent,
-    status,
-    disabled,
-    open,
-    meterStream,
-  } = useMicSelector();
+}: ComponentProps<"button">) {
+  const { variant, muted, setMuted, silent, status, disabled, meterStream } =
+    useMicSelectorContext();
   const inFooter = use(MicSelectorFooterContext);
   const noInput = NO_INPUT.includes(status);
-  const button = (
+  return (
     <button
       type="button"
-      data-slot="mic-selector-mute-button"
       aria-label={ariaLabel}
       aria-pressed={muted}
       disabled={disabled || noInput}
@@ -710,24 +727,12 @@ function MicSelectorMuteButton({
         className,
       )}
       {...props}
+      // Last, so a `TooltipTrigger` rendering this button keeps the slot the
+      // pill's divider and the footer's padding select on.
+      data-slot="mic-selector-mute-button"
     >
       {children ?? <MicSelectorMuteIcon />}
     </button>
-  );
-  const label =
-    children !== undefined || tooltip === null
-      ? null
-      : typeof tooltip === "function"
-        ? tooltip(muted)
-        : (tooltip ?? (muted ? "Unmute microphone" : "Mute microphone"));
-  if (label === null) return button;
-  return (
-    <Tooltip disabled={open}>
-      <TooltipTrigger render={button} />
-      <TooltipContent data-slot="mic-selector-mute-tooltip">
-        {label}
-      </TooltipContent>
-    </Tooltip>
   );
 }
 
@@ -736,7 +741,7 @@ function MicSelectorMuteIcon({
   children,
   ...props
 }: ComponentProps<"span">) {
-  const { muted, silent } = useMicSelector();
+  const { muted, silent } = useMicSelectorContext();
   return (
     <span
       aria-hidden="true"
@@ -770,7 +775,7 @@ function MicSelectorMuteIcon({
 const WAVEFORM_PROFILE = [0.5, 0.79, 1, 0.79, 0.5] as const;
 
 function MicSelectorWaveform({ className, ...props }: ComponentProps<"span">) {
-  const { stream, level, silent } = useMicSelector();
+  const { stream, level, silent } = useMicSelectorContext();
   const barsRef = useRef<HTMLSpanElement>(null);
   const drawing = stream !== null && !silent;
   const live = drawing || (level !== undefined && !silent);
@@ -835,40 +840,30 @@ function MicSelectorWaveform({ className, ...props }: ComponentProps<"span">) {
 /* -- Trigger --------------------------------------------------------------- */
 
 const triggerVariants = cva(
-  "group/mic-selector-trigger relative flex min-w-0 items-center gap-1.5 text-sm whitespace-nowrap text-foreground no-highlight outline-none select-none [transition:background-color_150ms_var(--ease-smooth),box-shadow_150ms_var(--ease-out)] focus-visible:focus-ring motion-reduce:transition-none",
+  "group/mic-selector-trigger relative flex min-w-0 items-center gap-1.5 text-sm whitespace-nowrap text-foreground no-highlight outline-none select-none [transition:background-color_150ms_var(--ease-smooth),box-shadow_150ms_var(--ease-out)] focus-visible:focus-ring motion-reduce:transition-none [&>svg]:size-4 [&>svg]:shrink-0",
   {
     variants: {
       variant: {
         split:
           "h-9 rounded-full bg-transparent px-3 hover:bg-default-hover [[data-slot=mic-selector-mute-button]+&]:rounded-s-none [[data-slot=mic-selector-mute-button]+&]:before:absolute [[data-slot=mic-selector-mute-button]+&]:before:inset-y-0 [[data-slot=mic-selector-mute-button]+&]:before:start-0 [[data-slot=mic-selector-mute-button]+&]:before:my-auto [[data-slot=mic-selector-mute-button]+&]:before:h-5 [[data-slot=mic-selector-mute-button]+&]:before:w-px [[data-slot=mic-selector-mute-button]+&]:before:bg-foreground/12",
         select:
-          "min-h-9 w-full rounded-field bg-fill py-2 ps-3 pe-7 hover:bg-fill-hover focus-visible:bg-fill",
-        icon: "size-8 justify-center rounded-full bg-default p-0 hover:bg-default-hover",
+          "min-h-9 w-full rounded-field bg-fill py-2 ps-3 pe-7 hover:bg-fill-hover focus-visible:bg-fill [&>svg]:text-muted-foreground",
+        icon: "size-8 justify-center rounded-full bg-default p-0 hover:bg-default-hover [&>svg]:text-foreground",
       },
     },
   },
 );
 
+/** Opens the popover. Holds a `MicSelectorValue` (and an icon in the `select` and `icon` variants); draws its own chevron. */
 function MicSelectorTrigger({
-  placeholder = "Microphone",
   className,
   children,
   onKeyDown,
   onPointerDown,
   ...props
-}: SelectPrimitive.Trigger.Props & {
-  /** Shown in place of the name until the microphone is ready. */
-  placeholder?: ReactNode;
-}) {
-  const {
-    variant,
-    device,
-    shownStatus,
-    keyboardOpenRef,
-    descriptionId,
-    hasDescription,
-  } = useMicSelector();
-  const showsDevice = shownStatus === "ready" && device !== null;
+}: SelectPrimitive.Trigger.Props) {
+  const { variant, keyboardOpenRef, descriptionId, hasDescription } =
+    useMicSelectorContext();
   return (
     <SelectPrimitive.Trigger
       data-slot="mic-selector-trigger"
@@ -884,46 +879,48 @@ function MicSelectorTrigger({
       className={cn(triggerVariants({ variant }), className)}
       {...props}
     >
-      {children ?? (
-        <>
-          {variant !== "split" && (
-            <MicIcon
-              aria-hidden="true"
-              data-slot="mic-selector-trigger-icon"
-              className={cn(
-                "size-4 shrink-0",
-                variant === "icon"
-                  ? "text-foreground"
-                  : "text-muted-foreground",
-              )}
-            />
+      {children}
+      {variant !== "icon" && (
+        <ChevronDownIcon
+          aria-hidden="true"
+          data-slot="mic-selector-trigger-indicator"
+          className={cn(
+            "size-4 shrink-0 text-muted-foreground transition-[rotate] duration-150 ease-out-quint group-data-popup-open/mic-selector-trigger:rotate-180 motion-reduce:transition-none",
+            variant === "select" && "absolute inset-y-0 end-2 my-auto",
           )}
-          <span
-            data-slot="mic-selector-trigger-value"
-            data-placeholder={!showsDevice || undefined}
-            className={cn(
-              "min-w-0 truncate text-start text-sm",
-              variant === "split" && "max-w-40 flex-[0_1_auto] font-medium",
-              variant === "select" && "flex-1 font-normal",
-              variant === "icon" && "sr-only",
-              shownStatus === "empty" && "text-muted-foreground",
-            )}
-          >
-            {showsDevice ? device.label : placeholder}
-          </span>
-          {variant !== "icon" && (
-            <ChevronDownIcon
-              aria-hidden="true"
-              data-slot="mic-selector-trigger-indicator"
-              className={cn(
-                "size-4 shrink-0 text-muted-foreground transition-[rotate] duration-150 ease-out-quint group-data-popup-open/mic-selector-trigger:rotate-180 motion-reduce:transition-none",
-                variant === "select" && "absolute inset-y-0 end-2 my-auto",
-              )}
-            />
-          )}
-        </>
+        />
       )}
     </SelectPrimitive.Trigger>
+  );
+}
+
+/** The picked device's name, or the placeholder until the microphone is ready. */
+function MicSelectorValue({
+  placeholder,
+  className,
+  ...props
+}: Omit<ComponentProps<"span">, "children"> & {
+  /** Shown in place of the name until the microphone is ready. */
+  placeholder?: ReactNode;
+}) {
+  const { variant, device, shownStatus } = useMicSelectorContext();
+  const showsDevice = shownStatus === "ready" && device !== null;
+  return (
+    <span
+      data-slot="mic-selector-value"
+      data-placeholder={!showsDevice || undefined}
+      className={cn(
+        "min-w-0 truncate text-start text-sm",
+        variant === "split" && "max-w-40 flex-[0_1_auto] font-medium",
+        variant === "select" && "flex-1 font-normal",
+        variant === "icon" && "sr-only",
+        shownStatus === "empty" && "text-muted-foreground",
+        className,
+      )}
+      {...props}
+    >
+      {showsDevice ? device.label : placeholder}
+    </span>
   );
 }
 
@@ -949,7 +946,7 @@ function MicSelectorDescription({
   className,
   ...props
 }: ComponentProps<"span">) {
-  const { descriptionId, setHasDescription } = useMicSelector();
+  const { descriptionId, setHasDescription } = useMicSelectorContext();
   useEffect(() => {
     setHasDescription(true);
     return () => setHasDescription(false);
@@ -1006,7 +1003,7 @@ function MicSelectorPopover({
     rootRef,
     popupRef,
     keyboardOpenRef,
-  } = useMicSelector();
+  } = useMicSelectorContext();
 
   // Opened from the keyboard, the highlighted row shows its focus ring;
   // "current" ink follows the root's text color.
@@ -1080,24 +1077,16 @@ interface MicSelectorStatusContextValue {
 const MicSelectorStatusContext =
   createContext<MicSelectorStatusContextValue | null>(null);
 
-interface MicSelectorStatusRenderProps {
-  status: MicSelectorShownState;
-  isPending: boolean;
-  request: () => void;
-  refresh: () => void;
-}
-
+/** A screen in place of the list, shown only while the state matches. Compose it from the icon, title, description and action parts. */
 function MicSelectorStatus({
   status: statuses,
   className,
-  children,
   ...props
-}: Omit<ComponentProps<"div">, "children"> & {
+}: ComponentProps<"div"> & {
   /** The states it shows for (every state but "ready" by default). */
   status?: MicSelectorShownState | readonly MicSelectorShownState[];
-  children?: ReactNode | ((values: MicSelectorStatusRenderProps) => ReactNode);
 }) {
-  const { shownStatus, isPending, request, refresh } = useMicSelector();
+  const { shownStatus, isPending } = useMicSelectorContext();
   const titleId = useId();
   const descriptionId = useId();
   const matches =
@@ -1106,8 +1095,7 @@ function MicSelectorStatus({
       : typeof statuses === "string"
         ? [statuses]
         : statuses;
-  const empty = children === undefined || children === null;
-  const shown = matches.includes(shownStatus) && !empty;
+  const shown = matches.includes(shownStatus);
   return (
     <MicSelectorStatusContext value={{ titleId, descriptionId, shown }}>
       <div
@@ -1118,38 +1106,23 @@ function MicSelectorStatus({
         data-status={shownStatus}
         data-pending={isPending || undefined}
         data-hidden={!shown || undefined}
-        data-empty={empty || undefined}
         inert={!shown}
         className={cn(
           "flex flex-col items-center gap-1 px-4 pt-5 pb-4 text-center mic-selector-swap data-hidden:hidden",
           className,
         )}
         {...props}
-      >
-        {typeof children === "function"
-          ? children({ status: shownStatus, isPending, request, refresh })
-          : children}
-      </div>
+      />
     </MicSelectorStatusContext>
   );
 }
 
-const STATUS_GLYPHS: Record<MicSelectorShownState, typeof MicIcon> = {
-  prompt: MicIcon,
-  ready: MicIcon,
-  denied: MicOffIcon,
-  empty: UnplugIcon,
-  unavailable: CircleAlertIcon,
-  unsupported: BanIcon,
-};
-
+/** The screen's 40px tile; red while blocked or failed. Put an icon inside. */
 function MicSelectorStatusIcon({
   className,
-  children,
   ...props
 }: ComponentProps<"span">) {
-  const { shownStatus } = useMicSelector();
-  const Glyph = STATUS_GLYPHS[shownStatus];
+  const { shownStatus } = useMicSelectorContext();
   return (
     <span
       aria-hidden="true"
@@ -1160,14 +1133,7 @@ function MicSelectorStatusIcon({
         className,
       )}
       {...props}
-    >
-      {children ?? (
-        <Glyph
-          data-slot="mic-selector-status-glyph"
-          data-status={shownStatus}
-        />
-      )}
-    </span>
+    />
   );
 }
 
@@ -1228,7 +1194,7 @@ function MicSelectorStatusAction({
   ...props
 }: ComponentProps<typeof Button>) {
   const { color, shownStatus, isPending, request, refresh, open, popupRef } =
-    useMicSelector();
+    useMicSelectorContext();
   const { titleId, descriptionId, shown } = useStatusIds();
   const ref = useRef<HTMLButtonElement>(null);
 
@@ -1285,88 +1251,91 @@ function MicSelectorStatusAction({
 
 /* -- List ------------------------------------------------------------------ */
 
-const MicSelectorItemContext = createContext<MicSelectorDevice | null>(null);
+interface MicSelectorItemContextValue {
+  device: MicSelectorDevice | undefined;
+  setDescriptions: (update: (ids: string[]) => string[]) => void;
+}
+
+const MicSelectorItemContext =
+  createContext<MicSelectorItemContextValue | null>(null);
 
 function useListHidden() {
-  const { shownStatus, devices } = useMicSelector();
+  const { shownStatus, devices } = useMicSelectorContext();
   return shownStatus !== "ready" || devices.length === 0;
 }
 
+/** The list's heading, which also names it. */
+function MicSelectorListHeader({ className, ...props }: ComponentProps<"div">) {
+  const { listHeaderId, setHasListHeader } = useMicSelectorContext();
+  const hidden = useListHidden();
+  useEffect(() => {
+    setHasListHeader(true);
+    return () => setHasListHeader(false);
+  }, [setHasListHeader]);
+  return (
+    <div
+      id={listHeaderId}
+      data-slot="mic-selector-list-header"
+      data-hidden={hidden || undefined}
+      className={cn(
+        "px-2 pt-1.5 pb-0.5 text-xs font-medium text-muted-foreground mic-selector-swap data-hidden:hidden",
+        className,
+      )}
+      {...props}
+    />
+  );
+}
+
+/** The device rows, shown once the microphone is ready. Pass a function to render a row per device. */
 function MicSelectorList({
-  label = "Input device",
   className,
   children,
   ...props
 }: Omit<SelectPrimitive.List.Props, "children"> & {
-  /** The heading, which also names the list. */
-  label?: ReactNode;
-  /** Renders each device (a `MicSelectorItem` by default). */
-  children?: (device: MicSelectorDevice) => ReactElement;
+  children?: ReactNode | ((device: MicSelectorDevice) => ReactNode);
 }) {
-  const { devices } = useMicSelector();
+  const { devices, listHeaderId, hasListHeader } = useMicSelectorContext();
   const hidden = useListHidden();
-  const headerId = useId();
   return (
-    <>
-      <div
-        id={headerId}
-        data-slot="mic-selector-list-header"
-        data-hidden={hidden || undefined}
-        className="px-2 pt-1.5 pb-0.5 text-xs font-medium text-muted-foreground mic-selector-swap data-hidden:hidden"
-      >
-        {label}
-      </div>
-      <SelectPrimitive.List
-        aria-labelledby={headerId}
-        data-slot="mic-selector-list"
-        data-hidden={hidden || undefined}
-        className={cn(
-          "flex max-h-[calc(var(--spacing)*9*7.5)] flex-col gap-1 overflow-x-hidden overflow-y-auto overscroll-contain p-1 outline-none scrollbar-thin mic-selector-swap mic-selector-scroll-fade data-hidden:hidden",
-          className,
-        )}
-        {...props}
-      >
-        {!hidden &&
-          devices.map((device) =>
-            children ? (
-              <Fragment key={device.id}>{children(device)}</Fragment>
-            ) : (
-              <MicSelectorItem key={device.id} device={device} />
-            ),
-          )}
-      </SelectPrimitive.List>
-    </>
+    <SelectPrimitive.List
+      aria-labelledby={hasListHeader ? listHeaderId : undefined}
+      data-slot="mic-selector-list"
+      data-hidden={hidden || undefined}
+      className={cn(
+        "flex max-h-[calc(var(--spacing)*9*7.5)] flex-col gap-1 overflow-x-hidden overflow-y-auto overscroll-contain p-1 outline-none scrollbar-thin mic-selector-swap mic-selector-scroll-fade data-hidden:hidden",
+        className,
+      )}
+      {...props}
+    >
+      {!hidden &&
+        (typeof children === "function" ? devices.map(children) : children)}
+    </SelectPrimitive.List>
   );
 }
 
+/** A device row. `value` is the device's id; the row reads that device for its default and disconnected state and draws its own check. */
 function MicSelectorItem({
-  device,
-  defaultLabel = "Default",
-  disconnectedLabel = "Disconnected",
+  value,
+  label,
+  disabled,
   className,
   children,
   ...props
-}: Omit<SelectPrimitive.Item.Props, "value" | "children"> & {
-  device: MicSelectorDevice;
-  /** The row's leading content (`<MicSelectorItemIcon />` by default). */
-  children?: ReactNode;
-  /** The system default's chip. */
-  defaultLabel?: ReactNode;
-  /** The note on a device that left. */
-  disconnectedLabel?: ReactNode;
-}) {
-  const chipId = useId();
+}: Omit<SelectPrimitive.Item.Props, "value"> & { value: string }) {
+  const { devices } = useMicSelectorContext();
+  const device = devices.find((item) => item.id === value);
+  const [descriptions, setDescriptions] = useState<string[]>([]);
   return (
-    <MicSelectorItemContext value={device}>
+    <MicSelectorItemContext value={{ device, setDescriptions }}>
       <SelectPrimitive.Item
-        value={device.id}
-        label={device.label}
-        disabled={device.isDisconnected}
+        value={value}
+        label={label ?? device?.label}
+        disabled={disabled ?? device?.isDisconnected}
         data-slot="mic-selector-item"
-        data-default={device.isDefault || undefined}
-        data-disconnected={device.isDisconnected || undefined}
+        data-default={device?.isDefault || undefined}
+        data-disconnected={device?.isDisconnected || undefined}
         aria-describedby={
-          device.isDefault || device.isDisconnected ? chipId : undefined
+          descriptions.length > 0 ? descriptions.join(" ") : undefined
         }
         className={cn(
           "group/mic-selector-item relative flex h-9 min-h-9 w-full shrink-0 cursor-pointer items-center gap-2.5 rounded-[calc(var(--radius-2xl)-var(--spacing)*1.5)] px-2 text-sm outline-none select-none no-highlight [transition:scale_250ms_var(--ease-out-quart),box-shadow_150ms_var(--ease-out)] hover:bg-default active:scale-[0.98] data-disabled:cursor-default data-disabled:hover:bg-transparent data-disabled:active:scale-100 motion-reduce:transition-none in-data-keyboard-nav:data-[highlighted]:bg-default in-data-keyboard-nav:data-[highlighted]:inset-ring-2 in-data-keyboard-nav:data-[highlighted]:inset-ring-focus",
@@ -1374,32 +1343,7 @@ function MicSelectorItem({
         )}
         {...props}
       >
-        {children ?? <MicSelectorItemIcon />}
-        <span
-          data-slot="mic-selector-item-label"
-          title={device.label}
-          className="min-w-0 flex-1 truncate text-sm leading-5 text-foreground group-data-[selected]/mic-selector-item:font-medium group-data-disconnected/mic-selector-item:text-muted-foreground"
-        >
-          {device.label}
-        </span>
-        {device.isDefault && !device.isDisconnected && (
-          <span
-            id={chipId}
-            data-slot="mic-selector-item-chip"
-            className="inline-flex h-5 shrink-0 items-center rounded-full bg-default px-1.5 text-xs leading-4 font-medium text-muted-foreground group-hover/mic-selector-item:bg-overlay in-data-keyboard-nav:group-data-[highlighted]/mic-selector-item:bg-overlay"
-          >
-            {defaultLabel}
-          </span>
-        )}
-        {device.isDisconnected && (
-          <span
-            id={chipId}
-            data-slot="mic-selector-item-note"
-            className="shrink-0 text-xs leading-4 text-muted-foreground"
-          >
-            {disconnectedLabel}
-          </span>
-        )}
+        {children}
         <CheckIcon
           aria-hidden="true"
           data-slot="mic-selector-item-indicator"
@@ -1410,19 +1354,78 @@ function MicSelectorItem({
   );
 }
 
+/** The device's name; bold when picked, muted when disconnected. */
+function MicSelectorItemLabel({ className, ...props }: ComponentProps<"span">) {
+  return (
+    <span
+      data-slot="mic-selector-item-label"
+      className={cn(
+        "min-w-0 flex-1 truncate text-sm leading-5 text-foreground group-data-[selected]/mic-selector-item:font-medium group-data-disconnected/mic-selector-item:text-muted-foreground",
+        className,
+      )}
+      {...props}
+    />
+  );
+}
+
+// A chip or note describes its row to screen readers.
+function useItemDescription() {
+  const item = use(MicSelectorItemContext);
+  const id = useId();
+  const setDescriptions = item?.setDescriptions;
+  useEffect(() => {
+    if (!setDescriptions) return;
+    setDescriptions((ids) => [...ids, id]);
+    return () => setDescriptions((ids) => ids.filter((other) => other !== id));
+  }, [setDescriptions, id]);
+  return id;
+}
+
+/** A pill after the name, such as "Default" on the system default. */
+function MicSelectorItemChip({ className, ...props }: ComponentProps<"span">) {
+  const id = useItemDescription();
+  return (
+    <span
+      id={id}
+      data-slot="mic-selector-item-chip"
+      className={cn(
+        "inline-flex h-5 shrink-0 items-center rounded-full bg-default px-1.5 text-xs leading-4 font-medium text-muted-foreground group-hover/mic-selector-item:bg-overlay in-data-keyboard-nav:group-data-[highlighted]/mic-selector-item:bg-overlay",
+        className,
+      )}
+      {...props}
+    />
+  );
+}
+
+/** A plain muted note after the name, such as "Disconnected". */
+function MicSelectorItemNote({ className, ...props }: ComponentProps<"span">) {
+  const id = useItemDescription();
+  return (
+    <span
+      id={id}
+      data-slot="mic-selector-item-note"
+      className={cn(
+        "shrink-0 text-xs leading-4 text-muted-foreground",
+        className,
+      )}
+      {...props}
+    />
+  );
+}
+
 const KIND_ICONS: Record<MicSelectorDeviceKind, typeof MicIcon> = {
   microphone: MicIcon,
   headset: HeadphonesIcon,
   usb: UsbIcon,
 };
 
-/** The row's icon from the device's kind. Pass an icon as children to replace it. */
+/** The row's icon, drawn from the device's kind. Pass an icon as children to replace it. */
 function MicSelectorItemIcon({
   className,
   children,
   ...props
 }: ComponentProps<"span">) {
-  const device = use(MicSelectorItemContext);
+  const device = use(MicSelectorItemContext)?.device;
   const kind = device?.kind ?? inferKind(device?.label ?? "");
   const Icon = KIND_ICONS[kind];
   return (
@@ -1482,7 +1485,7 @@ function MicSelectorLevelMeter({
   mutedValueText?: string;
 }) {
   const { meterStream, level, muted, shownStatus, setMeterCount } =
-    useMicSelector();
+    useMicSelectorContext();
   const meterRef = useRef<HTMLDivElement>(null);
   const segmentsRef = useRef<HTMLDivElement>(null);
   const labelId = useId();
@@ -1641,14 +1644,17 @@ export {
   type MicSelectorDeviceKind,
   MicSelectorFooter,
   MicSelectorItem,
+  MicSelectorItemChip,
   MicSelectorItemIcon,
+  MicSelectorItemLabel,
+  MicSelectorItemNote,
   MicSelectorLabel,
   MicSelectorLevelMeter,
   MicSelectorList,
+  MicSelectorListHeader,
   MicSelectorMuteButton,
   MicSelectorMuteIcon,
   MicSelectorPopover,
-  type MicSelectorShownState,
   type MicSelectorState,
   MicSelectorStatus,
   MicSelectorStatusAction,
@@ -1656,6 +1662,7 @@ export {
   MicSelectorStatusIcon,
   MicSelectorStatusTitle,
   MicSelectorTrigger,
+  MicSelectorValue,
   MicSelectorWaveform,
   useMicSelector,
 };
