@@ -1,0 +1,687 @@
+import "server-only";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  gte,
+  ilike,
+  inArray,
+  isNotNull,
+  isNull,
+  lt,
+  sql,
+} from "drizzle-orm";
+import { deleteRuns, resumeHook } from "workflow/api";
+import type {
+  RunData,
+  RunModelStep,
+  RunStep,
+  RunStepStatus,
+  RunToolStep,
+} from "@/components/ui/run-inspector";
+import { db } from "@/db/client";
+import { chat, message, modelCall, run, toolCall } from "@/db/schema/chat";
+import type { Effort, ModelId } from "@/lib/ai/models";
+import { deleteChatAttachments } from "@/lib/attachments/model";
+import { findOwnedChat, messagePath, toUIMessage } from "./chat-store";
+import { type ChatControl, chatHookToken } from "./control";
+import type { ChatErrorInfo, ChatMessageStatus, ChatUIMessage } from "./types";
+
+/*
+ * The chat's data-access module for Server Components and server actions.
+ * Every function takes the signed-in user's id (from `requireUser()` /
+ * `requireApiUser()`, never from the client) and only reads or changes that
+ * user's rows: another user's chat behaves exactly like a missing one
+ * (null / false).
+ */
+
+const NANO_USD_PER_USD = 1_000_000_000;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function isUuid(value: string): boolean {
+  return UUID.test(value);
+}
+
+// --- Chat list ----------------------------------------------------------------
+
+export interface ChatSummary {
+  id: string;
+  /** Null until the title is generated (show "New chat"). */
+  title: string | null;
+  modelId: ModelId;
+  effort: Effort;
+  pinned: boolean;
+  archived: boolean;
+  createdAt: Date;
+  lastMessageAt: Date;
+  /** An answer is being written right now. */
+  running: boolean;
+  /** A turn ended after the owner last looked (`markChatRead`). */
+  unread: boolean;
+}
+
+type ChatRow = typeof chat.$inferSelect;
+
+function summaryOf(row: ChatRow): ChatSummary {
+  return {
+    id: row.id,
+    title: row.title,
+    modelId: row.modelId as ModelId,
+    effort: row.effort as Effort,
+    pinned: row.pinnedAt !== null,
+    archived: row.archivedAt !== null,
+    createdAt: row.createdAt,
+    lastMessageAt: row.lastMessageAt,
+    running: row.activeRunId !== null,
+    unread:
+      row.activeRunId === null &&
+      (row.lastReadAt === null || row.lastMessageAt > row.lastReadAt),
+  };
+}
+
+interface Cursor {
+  /** 0 pinned, 1 not. */
+  p: 0 | 1;
+  t: string;
+  id: string;
+}
+
+function encodeCursor(row: ChatRow): string {
+  const cursor: Cursor = {
+    p: row.pinnedAt ? 0 : 1,
+    t: row.lastMessageAt.toISOString(),
+    id: row.id,
+  };
+  return Buffer.from(JSON.stringify(cursor)).toString("base64url");
+}
+
+function decodeCursor(value: string | undefined): Cursor | null {
+  if (!value) {
+    return null;
+  }
+  try {
+    const cursor = JSON.parse(
+      Buffer.from(value, "base64url").toString("utf8"),
+    ) as Cursor;
+    return (cursor.p === 0 || cursor.p === 1) &&
+      typeof cursor.t === "string" &&
+      isUuid(cursor.id) &&
+      !Number.isNaN(Date.parse(cursor.t))
+      ? cursor
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function escapeLike(value: string): string {
+  return value.replace(/[\\%_]/g, (char) => `\\${char}`);
+}
+
+/**
+ * The user's chats: pinned first, then the most recent. Archived chats are
+ * listed only with `archived: true` (and then only those). `query` matches
+ * titles, case-insensitively. Pass `nextCursor` back for the next page.
+ */
+export async function listChats(
+  userId: string,
+  options: {
+    query?: string;
+    archived?: boolean;
+    limit?: number;
+    cursor?: string;
+  } = {},
+): Promise<{ items: ChatSummary[]; nextCursor: string | null }> {
+  const limit = Math.min(Math.max(options.limit ?? 30, 1), 100);
+  const pinnedRank = sql<number>`(case when ${chat.pinnedAt} is null then 1 else 0 end)`;
+  const conditions = [
+    eq(chat.userId, userId),
+    options.archived ? isNotNull(chat.archivedAt) : isNull(chat.archivedAt),
+  ];
+  const query = options.query?.trim();
+  if (query) {
+    conditions.push(ilike(chat.title, `%${escapeLike(query.slice(0, 200))}%`));
+  }
+  const cursor = decodeCursor(options.cursor);
+  if (cursor) {
+    // Rows after the cursor in (pinned first, newest first, id) order.
+    const at = new Date(cursor.t);
+    conditions.push(sql`(
+      ${pinnedRank} > ${cursor.p}
+      or (${pinnedRank} = ${cursor.p} and (
+        ${chat.lastMessageAt} < ${at}
+        or (${chat.lastMessageAt} = ${at} and ${chat.id} < ${cursor.id})
+      ))
+    )`);
+  }
+  const rows = await db
+    .select()
+    .from(chat)
+    .where(and(...conditions))
+    .orderBy(asc(pinnedRank), desc(chat.lastMessageAt), desc(chat.id))
+    .limit(limit + 1);
+  const page = rows.slice(0, limit);
+  const last = page.at(-1);
+  return {
+    items: page.map(summaryOf),
+    nextCursor: rows.length > limit && last ? encodeCursor(last) : null,
+  };
+}
+
+// --- One chat -------------------------------------------------------------------
+
+export interface LoadedMessage {
+  message: ChatUIMessage;
+  parentId: string | null;
+  status: ChatMessageStatus;
+  createdAt: Date;
+  /** Messages with the same parent (this one included), oldest first. */
+  siblingIds: string[];
+  /** 0-based position among `siblingIds`. */
+  siblingIndex: number;
+  siblingCount: number;
+}
+
+export interface LoadedChat {
+  chat: ChatSummary;
+  /** The selected branch, root first; feed `uiMessages` to `useChat`. */
+  messages: LoadedMessage[];
+  uiMessages: ChatUIMessage[];
+  /**
+   * The run streaming right now and the message it writes (the last of
+   * `uiMessages`). When set, call `resumeStream()` on load.
+   */
+  activeRunId: string | null;
+  activeMessageId: string | null;
+}
+
+type TreeNode = { id: string; parentId: string | null; createdAt: Date };
+
+async function chatTree(chatId: string): Promise<TreeNode[]> {
+  return db
+    .select({
+      id: message.id,
+      parentId: message.parentId,
+      createdAt: message.createdAt,
+    })
+    .from(message)
+    .where(eq(message.chatId, chatId))
+    .orderBy(asc(message.createdAt), asc(message.id));
+}
+
+function childrenByParent(tree: TreeNode[]): Map<string | null, string[]> {
+  const children = new Map<string | null, string[]>();
+  for (const node of tree) {
+    const list = children.get(node.parentId) ?? [];
+    list.push(node.id);
+    children.set(node.parentId, list);
+  }
+  return children;
+}
+
+/** The chat with its selected branch, or null (missing or not the user's). */
+export async function loadChat(
+  userId: string,
+  chatId: string,
+): Promise<LoadedChat | null> {
+  if (!isUuid(chatId)) {
+    return null;
+  }
+  const row = await findOwnedChat(userId, chatId.toLowerCase());
+  if (!row) {
+    return null;
+  }
+  const [path, tree] = await Promise.all([
+    messagePath(row.id, row.selectedLeafId),
+    chatTree(row.id),
+  ]);
+  const children = childrenByParent(tree);
+  const messages = path.map((stored): LoadedMessage => {
+    const siblingIds = children.get(stored.parentId) ?? [stored.id];
+    return {
+      message: toUIMessage(stored),
+      parentId: stored.parentId,
+      status: stored.status,
+      createdAt: stored.createdAt,
+      siblingIds,
+      siblingIndex: Math.max(0, siblingIds.indexOf(stored.id)),
+      siblingCount: siblingIds.length,
+    };
+  });
+  return {
+    chat: summaryOf(row),
+    messages,
+    uiMessages: messages.map((loaded) => loaded.message),
+    activeRunId: row.activeRunId,
+    activeMessageId: row.activeMessageId,
+  };
+}
+
+// --- Changes ----------------------------------------------------------------------
+
+async function updateOwned(
+  userId: string,
+  chatId: string,
+  values: Partial<typeof chat.$inferInsert>,
+): Promise<boolean> {
+  if (!isUuid(chatId)) {
+    return false;
+  }
+  const rows = await db
+    .update(chat)
+    .set({ ...values, updatedAt: new Date() })
+    .where(and(eq(chat.id, chatId.toLowerCase()), eq(chat.userId, userId)))
+    .returning({ id: chat.id });
+  return rows.length > 0;
+}
+
+export const MAX_TITLE_CHARS = 120;
+
+export function renameChat(
+  userId: string,
+  chatId: string,
+  title: string,
+): Promise<boolean> {
+  const clean = title.replace(/\s+/g, " ").trim().slice(0, MAX_TITLE_CHARS);
+  return updateOwned(userId, chatId, {
+    title: clean.length > 0 ? clean : null,
+  });
+}
+
+export function setChatPinned(
+  userId: string,
+  chatId: string,
+  pinned: boolean,
+): Promise<boolean> {
+  return updateOwned(userId, chatId, { pinnedAt: pinned ? new Date() : null });
+}
+
+export function setChatArchived(
+  userId: string,
+  chatId: string,
+  archived: boolean,
+): Promise<boolean> {
+  return updateOwned(userId, chatId, {
+    archivedAt: archived ? new Date() : null,
+  });
+}
+
+/** The owner has seen the chat as it is now (clears `unread`). */
+export function markChatRead(userId: string, chatId: string): Promise<boolean> {
+  return updateOwned(userId, chatId, { lastReadAt: new Date() });
+}
+
+/**
+ * Show the branch through `messageId` (a sibling the user switched to): the
+ * selected leaf becomes its newest descendant, following the newest child
+ * at every level.
+ */
+export async function selectBranch(
+  userId: string,
+  chatId: string,
+  messageId: string,
+): Promise<boolean> {
+  if (!(isUuid(chatId) && isUuid(messageId))) {
+    return false;
+  }
+  const row = await findOwnedChat(userId, chatId.toLowerCase());
+  if (!row) {
+    return false;
+  }
+  const tree = await chatTree(row.id);
+  const target = messageId.toLowerCase();
+  if (!tree.some((node) => node.id === target)) {
+    return false;
+  }
+  const children = childrenByParent(tree);
+  let leaf = target;
+  // Bounded by the tree size, so a corrupt cycle cannot loop forever.
+  const seen = new Set<string>();
+  let next = children.get(leaf)?.at(-1);
+  while (next && !seen.has(next)) {
+    seen.add(next);
+    leaf = next;
+    next = children.get(leaf)?.at(-1);
+  }
+  return updateOwned(userId, row.id, { selectedLeafId: leaf });
+}
+
+/**
+ * Delete the chat with all its messages, runs, usage and traces, its
+ * attachments, and the workflow runtime's copy of its finished runs. A run
+ * still streaming is stopped first.
+ */
+export async function deleteChat(
+  userId: string,
+  chatId: string,
+): Promise<boolean> {
+  if (!isUuid(chatId)) {
+    return false;
+  }
+  const row = await findOwnedChat(userId, chatId.toLowerCase());
+  if (!row) {
+    return false;
+  }
+  if (row.activeRunId) {
+    await resumeHook<ChatControl>(chatHookToken(row.id), {
+      type: "stop",
+      runId: row.activeRunId,
+    }).catch(() => undefined);
+  }
+  const runs = await db
+    .select({ id: run.id })
+    .from(run)
+    .where(eq(run.chatId, row.id));
+  const deleted = await db
+    .delete(chat)
+    .where(and(eq(chat.id, row.id), eq(chat.userId, userId)))
+    .returning({ id: chat.id });
+  if (deleted.length === 0) {
+    return false;
+  }
+  await deleteChatAttachments({ chatId: row.id, userId });
+  await deleteWorkflowData(runs.map((entry) => entry.id));
+  return true;
+}
+
+/**
+ * Delete the workflow runtime's copy of finished runs (inputs, streamed
+ * answers, tool payloads). A run still finishing is skipped and expires
+ * with WORKFLOW_POSTGRES_DATA_RETENTION_DAYS. Best effort: a failure here
+ * leaves the data to retention too.
+ */
+async function deleteWorkflowData(runIds: string[]) {
+  for (let index = 0; index < runIds.length; index += 100) {
+    const batch = runIds.slice(index, index + 100);
+    try {
+      await deleteRuns(batch);
+    } catch (error) {
+      console.error("[chat] could not delete workflow data", error);
+    }
+  }
+}
+
+// --- Run inspector -----------------------------------------------------------------
+
+type RunRow = typeof run.$inferSelect;
+type ModelCallRow = typeof modelCall.$inferSelect;
+type ToolCallRow = typeof toolCall.$inferSelect;
+
+function usd(nano: number | null): number | null {
+  return nano === null ? null : nano / NANO_USD_PER_USD;
+}
+
+function modelStep(call: ModelCallRow, origin: number): RunModelStep {
+  let status: RunStepStatus = "success";
+  if (!call.kept && call.purpose === "chat") {
+    status = "retried";
+  } else if (call.finishReason === "error") {
+    status = "error";
+  }
+  const step: RunModelStep = {
+    type: "model",
+    id: call.id,
+    model:
+      call.purpose === "title"
+        ? `${call.servedModelId} (title)`
+        : call.servedModelId,
+    status,
+    attempt: call.attempt,
+    offsetMs: Math.max(0, call.startedAt.getTime() - origin),
+    durationMs: call.latencyMs ?? undefined,
+    inputTokens: call.inputNoCacheTokens,
+    cacheReadTokens: call.cacheReadTokens,
+    cacheWriteTokens: call.cacheWriteTokens,
+    outputTokens: call.outputTokens,
+    cost: usd(call.costNanoUsd),
+  };
+  if (call.timeToFirstTokenMs !== null) {
+    step.timeToFirstTokenMs = call.timeToFirstTokenMs;
+  }
+  if (call.reasoningTokens !== null) {
+    step.reasoningTokens = call.reasoningTokens;
+  }
+  if (call.finishReason) {
+    step.finishReason = call.finishReason;
+  }
+  const requestId = call.providerRequestId ?? call.providerResponseId;
+  if (requestId) {
+    step.requestId = requestId;
+  }
+  return step;
+}
+
+const TOOL_STATUS: Record<ToolCallRow["status"], RunStepStatus> = {
+  succeeded: "success",
+  failed: "error",
+  running: "running",
+  "awaiting-approval": "running",
+  "input-available": "error",
+  denied: "error",
+};
+
+function toolStep(call: ToolCallRow, origin: number): RunToolStep {
+  const step: RunToolStep = {
+    type: "tool",
+    id: call.id,
+    name: call.toolName,
+    status: TOOL_STATUS[call.status],
+    attempt: Math.max(1, call.attempts),
+    input: call.input,
+  };
+  const started = call.startedAt ?? call.createdAt;
+  step.offsetMs = Math.max(0, started.getTime() - origin);
+  if (call.durationMs !== null) {
+    step.durationMs = call.durationMs;
+  }
+  if (call.output !== null) {
+    step.output = call.output;
+  }
+  if (call.error) {
+    step.error = call.error;
+  } else if (call.status === "denied") {
+    step.error = "Denied by the user.";
+  } else if (call.status === "awaiting-approval") {
+    step.error = "Waiting for approval.";
+  } else if (call.status === "input-available") {
+    step.error = "Not run.";
+  }
+  return step;
+}
+
+function errorStep(row: RunRow, origin: number): RunModelStep | null {
+  const error = row.error as (ChatErrorInfo & { detail?: string }) | null;
+  if (!error || row.status === "refused") {
+    return null;
+  }
+  return {
+    type: "model",
+    id: `${row.id}:error`,
+    model: row.requestedModelId,
+    status: "error",
+    offsetMs: Math.max(0, (row.finishedAt ?? row.startedAt).getTime() - origin),
+    error: error.message,
+  };
+}
+
+async function traceOf(runs: RunRow[]): Promise<RunData | null> {
+  const first = runs[0];
+  if (!first) {
+    return null;
+  }
+  const ids = runs.map((row) => row.id);
+  const [calls, tools] = await Promise.all([
+    db
+      .select()
+      .from(modelCall)
+      .where(inArray(modelCall.runId, ids))
+      .orderBy(asc(modelCall.startedAt)),
+    db
+      .select()
+      .from(toolCall)
+      .where(and(inArray(toolCall.runId, ids), sql`${toolCall.attempts} > 0`))
+      .orderBy(asc(toolCall.createdAt)),
+  ]);
+  const origin = first.startedAt.getTime();
+  const steps: RunStep[] = [
+    ...calls.map((call) => modelStep(call, origin)),
+    ...tools.map((call) => toolStep(call, origin)),
+    ...runs
+      .map((row) => errorStep(row, origin))
+      .filter((step): step is RunModelStep => step !== null),
+  ].sort((a, b) => (a.offsetMs ?? 0) - (b.offsetMs ?? 0));
+  const lastChat = calls.filter((call) => call.purpose === "chat").at(-1);
+  const unpriced = runs.some((row) => row.unpricedCalls > 0);
+  const data: RunData = {
+    requestedModel: runs.at(-1)?.requestedModelId,
+    durationMs: runs.reduce((sum, row) => sum + (row.durationMs ?? 0), 0),
+    totalTokens: runs.reduce((sum, row) => sum + row.totalTokens, 0),
+    cost: unpriced
+      ? null
+      : usd(runs.reduce((sum, row) => sum + row.costNanoUsd, 0)),
+    currency: "USD",
+    steps,
+  };
+  if (lastChat) {
+    data.model = lastChat.servedModelId;
+    if (lastChat.servedModelId === data.requestedModel) {
+      data.requestedModel = undefined;
+    }
+  }
+  return data;
+}
+
+/** One run's trace, shaped as the run inspector's `RunData`. */
+export async function getRunTrace(
+  userId: string,
+  runId: string,
+): Promise<RunData | null> {
+  const rows = await db
+    .select()
+    .from(run)
+    .where(and(eq(run.id, runId), eq(run.userId, userId)));
+  return traceOf(rows);
+}
+
+/**
+ * The trace of everything that wrote an assistant message (a run, plus the
+ * run that continued it after a tool approval), as one `RunData`.
+ */
+export async function getMessageTrace(
+  userId: string,
+  messageId: string,
+): Promise<RunData | null> {
+  if (!isUuid(messageId)) {
+    return null;
+  }
+  const rows = await db
+    .select()
+    .from(run)
+    .where(
+      and(
+        eq(run.assistantMessageId, messageId.toLowerCase()),
+        eq(run.userId, userId),
+      ),
+    )
+    .orderBy(asc(run.startedAt));
+  return traceOf(rows);
+}
+
+// --- Usage ----------------------------------------------------------------------------
+
+export interface UsageTotals {
+  inputTokens: number;
+  inputNoCacheTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+  outputTokens: number;
+  reasoningTokens: number;
+  totalTokens: number;
+  /** Sum over priced calls, nano-dollars and dollars. */
+  costNanoUsd: number;
+  cost: number;
+  modelCalls: number;
+  /** Calls whose price was unknown (their tokens are counted). */
+  unpricedCalls: number;
+}
+
+export interface UsageSummary {
+  from: Date;
+  to: Date;
+  totals: UsageTotals;
+  /** One row per UTC day with usage, oldest first (`day`: YYYY-MM-DD). */
+  byDay: (UsageTotals & { day: string })[];
+  /** One row per model that served calls, most expensive first. */
+  byModel: (UsageTotals & { model: string })[];
+}
+
+const sums = {
+  inputTokens: sql<string>`coalesce(sum(${modelCall.inputTokens}), 0)`,
+  inputNoCacheTokens: sql<string>`coalesce(sum(${modelCall.inputNoCacheTokens}), 0)`,
+  cacheReadTokens: sql<string>`coalesce(sum(${modelCall.cacheReadTokens}), 0)`,
+  cacheWriteTokens: sql<string>`coalesce(sum(${modelCall.cacheWriteTokens}), 0)`,
+  outputTokens: sql<string>`coalesce(sum(${modelCall.outputTokens}), 0)`,
+  reasoningTokens: sql<string>`coalesce(sum(${modelCall.reasoningTokens}), 0)`,
+  totalTokens: sql<string>`coalesce(sum(${modelCall.totalTokens}), 0)`,
+  costNanoUsd: sql<string>`coalesce(sum(${modelCall.costNanoUsd}), 0)`,
+  modelCalls: sql<string>`count(*)`,
+  unpricedCalls: sql<string>`count(*) filter (where ${modelCall.costNanoUsd} is null)`,
+};
+
+function totalsOf(
+  row: Record<keyof typeof sums, string> | undefined,
+): UsageTotals {
+  const number = (key: keyof typeof sums) => Number(row?.[key] ?? 0);
+  return {
+    inputTokens: number("inputTokens"),
+    inputNoCacheTokens: number("inputNoCacheTokens"),
+    cacheReadTokens: number("cacheReadTokens"),
+    cacheWriteTokens: number("cacheWriteTokens"),
+    outputTokens: number("outputTokens"),
+    reasoningTokens: number("reasoningTokens"),
+    totalTokens: number("totalTokens"),
+    costNanoUsd: number("costNanoUsd"),
+    cost: number("costNanoUsd") / NANO_USD_PER_USD,
+    modelCalls: number("modelCalls"),
+    unpricedCalls: number("unpricedCalls"),
+  };
+}
+
+/**
+ * The user's model usage in `[from, to)`: every billed call (answers,
+ * re-run calls and titles), by UTC day and by the model that served it.
+ */
+export async function getUsageSummary(
+  userId: string,
+  range: { from: Date; to: Date },
+): Promise<UsageSummary> {
+  const where = and(
+    eq(modelCall.userId, userId),
+    gte(modelCall.createdAt, range.from),
+    lt(modelCall.createdAt, range.to),
+  );
+  const day = sql<string>`to_char(${modelCall.createdAt} at time zone 'UTC', 'YYYY-MM-DD')`;
+  const [totals, days, models] = await Promise.all([
+    db.select(sums).from(modelCall).where(where),
+    db
+      .select({ ...sums, day })
+      .from(modelCall)
+      .where(where)
+      .groupBy(day)
+      .orderBy(day),
+    db
+      .select({ ...sums, model: modelCall.servedModelId })
+      .from(modelCall)
+      .where(where)
+      .groupBy(modelCall.servedModelId)
+      .orderBy(desc(sums.costNanoUsd)),
+  ]);
+  return {
+    from: range.from,
+    to: range.to,
+    totals: totalsOf(totals[0]),
+    byDay: days.map((row) => ({ ...totalsOf(row), day: row.day })),
+    byModel: models.map((row) => ({ ...totalsOf(row), model: row.model })),
+  };
+}

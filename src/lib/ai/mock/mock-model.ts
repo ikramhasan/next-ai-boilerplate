@@ -1,0 +1,372 @@
+import { APICallError } from "ai";
+import type {
+  ModelCallOptions,
+  ModelStreamPart,
+  ModelStreamResult,
+} from "@/lib/ai/chat/model-types";
+import {
+  chunkText,
+  detectScenario,
+  failureOf,
+  type MockFailure,
+  type MockPrompt,
+  type MockScript,
+  type MockUsage,
+  mockTitle,
+  mockTitleUsage,
+  mockUsage,
+  scriptFor,
+} from "./scenarios";
+
+/*
+ * The mock Claude (AI_MOCK=true): streams the scripts in `scenarios.ts` with
+ * Claude's stream shape (reasoning with a signature, text, tool input
+ * deltas, usage with cache reads and writes, Anthropic-shaped errors). It
+ * runs inside the chat model wrapper, so attachments arrive as loaded bytes
+ * and every call is metered exactly like a real one.
+ */
+
+type PromptMessage = ModelCallOptions["prompt"][number];
+
+function textOf(message: PromptMessage | undefined): string {
+  if (message?.role !== "user") {
+    return "";
+  }
+  return message.content
+    .map((part) => (part.type === "text" ? part.text : ""))
+    .join(" ");
+}
+
+function attachmentsOf(message: PromptMessage | undefined) {
+  if (message?.role !== "user") {
+    return [];
+  }
+  const files: MockPrompt["attachments"] = [];
+  for (const part of message.content) {
+    if (part.type === "file") {
+      const bytes =
+        part.data.type === "data" && part.data.data instanceof Uint8Array
+          ? part.data.data.byteLength
+          : -1;
+      files.push({
+        filename: part.filename ?? "file",
+        bytes,
+        mediaType: part.mediaType,
+      });
+    }
+  }
+  return files;
+}
+
+function toolResultOf(message: PromptMessage | undefined) {
+  if (message?.role !== "tool") {
+    return { denied: false, text: "" };
+  }
+  for (const part of message.content) {
+    if (part.type === "tool-result") {
+      const output = part.output;
+      if (output.type === "execution-denied") {
+        return { denied: true, text: "" };
+      }
+      const value = "value" in output ? output.value : "";
+      return {
+        denied: false,
+        text: typeof value === "string" ? value : JSON.stringify(value),
+      };
+    }
+  }
+  return { denied: false, text: "" };
+}
+
+export function readMockPrompt(prompt: ModelCallOptions["prompt"]): MockPrompt {
+  const messages = prompt.filter((message) => message.role !== "system");
+  const lastUser = messages.findLast((message) => message.role === "user");
+  const last = messages.at(-1);
+  const toolResult = toolResultOf(last);
+  return {
+    scenario: detectScenario(textOf(lastUser)),
+    afterTool: last?.role === "tool",
+    denied: toolResult.denied,
+    messageCount: messages.length,
+    attachments: attachmentsOf(lastUser),
+    toolResult: toolResult.text,
+  };
+}
+
+const API_URL = "https://api.anthropic.com/v1/messages";
+
+function anthropicError(
+  status: number,
+  type: string,
+  message: string,
+  headers: Record<string, string> = {},
+): APICallError {
+  return new APICallError({
+    message,
+    url: API_URL,
+    requestBodyValues: {},
+    statusCode: status,
+    responseHeaders: { "request-id": `req_mock_${random()}`, ...headers },
+    responseBody: JSON.stringify({ type: "error", error: { type, message } }),
+    // Not retried, so tests and the UI see the error at once. Real 429/529s
+    // are retried by the AI SDK (maxRetries) before they surface.
+    isRetryable: false,
+    data: { type: "error", error: { type, message } },
+  });
+}
+
+function failure(kind: MockFailure): Error {
+  switch (kind) {
+    case "rate-limit":
+      return anthropicError(
+        429,
+        "rate_limit_error",
+        "Number of request tokens has exceeded your per-minute rate limit.",
+        { "retry-after": "30" },
+      );
+    case "overloaded":
+      return anthropicError(529, "overloaded_error", "Overloaded");
+    case "context-length":
+      return anthropicError(
+        400,
+        "invalid_request_error",
+        "prompt is too long: 1048576 tokens > 1000000 maximum",
+      );
+    case "spend-limit":
+      return anthropicError(
+        400,
+        "invalid_request_error",
+        "Your credit balance is too low to access the Anthropic API.",
+      );
+    default:
+      return new APICallError({
+        message: "Cannot connect to API: fetch failed",
+        url: API_URL,
+        requestBodyValues: {},
+        cause: new TypeError("fetch failed"),
+        isRetryable: false,
+      });
+  }
+}
+
+function random(): string {
+  return Math.random().toString(36).slice(2, 10);
+}
+
+function finishPart(
+  usage: MockUsage,
+  finishReason: { unified: string; raw: string | undefined },
+): ModelStreamPart {
+  return {
+    type: "finish",
+    finishReason: finishReason as Extract<
+      ModelStreamPart,
+      { type: "finish" }
+    >["finishReason"],
+    usage: {
+      inputTokens: {
+        total: usage.input,
+        noCache: usage.noCache,
+        cacheRead: usage.cacheRead,
+        cacheWrite: usage.cacheWrite,
+      },
+      outputTokens: {
+        total: usage.output,
+        text: usage.text,
+        reasoning: usage.reasoning,
+      },
+      raw: {
+        input_tokens: usage.noCache,
+        cache_read_input_tokens: usage.cacheRead,
+        cache_creation_input_tokens: usage.cacheWrite,
+        cache_creation: {
+          ephemeral_5m_input_tokens: usage.cacheWrite,
+          ephemeral_1h_input_tokens: 0,
+        },
+        output_tokens: usage.output,
+        service_tier: "standard",
+      },
+    },
+    providerMetadata: {
+      anthropic: {
+        cacheCreationInputTokens: usage.cacheWrite,
+        stopSequence: null,
+        mock: true,
+      },
+    },
+  };
+}
+
+function scriptParts(
+  script: MockScript,
+  messageCount: number,
+  modelId: string,
+): ModelStreamPart[] {
+  const id = random();
+  const parts: ModelStreamPart[] = [
+    { type: "stream-start", warnings: [] },
+    {
+      type: "response-metadata",
+      id: `msg_mock_${id}`,
+      modelId: script.servedModelId ?? modelId,
+      timestamp: new Date(),
+    },
+  ];
+  if (script.reasoning) {
+    parts.push({ type: "reasoning-start", id: "r0" });
+    for (const chunk of chunkText(script.reasoning, 4)) {
+      parts.push({ type: "reasoning-delta", id: "r0", delta: chunk });
+    }
+    parts.push({
+      type: "reasoning-end",
+      id: "r0",
+      providerMetadata: { anthropic: { signature: `mock-signature-${id}` } },
+    });
+  }
+  if (script.chunks.length > 0) {
+    parts.push({ type: "text-start", id: "t0" });
+    for (const chunk of script.chunks) {
+      parts.push({ type: "text-delta", id: "t0", delta: chunk });
+    }
+    parts.push({ type: "text-end", id: "t0" });
+  }
+  if (script.toolCall) {
+    const toolCallId = `toolu_mock_${id}`;
+    const json = JSON.stringify(script.toolCall.input);
+    parts.push({
+      type: "tool-input-start",
+      id: toolCallId,
+      toolName: script.toolCall.toolName,
+    });
+    for (let index = 0; index < json.length; index += 12) {
+      parts.push({
+        type: "tool-input-delta",
+        id: toolCallId,
+        delta: json.slice(index, index + 12),
+      });
+    }
+    parts.push({ type: "tool-input-end", id: toolCallId });
+    parts.push({
+      type: "tool-call",
+      toolCallId,
+      toolName: script.toolCall.toolName,
+      input: json,
+    });
+  }
+  if (script.streamError) {
+    parts.push({
+      type: "error",
+      error: { type: "overloaded_error", message: "Overloaded" },
+    });
+  }
+  parts.push(
+    finishPart(mockUsage(messageCount, script), {
+      unified: script.streamError ? "error" : script.finishReason,
+      raw: script.streamError ? undefined : script.rawFinishReason,
+    }),
+  );
+  return parts;
+}
+
+function titleParts(userText: string, modelId: string): ModelStreamPart[] {
+  const title = mockTitle(userText);
+  return [
+    { type: "stream-start", warnings: [] },
+    {
+      type: "response-metadata",
+      id: `msg_mock_${random()}`,
+      modelId,
+      timestamp: new Date(),
+    },
+    { type: "text-start", id: "t0" },
+    { type: "text-delta", id: "t0", delta: title },
+    { type: "text-end", id: "t0" },
+    finishPart(mockTitleUsage(title), { unified: "stop", raw: "end_turn" }),
+  ];
+}
+
+function isDelta(part: ModelStreamPart | undefined): boolean {
+  return part?.type === "text-delta" || part?.type === "reasoning-delta";
+}
+
+function streamParts(
+  parts: ModelStreamPart[],
+  delayMs: number,
+  signal: AbortSignal | undefined,
+): ReadableStream<ModelStreamPart> {
+  let index = 0;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return new ReadableStream<ModelStreamPart>({
+    start(controller) {
+      signal?.addEventListener("abort", () => {
+        if (timer) {
+          clearTimeout(timer);
+        }
+        try {
+          controller.error(
+            signal.reason ?? new DOMException("Aborted", "AbortError"),
+          );
+        } catch {
+          // Already closed.
+        }
+      });
+    },
+    pull(controller) {
+      return new Promise<void>((resolve) => {
+        const part = parts[index];
+        timer = setTimeout(
+          () => {
+            if (signal?.aborted) {
+              resolve();
+              return;
+            }
+            if (part === undefined) {
+              controller.close();
+            } else {
+              controller.enqueue(part);
+              index++;
+            }
+            resolve();
+          },
+          isDelta(part) ? delayMs : 0,
+        );
+      });
+    },
+    cancel() {
+      if (timer) {
+        clearTimeout(timer);
+      }
+    },
+  });
+}
+
+/** `doStream` of the mock: the scripted answer for this prompt. */
+export async function mockDoStream(
+  options: ModelCallOptions,
+  { modelId, purpose }: { modelId: string; purpose: "chat" | "title" },
+): Promise<ModelStreamResult> {
+  options.abortSignal?.throwIfAborted();
+  const prompt = readMockPrompt(options.prompt);
+  if (purpose === "title") {
+    const messages = options.prompt.filter((m) => m.role === "user");
+    return {
+      stream: streamParts(
+        titleParts(textOf(messages.at(-1)), modelId),
+        0,
+        options.abortSignal,
+      ),
+    };
+  }
+  const failed = prompt.afterTool ? null : failureOf(prompt.scenario);
+  if (failed) {
+    // A short pause, like a real round trip.
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    throw failure(failed);
+  }
+  const script = scriptFor(prompt);
+  const parts = scriptParts(script, prompt.messageCount, modelId);
+  return {
+    stream: streamParts(parts, script.delayMs, options.abortSignal),
+    response: { headers: { "request-id": `req_mock_${random()}` } },
+  };
+}

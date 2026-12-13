@@ -6,21 +6,29 @@
     "src/hooks/use-highlighted-code.ts",
     "src/lib/highlighter.tsx",
     "src/lib/utils.ts",
-    // Model registry and pricing API, until the chat imports them (AI chat
-    // agent: remove each line once the app uses that module).
+    // Model registry and pricing API: the chat server uses them; entries
+    // stay for exports only the UI will use (model selector, effort levels,
+    // cost formatting). UI agent: remove each line once the UI imports it.
     "src/lib/ai/models.ts",
-    "src/lib/ai/pricing/prices.ts",
     "src/lib/ai/pricing/cost.ts",
-    "src/lib/ai/pricing/format.ts"
+    "src/lib/ai/pricing/format.ts",
+    // The chat's API for the UI: data access, server actions, client types
+    // and the request body (UI agent: remove each line once the UI imports
+    // that module).
+    "src/lib/ai/chat/data.ts",
+    "src/lib/ai/chat/actions.ts",
+    "src/lib/ai/chat/types.ts",
+    "src/lib/ai/chat/request.ts",
+    // Attachments API for the chat and the UI, and the scheduled cleanup
+    // (attachments agent: chat and UI agents remove each line once they
+    // import that module; cleanup stays until a scheduler calls it).
+    "src/lib/attachments/limits.ts",
+    "src/lib/attachments/cleanup.ts"
   ],
   // Installed up front so parallel agents never edit package.json at once.
   // Each later agent removes its entries here as soon as it imports them.
   "ignoreDependencies": [
-    // AI chat agent
-    "@ai-sdk/anthropic",
-    "@ai-sdk/react",
-    "@ai-sdk/workflow",
-    "workflow",
-    "@workflow/world-postgres"
+    // UI agent
+    "@ai-sdk/react"
   ]
 }

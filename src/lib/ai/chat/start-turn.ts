@@ -1,0 +1,560 @@
+import "server-only";
+import type { ModelCallStreamPart } from "@ai-sdk/workflow";
+import { and, eq } from "drizzle-orm";
+import { getRun, type Run, resumeHook, start } from "workflow/api";
+import { HookConflictError } from "workflow/errors";
+import { db } from "@/db/client";
+import { chat, message, run } from "@/db/schema/chat";
+import { env } from "@/env";
+import {
+  isOverConcurrencyCap,
+  isOverSpendCap,
+  MAX_REQUEST_BODY_BYTES,
+  TURN_RATE_LIMIT,
+} from "@/lib/ai/limits";
+import {
+  DEFAULT_MODEL_ID,
+  type Effort,
+  type ModelId,
+  parseModelSelection,
+  TITLE_MODEL_ID,
+} from "@/lib/ai/models";
+import {
+  linkAttachmentsToMessage,
+  verifyAttachmentsOwned,
+} from "@/lib/attachments/model";
+import { consumeRateLimit } from "@/lib/auth/rate-limit";
+import type { SessionUser } from "@/lib/auth/session";
+import { chatTurn } from "@/workflows/chat-turn";
+import { applyApprovals } from "./approvals";
+import {
+  chatExists,
+  findMessage,
+  findOwnedChat,
+  messagePath,
+  runningRuns,
+  spentToday,
+  toUIMessage,
+} from "./chat-store";
+import { type ChatControl, chatHookToken } from "./control";
+import { toModelHistory } from "./history";
+import {
+  BodyTooLargeError,
+  chatErrorResponse,
+  readJsonBody,
+  runStreamResponse,
+} from "./http";
+import { type UsageSums, usageBaseOf } from "./metadata";
+import type { ChatModelSpec } from "./model";
+import {
+  approvalMessageSchema,
+  attachmentIdsOf,
+  type ChatRequest,
+  chatRequestSchema,
+  readApprovalAnswers,
+  type UserMessageInput,
+  userMessageSchema,
+} from "./request";
+import type { ChatMessageMetadata, ChatUIMessage } from "./types";
+
+/*
+ * `POST /api/chat`: validate, enforce limits, work out what the turn is
+ * from the database (never from history the client sent), start the durable
+ * run, save the user's message, and stream the run back.
+ */
+
+type Chat = typeof chat.$inferSelect;
+
+/** What the turn is, resolved against the stored conversation. */
+interface TurnPlan {
+  trigger: "submit" | "regenerate" | "approval";
+  /** Parent of the assistant message (the user message it answers). */
+  parentId: string | null;
+  /** History for the model, ending with the user message or approvals. */
+  history: ChatUIMessage[];
+  /** New user message to insert (submit only). */
+  userMessage: UserMessageInput | null;
+  /** Existing assistant message to continue (approval only). */
+  continueFrom: ChatUIMessage | null;
+  base: UsageSums | null;
+  titleFrom: string | null;
+}
+
+class PlanError extends Error {
+  constructor(readonly response: Response) {
+    super("plan refused");
+  }
+}
+
+function refuse(...args: Parameters<typeof chatErrorResponse>): never {
+  throw new PlanError(chatErrorResponse(...args));
+}
+
+function textOf(input: UserMessageInput): string {
+  return input.parts
+    .map((part) => (part.type === "text" ? part.text : ""))
+    .join("\n")
+    .trim();
+}
+
+async function planSubmit(
+  user: SessionUser,
+  existing: Chat | null,
+  raw: unknown,
+): Promise<TurnPlan> {
+  const parsed = userMessageSchema.safeParse(raw);
+  if (!parsed.success) {
+    refuse(
+      "invalid-request",
+      parsed.error.issues[0]?.message ?? "Invalid message.",
+    );
+  }
+  const userMessage = parsed.data;
+  const attachmentIds = attachmentIdsOf(userMessage);
+  const owned = await verifyAttachmentsOwned({
+    attachmentIds,
+    userId: user.id,
+  });
+  if (!owned) {
+    refuse("attachment-unavailable", "An attachment is missing or not yours.");
+  }
+  const [taken] = await db
+    .select({ id: message.id })
+    .from(message)
+    .where(eq(message.id, userMessage.id));
+  if (taken) {
+    refuse("duplicate-message", "This message was already sent.");
+  }
+  const parentId = existing?.selectedLeafId ?? null;
+  const path = existing ? await messagePath(existing.id, parentId) : [];
+  return {
+    trigger: "submit",
+    parentId: userMessage.id,
+    history: [
+      ...path.map(toUIMessage),
+      { id: userMessage.id, role: "user", parts: userMessage.parts },
+    ],
+    userMessage,
+    continueFrom: null,
+    base: null,
+    titleFrom:
+      path.length === 0 && !existing?.title ? textOf(userMessage) : null,
+  };
+}
+
+async function planApproval(existing: Chat, raw: unknown): Promise<TurnPlan> {
+  const parsed = approvalMessageSchema.safeParse(raw);
+  if (!parsed.success) {
+    refuse("invalid-request", "Invalid approval.");
+  }
+  const target = await findMessage(existing.id, parsed.data.id);
+  if (
+    target?.role !== "assistant" ||
+    target.status !== "awaiting-approval" ||
+    existing.selectedLeafId !== target.id
+  ) {
+    refuse("not-found", "There is no approval waiting for an answer.");
+  }
+  const continued = applyApprovals(
+    toUIMessage(target),
+    readApprovalAnswers(parsed.data.parts),
+  );
+  if (!continued) {
+    refuse("invalid-request", "Answer every approval request of the message.");
+  }
+  const path = await messagePath(existing.id, target.parentId);
+  return {
+    trigger: "approval",
+    parentId: target.parentId,
+    history: [...path.map(toUIMessage), continued],
+    userMessage: null,
+    continueFrom: continued,
+    base: usageBaseOf((target.metadata as ChatMessageMetadata | null)?.usage),
+    titleFrom: null,
+  };
+}
+
+async function planRegenerate(
+  existing: Chat,
+  messageId: string | undefined,
+): Promise<TurnPlan> {
+  const target = messageId ? await findMessage(existing.id, messageId) : null;
+  if (!target) {
+    refuse("not-found", "That message does not exist.");
+  }
+  const parentId = target.role === "assistant" ? target.parentId : target.id;
+  const path = await messagePath(existing.id, parentId);
+  if (path.at(-1)?.role !== "user") {
+    refuse(
+      "invalid-request",
+      "Only an answer to a user message can be regenerated.",
+    );
+  }
+  return {
+    trigger: "regenerate",
+    parentId,
+    history: path.map(toUIMessage),
+    userMessage: null,
+    continueFrom: null,
+    base: null,
+    titleFrom: null,
+  };
+}
+
+async function plan(
+  user: SessionUser,
+  body: ChatRequest,
+  existing: Chat | null,
+): Promise<TurnPlan> {
+  if (body.trigger === "regenerate-message") {
+    if (!existing) {
+      refuse("not-found", "Chat not found.");
+    }
+    return planRegenerate(existing, body.messageId);
+  }
+  if (!body.message) {
+    refuse("invalid-request", "A message is required.");
+  }
+  if (body.message.role === "assistant") {
+    if (!existing) {
+      refuse("not-found", "Chat not found.");
+    }
+    return planApproval(existing, body.message);
+  }
+  return planSubmit(user, existing, body.message);
+}
+
+async function checkLimits(user: SessionUser): Promise<Response | null> {
+  const limit = await consumeRateLimit(`chat:turn:${user.id}`, TURN_RATE_LIMIT);
+  if (!limit.allowed) {
+    return chatErrorResponse(
+      "rate-limited",
+      "You are sending messages too quickly.",
+      limit.retryAfter,
+    );
+  }
+  if (isOverConcurrencyCap(await runningRuns(user.id))) {
+    return chatErrorResponse(
+      "concurrency-limit",
+      "Too many answers are being written at once. Wait for one to finish.",
+    );
+  }
+  if (isOverSpendCap(await spentToday(user.id))) {
+    return chatErrorResponse(
+      "spend-limit",
+      "You have reached today's usage limit.",
+    );
+  }
+  return null;
+}
+
+function modelSpec(
+  userId: string,
+  modelId: ModelId,
+  purpose: ChatModelSpec["purpose"],
+): ChatModelSpec {
+  return {
+    provider: env.AI_MOCK ? "mock" : "anthropic",
+    modelId,
+    userId,
+    purpose,
+  };
+}
+
+type Started = Run<Awaited<ReturnType<typeof chatTurn>>>;
+
+/** Whether the run ended within `timeoutMs`. */
+async function runEnded(runId: string, timeoutMs: number): Promise<boolean> {
+  const other = getRun(runId);
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const status = await other.status;
+    if (status !== "running" && status !== "pending") {
+      return true;
+    }
+    if (Date.now() > deadline) {
+      return false;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 150));
+  }
+}
+
+/**
+ * Start the run with the chat's hook token. A previous run keeps the token
+ * for a moment after its last chunk (its final step is still saving, and a
+ * new chat's title may still be on its way), so on a conflict wait for that
+ * run to end and try once more. Null: another run is active.
+ */
+async function startRun(
+  chatId: string,
+  input: Parameters<typeof chatTurn>[0],
+): Promise<Started | null> {
+  const attempt = () =>
+    start(chatTurn, [input], { hook: { token: chatHookToken(chatId) } });
+  try {
+    return await attempt();
+  } catch (error) {
+    if (!HookConflictError.is(error)) {
+      throw error;
+    }
+    if (
+      !(
+        error.conflictingRunId &&
+        (await runEnded(error.conflictingRunId, 10_000))
+      )
+    ) {
+      return null;
+    }
+  }
+  try {
+    return await attempt();
+  } catch (error) {
+    if (HookConflictError.is(error)) {
+      return null;
+    }
+    throw error;
+  }
+}
+
+/** Save what the turn adds, now that the run exists. One transaction. */
+async function recordTurn(input: {
+  user: SessionUser;
+  chatId: string;
+  isNewChat: boolean;
+  plan: TurnPlan;
+  runId: string;
+  assistantMessageId: string;
+  modelId: ModelId;
+  effort: Effort;
+}): Promise<boolean> {
+  const { plan: turn } = input;
+  const now = new Date();
+  return db.transaction(async (tx) => {
+    if (input.isNewChat) {
+      await tx
+        .insert(chat)
+        .values({
+          id: input.chatId,
+          userId: input.user.id,
+          modelId: input.modelId,
+          effort: input.effort,
+        })
+        .onConflictDoNothing({ target: chat.id });
+    }
+    const [owned] = await tx
+      .select({ id: chat.id })
+      .from(chat)
+      .where(and(eq(chat.id, input.chatId), eq(chat.userId, input.user.id)))
+      .for("update");
+    if (!owned) {
+      return false;
+    }
+    if (turn.userMessage) {
+      // A new message instead of answering an approval request declines it
+      // (the history sends it to the model as denied).
+      await tx
+        .update(message)
+        .set({ status: "completed", updatedAt: now })
+        .where(
+          and(
+            eq(message.chatId, input.chatId),
+            eq(message.status, "awaiting-approval"),
+          ),
+        );
+      await tx.insert(message).values({
+        id: turn.userMessage.id,
+        chatId: input.chatId,
+        parentId: turn.history.at(-2)?.id ?? null,
+        role: "user",
+        parts: turn.userMessage.parts,
+        status: "completed",
+      });
+    }
+    if (turn.trigger !== "approval") {
+      await tx.insert(message).values({
+        id: input.assistantMessageId,
+        chatId: input.chatId,
+        parentId: turn.parentId,
+        role: "assistant",
+        parts: [],
+        metadata: {
+          runId: input.runId,
+          requestedModel: input.modelId,
+          effort: input.effort,
+          status: "streaming",
+        } satisfies ChatMessageMetadata,
+        status: "streaming",
+        runId: input.runId,
+      });
+    } else {
+      await tx
+        .update(message)
+        .set({ status: "streaming", runId: input.runId, updatedAt: now })
+        .where(eq(message.id, input.assistantMessageId));
+    }
+    await tx.insert(run).values({
+      id: input.runId,
+      chatId: input.chatId,
+      userId: input.user.id,
+      assistantMessageId: input.assistantMessageId,
+      userMessageId: turn.trigger === "approval" ? null : turn.parentId,
+      trigger: turn.trigger,
+      requestedModelId: input.modelId,
+      effort: input.effort,
+      messageUsageBase: turn.base as Record<string, unknown> | null,
+      startedAt: now,
+    });
+    await tx
+      .update(chat)
+      .set({
+        activeRunId: input.runId,
+        activeMessageId: input.assistantMessageId,
+        selectedLeafId: input.assistantMessageId,
+        modelId: input.modelId,
+        effort: input.effort,
+        lastMessageAt: now,
+        // The user is looking at this chat right now.
+        lastReadAt: now,
+        updatedAt: now,
+      })
+      .where(eq(chat.id, input.chatId));
+    return true;
+  });
+}
+
+function stopQuietly(chatId: string, runId: string) {
+  resumeHook<ChatControl>(chatHookToken(chatId), { type: "stop", runId }).catch(
+    (error: unknown) =>
+      console.error("[chat] could not stop run", runId, error),
+  );
+}
+
+async function parseBody(request: Request): Promise<ChatRequest> {
+  let raw: unknown;
+  try {
+    raw = await readJsonBody(request, MAX_REQUEST_BODY_BYTES);
+  } catch (error) {
+    if (error instanceof BodyTooLargeError) {
+      refuse("too-large", "The request is too large.");
+    }
+    refuse("invalid-request", "The request body must be JSON.");
+  }
+  const parsed = chatRequestSchema.safeParse(raw);
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0];
+    refuse(
+      "invalid-request",
+      issue
+        ? `${issue.path.join(".") || "body"}: ${issue.message}`
+        : "Invalid request.",
+    );
+  }
+  return parsed.data;
+}
+
+export async function startChatTurn(
+  request: Request,
+  user: SessionUser,
+): Promise<Response> {
+  try {
+    return await startChatTurnOrRefuse(request, user);
+  } catch (error) {
+    if (error instanceof PlanError) {
+      return error.response;
+    }
+    throw error;
+  }
+}
+
+async function startChatTurnOrRefuse(
+  request: Request,
+  user: SessionUser,
+): Promise<Response> {
+  const body = await parseBody(request);
+  const existing = await findOwnedChat(user.id, body.id);
+  // Someone else's chat looks exactly like a missing one... except that a
+  // missing id can be claimed by a first message. Claiming an id that is
+  // taken fails like any unknown chat.
+  if (!existing && (await chatExists(body.id))) {
+    refuse("not-found", "Chat not found.");
+  }
+  const selection = parseModelSelection(
+    body.model ?? existing?.modelId ?? DEFAULT_MODEL_ID,
+    body.effort ?? (body.model ? undefined : existing?.effort),
+  );
+  if (!selection.ok) {
+    refuse("invalid-request", selection.error);
+  }
+  const limited = await checkLimits(user);
+  if (limited) {
+    return limited;
+  }
+  const turn = await plan(user, body, existing);
+
+  const assistantMessageId =
+    turn.trigger === "approval" && turn.continueFrom
+      ? turn.continueFrom.id
+      : crypto.randomUUID();
+  const spec = modelSpec(user.id, selection.modelId, "chat");
+  const titleModel =
+    turn.titleFrom === null
+      ? null
+      : modelSpec(user.id, TITLE_MODEL_ID, "title");
+  const input: Parameters<typeof chatTurn>[0] = {
+    chatId: body.id,
+    assistantMessageId,
+    messages: await toModelHistory(turn.history, {
+      continuing: turn.trigger === "approval",
+    }),
+    model: spec,
+    effort: selection.effort,
+    base: turn.base,
+    ...(turn.continueFrom ? { continueFrom: turn.continueFrom } : {}),
+    titleFrom: turn.titleFrom,
+    titleModel,
+  };
+
+  const started = await startRun(body.id, input);
+  if (!started) {
+    refuse("run-active", "An answer is already being written in this chat.");
+  }
+  let recorded = false;
+  try {
+    recorded = await recordTurn({
+      user,
+      chatId: body.id,
+      isNewChat: !existing,
+      plan: turn,
+      runId: started.runId,
+      assistantMessageId,
+      modelId: selection.modelId,
+      effort: selection.effort,
+    });
+  } catch (error) {
+    stopQuietly(body.id, started.runId);
+    throw error;
+  }
+  if (!recorded) {
+    stopQuietly(body.id, started.runId);
+    refuse("not-found", "Chat not found.");
+  }
+  if (turn.userMessage) {
+    await linkAttachmentsToMessage({
+      attachmentIds: attachmentIdsOf(turn.userMessage),
+      chatId: body.id,
+      messageId: turn.userMessage.id,
+      userId: user.id,
+    });
+  }
+  return runStreamResponse(
+    started.getReadable<ModelCallStreamPart>({ startIndex: 0 }),
+    {
+      runId: started.runId,
+      messageId: assistantMessageId,
+      requestedModel: selection.modelId,
+      effort: selection.effort,
+      base: turn.base,
+    },
+    { chatId: body.id },
+  );
+}

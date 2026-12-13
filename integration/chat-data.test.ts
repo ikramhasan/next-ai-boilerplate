@@ -1,0 +1,619 @@
+import { eq, inArray } from "drizzle-orm";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { closeDb, db } from "@/db/client";
+import { user } from "@/db/schema/auth";
+import {
+  chat,
+  message,
+  modelCall,
+  run,
+  toolCall,
+  traceEvent,
+} from "@/db/schema/chat";
+import {
+  deleteChat,
+  getMessageTrace,
+  getRunTrace,
+  getUsageSummary,
+  listChats,
+  loadChat,
+  markChatRead,
+  renameChat,
+  selectBranch,
+  setChatArchived,
+  setChatPinned,
+} from "@/lib/ai/chat/data";
+import { reconnectToChat, stopChat } from "@/lib/ai/chat/reconnect";
+import { startChatTurn } from "@/lib/ai/chat/start-turn";
+import type { SessionUser } from "@/lib/auth/session";
+import { BASE, clearRateLimits, uniqueEmail } from "./auth-harness";
+
+/*
+ * The chat's data-access module and the ownership checks of the chat
+ * routes, against the real database. Rows are seeded directly (no model
+ * runs); every query is also made as a second user, who must see nothing
+ * and change nothing.
+ */
+
+async function createUser(label: string): Promise<SessionUser> {
+  const [row] = await db
+    .insert(user)
+    .values({
+      name: `Chat ${label}`,
+      email: uniqueEmail(label),
+      emailVerified: true,
+    })
+    .returning();
+  if (!row) {
+    throw new Error("no user");
+  }
+  return {
+    id: row.id,
+    name: row.name,
+    email: row.email,
+    image: null,
+    emailVerified: true,
+    twoFactorEnabled: false,
+    createdAt: row.createdAt,
+  };
+}
+
+const id = () => crypto.randomUUID();
+// Within the last hour, so "unread" compares against a real "now".
+const at = (minutes: number) => new Date(Date.now() - (60 - minutes) * 60_000);
+// Usage is summarised by UTC day: fixed dates.
+const DAY_14 = new Date(Date.UTC(2026, 11, 14, 9, 20));
+const DAY_13 = new Date(Date.UTC(2026, 11, 13, 12));
+
+let alice: SessionUser;
+let bob: SessionUser;
+
+/** Alice's main chat: u1 -> (a1, a2 regenerated), a2 selected. */
+const main = {
+  chatId: id(),
+  user1: id(),
+  answer1: id(),
+  answer2: id(),
+  run1: `wrun_test_${id()}`,
+  run2: `wrun_test_${id()}`,
+};
+const others = { pinned: id(), archived: id(), older: id() };
+
+async function seed() {
+  alice = await createUser("alice");
+  bob = await createUser("bob");
+  await db.insert(chat).values([
+    {
+      id: main.chatId,
+      userId: alice.id,
+      title: "Trip planning",
+      modelId: "claude-opus-5-5",
+      effort: "medium",
+      lastMessageAt: at(30),
+      lastReadAt: at(10),
+    },
+    {
+      id: others.pinned,
+      userId: alice.id,
+      title: "Pinned recipes",
+      modelId: "claude-haiku-5-5",
+      effort: "low",
+      lastMessageAt: at(1),
+      lastReadAt: at(5),
+      pinnedAt: at(2),
+    },
+    {
+      id: others.archived,
+      userId: alice.id,
+      title: "Old archived",
+      modelId: "claude-opus-5-5",
+      effort: "medium",
+      lastMessageAt: at(40),
+      archivedAt: at(41),
+    },
+    {
+      id: others.older,
+      userId: alice.id,
+      title: "Older trip",
+      modelId: "claude-opus-5-5",
+      effort: "medium",
+      lastMessageAt: at(3),
+      activeRunId: "wrun_running",
+    },
+  ]);
+  const parts = (text: string) => [{ type: "text", text }];
+  await db.insert(message).values([
+    {
+      id: main.user1,
+      chatId: main.chatId,
+      role: "user",
+      parts: parts("Plan a trip"),
+      status: "completed",
+      createdAt: at(20),
+    },
+    {
+      id: main.answer1,
+      chatId: main.chatId,
+      parentId: main.user1,
+      role: "assistant",
+      parts: parts("First answer"),
+      status: "completed",
+      runId: main.run1,
+      createdAt: at(21),
+    },
+    {
+      id: main.answer2,
+      chatId: main.chatId,
+      parentId: main.user1,
+      role: "assistant",
+      parts: parts("Second answer"),
+      status: "completed",
+      runId: main.run2,
+      createdAt: at(25),
+    },
+  ]);
+  await db
+    .update(chat)
+    .set({ selectedLeafId: main.answer2 })
+    .where(eq(chat.id, main.chatId));
+  await db.insert(run).values([
+    {
+      id: main.run1,
+      chatId: main.chatId,
+      userId: alice.id,
+      assistantMessageId: main.answer1,
+      userMessageId: main.user1,
+      trigger: "submit",
+      requestedModelId: "claude-opus-5-5",
+      effort: "medium",
+      status: "completed",
+      startedAt: at(20),
+      finishedAt: at(21),
+      durationMs: 60_000,
+      totalTokens: 1500,
+      costNanoUsd: 5_000_000,
+      modelCalls: 2,
+    },
+    {
+      id: main.run2,
+      chatId: main.chatId,
+      userId: alice.id,
+      assistantMessageId: main.answer2,
+      userMessageId: main.user1,
+      trigger: "regenerate",
+      requestedModelId: "claude-opus-5-5",
+      effort: "medium",
+      status: "completed",
+      startedAt: at(24),
+      finishedAt: at(25),
+      durationMs: 1000,
+    },
+  ]);
+  const call = (
+    overrides: Partial<typeof modelCall.$inferInsert>,
+  ): typeof modelCall.$inferInsert => ({
+    runId: main.run1,
+    userId: alice.id,
+    callKey: id(),
+    stepId: "step_1",
+    attempt: 1,
+    requestedModelId: "claude-opus-5-5",
+    servedModelId: "claude-opus-5-5",
+    inputTokens: 1000,
+    inputNoCacheTokens: 100,
+    cacheReadTokens: 800,
+    cacheWriteTokens: 100,
+    outputTokens: 200,
+    reasoningTokens: 50,
+    totalTokens: 1200,
+    costNanoUsd: 4_000_000,
+    startedAt: at(20),
+    finishedAt: at(20),
+    createdAt: DAY_14,
+    ...overrides,
+  });
+  await db.insert(modelCall).values([
+    call({ kept: true, stepNumber: 0, providerRequestId: "req_1" }),
+    call({
+      // A re-run's discarded call, then a title call, on another day.
+      callKey: id(),
+      kept: false,
+      attempt: 2,
+      servedModelId: "claude-sonnet-5-5",
+      costNanoUsd: null,
+      unpricedReason: "unknown-model",
+      startedAt: at(19),
+      createdAt: DAY_13,
+    }),
+    call({
+      callKey: id(),
+      purpose: "title",
+      servedModelId: "claude-haiku-5-5",
+      kept: false,
+      totalTokens: 70,
+      costNanoUsd: 1000,
+    }),
+  ]);
+  await db.insert(toolCall).values({
+    runId: main.run1,
+    messageId: main.answer1,
+    userId: alice.id,
+    toolCallId: "toolu_1",
+    toolName: "getCurrentTime",
+    input: { timeZone: "UTC" },
+    output: { iso: "x" },
+    status: "succeeded",
+    attempts: 1,
+    durationMs: 12,
+    startedAt: at(20),
+  });
+  await db.insert(traceEvent).values({
+    runId: main.run1,
+    type: "runEnd",
+    occurredAt: at(21),
+    dedupeKey: id(),
+    data: {},
+    bytes: 0,
+  });
+}
+
+beforeAll(async () => {
+  await clearRateLimits();
+  await seed();
+});
+
+afterAll(async () => {
+  await db.delete(user).where(inArray(user.id, [alice.id, bob.id]));
+  await closeDb();
+});
+
+describe("listChats", () => {
+  it("lists pinned first, then newest, without archived chats", async () => {
+    const { items, nextCursor } = await listChats(alice.id);
+    expect(items.map((item) => item.id)).toEqual([
+      others.pinned,
+      main.chatId,
+      others.older,
+    ]);
+    expect(nextCursor).toBeNull();
+    expect(items[0]).toMatchObject({ pinned: true, unread: false });
+    expect(items[1]).toMatchObject({ unread: true, running: false });
+    expect(items[2]).toMatchObject({ running: true, unread: false });
+  });
+
+  it("pages with a cursor", async () => {
+    const first = await listChats(alice.id, { limit: 2 });
+    expect(first.items.map((item) => item.id)).toEqual([
+      others.pinned,
+      main.chatId,
+    ]);
+    const second = await listChats(alice.id, {
+      limit: 2,
+      cursor: first.nextCursor ?? "",
+    });
+    expect(second.items.map((item) => item.id)).toEqual([others.older]);
+    expect(second.nextCursor).toBeNull();
+  });
+
+  it("searches titles and lists archived chats on request", async () => {
+    const trips = await listChats(alice.id, { query: "TRIP" });
+    expect(trips.items.map((item) => item.title).sort()).toEqual([
+      "Older trip",
+      "Trip planning",
+    ]);
+    expect((await listChats(alice.id, { query: "%" })).items).toEqual([]);
+    const archived = await listChats(alice.id, { archived: true });
+    expect(archived.items.map((item) => item.id)).toEqual([others.archived]);
+  });
+
+  it("shows nothing of another user's", async () => {
+    expect((await listChats(bob.id)).items).toEqual([]);
+    expect((await listChats(bob.id, { archived: true })).items).toEqual([]);
+  });
+});
+
+describe("loadChat", () => {
+  it("loads the selected branch with sibling positions", async () => {
+    const loaded = await loadChat(alice.id, main.chatId);
+    expect(loaded?.uiMessages.map((entry) => entry.id)).toEqual([
+      main.user1,
+      main.answer2,
+    ]);
+    expect(loaded?.messages[1]).toMatchObject({
+      parentId: main.user1,
+      status: "completed",
+      siblingIds: [main.answer1, main.answer2],
+      siblingIndex: 1,
+      siblingCount: 2,
+    });
+    expect(loaded?.activeRunId).toBeNull();
+  });
+
+  it("is null for another user's chat and for garbage ids", async () => {
+    expect(await loadChat(bob.id, main.chatId)).toBeNull();
+    expect(await loadChat(alice.id, "not-a-uuid")).toBeNull();
+    expect(await loadChat(alice.id, id())).toBeNull();
+  });
+});
+
+describe("changes", () => {
+  it("lets only the owner rename, pin, archive, mark read or switch branch", async () => {
+    expect(await renameChat(bob.id, main.chatId, "Hacked")).toBe(false);
+    expect(await setChatPinned(bob.id, main.chatId, true)).toBe(false);
+    expect(await setChatArchived(bob.id, main.chatId, true)).toBe(false);
+    expect(await markChatRead(bob.id, main.chatId)).toBe(false);
+    expect(await selectBranch(bob.id, main.chatId, main.answer1)).toBe(false);
+    const [row] = await db.select().from(chat).where(eq(chat.id, main.chatId));
+    expect(row).toMatchObject({
+      title: "Trip planning",
+      pinnedAt: null,
+      archivedAt: null,
+      selectedLeafId: main.answer2,
+    });
+
+    expect(await renameChat(alice.id, main.chatId, "  Lisbon \n trip ")).toBe(
+      true,
+    );
+    expect(await markChatRead(alice.id, main.chatId)).toBe(true);
+    const list = await listChats(alice.id);
+    expect(list.items.find((item) => item.id === main.chatId)).toMatchObject({
+      title: "Lisbon trip",
+      unread: false,
+    });
+  });
+
+  it("switches branches to the newest leaf under a sibling", async () => {
+    expect(await selectBranch(alice.id, main.chatId, main.answer1)).toBe(true);
+    const loaded = await loadChat(alice.id, main.chatId);
+    expect(loaded?.uiMessages.at(-1)?.id).toBe(main.answer1);
+    expect(loaded?.messages.at(-1)?.siblingIndex).toBe(0);
+    // A message of another chat is not a branch of this one.
+    expect(await selectBranch(alice.id, main.chatId, id())).toBe(false);
+  });
+});
+
+describe("run inspector", () => {
+  it("shapes a run as RunData", async () => {
+    const trace = await getRunTrace(alice.id, main.run1);
+    expect(trace?.requestedModel).toBeUndefined();
+    expect(trace).toMatchObject({
+      model: "claude-opus-5-5",
+      durationMs: 60_000,
+      totalTokens: 1500,
+      cost: 0.005,
+      currency: "USD",
+    });
+    expect(trace?.steps.map((step) => [step.type, step.status])).toEqual(
+      expect.arrayContaining([
+        ["model", "success"],
+        ["model", "retried"],
+        ["model", "success"],
+        ["tool", "success"],
+      ]),
+    );
+    const kept = trace?.steps.find(
+      (step) =>
+        step.type === "model" && step.status === "success" && step.requestId,
+    );
+    expect(kept).toMatchObject({
+      model: "claude-opus-5-5",
+      inputTokens: 100,
+      cacheReadTokens: 800,
+      cacheWriteTokens: 100,
+      outputTokens: 200,
+      reasoningTokens: 50,
+      cost: 0.004,
+      requestId: "req_1",
+    });
+  });
+
+  it("merges the runs of one message, and hides another user's", async () => {
+    expect((await getMessageTrace(alice.id, main.answer1))?.steps.length).toBe(
+      4,
+    );
+    expect(await getRunTrace(bob.id, main.run1)).toBeNull();
+    expect(await getMessageTrace(bob.id, main.answer1)).toBeNull();
+  });
+});
+
+describe("usage summary", () => {
+  it("sums billed calls by day and by model", async () => {
+    const summary = await getUsageSummary(alice.id, {
+      from: new Date(Date.UTC(2026, 11, 13)),
+      to: new Date(Date.UTC(2026, 11, 15)),
+    });
+    expect(summary.totals).toMatchObject({
+      modelCalls: 3,
+      unpricedCalls: 1,
+      costNanoUsd: 4_001_000,
+      cost: 0.004001,
+      outputTokens: 600,
+      cacheReadTokens: 2400,
+    });
+    expect(summary.byDay.map((day) => [day.day, day.modelCalls])).toEqual([
+      ["2026-12-13", 1],
+      ["2026-12-14", 2],
+    ]);
+    expect(summary.byModel.map((model) => model.model)).toEqual([
+      "claude-opus-5-5",
+      "claude-haiku-5-5",
+      "claude-sonnet-5-5",
+    ]);
+    const empty = await getUsageSummary(bob.id, {
+      from: new Date(Date.UTC(2026, 11, 13)),
+      to: new Date(Date.UTC(2026, 11, 15)),
+    });
+    expect(empty.totals.modelCalls).toBe(0);
+  });
+});
+
+describe("routes refuse another user's chat like a missing one", () => {
+  const body = (chatId: string, extra: Record<string, unknown> = {}) =>
+    JSON.stringify({ id: chatId, trigger: "submit-message", ...extra });
+  const post = (payload: string) =>
+    new Request(`${BASE}/api/chat`, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: BASE },
+      body: payload,
+    });
+
+  async function sameAs(response: Response, reference: Response) {
+    expect(response.status).toBe(reference.status);
+    expect(await response.json()).toEqual(await reference.json());
+  }
+
+  it("reconnect and stop", async () => {
+    const get = (path: string) => new Request(`${BASE}${path}`);
+    await sameAs(
+      await reconnectToChat(get(`/api/chat/${main.chatId}/stream`), bob, {
+        chatId: main.chatId,
+      }),
+      await reconnectToChat(get(`/api/chat/${id()}/stream`), bob, {
+        chatId: id(),
+      }),
+    );
+    const viaRun = await reconnectToChat(get("/x"), bob, {
+      chatId: main.chatId,
+      runId: main.run1,
+    });
+    expect(viaRun.status).toBe(404);
+    await sameAs(await stopChat(bob, main.chatId), await stopChat(bob, id()));
+  });
+
+  it("a run id of another chat is not accepted under one's own chat", async () => {
+    const bobChat = id();
+    await db.insert(chat).values({
+      id: bobChat,
+      userId: bob.id,
+      modelId: "claude-opus-5-5",
+      effort: "medium",
+    });
+    const response = await reconnectToChat(new Request(`${BASE}/x`), bob, {
+      chatId: bobChat,
+      runId: main.run1,
+    });
+    expect(response.status).toBe(404);
+    // Nothing running: 204.
+    const idle = await reconnectToChat(new Request(`${BASE}/x`), bob, {
+      chatId: bobChat,
+    });
+    expect(idle.status).toBe(204);
+  });
+
+  it("new turns, regenerates and approvals", async () => {
+    const userMessage = {
+      id: id(),
+      role: "user",
+      parts: [{ type: "text", text: "Hi" }],
+    };
+    const response = await startChatTurn(
+      post(body(main.chatId, { message: userMessage })),
+      bob,
+    );
+    expect(response.status).toBe(404);
+    expect(await response.json()).toMatchObject({
+      error: { code: "not-found", kind: "generic" },
+    });
+    const regenerate = await startChatTurn(
+      post(
+        JSON.stringify({
+          id: main.chatId,
+          trigger: "regenerate-message",
+          messageId: main.answer2,
+        }),
+      ),
+      bob,
+    );
+    expect(regenerate.status).toBe(404);
+    const approval = await startChatTurn(
+      post(
+        body(main.chatId, {
+          message: { id: main.answer2, role: "assistant", parts: [] },
+        }),
+      ),
+      bob,
+    );
+    expect(approval.status).toBe(404);
+    // Nothing was added to Alice's chat.
+    const rows = await db
+      .select({ id: message.id })
+      .from(message)
+      .where(eq(message.chatId, main.chatId));
+    expect(rows).toHaveLength(3);
+  });
+
+  it("validates before anything else", async () => {
+    const tooBig = await startChatTurn(
+      post("x".repeat(2 * 1024 * 1024 + 1)),
+      alice,
+    );
+    expect(tooBig.status).toBe(413);
+    const badModel = await startChatTurn(
+      post(
+        body(id(), {
+          model: "gpt-9",
+          message: {
+            id: id(),
+            role: "user",
+            parts: [{ type: "text", text: "Hi" }],
+          },
+        }),
+      ),
+      alice,
+    );
+    expect(badModel.status).toBe(400);
+    const foreignFile = await startChatTurn(
+      post(
+        body(id(), {
+          message: {
+            id: id(),
+            role: "user",
+            parts: [
+              {
+                type: "file",
+                mediaType: "image/png",
+                url: `/api/attachments/${id()}`,
+              },
+            ],
+          },
+        }),
+      ),
+      alice,
+    );
+    expect(foreignFile.status).toBe(400);
+    expect(await foreignFile.json()).toMatchObject({
+      error: { code: "attachment-unavailable" },
+    });
+  });
+});
+
+describe("deleteChat", () => {
+  it("only deletes the owner's chat, and cascades through everything", async () => {
+    expect(await deleteChat(bob.id, main.chatId)).toBe(false);
+    expect(await loadChat(alice.id, main.chatId)).not.toBeNull();
+
+    expect(await deleteChat(alice.id, main.chatId)).toBe(true);
+    for (const table of [message, run] as const) {
+      const rows = await db
+        .select()
+        .from(table)
+        .where(eq(table.chatId, main.chatId));
+      expect(rows).toEqual([]);
+    }
+    const calls = await db
+      .select()
+      .from(modelCall)
+      .where(eq(modelCall.runId, main.run1));
+    expect(calls).toEqual([]);
+    const tools = await db
+      .select()
+      .from(toolCall)
+      .where(eq(toolCall.runId, main.run1));
+    expect(tools).toEqual([]);
+    const events = await db
+      .select()
+      .from(traceEvent)
+      .where(eq(traceEvent.runId, main.run1));
+    expect(events).toEqual([]);
+  });
+});

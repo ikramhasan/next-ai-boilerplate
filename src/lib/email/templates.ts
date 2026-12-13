@@ -174,3 +174,24 @@ export function passwordChangedTemplate(input: {
     ].join("\n"),
   };
 }
+
+/** The chat's `sendNoteToSelf` tool: a note the user asked Claude to send. */
+export function noteToSelfTemplate(input: {
+  subject: string;
+  body: string;
+}): EmailContent {
+  const subject = input.subject.replace(/\s+/g, " ").trim().slice(0, 120);
+  const footnote = `You asked the assistant in ${siteConfig.name} to send you this note and approved it.`;
+  return {
+    subject,
+    html: layout({
+      preheader: input.body.slice(0, 90),
+      heading: subject,
+      paragraphs: input.body
+        .split(/\n{2,}/)
+        .map((paragraph) => escapeHtml(paragraph).replace(/\n/g, "<br>")),
+      footnote,
+    }),
+    text: [input.body, "", footnote].join("\n"),
+  };
+}

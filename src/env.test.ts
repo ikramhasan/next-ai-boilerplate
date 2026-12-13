@@ -20,6 +20,7 @@ const valid: Record<string, string | undefined> = {
   ANTHROPIC_API_KEY: undefined,
   GOOGLE_CLIENT_ID: undefined,
   GOOGLE_CLIENT_SECRET: undefined,
+  WORKFLOW_POSTGRES_ENCRYPTION_KEYS: undefined,
 };
 
 async function loadEnv(overrides: Record<string, string | undefined>) {
@@ -70,5 +71,35 @@ describe("env", () => {
     await expect(
       loadEnv({ DATABASE_URL: "mysql://app@localhost/app" }),
     ).rejects.toThrow();
+  });
+
+  it("validates workflow encryption keys and requires them in production", async () => {
+    const key = btoa(String.fromCharCode(...new Uint8Array(32).fill(7)));
+    const keys = JSON.stringify([
+      { id: "k1", from: "2026-01-01T00:00:00Z", key },
+    ]);
+    const env = await loadEnv({ WORKFLOW_POSTGRES_ENCRYPTION_KEYS: keys });
+    expect(JSON.parse(env.WORKFLOW_POSTGRES_ENCRYPTION_KEYS ?? "")).toEqual(
+      JSON.parse(keys),
+    );
+    for (const bad of [
+      "not json",
+      "[]",
+      JSON.stringify([{ id: "k1", from: "2026-01-01", key }]),
+      JSON.stringify([
+        { id: "k1", from: "2026-01-01T00:00:00Z", key: "<base64 32-byte key>" },
+      ]),
+      JSON.stringify([{ id: "k1", from: "2026-01-01T00:00:00Z", key: "AAAA" }]),
+    ]) {
+      await expect(
+        loadEnv({ WORKFLOW_POSTGRES_ENCRYPTION_KEYS: bad }),
+      ).rejects.toThrow();
+    }
+    await expect(loadEnv({ NODE_ENV: "production" })).rejects.toThrow();
+    const production = await loadEnv({
+      NODE_ENV: "production",
+      WORKFLOW_POSTGRES_ENCRYPTION_KEYS: keys,
+    });
+    expect(production.NODE_ENV).toBe("production");
   });
 });

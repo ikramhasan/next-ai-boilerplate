@@ -1,0 +1,100 @@
+import type { UIMessage } from "ai";
+import type { Effort } from "@/lib/ai/models";
+import type { ChatToolSchemas } from "@/lib/ai/tools/schemas";
+
+/*
+ * The chat's client-safe types: what the browser receives (streamed or
+ * loaded) and renders. No server code; import freely from client
+ * components.
+ */
+
+/** The error presets `ChatError` (src/components/ui/chat-error.tsx) has. */
+export type ChatErrorKind =
+  | "rate-limited"
+  | "overloaded"
+  | "refused"
+  | "context-length"
+  | "network"
+  | "spend-limit"
+  | "generic";
+
+/** A turn's failure, safe to show. Raw provider errors never reach here. */
+export interface ChatErrorInfo {
+  kind: ChatErrorKind;
+  /** One sentence for the user. */
+  message: string;
+  /** Seconds until a retry makes sense (rate limits). */
+  retryAfter?: number;
+}
+
+export type ChatMessageStatus =
+  | "streaming"
+  | "completed"
+  | "stopped"
+  | "failed"
+  | "refused"
+  | "awaiting-approval";
+
+/**
+ * Token and cost totals of an assistant message. Field for field what
+ * `MessageUsageData` in `src/components/ui/message-usage.tsx` takes, so
+ * `<MessageUsage usage={metadata.usage}>` works as is.
+ *
+ * While streaming it grows after each model call the turn keeps; the final
+ * value (sent with the turn's last chunks and stored) counts every billed
+ * call, including a call the runtime re-ran after a crash.
+ */
+export interface ChatMessageUsage {
+  /** The model that answered (the last call's, after any fallback). */
+  model?: string;
+  /** The model the user picked, when a different one answered. */
+  requestedModel?: string;
+  /** Input tokens billed at the full rate (not read from or written to the cache). */
+  inputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+  /** All output tokens, reasoning included. */
+  outputTokens: number;
+  reasoningTokens: number;
+  /** inputTokens + cacheReadTokens + cacheWriteTokens + outputTokens. */
+  totalTokens: number;
+  /** US dollars. `null` when a call's price was unknown. */
+  cost: number | null;
+  currency: "USD";
+  /** Exact cost in nano-dollars (null as `cost`). */
+  costNanoUsd: number | null;
+  /** Wall time of the turn; set when it ends. */
+  durationMs?: number;
+  /** From the start of the turn to the first streamed token. */
+  timeToFirstTokenMs?: number;
+  /** Model requests the turn made (tool loops make several). */
+  modelCalls: number;
+  toolCalls: number;
+}
+
+/** `UIMessage.metadata` of every chat message. */
+export interface ChatMessageMetadata {
+  /** The workflow run that wrote (or last continued) this message. */
+  runId?: string;
+  /** The model and effort the user picked for the turn. */
+  requestedModel?: string;
+  effort?: Effort;
+  /** Set when the turn ends; absent while streaming. */
+  status?: ChatMessageStatus;
+  /** The last model call's finish reason ("stop", "tool-calls", "length", ...). */
+  finishReason?: string;
+  usage?: ChatMessageUsage;
+  /** Present when status is "failed" or "refused". */
+  error?: ChatErrorInfo;
+}
+
+/** Custom `data-*` parts. The chat streams none yet. */
+export type ChatDataParts = Record<never, never>;
+
+export type ChatUIMessage = UIMessage<
+  ChatMessageMetadata,
+  ChatDataParts,
+  ChatToolSchemas
+>;
+
+export type ChatUIMessagePart = ChatUIMessage["parts"][number];

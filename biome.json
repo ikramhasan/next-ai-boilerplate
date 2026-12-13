@@ -120,7 +120,7 @@
       }
     },
     {
-      "includes": ["src/env.ts", "*.config.{ts,mts}"],
+      "includes": ["src/env.ts", "*.config.{ts,mts}", "src/instrumentation.ts"],
       "linter": {
         "rules": {
           "style": { "noProcessEnv": "off" }

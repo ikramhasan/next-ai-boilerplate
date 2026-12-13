@@ -1,0 +1,147 @@
+import { z } from "zod";
+import { MAX_MESSAGE_CHARS, MAX_MESSAGE_PARTS } from "@/lib/ai/limits";
+import { MAX_ATTACHMENTS_PER_MESSAGE } from "@/lib/attachments/limits";
+import { attachmentIdFromUrl } from "@/lib/attachments/url";
+
+/*
+ * The body of `POST /api/chat`. Client-safe: the UI can build it with these
+ * types. Everything in it is untrusted; the server re-reads all history
+ * from the database and takes only the new user message (or the approval
+ * answers) from here.
+ */
+
+/** UUIDs are compared lowercase everywhere (Postgres prints them so). */
+const uuid = z.uuid().transform((value) => value.toLowerCase());
+
+const textPart = z.object({
+  type: z.literal("text"),
+  text: z.string().max(MAX_MESSAGE_CHARS),
+});
+
+const filePart = z.object({
+  type: z.literal("file"),
+  mediaType: z
+    .string()
+    .regex(/^(image\/(png|jpeg|gif|webp)|application\/pdf)$/, {
+      message: "Only images and PDFs can be attached.",
+    }),
+  filename: z.string().max(255).optional(),
+  url: z.string().refine((url) => attachmentIdFromUrl(url) !== null, {
+    message: "Attachments must be uploaded first.",
+  }),
+});
+
+export const userMessageSchema = z
+  .object({
+    id: uuid,
+    role: z.literal("user"),
+    parts: z
+      .array(z.discriminatedUnion("type", [textPart, filePart]))
+      .min(1)
+      .max(MAX_MESSAGE_PARTS),
+  })
+  .superRefine((message, ctx) => {
+    let chars = 0;
+    let files = 0;
+    for (const part of message.parts) {
+      if (part.type === "text") {
+        chars += part.text.length;
+      } else {
+        files++;
+      }
+    }
+    if (chars > MAX_MESSAGE_CHARS) {
+      ctx.addIssue({ code: "custom", message: "The message is too long." });
+    }
+    if (files > MAX_ATTACHMENTS_PER_MESSAGE) {
+      ctx.addIssue({ code: "custom", message: "Too many attachments." });
+    }
+    if (chars === 0 && files === 0) {
+      ctx.addIssue({ code: "custom", message: "The message is empty." });
+    }
+  });
+
+/** The one thing read from an approval message: the user's answers. */
+const approvalAnswer = z.object({
+  toolCallId: z.string().min(1).max(200),
+  state: z.literal("approval-responded"),
+  approval: z.object({
+    id: z.string().min(1).max(200),
+    approved: z.boolean(),
+    reason: z.string().max(1000).optional(),
+  }),
+});
+
+/**
+ * What `useChat` sends after `addToolApprovalResponse`: the assistant
+ * message with its approval parts answered. Only the answers are used.
+ */
+export const approvalMessageSchema = z.object({
+  id: uuid,
+  role: z.literal("assistant"),
+  parts: z.array(z.unknown()).max(500),
+});
+
+export const chatRequestSchema = z.object({
+  /** The chat. A new chat may use a browser-generated UUID. */
+  id: uuid,
+  trigger: z.enum(["submit-message", "regenerate-message"]),
+  /** For `regenerate-message`: the message to answer again. */
+  messageId: uuid.optional(),
+  /**
+   * For `submit-message`: the new user message (`userMessageSchema`), or
+   * the assistant message carrying approval answers
+   * (`approvalMessageSchema`). Parsed by role in the route, for clear errors.
+   */
+  message: z.looseObject({ role: z.enum(["user", "assistant"]) }).optional(),
+  /** Defaults to the chat's last model (or the app default). */
+  model: z.string().max(100).optional(),
+  effort: z.string().max(20).optional(),
+});
+
+export type ChatRequestBody = z.input<typeof chatRequestSchema>;
+export type ChatRequest = z.output<typeof chatRequestSchema>;
+export type UserMessageInput = z.output<typeof userMessageSchema>;
+
+export interface ApprovalAnswer {
+  toolCallId: string;
+  approvalId: string;
+  approved: boolean;
+  reason?: string;
+}
+
+/** The answered approvals in an approval message's parts. */
+export function readApprovalAnswers(
+  parts: readonly unknown[],
+): ApprovalAnswer[] {
+  const answers: ApprovalAnswer[] = [];
+  for (const part of parts) {
+    const parsed = approvalAnswer.safeParse(part);
+    if (parsed.success) {
+      const answer: ApprovalAnswer = {
+        toolCallId: parsed.data.toolCallId,
+        approvalId: parsed.data.approval.id,
+        approved: parsed.data.approval.approved,
+      };
+      if (parsed.data.approval.reason !== undefined) {
+        answer.reason = parsed.data.approval.reason;
+      }
+      answers.push(answer);
+    }
+  }
+  return answers;
+}
+
+/** The attachment ids a user message references. */
+export function attachmentIdsOf(message: UserMessageInput): string[] {
+  const ids: string[] = [];
+  for (const part of message.parts) {
+    if (part.type === "file") {
+      const id = attachmentIdFromUrl(part.url);
+      if (id) {
+        ids.push(id);
+      }
+    }
+  }
+  return ids;
+}

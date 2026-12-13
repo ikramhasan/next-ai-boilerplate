@@ -18,6 +18,44 @@ import { z } from "zod";
  * The Workflow SDK reads its own `WORKFLOW_*` variables straight from the
  * process environment; they are documented in `.env.example`, not here.
  */
+function isThirtyTwoBytes(base64: string): boolean {
+  try {
+    return atob(base64).length === 32;
+  } catch {
+    return false;
+  }
+}
+
+/** `WORKFLOW_POSTGRES_ENCRYPTION_KEYS`: a JSON list of dated root keys. */
+const workflowEncryptionKeysSchema = z
+  .string()
+  .transform((value, ctx) => {
+    try {
+      return JSON.parse(value) as unknown;
+    } catch {
+      ctx.addIssue({ code: "custom", message: "Must be JSON." });
+      return z.NEVER;
+    }
+  })
+  .pipe(
+    z
+      .array(
+        z.object({
+          id: z.string().min(1),
+          from: z.iso.datetime({ offset: true }),
+          // 32 random bytes, base64 (`openssl rand -base64 32`); null stores
+          // the runs of its window unencrypted.
+          key: z
+            .base64()
+            .refine(isThirtyTwoBytes, "Must be 32 bytes, base64.")
+            .nullable(),
+        }),
+      )
+      .min(1),
+  )
+  // The SDK parses the raw string itself; keep it as given.
+  .transform((keys) => JSON.stringify(keys));
+
 export const env = createEnv({
   server: {
     NODE_ENV: z
@@ -68,8 +106,19 @@ export const env = createEnv({
 
     /** HMAC key for signed tool-approval tokens. */
     TOOL_APPROVAL_SECRET: z.string().min(32),
-    /** Encrypts workflow payloads at rest in Postgres (optional for now). */
-    WORKFLOW_POSTGRES_ENCRYPTION_KEYS: z.string().min(1).optional(),
+    /**
+     * Encrypts workflow payloads (chat history, streamed answers, tool
+     * inputs and outputs) at rest in Postgres. A JSON list of root keys:
+     * `[{ "id": "k1", "from": "2026-01-01T00:00:00Z", "key": "<base64 32 bytes>" }]`.
+     * Required in production; the Workflow SDK reads it itself.
+     */
+    WORKFLOW_POSTGRES_ENCRYPTION_KEYS: workflowEncryptionKeysSchema.optional(),
+    /**
+     * Which Workflow SDK World runs durable chat turns. Read by the SDK
+     * itself; declared here so a missing value fails at startup instead of
+     * silently falling back to the in-memory development World.
+     */
+    WORKFLOW_TARGET_WORLD: z.literal("@workflow/world-postgres").optional(),
 
     /** Google sign-in. Set both or neither. */
     GOOGLE_CLIENT_ID: z.string().min(1).optional(),
@@ -105,6 +154,18 @@ export const env = createEnv({
           code: "custom",
           path: ["ANTHROPIC_API_KEY"],
           message: "Required unless AI_MOCK=true.",
+        });
+      }
+      // Chats are private data and sit in the workflow tables: a production
+      // server never stores them unencrypted.
+      if (
+        values.NODE_ENV === "production" &&
+        !values.WORKFLOW_POSTGRES_ENCRYPTION_KEYS
+      ) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["WORKFLOW_POSTGRES_ENCRYPTION_KEYS"],
+          message: "Required in production.",
         });
       }
       if (!values.GOOGLE_CLIENT_ID !== !values.GOOGLE_CLIENT_SECRET) {

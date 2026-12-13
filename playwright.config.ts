@@ -16,10 +16,12 @@ export default defineConfig({
   },
   projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
   webServer: {
-    // CI builds in an earlier step; locally, build first so tests never run stale code.
+    // CI builds in an earlier step; locally, build first so tests never run
+    // stale code. `db:workflow` creates or migrates the durable chat's
+    // workflow tables (idempotent).
     command: isCI
-      ? `pnpm start --port ${PORT}`
-      : `pnpm build && pnpm start --port ${PORT}`,
+      ? `pnpm db:workflow && pnpm start --port ${PORT}`
+      : `pnpm db:workflow && pnpm build && pnpm start --port ${PORT}`,
     url: `http://localhost:${PORT}/api/health`,
     env: {
       // The storyboard is off in production builds unless opted in.
@@ -27,6 +29,10 @@ export default defineConfig({
       // Auth links, origin checks and passkeys are bound to this origin.
       BETTER_AUTH_URL: `http://localhost:${PORT}`,
       NEXT_PUBLIC_APP_URL: `http://localhost:${PORT}`,
+      // The workflow worker delivers its jobs back to this server, and its
+      // own queue keeps a `pnpm dev` on the same database from taking them.
+      PORT: String(PORT),
+      WORKFLOW_POSTGRES_JOB_PREFIX: "e2e_",
     },
     reuseExistingServer: !isCI,
     timeout: 180_000,

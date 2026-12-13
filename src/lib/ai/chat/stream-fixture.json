@@ -1,0 +1,350 @@
+[
+  {
+    "type": "reset-step",
+    "attemptId": "5hFnHMDr"
+  },
+  {
+    "type": "model-call-start",
+    "warnings": [],
+    "attemptId": "5hFnHMDr"
+  },
+  {
+    "type": "model-call-response-metadata",
+    "id": "msg_mock_b4u784zp",
+    "timestamp": "2026-12-13T22:41:32.458Z",
+    "modelId": "claude-opus-5-5",
+    "attemptId": "5hFnHMDr"
+  },
+  {
+    "type": "reasoning-start",
+    "id": "r0",
+    "attemptId": "5hFnHMDr"
+  },
+  {
+    "type": "reasoning-delta",
+    "id": "r0",
+    "text": "The user wants the ",
+    "attemptId": "5hFnHMDr"
+  },
+  {
+    "type": "reasoning-delta",
+    "id": "r0",
+    "text": "time; I should call ",
+    "attemptId": "5hFnHMDr"
+  },
+  {
+    "type": "reasoning-delta",
+    "id": "r0",
+    "text": "the tool.",
+    "attemptId": "5hFnHMDr"
+  },
+  {
+    "type": "reasoning-end",
+    "id": "r0",
+    "providerMetadata": {
+      "anthropic": {
+        "signature": "mock-signature-b4u784zp"
+      }
+    },
+    "attemptId": "5hFnHMDr"
+  },
+  {
+    "type": "text-start",
+    "id": "t0",
+    "attemptId": "5hFnHMDr"
+  },
+  {
+    "type": "text-delta",
+    "id": "t0",
+    "text": "Let me check ",
+    "attemptId": "5hFnHMDr"
+  },
+  {
+    "type": "text-delta",
+    "id": "t0",
+    "text": "the current time ",
+    "attemptId": "5hFnHMDr"
+  },
+  {
+    "type": "text-delta",
+    "id": "t0",
+    "text": "in Berlin.",
+    "attemptId": "5hFnHMDr"
+  },
+  {
+    "type": "text-end",
+    "id": "t0",
+    "attemptId": "5hFnHMDr"
+  },
+  {
+    "type": "tool-input-start",
+    "id": "toolu_mock_b4u784zp",
+    "toolName": "getCurrentTime",
+    "dynamic": false,
+    "attemptId": "5hFnHMDr"
+  },
+  {
+    "type": "tool-input-delta",
+    "id": "toolu_mock_b4u784zp",
+    "delta": "{\"timeZone\":",
+    "attemptId": "5hFnHMDr"
+  },
+  {
+    "type": "tool-input-delta",
+    "id": "toolu_mock_b4u784zp",
+    "delta": "\"Europe/Berl",
+    "attemptId": "5hFnHMDr"
+  },
+  {
+    "type": "tool-input-delta",
+    "id": "toolu_mock_b4u784zp",
+    "delta": "in\"}",
+    "attemptId": "5hFnHMDr"
+  },
+  {
+    "type": "tool-input-end",
+    "id": "toolu_mock_b4u784zp",
+    "attemptId": "5hFnHMDr"
+  },
+  {
+    "type": "model-call-end",
+    "finishReason": "tool-calls",
+    "rawFinishReason": "tool_use",
+    "usage": {
+      "inputTokens": 1802,
+      "inputTokenDetails": {
+        "noCacheTokens": 12,
+        "cacheReadTokens": 1610,
+        "cacheWriteTokens": 180
+      },
+      "outputTokens": 49,
+      "outputTokenDetails": {
+        "textTokens": 37,
+        "reasoningTokens": 12
+      },
+      "totalTokens": 1851,
+      "raw": {
+        "input_tokens": 12,
+        "cache_read_input_tokens": 1610,
+        "cache_creation_input_tokens": 180,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 180,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 49,
+        "service_tier": "standard"
+      }
+    },
+    "providerMetadata": {
+      "anthropic": {
+        "cacheCreationInputTokens": 180,
+        "stopSequence": null,
+        "mock": true
+      },
+      "app": {
+        "servedModelId": "claude-opus-5-5",
+        "costNanoUsd": 2250000,
+        "latencyMs": 170,
+        "timeToFirstTokenMs": 28
+      }
+    },
+    "performance": {
+      "responseTimeMs": 177.57037999999739,
+      "effectiveOutputTokensPerSecond": 275.9469231298639,
+      "outputTokensPerSecond": 328.50165501145585,
+      "inputTokensPerSecond": 63432.232937803186,
+      "effectiveTotalTokensPerSecond": 10424.035810477104,
+      "timeToFirstOutputMs": 28.408269999999902,
+      "timeBetweenOutputChunksMs": {
+        "min": 1.2703750000000582,
+        "p10": 1.2703750000000582,
+        "median": 23.694072999998752,
+        "avg": 15.491939777777588,
+        "p90": 29.970378999998502,
+        "max": 29.970378999998502
+      }
+    },
+    "attemptId": "5hFnHMDr"
+  },
+  {
+    "type": "tool-call",
+    "toolCallId": "toolu_mock_b4u784zp",
+    "toolName": "getCurrentTime",
+    "input": {
+      "timeZone": "Europe/Berlin"
+    },
+    "inputSchemaInput": {
+      "timeZone": "Europe/Berlin"
+    },
+    "commitAttemptId": "5hFnHMDr",
+    "writeId": "Phq3o2hdbblJ8sL2-0"
+  },
+  {
+    "type": "tool-result",
+    "toolCallId": "toolu_mock_b4u784zp",
+    "toolName": "getCurrentTime",
+    "input": {
+      "timeZone": "Europe/Berlin"
+    },
+    "output": {
+      "timeZone": "Europe/Berlin",
+      "iso": "2026-12-13T22:41:32.701Z",
+      "local": "Sunday, 13 December 2026 at 23:41",
+      "utcOffset": "GMT+01:00"
+    },
+    "writeId": "Phq3o2hdbblJ8sL2-1"
+  },
+  {
+    "type": "finish-step",
+    "writeId": "Phq3o2hdbblJ8sL2-2"
+  },
+  {
+    "type": "start-step",
+    "writeId": "Phq3o2hdbblJ8sL2-3"
+  },
+  {
+    "type": "reset-step",
+    "attemptId": "HRIbFc59"
+  },
+  {
+    "type": "model-call-start",
+    "warnings": [],
+    "attemptId": "HRIbFc59"
+  },
+  {
+    "type": "model-call-response-metadata",
+    "id": "msg_mock_or1zjyuf",
+    "timestamp": "2026-12-13T22:41:32.769Z",
+    "modelId": "claude-opus-5-5",
+    "attemptId": "HRIbFc59"
+  },
+  {
+    "type": "text-start",
+    "id": "t0",
+    "attemptId": "HRIbFc59"
+  },
+  {
+    "type": "text-delta",
+    "id": "t0",
+    "text": "The tool answered: ",
+    "attemptId": "HRIbFc59"
+  },
+  {
+    "type": "text-delta",
+    "id": "t0",
+    "text": "{\"timeZone\":\"Europe/Berlin\",\"iso\":\"2026-12-13T22:41:32.701Z\",\"local\":\"Sunday, 13 December ",
+    "attemptId": "HRIbFc59"
+  },
+  {
+    "type": "text-delta",
+    "id": "t0",
+    "text": "2026 at 23:41\",\"utcOffset\":\"GMT+01:00\"}. ",
+    "attemptId": "HRIbFc59"
+  },
+  {
+    "type": "text-delta",
+    "id": "t0",
+    "text": "That is the ",
+    "attemptId": "HRIbFc59"
+  },
+  {
+    "type": "text-delta",
+    "id": "t0",
+    "text": "current time there.",
+    "attemptId": "HRIbFc59"
+  },
+  {
+    "type": "text-end",
+    "id": "t0",
+    "attemptId": "HRIbFc59"
+  },
+  {
+    "type": "model-call-end",
+    "finishReason": "stop",
+    "rawFinishReason": "end_turn",
+    "usage": {
+      "inputTokens": 2162,
+      "inputTokenDetails": {
+        "noCacheTokens": 12,
+        "cacheReadTokens": 1970,
+        "cacheWriteTokens": 180
+      },
+      "outputTokens": 46,
+      "outputTokenDetails": {
+        "textTokens": 46,
+        "reasoningTokens": 0
+      },
+      "totalTokens": 2208,
+      "raw": {
+        "input_tokens": 12,
+        "cache_read_input_tokens": 1970,
+        "cache_creation_input_tokens": 180,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 180,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 46,
+        "service_tier": "standard"
+      }
+    },
+    "providerMetadata": {
+      "anthropic": {
+        "cacheCreationInputTokens": 180,
+        "stopSequence": null,
+        "mock": true
+      },
+      "app": {
+        "servedModelId": "claude-opus-5-5",
+        "costNanoUsd": 2262000,
+        "latencyMs": 131,
+        "timeToFirstTokenMs": 28
+      }
+    },
+    "performance": {
+      "responseTimeMs": 135.32434900000226,
+      "effectiveOutputTokensPerSecond": 339.9240442678888,
+      "outputTokensPerSecond": 427.9412837021663,
+      "inputTokensPerSecond": 77677.669074944,
+      "effectiveTotalTokensPerSecond": 16316.354124858663,
+      "timeToFirstOutputMs": 27.8329670000021,
+      "timeBetweenOutputChunksMs": {
+        "min": 24.659967999999935,
+        "p10": 24.659967999999935,
+        "median": 24.948579999996582,
+        "avg": 25.088683500000116,
+        "p90": 25.441619999997783,
+        "max": 25.441619999997783
+      }
+    },
+    "attemptId": "HRIbFc59"
+  },
+  {
+    "type": "finish",
+    "commitAttemptId": "HRIbFc59",
+    "writeId": "Phq3o2hdbblJ8sL2-4"
+  },
+  {
+    "type": "custom",
+    "kind": "app.run-end",
+    "writeId": "wrun_01M9RS31NDEKJD4D9NMS239EH3:run-end",
+    "providerMetadata": {
+      "app": {
+        "status": "completed",
+        "usage": {
+          "inputNoCacheTokens": 24,
+          "cacheReadTokens": 3580,
+          "cacheWriteTokens": 360,
+          "outputTokens": 95,
+          "reasoningTokens": 12,
+          "costNanoUsd": 4512000,
+          "modelCalls": 2,
+          "toolCalls": 1,
+          "durationMs": 680,
+          "timeToFirstTokenMs": 124
+        },
+        "servedModel": "claude-opus-5-5",
+        "finishReason": "stop"
+      }
+    }
+  }
+]

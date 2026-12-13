@@ -1,0 +1,354 @@
+/*
+ * The mock model's scripts (AI_MOCK=true). Pure and deterministic, so tests
+ * can import this file to know exactly what a turn streams and costs.
+ *
+ * Put a trigger anywhere in the user's message (case-insensitive) to get a
+ * state on demand:
+ *
+ *   mock:long            a long multi-paragraph answer
+ *   mock:markdown        headings, a list, a code block and a table
+ *   mock:tool            calls getCurrentTime, then answers with the result
+ *   mock:approval        asks to run sendNoteToSelf (needs approval), then
+ *                        confirms or acknowledges the denial
+ *   mock:slow            a slow stream (~20 s), for stop and reload tests
+ *   mock:rate-limit      fails with 429 rate_limit_error, retry-after 30 s
+ *   mock:overloaded      fails with 529 overloaded_error
+ *   mock:refusal         starts answering, then stops with a refusal
+ *   mock:context-length  fails with 400 "prompt is too long"
+ *   mock:spend-limit     fails with 400 "credit balance is too low"
+ *   mock:network         fails as if the connection dropped
+ *   mock:stream-error    streams some text, then an overloaded error event
+ *   mock:fallback        answered by claude-sonnet-5-5 (a served-model swap)
+ *
+ * Without a trigger the answer is short, with a little reasoning, and lists
+ * any attachments it received (name and byte count, proving the bytes were
+ * loaded inside the model step).
+ */
+
+export const MOCK_SCENARIOS = [
+  "long",
+  "markdown",
+  "tool",
+  "approval",
+  "slow",
+  "rate-limit",
+  "overloaded",
+  "refusal",
+  "context-length",
+  "spend-limit",
+  "network",
+  "stream-error",
+  "fallback",
+] as const;
+
+export type MockScenario = (typeof MOCK_SCENARIOS)[number] | "default";
+
+export function detectScenario(text: string): MockScenario {
+  const lower = text.toLowerCase();
+  for (const scenario of MOCK_SCENARIOS) {
+    if (lower.includes(`mock:${scenario}`)) {
+      return scenario;
+    }
+  }
+  return "default";
+}
+
+/** Errors the mock raises instead of answering. */
+export type MockFailure =
+  | "rate-limit"
+  | "overloaded"
+  | "context-length"
+  | "spend-limit"
+  | "network";
+
+export function failureOf(scenario: MockScenario): MockFailure | null {
+  switch (scenario) {
+    case "rate-limit":
+    case "overloaded":
+    case "context-length":
+    case "spend-limit":
+    case "network":
+      return scenario;
+    default:
+      return null;
+  }
+}
+
+/** What the mock knows about the prompt of one call. */
+export interface MockPrompt {
+  scenario: MockScenario;
+  /** The call follows a tool result (second step of a tool loop). */
+  afterTool: boolean;
+  /** The tool result was a denied approval. */
+  denied: boolean;
+  /** Non-system messages in the prompt. */
+  messageCount: number;
+  /** Attachments in the last user message: name and byte count. */
+  attachments: { filename: string; bytes: number; mediaType: string }[];
+  /** The tool result's output text (after a tool call). */
+  toolResult: string;
+}
+
+interface MockToolCall {
+  toolName: "getCurrentTime" | "sendNoteToSelf";
+  input: Record<string, string>;
+}
+
+/** One scripted model call. */
+export interface MockScript {
+  reasoning: string | null;
+  /** Text, in the chunks it streams in. */
+  chunks: string[];
+  toolCall: MockToolCall | null;
+  /** Delay between chunks, in milliseconds. */
+  delayMs: number;
+  finishReason: "stop" | "tool-calls" | "content-filter";
+  rawFinishReason: string;
+  /** Emit an error event after the text (stream-error). */
+  streamError: boolean;
+  /** The model that "served" the call (`null`: the requested one). */
+  servedModelId: string | null;
+}
+
+const FAST_MS = 25;
+const SLOW_MS = 300;
+
+/** Split text into stream chunks of a few words, keeping spaces and newlines. */
+export function chunkText(text: string, wordsPerChunk = 3): string[] {
+  const tokens = text.match(/\S+\s*/g) ?? [];
+  const chunks: string[] = [];
+  for (let index = 0; index < tokens.length; index += wordsPerChunk) {
+    chunks.push(tokens.slice(index, index + wordsPerChunk).join(""));
+  }
+  return chunks;
+}
+
+const LONG_PARAGRAPHS = [
+  "Durable streaming means the answer you are reading is not tied to this browser tab. Every chunk the model produces is written to Postgres first, and the page simply reads that log. Close the tab, reload, or lose the network, and the server keeps going; when you come back the page replays the log from the position it had reached.",
+  "The work itself runs as a workflow. Each model call and each tool call is a step whose result is recorded once it completes. If the server process dies in the middle of a step, another process picks the run up after a short lock timeout, repeats the interrupted step, and continues from there, so the conversation never ends half-written.",
+  "Because steps can run more than once, anything with a side effect is written to be idempotent. Sending an email, for example, first claims a row keyed by the tool call id, and a repeated step finds that row and returns the result recorded the first time instead of sending a second message.",
+  "Usage is recorded at the same level of detail. Every provider call that finishes reports its input, cached and output tokens, the model that actually answered, and how long it took, and the cost is computed from the price that applied at that moment. Totals for a turn are sums of those rows, so a call is never counted twice.",
+  "Attachments follow the same discipline from the other side. The conversation stored in the workflow keeps only a reference to each file; the bytes are loaded inside the model step, right before the request leaves for the provider, and they are identical on every call so the cached prompt prefix stays valid.",
+  "Stopping is a message too. The stop button resumes a hook the run is waiting on, the run aborts the model call in flight, and the partial answer is saved exactly as far as it got, marked as stopped. The next turn sends that partial answer back to the model, minus anything that was cut off mid-thought.",
+  "None of this needs extra infrastructure. The queue, the stream storage and the application data all live in the same Postgres database, which keeps the deployment to one container and one database while still surviving restarts.",
+];
+
+const MARKDOWN_ANSWER = `## Comparing the options
+
+Here is a quick comparison of three ways to store chat history:
+
+- **Postgres JSONB**: one row per message, parts stored as-is
+- **Object storage**: cheap, but no queries
+- **A document database**: flexible, one more service to run
+
+| Option | Queries | Cost | Extra service |
+| --- | --- | --- | --- |
+| Postgres JSONB | Yes | Low | No |
+| Object storage | No | Lowest | No |
+| Document DB | Yes | Medium | Yes |
+
+A minimal insert looks like this:
+
+\`\`\`ts
+await db.insert(message).values({
+  id: crypto.randomUUID(),
+  chatId,
+  role: "user",
+  parts: [{ type: "text", text: "Hello" }],
+  status: "completed",
+});
+\`\`\`
+
+> Postgres is usually the right default: it is already there.
+`;
+
+function base(overrides: Partial<MockScript>): MockScript {
+  return {
+    reasoning: "Let me think about how to answer this clearly.",
+    chunks: [],
+    toolCall: null,
+    delayMs: FAST_MS,
+    finishReason: "stop",
+    rawFinishReason: "end_turn",
+    streamError: false,
+    servedModelId: null,
+    ...overrides,
+  };
+}
+
+function defaultAnswer(prompt: MockPrompt): string {
+  const files = prompt.attachments;
+  const fileLine =
+    files.length === 0
+      ? ""
+      : ` I received ${files.length} attachment${files.length === 1 ? "" : "s"}: ${files
+          .map(
+            (file) =>
+              `${file.filename} (${file.mediaType}, ${file.bytes} bytes)`,
+          )
+          .join(", ")}.`;
+  return `This is a reply from the mock model. It streams like Claude does, with reasoning first and then text.${fileLine} Add a trigger such as mock:tool or mock:markdown to your message to see other states.`;
+}
+
+function afterToolScript(prompt: MockPrompt): MockScript {
+  if (prompt.denied) {
+    return base({
+      reasoning: null,
+      chunks: chunkText("Understood, I did not send the note."),
+    });
+  }
+  if (prompt.scenario === "approval") {
+    return base({
+      reasoning: null,
+      chunks: chunkText("Done. The note is on its way to your inbox."),
+    });
+  }
+  return base({
+    reasoning: null,
+    chunks: chunkText(
+      `The tool answered: ${prompt.toolResult.slice(0, 200)}. That is the current time there.`,
+    ),
+  });
+}
+
+/** The script of one call, given what the prompt holds. */
+export function scriptFor(prompt: MockPrompt): MockScript {
+  if (prompt.afterTool) {
+    return afterToolScript(prompt);
+  }
+  switch (prompt.scenario) {
+    case "long":
+      return base({ chunks: chunkText(LONG_PARAGRAPHS.join("\n\n")) });
+    case "markdown":
+      return base({ chunks: chunkText(MARKDOWN_ANSWER, 2) });
+    case "tool":
+      return base({
+        reasoning: "The user wants the time; I should call the tool.",
+        chunks: chunkText("Let me check the current time in Berlin."),
+        toolCall: {
+          toolName: "getCurrentTime",
+          input: { timeZone: "Europe/Berlin" },
+        },
+        finishReason: "tool-calls",
+        rawFinishReason: "tool_use",
+      });
+    case "approval":
+      return base({
+        reasoning: "The user asked for a note; that needs their approval.",
+        chunks: chunkText("I'll send you that note."),
+        toolCall: {
+          toolName: "sendNoteToSelf",
+          input: {
+            subject: "Reminder from your chat",
+            body: "This is the note you asked me to send.",
+          },
+        },
+        finishReason: "tool-calls",
+        rawFinishReason: "tool_use",
+      });
+    case "slow":
+      return base({
+        chunks: chunkText(LONG_PARAGRAPHS.slice(0, 3).join("\n\n"), 3),
+        delayMs: SLOW_MS,
+      });
+    case "refusal":
+      return base({
+        reasoning: null,
+        chunks: chunkText("I can't help with"),
+        finishReason: "content-filter",
+        rawFinishReason: "refusal",
+      });
+    case "stream-error":
+      return base({
+        chunks: chunkText("Starting to answer, and then the stream"),
+        streamError: true,
+      });
+    case "fallback":
+      return base({
+        chunks: chunkText(defaultAnswer(prompt)),
+        servedModelId: "claude-sonnet-5-5",
+      });
+    default:
+      return base({ chunks: chunkText(defaultAnswer(prompt)) });
+  }
+}
+
+/** The title the mock writes: the first words of the user's message. */
+export function mockTitle(userText: string): string {
+  const words = userText
+    .replace(/mock:[a-z-]+/gi, "")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 6)
+    .join(" ");
+  return words.length > 0 ? words : "New chat";
+}
+
+// --- Usage --------------------------------------------------------------------
+
+/** Tokens the mock pretends the system prompt and tool list take. */
+export const MOCK_PREFIX_TOKENS = 1_250;
+/** Tokens the mock pretends each prompt message takes. */
+export const MOCK_MESSAGE_TOKENS = 180;
+/** Uncached tokens after the last cache breakpoint. */
+export const MOCK_UNCACHED_TOKENS = 12;
+
+export interface MockUsage {
+  noCache: number;
+  cacheRead: number;
+  cacheWrite: number;
+  input: number;
+  text: number;
+  reasoning: number;
+  output: number;
+}
+
+/** Rough token count the mock reports for generated text. */
+export function mockTokens(text: string): number {
+  return Math.ceil(text.length / 4);
+}
+
+/**
+ * Usage of one mock call. The prefix up to the previous message is a cache
+ * read (the automatic breakpoint moved there on the previous call); the new
+ * message is a 5-minute cache write; a dozen tokens stay uncached. The first
+ * message of a chat writes the whole prefix.
+ */
+export function mockUsage(
+  messageCount: number,
+  script: Pick<MockScript, "chunks" | "reasoning" | "toolCall">,
+): MockUsage {
+  const before = MOCK_PREFIX_TOKENS + MOCK_MESSAGE_TOKENS * (messageCount - 1);
+  const cacheRead = messageCount > 1 ? before : 0;
+  const cacheWrite =
+    messageCount > 1 ? MOCK_MESSAGE_TOKENS : before + MOCK_MESSAGE_TOKENS;
+  const toolTokens = script.toolCall
+    ? mockTokens(JSON.stringify(script.toolCall.input)) + 20
+    : 0;
+  const text = mockTokens(script.chunks.join("")) + toolTokens;
+  const reasoning = script.reasoning ? mockTokens(script.reasoning) : 0;
+  return {
+    noCache: MOCK_UNCACHED_TOKENS,
+    cacheRead,
+    cacheWrite,
+    input: MOCK_UNCACHED_TOKENS + cacheRead + cacheWrite,
+    text,
+    reasoning,
+    output: text + reasoning,
+  };
+}
+
+/** Usage of a title call: a short uncached prompt, a few output tokens. */
+export function mockTitleUsage(title: string): MockUsage {
+  const text = mockTokens(title);
+  return {
+    noCache: 64,
+    cacheRead: 0,
+    cacheWrite: 0,
+    input: 64,
+    text,
+    reasoning: 0,
+    output: text,
+  };
+}

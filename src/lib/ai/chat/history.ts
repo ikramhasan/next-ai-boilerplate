@@ -1,0 +1,141 @@
+import { convertToModelMessages, type ModelMessage } from "ai";
+import { attachmentIdFromUrl } from "@/lib/attachments/url";
+import { attachmentRef } from "./attachment-ref";
+import type { ChatUIMessage, ChatUIMessagePart } from "./types";
+
+/*
+ * Stored messages -> model input.
+ *
+ * History is replayed exactly as stored (byte-for-byte the same model input
+ * every turn, which keeps the prompt cache warm and satisfies Claude's
+ * binding of thinking blocks to the conversation prefix), with one
+ * deterministic cleanup for turns that never finished (stopped, failed,
+ * crashed, or left waiting for an approval that never came):
+ *
+ * - reasoning without a signature (cut off mid-thought) is dropped; Claude
+ *   rejects unsigned thinking blocks;
+ * - tool calls without a result (`input-streaming`, `input-available`, or an
+ *   approval that was granted but never ran) are dropped;
+ * - an approval request the user never answered becomes a denial, so every
+ *   tool call in the history has a result;
+ * - empty text parts go, and an assistant message left with nothing to say
+ *   is skipped.
+ *
+ * The message being continued by an approval run keeps its approval answers
+ * untouched: the agent needs them to run (or skip) the tool.
+ */
+
+type LoosePart = Record<string, unknown> & { type: string };
+
+function isToolPart(part: LoosePart): boolean {
+  return part.type.startsWith("tool-") || part.type === "dynamic-tool";
+}
+
+function hasSignature(part: LoosePart): boolean {
+  const metadata = part.providerMetadata;
+  if (typeof metadata !== "object" || metadata === null) {
+    return false;
+  }
+  const anthropic = (metadata as Record<string, unknown>).anthropic;
+  if (typeof anthropic !== "object" || anthropic === null) {
+    return false;
+  }
+  const { signature, redactedData } = anthropic as Record<string, unknown>;
+  return (
+    (typeof signature === "string" && signature.length > 0) ||
+    (typeof redactedData === "string" && redactedData.length > 0)
+  );
+}
+
+const UNANSWERED = "The user did not respond to the approval request.";
+
+function cleanToolPart(
+  part: LoosePart,
+  keepApprovals: boolean,
+): LoosePart | null {
+  switch (part.state) {
+    case "output-available":
+    case "output-error":
+    case "output-denied":
+      return part;
+    case "approval-responded":
+      return keepApprovals ? part : null;
+    case "approval-requested": {
+      if (keepApprovals) {
+        return part;
+      }
+      const approval = (part.approval ?? {}) as Record<string, unknown>;
+      return {
+        ...part,
+        state: "output-denied",
+        approval: { ...approval, approved: false, reason: UNANSWERED },
+      };
+    }
+    default:
+      // input-streaming / input-available: the call never got a result.
+      return null;
+  }
+}
+
+function cleanFilePart(part: LoosePart): LoosePart | null {
+  const id =
+    typeof part.url === "string" ? attachmentIdFromUrl(part.url) : null;
+  // Only our own attachment URLs are ever stored; anything else is dropped
+  // rather than fetched.
+  return id ? { ...part, url: attachmentRef(id) } : null;
+}
+
+function cleanPart(part: LoosePart, keepApprovals: boolean): LoosePart | null {
+  if (part.type === "reasoning") {
+    return hasSignature(part) ? part : null;
+  }
+  if (part.type === "text") {
+    return typeof part.text === "string" && part.text.length > 0 ? part : null;
+  }
+  if (part.type === "file") {
+    return cleanFilePart(part);
+  }
+  if (isToolPart(part)) {
+    return cleanToolPart(part, keepApprovals);
+  }
+  return part;
+}
+
+function hasContent(parts: LoosePart[]): boolean {
+  return parts.some((part) => part.type !== "step-start");
+}
+
+/**
+ * The history as the model sees it, in UI-message form. `continuing` marks
+ * the last message as the assistant message an approval run continues.
+ */
+export function cleanHistory(
+  messages: readonly ChatUIMessage[],
+  { continuing = false }: { continuing?: boolean } = {},
+): ChatUIMessage[] {
+  const out: ChatUIMessage[] = [];
+  for (const [index, message] of messages.entries()) {
+    const keepApprovals = continuing && index === messages.length - 1;
+    const parts = (message.parts as unknown as LoosePart[])
+      .map((part) => cleanPart(part, keepApprovals))
+      .filter((part): part is LoosePart => part !== null);
+    if (hasContent(parts)) {
+      out.push({
+        id: message.id,
+        role: message.role,
+        parts: parts as unknown as ChatUIMessagePart[],
+      });
+    }
+  }
+  return out;
+}
+
+/** Stored messages -> the `ModelMessage[]` a chat turn starts from. */
+export async function toModelHistory(
+  messages: readonly ChatUIMessage[],
+  options: { continuing?: boolean } = {},
+): Promise<ModelMessage[]> {
+  return convertToModelMessages(cleanHistory(messages, options), {
+    ignoreIncompleteToolCalls: true,
+  });
+}

@@ -33,6 +33,17 @@ env:
   NEXT_PUBLIC_TURNSTILE_SITE_KEY: 1x00000000000000000000AA
   AI_MOCK: "true"
   TOOL_APPROVAL_SECRET: ci-only-tool-approval-secret-not-used-anywhere
+  # The durable chat's Postgres World (see .env.example). The key is a
+  # throwaway CI value like the others.
+  WORKFLOW_TARGET_WORLD: "@workflow/world-postgres"
+  WORKFLOW_POSTGRES_URL: postgres://app:app@127.0.0.1:54329/app
+  WORKFLOW_POSTGRES_WORKER_CONCURRENCY: "20"
+  WORKFLOW_POSTGRES_MAX_POOL_SIZE: "22"
+  WORKFLOW_POSTGRES_JOB_LOCK_STALE_SECONDS: "30"
+  WORKFLOW_POSTGRES_APPLICATION_MANAGED_SHUTDOWN: "1"
+  WORKFLOW_POSTGRES_DATA_RETENTION_DAYS: "30"
+  WORKFLOW_POSTGRES_METADATA_RETENTION_DAYS: "60"
+  WORKFLOW_POSTGRES_ENCRYPTION_KEYS: '[{"id":"ci","from":"2026-01-01T00:00:00Z","key":"Y2ktb25seS13b3JrZmxvdy1rZXktMzItYnl0ZXMhISE="}]'
 
 jobs:
   check:
@@ -71,7 +82,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       # e2e/auth.spec.ts signs up through Postgres, S3 and Mailpit.
       - run: pnpm services:up
-      - run: pnpm db:push
+      - run: pnpm db:setup
       - run: pnpm build
         env:
           # e2e/storyboard.spec.ts renders every story.
@@ -100,7 +111,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm services:up
-      - run: pnpm db:push
+      - run: pnpm db:setup
       - run: pnpm test:integration
       - if: failure()
         run: docker compose logs

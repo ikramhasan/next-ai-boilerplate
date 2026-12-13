@@ -3,14 +3,23 @@ import { env } from "@/env";
 import type { EmailContent } from "@/lib/email/templates";
 import { mailer } from "@/lib/email/transport";
 
-/** Send one email and wait for the SMTP server to accept it. */
-async function sendEmail(to: string, content: EmailContent) {
+/**
+ * Send one email and wait for the SMTP server to accept it. `messageId`
+ * (`<unique@domain>`) lets a caller that may send twice (a retried tool
+ * step) give both copies one id, so mail clients show one message.
+ */
+export async function sendEmail(
+  to: string,
+  content: EmailContent,
+  options: { messageId?: string } = {},
+) {
   await mailer.sendMail({
     from: env.EMAIL_FROM,
     to,
     subject: content.subject,
     html: content.html,
     text: content.text,
+    ...(options.messageId ? { messageId: options.messageId } : {}),
   });
 }
 
