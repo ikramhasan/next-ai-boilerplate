@@ -80,7 +80,7 @@ function MessageFooter({ className, ...props }: React.ComponentProps<"div">) {
       className={cn(
         "flex max-w-full min-w-0 items-center px-4 text-xs font-medium text-muted-foreground group-has-data-[variant=ghost]/message:px-0 group-data-[align=end]/message:justify-end",
         // Action row: 50% until the message is hovered or an action is focused.
-        "has-[button,a]:items-start has-[button,a]:px-0 has-[button,a]:opacity-50 has-[button,a]:transition-opacity has-[button,a]:duration-150 has-[button,a]:focus-within:opacity-100 has-[button,a]:group-hover/message:opacity-100 motion-reduce:transition-none [&_[data-slot=button]]:text-muted-foreground",
+        "has-[button,a]:items-start has-[button,a]:px-0 has-[button,a]:opacity-50 has-[button,a]:transition-opacity has-[button,a]:duration-150 has-[button,a]:focus-within:opacity-100 has-[button,a]:group-hover/message:opacity-100 has-[[aria-expanded=true]]:opacity-100 motion-reduce:transition-none [&_[data-slot=button]]:text-muted-foreground",
         className,
       )}
       {...props}

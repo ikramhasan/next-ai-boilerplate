@@ -1,0 +1,236 @@
+"use client";
+
+import "streamdown/styles.css";
+
+import { cn } from "cn";
+import type * as React from "react";
+import { isValidElement } from "react";
+import {
+  Block,
+  type BlockProps,
+  type Components,
+  type ExtraProps,
+  Streamdown,
+  type StreamdownProps,
+} from "streamdown";
+import {
+  CodeBlock,
+  CodeBlockActions,
+  CodeBlockContent,
+  CodeBlockCopyButton,
+  CodeBlockHeader,
+  CodeBlockLine,
+  CodeBlockTitle,
+} from "@/components/ui/code-block";
+import { useHighlightedCode } from "@/hooks/use-highlighted-code";
+
+// HeroUI Pro Markdown on Streamdown: 14px relaxed (22.75px) foreground text.
+// Headings are semibold with 16px above and 8px below (h1 20/28, h2 18/28,
+// h3 14/20), paragraphs and lists 12px below, list items 4px apart, inside
+// markers 8px in (bullets in muted at 40%). Blockquotes have a 2px border, a
+// 16px indent, and muted italic text; tables are full-width with 1px borders,
+// 12px/8px cells, and a `surface-secondary` medium header. Inline code is
+// 0.875em mono on `default` with a 4px radius; fenced code renders our
+// CodeBlock (8px block margin, uppercase 12px language label, copy button)
+// highlighted with Shiki.
+//
+// Streamdown splits the content into memoized blocks (only the block that
+// changed re-renders while tokens stream), repairs unterminated markdown, and
+// sanitizes raw HTML and URLs. Every element is overridden with a plain one so
+// HeroUI's typography (the `markdown.tsx` block in `globals.css`) applies
+// instead of Streamdown's Tailwind defaults. Each block sits in its own
+// `.markdown__block`, so first/last-child margins reset per block, as in
+// HeroUI. `animated` fades new words in (`streamdown/styles.css`); `caret`
+// shows a caret after the last block while `isAnimating`.
+
+function MarkdownCodeBlock({
+  code,
+  language,
+}: {
+  code: string;
+  language: string;
+}) {
+  const lines = useHighlightedCode(code, language);
+
+  return (
+    <CodeBlock>
+      <CodeBlockHeader>
+        <CodeBlockTitle className="markdown__code-language uppercase">
+          {language}
+        </CodeBlockTitle>
+        <CodeBlockActions>
+          <CodeBlockCopyButton value={code.replace(/\n$/, "")} />
+        </CodeBlockActions>
+      </CodeBlockHeader>
+      <CodeBlockContent>
+        {lines.map((line, index) => (
+          // Code lines are positional and never reorder.
+          <CodeBlockLine key={index}>{line}</CodeBlockLine>
+        ))}
+      </CodeBlockContent>
+    </CodeBlock>
+  );
+}
+
+// A fence arrives as <pre><code class="language-x">text</code></pre>. Read
+// the code element's props and render a CodeBlock in place of both.
+function MarkdownPre({
+  children,
+  node: _node,
+  ...props
+}: React.ComponentProps<"pre"> & ExtraProps) {
+  const child = Array.isArray(children) ? children[0] : children;
+
+  if (
+    isValidElement<{ className?: string; children?: React.ReactNode }>(child) &&
+    typeof child.props.children === "string"
+  ) {
+    const language =
+      /(?:^|\s)language-(\S+)/.exec(child.props.className ?? "")?.[1] ?? "";
+    return (
+      <MarkdownCodeBlock code={child.props.children} language={language} />
+    );
+  }
+
+  return <pre {...props}>{children}</pre>;
+}
+
+// Fenced code never reaches this (MarkdownPre replaces it), so every `code`
+// rendered here is inline.
+function MarkdownInlineCode({
+  className,
+  node: _node,
+  ...props
+}: React.ComponentProps<"code"> & ExtraProps) {
+  return (
+    <code
+      data-slot="markdown-inline-code"
+      className={cn("markdown__inline-code", className)}
+      {...props}
+    />
+  );
+}
+
+// External links open in a new tab. While a link is still streaming,
+// Streamdown gives it a placeholder href; render it without one.
+function MarkdownLink({
+  href,
+  node: _node,
+  ...props
+}: React.ComponentProps<"a"> & ExtraProps) {
+  if (!href || href === "streamdown:incomplete-link") {
+    return <a data-incomplete={href ? true : undefined} {...props} />;
+  }
+
+  const external = /^https?:\/\//.test(href);
+
+  return (
+    <a
+      href={href}
+      target={external ? "_blank" : undefined}
+      rel={external ? "noopener noreferrer" : undefined}
+      {...props}
+    />
+  );
+}
+
+// Plain elements without the `node` prop, so `globals.css` styles them.
+function plain<T extends keyof React.JSX.IntrinsicElements>(Tag: T) {
+  function Element({
+    node: _node,
+    ...props
+  }: React.JSX.IntrinsicElements[T] & ExtraProps) {
+    const Component = Tag as React.ElementType;
+    return <Component {...props} />;
+  }
+  Element.displayName = `Markdown.${Tag}`;
+  return Element;
+}
+
+const defaultComponents: Components = {
+  a: MarkdownLink,
+  blockquote: plain("blockquote"),
+  code: MarkdownInlineCode,
+  h1: plain("h1"),
+  h2: plain("h2"),
+  h3: plain("h3"),
+  h4: plain("h4"),
+  h5: plain("h5"),
+  h6: plain("h6"),
+  hr: plain("hr"),
+  img: plain("img"),
+  li: plain("li"),
+  ol: plain("ol"),
+  p: plain("p"),
+  pre: MarkdownPre,
+  strong: plain("strong"),
+  sub: plain("sub"),
+  sup: plain("sup"),
+  table: plain("table"),
+  tbody: plain("tbody"),
+  td: plain("td"),
+  th: plain("th"),
+  thead: plain("thead"),
+  tr: plain("tr"),
+  ul: plain("ul"),
+};
+
+// Streamdown's memoized block, wrapped so margins reset per block.
+function MarkdownBlock(props: BlockProps) {
+  return (
+    <div data-slot="markdown-block" className="markdown__block">
+      <Block {...props} />
+    </div>
+  );
+}
+
+function Markdown({
+  children,
+  components,
+  className,
+  caret,
+  isAnimating = false,
+  ...props
+}: Omit<
+  StreamdownProps,
+  | "BlockComponent"
+  | "caret"
+  | "children"
+  | "codeBlockMaxHeight"
+  | "codeBlockRawLanguages"
+  | "controls"
+  | "icons"
+  | "lineNumbers"
+  | "linkSafety"
+  | "mermaid"
+  | "mode"
+  | "portal"
+  | "prefix"
+  | "shikiTheme"
+  | "tableMaxHeight"
+  | "translations"
+> & {
+  /** Markdown source. Pass the growing string while a response streams. */
+  children: string;
+  /** Element overrides, merged over the HeroUI defaults. */
+  components?: Components;
+  /** Caret shown after the last block while `isAnimating`. */
+  caret?: "block" | "circle";
+}) {
+  return (
+    <Streamdown
+      data-slot="markdown"
+      data-caret={isAnimating ? caret : undefined}
+      // `space-y-0` replaces Streamdown's default block spacing.
+      className={cn("markdown space-y-0", className)}
+      components={{ ...defaultComponents, ...components }}
+      BlockComponent={MarkdownBlock}
+      isAnimating={isAnimating}
+      {...props}
+    >
+      {children}
+    </Streamdown>
+  );
+}
+
+export { Markdown };

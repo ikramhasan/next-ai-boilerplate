@@ -1,5 +1,6 @@
 import type { StoryFile } from "@/components/storyboard/types";
 import { stories as accordionStories } from "@/stories/components/accordion.stories";
+import { stories as agentProgressStories } from "@/stories/components/agent-progress.stories";
 import { stories as alertStories } from "@/stories/components/alert.stories";
 import { stories as alertDialogStories } from "@/stories/components/alert-dialog.stories";
 import { stories as attachmentStories } from "@/stories/components/attachment.stories";
@@ -12,6 +13,11 @@ import { stories as buttonGroupStories } from "@/stories/components/button-group
 import { stories as calendarStories } from "@/stories/components/calendar.stories";
 import { stories as cardStories } from "@/stories/components/card.stories";
 import { stories as carouselStories } from "@/stories/components/carousel.stories";
+import { stories as chatListViewStories } from "@/stories/components/chat-list-view.stories";
+import { stories as chatLoaderStories } from "@/stories/components/chat-loader.stories";
+import { stories as chatMessageActionsStories } from "@/stories/components/chat-message-actions.stories";
+import { stories as chatSourceStories } from "@/stories/components/chat-source.stories";
+import { stories as chatToolStories } from "@/stories/components/chat-tool.stories";
 import { stories as checkboxStories } from "@/stories/components/checkbox.stories";
 import { stories as codeBlockStories } from "@/stories/components/code-block.stories";
 import { stories as collapsibleStories } from "@/stories/components/collapsible.stories";
@@ -23,6 +29,7 @@ import { stories as drawerStories } from "@/stories/components/drawer.stories";
 import { stories as dropdownMenuStories } from "@/stories/components/dropdown-menu.stories";
 import { stories as emptyStories } from "@/stories/components/empty.stories";
 import { stories as fieldStories } from "@/stories/components/field.stories";
+import { stories as floatingTocStories } from "@/stories/components/floating-toc.stories";
 import { stories as hoverCardStories } from "@/stories/components/hover-card.stories";
 import { stories as inputStories } from "@/stories/components/input.stories";
 import { stories as inputGroupStories } from "@/stories/components/input-group.stories";
@@ -30,15 +37,20 @@ import { stories as inputOtpStories } from "@/stories/components/input-otp.stori
 import { stories as itemStories } from "@/stories/components/item.stories";
 import { stories as kbdStories } from "@/stories/components/kbd.stories";
 import { stories as labelStories } from "@/stories/components/label.stories";
+import { stories as loaderStories } from "@/stories/components/loader.stories";
+import { stories as markdownStories } from "@/stories/components/markdown.stories";
 import { stories as markerStories } from "@/stories/components/marker.stories";
 import { stories as menubarStories } from "@/stories/components/menubar.stories";
 import { stories as messageStories } from "@/stories/components/message.stories";
 import { stories as messageScrollerStories } from "@/stories/components/message-scroller.stories";
+import { stories as modelSelectorStories } from "@/stories/components/model-selector.stories";
 import { stories as nativeSelectStories } from "@/stories/components/native-select.stories";
 import { stories as navigationMenuStories } from "@/stories/components/navigation-menu.stories";
 import { stories as paginationStories } from "@/stories/components/pagination.stories";
 import { stories as popoverStories } from "@/stories/components/popover.stories";
 import { stories as progressStories } from "@/stories/components/progress.stories";
+import { stories as promptInputStories } from "@/stories/components/prompt-input.stories";
+import { stories as promptSuggestionStories } from "@/stories/components/prompt-suggestion.stories";
 import { stories as questionnaireStories } from "@/stories/components/questionnaire.stories";
 import { stories as radioGroupStories } from "@/stories/components/radio-group.stories";
 import { stories as resizableStories } from "@/stories/components/resizable.stories";
@@ -53,6 +65,7 @@ import { stories as spinnerStories } from "@/stories/components/spinner.stories"
 import { stories as switchStories } from "@/stories/components/switch.stories";
 import { stories as tableStories } from "@/stories/components/table.stories";
 import { stories as tabsStories } from "@/stories/components/tabs.stories";
+import { stories as textShimmerStories } from "@/stories/components/text-shimmer.stories";
 import { stories as textareaStories } from "@/stories/components/textarea.stories";
 import { stories as toastStories } from "@/stories/components/toast.stories";
 import { stories as toggleStories } from "@/stories/components/toggle.stories";
@@ -93,6 +106,7 @@ export const storyFiles: Record<StorySlug, StoryFile> = {
   popover: popoverStories,
   tooltip: tooltipStories,
   "hover-card": hoverCardStories,
+  "floating-toc": floatingTocStories,
   "dropdown-menu": dropdownMenuStories,
   "context-menu": contextMenuStories,
   menubar: menubarStories,
@@ -128,5 +142,17 @@ export const storyFiles: Record<StorySlug, StoryFile> = {
   marker: markerStories,
   questionnaire: questionnaireStories,
   trace: traceStories,
+  "prompt-input": promptInputStories,
+  "prompt-suggestion": promptSuggestionStories,
+  "model-selector": modelSelectorStories,
+  markdown: markdownStories,
+  "chat-message-actions": chatMessageActionsStories,
+  "chat-tool": chatToolStories,
+  "chat-source": chatSourceStories,
+  "agent-progress": agentProgressStories,
+  "chat-loader": chatLoaderStories,
+  loader: loaderStories,
+  "text-shimmer": textShimmerStories,
+  "chat-list-view": chatListViewStories,
   "sign-in": signInStories,
 };

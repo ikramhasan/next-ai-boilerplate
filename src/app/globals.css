@@ -1382,3 +1382,1734 @@
     scale: 0.92;
   }
 }
+
+/* floating-toc.tsx: HeroUI Pro scales the panel in from 0.96, 0.25rem toward
+ * the bars, over 200ms (out-quart), and out to 0.98 over 150ms. */
+@utility motion-floating-toc {
+  --floating-toc-enter: floating-toc-enter;
+  transform-origin: var(--transform-origin, center);
+
+  &[data-side="top"] {
+    --floating-toc-enter: floating-toc-enter-y;
+  }
+  &[data-side="bottom"] {
+    --floating-toc-enter: floating-toc-enter-ny;
+  }
+  &[data-side="left"],
+  &[data-side="inline-start"] {
+    --floating-toc-enter: floating-toc-enter-x;
+  }
+  &[data-side="right"],
+  &[data-side="inline-end"] {
+    --floating-toc-enter: floating-toc-enter-nx;
+  }
+  &[data-open] {
+    animation: var(--floating-toc-enter) 200ms var(--ease-out-quart);
+  }
+  &[data-closed] {
+    animation: floating-toc-exit 150ms var(--ease-out-quart);
+    pointer-events: none;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    &[data-open],
+    &[data-closed] {
+      animation: none;
+    }
+  }
+}
+
+@keyframes floating-toc-enter {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+
+@keyframes floating-toc-enter-y {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 0.25rem, 0) scale(0.96);
+  }
+}
+
+@keyframes floating-toc-enter-ny {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -0.25rem, 0) scale(0.96);
+  }
+}
+
+@keyframes floating-toc-enter-x {
+  from {
+    opacity: 0;
+    transform: translate3d(0.25rem, 0, 0) scale(0.96);
+  }
+}
+
+@keyframes floating-toc-enter-nx {
+  from {
+    opacity: 0;
+    transform: translate3d(-0.25rem, 0, 0) scale(0.96);
+  }
+}
+
+@keyframes floating-toc-exit {
+  to {
+    opacity: 0;
+    transform: scale(0.98);
+  }
+}
+
+/* markdown.tsx: HeroUI Pro Markdown typography. Each top-level block is its
+ * own `.markdown__block`, so the first/last-child resets apply per block. */
+@layer components {
+  .markdown {
+    @apply w-full text-sm leading-relaxed text-foreground;
+
+    & p {
+      @apply mb-3;
+    }
+    & p:last-child {
+      @apply mb-0;
+    }
+    & :is(h1, h2, h3, h4) {
+      @apply mt-4 mb-2 font-semibold text-foreground;
+    }
+    & :is(h1, h2, h3, h4):first-child {
+      @apply mt-0;
+    }
+    & h1 {
+      @apply text-xl;
+    }
+    & h2 {
+      @apply text-lg;
+    }
+    & h3 {
+      @apply text-sm;
+    }
+    & :is(ul, ol) {
+      @apply mb-3 list-inside ps-2;
+    }
+    & :is(ul, ol):last-child {
+      @apply mb-0;
+    }
+    & :where(ul, ol) > :not(:last-child) {
+      @apply mb-1;
+    }
+    & ul {
+      @apply list-disc;
+    }
+    & ul > li::marker {
+      @apply text-muted-foreground/40;
+    }
+    & ol {
+      @apply list-decimal;
+    }
+    & li {
+      @apply leading-relaxed;
+    }
+    & a {
+      @apply text-link underline underline-offset-2;
+    }
+    & blockquote {
+      @apply my-3 border-s-2 border-border ps-4 text-muted-foreground italic;
+    }
+    & hr {
+      @apply my-4 border-border;
+    }
+    & table {
+      @apply mb-3 w-full border-collapse text-sm;
+    }
+    & :is(th, td) {
+      @apply border border-border px-3 py-2 text-start;
+    }
+    & th {
+      @apply bg-surface-secondary font-medium;
+    }
+    & [data-slot="code-block"] {
+      @apply my-2;
+    }
+  }
+
+  .markdown__block {
+    @apply w-full;
+  }
+
+  .markdown__inline-code {
+    @apply rounded-sm bg-default px-1.5 py-0.5 font-mono text-[0.875em] text-foreground;
+  }
+
+  .markdown__code-language {
+    @apply text-xs text-muted-foreground uppercase;
+  }
+
+  /* Streamdown's caret glyphs, drawn after the last element of the last block
+   * (Streamdown flags a trailing code fence or table to skip it). Before the
+   * first block arrives, Streamdown renders an empty span to carry it. */
+  .markdown[data-caret="block"] {
+    --markdown-caret: " \258B";
+  }
+  .markdown[data-caret="circle"] {
+    --markdown-caret: " \25CF";
+  }
+  .markdown[data-caret]
+    > .markdown__block:last-child:not([data-sd-caret-hidden])
+    > :last-child::after,
+  .markdown[data-caret] > span:only-child::after {
+    content: var(--markdown-caret);
+    vertical-align: baseline;
+  }
+}
+
+/*
+ * loader.tsx: HeroUI Pro Loader indicators, with HeroUI's keyframes, timing,
+ * and per-part delays (`--_index`). HeroUI repeats each short cycle many
+ * times inside one long animation (the ring turns 30 times in 24s); these
+ * keyframes hold one cycle at the matching shorter duration, which draws the
+ * same motion. `loader-indicator` stops every part on its still frame under
+ * reduced motion; the SVG attributes hold that frame.
+ */
+@utility loader-indicator {
+  /* Attribute selectors outrank the part utilities that set the animations */
+  @media (prefers-reduced-motion: reduce) {
+    &[data-slot],
+    & [class] {
+      animation: none;
+    }
+  }
+}
+
+@utility loader-ring {
+  animation: loader-ring-spin 0.8s linear infinite;
+}
+
+@utility loader-scan-track {
+  rx: calc(var(--loader-radius) * 4);
+}
+
+@utility loader-scan-line {
+  animation: loader-scan-sweep 1.8s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+
+@utility loader-grid-cell {
+  rx: var(--loader-radius);
+  animation: loader-grid-wave 0.64s ease infinite;
+  animation-delay: calc(var(--_index) * 0.12s - 0.64s);
+}
+
+@utility loader-shuffle-tile {
+  rx: calc(var(--loader-radius) * 2.5);
+  transform: translate(var(--_rest));
+  animation: loader-shuffle-slide 3.6s cubic-bezier(0.65, 0, 0.35, 1) infinite;
+  animation-delay: calc(var(--_index) * -1200ms);
+}
+
+@utility loader-sparkle-star {
+  transform-origin: center;
+  transform-box: fill-box;
+  animation: loader-sparkle-twinkle 1.4s ease-in-out infinite;
+  animation-delay: calc(var(--_index) * 0.196s - 1.4s);
+}
+
+@utility loader-atom-ring {
+  transform-origin: center;
+  transform-box: fill-box;
+  transform: scaleY(0.5);
+  animation: loader-atom-flip 0.6s linear infinite;
+  animation-delay: calc(var(--_index) * -200ms);
+}
+
+@utility loader-morph-dots {
+  transform-origin: center;
+  fill-opacity: 0.9;
+  animation: loader-morph-breath 3.317s cubic-bezier(0.37, 0, 0.63, 1) infinite;
+}
+
+@utility loader-morph-dot {
+  animation: loader-morph-shape 3.317s cubic-bezier(0.335, 0, 0.665, 1) infinite;
+}
+
+@utility loader-helix-weave {
+  transform-origin: center;
+  animation: loader-helix-weave 2.856s cubic-bezier(0.37, 0, 0.63, 1) infinite;
+}
+
+@utility loader-helix-orbit {
+  animation: loader-helix-orbit 5.712s cubic-bezier(0.37, 0, 0.63, 1) infinite;
+}
+
+@utility loader-helix-dot {
+  animation: loader-helix-depth 22.848s cubic-bezier(0.37, 0, 0.63, 1) infinite;
+}
+
+@utility loader-twist-slab {
+  animation: loader-twist-turn 2.769s cubic-bezier(0.33, 1, 0.68, 1) infinite;
+  animation-delay: calc(var(--_index) * 0.215s);
+}
+
+@utility loader-twist-dot {
+  transform: scale(1, var(--_unsquash));
+  opacity: var(--_rest-opacity);
+  animation: loader-twist-depth 2.769s cubic-bezier(0.33, 1, 0.68, 1) infinite;
+  animation-delay: calc(var(--_index) * 0.215s);
+}
+
+@utility loader-classic-bar {
+  animation: loader-classic-fade 1.2s linear infinite;
+  animation-delay: calc(var(--_index) * 0.1s - 1.2s);
+}
+
+@utility loader-wave-bar {
+  transform-origin: center;
+  transform-box: fill-box;
+  opacity: calc(0.4429 + var(--_index) * 0.1393);
+  transform: scaleY(calc(0.4 + var(--_index) * 0.15));
+  animation: loader-wave-rise 0.9s ease-in-out infinite;
+  animation-delay: calc(var(--_index) * 0.18s - 0.9s);
+}
+
+@utility loader-dots-dot {
+  transform-origin: center;
+  transform-box: fill-box;
+  r: 3px;
+  cx: calc(12px + (var(--_index) - 1) * 9px);
+  animation: loader-dots-bounce 1.2s ease-in-out infinite;
+  animation-delay: calc(var(--_index) * 0.12s - 1.2s);
+}
+
+@utility loader-pulse-dot {
+  transform-origin: center;
+  transform-box: fill-box;
+  animation: loader-pulse-breath 1.4s ease-in-out infinite;
+}
+
+/* The comet's three layers trail each other by 22ms */
+@utility loader-infinity-x {
+  animation: loader-infinity-swing 1.2s infinite;
+  animation-delay: calc(var(--_index) * -22ms - 11ms);
+}
+
+@utility loader-infinity-y {
+  animation: loader-infinity-bob 0.6s infinite;
+  animation-delay: calc(var(--_index) * -22ms - 0.448s);
+}
+
+@utility loader-infinity-comet {
+  animation: loader-infinity-turn 1.2s infinite;
+  animation-delay: calc(var(--_index) * -22ms);
+}
+
+@keyframes loader-ring-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes loader-scan-sweep {
+  0%,
+  100% {
+    transform: translateY(-5.5px);
+  }
+  50% {
+    transform: translateY(5.5px);
+  }
+}
+
+@keyframes loader-grid-wave {
+  0%,
+  55%,
+  100% {
+    opacity: 0.12;
+  }
+  20% {
+    opacity: 0.58;
+  }
+}
+
+@keyframes loader-sparkle-twinkle {
+  0%,
+  100% {
+    opacity: 0;
+    transform: scale(0);
+  }
+  40% {
+    opacity: 0.75;
+    transform: scale(1);
+  }
+  60% {
+    opacity: 0.675;
+    transform: scale(0.8);
+  }
+}
+
+@keyframes loader-infinity-swing {
+  0%,
+  50%,
+  100% {
+    animation-timing-function: cubic-bezier(0.465, 0.333, 0.716, 1.016);
+    transform: translateX(28px);
+  }
+  25% {
+    animation-timing-function: cubic-bezier(0.285, -0.015, 0.527, 0.658);
+    transform: translateX(46.9px);
+  }
+  75% {
+    animation-timing-function: cubic-bezier(0.285, -0.015, 0.527, 0.658);
+    transform: translateX(9.1px);
+  }
+}
+
+@keyframes loader-infinity-bob {
+  0%,
+  100% {
+    animation-timing-function: cubic-bezier(0.416, -0.013, 0.584, 1.013);
+    transform: translateY(7.31px);
+  }
+  45.668% {
+    animation-timing-function: cubic-bezier(0.42, 0.03, 0.582, 0.972);
+    transform: translateY(20.69px);
+  }
+}
+
+@keyframes loader-infinity-turn {
+  0%,
+  100% {
+    animation-timing-function: cubic-bezier(0.882, 0.62, 0.599, 0.478);
+    transform: rotate(-56.83deg);
+  }
+  24.084%,
+  74.084% {
+    animation-timing-function: cubic-bezier(0.397, 0.513, 0.118, 0.383);
+    transform: rotate(90deg);
+  }
+  48% {
+    animation-timing-function: linear;
+    transform: rotate(236.08deg);
+  }
+  50% {
+    animation-timing-function: cubic-bezier(0.882, 0.62, 0.599, 0.478);
+    transform: rotate(236.83deg);
+  }
+  98% {
+    animation-timing-function: linear;
+    transform: rotate(-56.08deg);
+  }
+}
+
+@keyframes loader-atom-flip {
+  0%,
+  100% {
+    animation-timing-function: cubic-bezier(0.157, 0, 0.418, 0.027);
+    transform: scale(1);
+  }
+  46.172% {
+    transform: scaleY(0.12);
+  }
+  53.828% {
+    animation-timing-function: cubic-bezier(0.582, 0.973, 0.843, 1);
+    transform: scaleY(0.12);
+  }
+}
+
+@keyframes loader-morph-breath {
+  0%,
+  100% {
+    transform: scale(0.95);
+  }
+  50% {
+    transform: scale(1.05);
+  }
+}
+
+@keyframes loader-morph-shape {
+  0%,
+  20.293%,
+  100% {
+    transform: translate(0);
+  }
+  33.341%,
+  53.627% {
+    transform: translate(var(--_triangle));
+  }
+  66.682%,
+  86.968% {
+    transform: translate(var(--_square));
+  }
+}
+
+@keyframes loader-helix-weave {
+  0%,
+  100% {
+    transform: scale(0.925);
+  }
+  50% {
+    transform: scale(1.075);
+  }
+}
+
+@keyframes loader-helix-orbit {
+  0%,
+  100% {
+    transform: translateX(-1px);
+  }
+  50% {
+    transform: translateX(1px);
+  }
+}
+
+/* Four near/far swings over 22.848s, starting and ending halfway between */
+@keyframes loader-helix-depth {
+  0% {
+    opacity: var(--_mid-opacity);
+    transform: translateY(0) scale(var(--_mid-scale));
+    animation-timing-function: cubic-bezier(0.315, 0.5, 0.63, 1);
+  }
+  6.25%,
+  31.25%,
+  56.25%,
+  81.25% {
+    opacity: var(--_near-opacity);
+    transform: translateY(var(--_lift)) scale(var(--_near-scale));
+  }
+  18.75%,
+  43.75%,
+  68.75% {
+    opacity: var(--_far-opacity);
+    transform: translateY(calc(var(--_lift) * -1)) scale(var(--_far-scale));
+  }
+  93.75% {
+    opacity: var(--_far-opacity);
+    transform: translateY(calc(var(--_lift) * -1)) scale(var(--_far-scale));
+    animation-timing-function: cubic-bezier(0.37, 0, 0.685, 0.5);
+  }
+  100% {
+    opacity: var(--_mid-opacity);
+    transform: translateY(0) scale(var(--_mid-scale));
+  }
+}
+
+@keyframes loader-twist-turn {
+  0%,
+  44.276%,
+  100% {
+    transform: rotate(0deg);
+  }
+  5.4528%,
+  38.8232% {
+    transform: rotate(90deg);
+  }
+}
+
+@keyframes loader-twist-depth {
+  0% {
+    opacity: var(--_opacity);
+    transform: rotate(0deg) scale(1) scale(1, var(--_unsquash));
+  }
+  5.4528% {
+    opacity: var(--_turned-settle-opacity);
+    transform: rotate(-90deg) scale(var(--_turned-scale))
+      scale(1, var(--_unsquash));
+  }
+  7.7648% {
+    opacity: var(--_turned-rest-opacity);
+  }
+  38.8232% {
+    opacity: var(--_turned-rest-opacity);
+    transform: rotate(-90deg) scale(var(--_turned-scale))
+      scale(1, var(--_unsquash));
+  }
+  38.824% {
+    opacity: var(--_turned-opacity);
+  }
+  44.276% {
+    opacity: var(--_settle-opacity);
+    transform: rotate(0deg) scale(1) scale(1, var(--_unsquash));
+  }
+  46.588% {
+    opacity: var(--_rest-opacity);
+  }
+  100% {
+    opacity: var(--_rest-opacity);
+    transform: rotate(0deg) scale(1) scale(1, var(--_unsquash));
+  }
+}
+
+@keyframes loader-classic-fade {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0.15;
+  }
+}
+
+@keyframes loader-wave-rise {
+  0%,
+  100% {
+    opacity: 0.35;
+    transform: scaleY(0.3);
+  }
+  50% {
+    opacity: 1;
+    transform: scaleY(1);
+  }
+}
+
+@keyframes loader-shuffle-slide {
+  0%,
+  14.1666%,
+  100% {
+    opacity: 0.4;
+    transform: translate(0);
+  }
+  19.1664% {
+    opacity: 1;
+    transform: translate(11px);
+  }
+  25%,
+  50%,
+  75% {
+    opacity: 0.4;
+  }
+  39.1668% {
+    opacity: 0.4;
+    transform: translate(11px);
+  }
+  44.1666% {
+    opacity: 1;
+    transform: translate(11px, 11px);
+  }
+  64.1664% {
+    opacity: 0.4;
+    transform: translate(11px, 11px);
+  }
+  69.1668% {
+    opacity: 1;
+    transform: translateY(11px);
+  }
+  89.1666% {
+    opacity: 0.4;
+    transform: translateY(11px);
+  }
+  94.1664% {
+    opacity: 1;
+    transform: translate(0);
+  }
+}
+
+/* Also chat-loader.tsx's dots and pulse */
+@keyframes loader-dots-bounce {
+  0%,
+  80%,
+  100% {
+    opacity: 0.35;
+    transform: scale(0.85);
+  }
+  40% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes loader-pulse-breath {
+  0%,
+  100% {
+    opacity: 0.45;
+    transform: scale(0.92);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+/*
+ * chat-list-view.tsx: a row's trailing actions (`ChatListViewAction`) sit over
+ * the end of the row. `--chat-list-view-actions` is 1 while they show (row
+ * hovered or focused, menu open, or on a touch screen): the actions fade in,
+ * the meta fades out, and the text makes room.
+ */
+@utility chat-list-view-row {
+  --chat-list-view-actions: 0;
+
+  &:has([data-slot="chat-list-view-action"]):focus-within,
+  &:has([data-slot="chat-list-view-action"] [aria-expanded="true"]) {
+    --chat-list-view-actions: 1;
+  }
+  @media (hover: hover) {
+    &:has([data-slot="chat-list-view-action"]):hover {
+      --chat-list-view-actions: 1;
+    }
+  }
+  @media (pointer: coarse) {
+    &:has([data-slot="chat-list-view-action"]) {
+      --chat-list-view-actions: 1;
+    }
+  }
+}
+
+/*
+ * chat-loader.tsx: HeroUI Pro ChatLoader's deprecated dots and pulse. Dots
+ * swell from 0.85 and 35% in turn every 1.2s; the pulse breathes from 0.92
+ * and 45% every 1.4s. They share the Loader's dots and pulse keyframes.
+ */
+@utility animate-chat-loader-bounce {
+  animation: loader-dots-bounce 1.2s ease-in-out infinite both;
+}
+
+@utility animate-chat-loader-pulse {
+  animation: loader-pulse-breath 1.4s ease-in-out infinite;
+}
+
+/*
+ * model-selector.tsx: HeroUI Pro Model Selector. The list fades its scrolled
+ * edges over 16px (a scroll-driven HeroUI ScrollShadow). The detail card
+ * fades in over 150ms and out over 100ms (out-quint), and glides between rows.
+ * The effort slider steps its thumb, fill and ticks over 200ms; Max adds a
+ * sheen that passes every 8s, Ultra a 10s breathing glow and drifting sparks.
+ * Under reduced motion the card only fades, the slider jumps, and the sheen
+ * and sparks are removed.
+ */
+@property --model-selector-fade-start {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --model-selector-fade-end {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@keyframes model-selector-fade-start {
+  from {
+    --model-selector-fade-start: 0px;
+  }
+  to {
+    --model-selector-fade-start: 16px;
+  }
+}
+
+@keyframes model-selector-fade-end {
+  from {
+    --model-selector-fade-end: 16px;
+  }
+  to {
+    --model-selector-fade-end: 0px;
+  }
+}
+
+@utility model-selector-scroll-fade {
+  mask-image:
+    linear-gradient(
+      to bottom,
+      transparent 0,
+      #000 var(--model-selector-fade-start),
+      #000 calc(100% - var(--model-selector-fade-end)),
+      transparent 100%
+    ),
+    linear-gradient(#000, #000);
+  mask-position:
+    0 0,
+    100% 0;
+  mask-repeat: no-repeat;
+  mask-size:
+    100% 100%,
+    10px 100%;
+
+  @supports (animation-timeline: scroll(self)) {
+    animation:
+      model-selector-fade-start linear both,
+      model-selector-fade-end linear both;
+    animation-timeline: scroll(self), scroll(self);
+    animation-range:
+      0 16px,
+      calc(100% - 16px) 100%;
+  }
+}
+
+@keyframes model-selector-effort-sheen {
+  60%,
+  100% {
+    translate: calc(var(--model-selector-effort-direction) * 100%) 0;
+  }
+}
+
+@keyframes model-selector-effort-glow {
+  50% {
+    opacity: var(--model-selector-effort-glow-rest);
+  }
+}
+
+@keyframes model-selector-effort-drift {
+  0% {
+    opacity: 0;
+    scale: 1;
+    translate: calc(var(--_dx) * -0.5) 0;
+  }
+  20%,
+  70% {
+    opacity: var(--_peak);
+  }
+  100% {
+    opacity: 0;
+    scale: 0.5;
+    translate: calc(var(--_dx) * 0.5) var(--_dy);
+  }
+}
+
+@keyframes model-selector-effort-twinkle {
+  0%,
+  100% {
+    opacity: 0;
+    scale: 0.4;
+  }
+  50% {
+    opacity: var(--_peak);
+    scale: 1;
+  }
+}
+
+@layer components {
+  [data-slot="model-selector-detail"] {
+    --model-selector-detail-gap: calc(var(--spacing) * 2);
+    --model-selector-detail-margin: calc(var(--spacing) * 2);
+    --model-selector-detail-nudge: 5px;
+    --model-selector-dot-size: calc(var(--spacing) * 1.5);
+    --model-selector-dot-gap: calc(var(--spacing) * 0.75);
+    --model-selector-detail-offset: calc(
+      100% +
+      var(--model-selector-detail-gap)
+    );
+    inset-inline-start: var(--model-selector-detail-offset);
+    pointer-events: none;
+    visibility: hidden;
+    opacity: 0;
+    transform: translateY(
+      clamp(
+        calc(
+          var(--model-selector-detail-min-y, 0px) +
+          var(--model-selector-detail-margin)
+        ),
+        calc(
+          var(--model-selector-detail-y, 0px) -
+          var(--model-selector-detail-nudge)
+        ),
+        calc(
+          var(--model-selector-detail-max-y, 0px) -
+          var(--model-selector-detail-margin)
+        )
+      )
+    );
+    transition:
+      opacity 100ms var(--ease-out-quint),
+      visibility 0s linear 100ms;
+
+    /* Bridges the gap to the popover, so the pointer can reach the card. */
+    &::before {
+      content: "";
+      position: absolute;
+      inset-block: 0;
+      inset-inline-end: 100%;
+      width: calc(var(--model-selector-detail-gap) + var(--spacing) * 2);
+    }
+    &[data-side="start"] {
+      inset-inline-start: auto;
+      inset-inline-end: var(--model-selector-detail-offset);
+    }
+    &[data-side="start"]::before {
+      inset-inline: 100% auto;
+    }
+    &[data-side="none"] {
+      display: none;
+    }
+    &[data-visible] {
+      pointer-events: auto;
+      visibility: visible;
+      opacity: 1;
+      transition: opacity 150ms var(--ease-out-quint);
+    }
+    &[data-visible][data-glide] {
+      transition:
+        opacity 150ms var(--ease-out-quint),
+        transform 150ms var(--ease-out-quint);
+    }
+    &:not([data-visible])::before {
+      display: none;
+    }
+    &[data-glide] > [data-slot="model-selector-detail-body"] {
+      animation: heroui-overlay-fade-in 120ms var(--ease-out-quint);
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      transition:
+        opacity 100ms linear,
+        visibility 0s linear 100ms;
+      &[data-visible],
+      &[data-visible][data-glide] {
+        transition: opacity 150ms linear;
+      }
+    }
+  }
+
+  /* Effort slider */
+  [data-slot="model-selector-effort"] {
+    --model-selector-effort-height: calc(var(--spacing) * 4);
+    --model-selector-effort-radius: calc(var(--radius) * 0.75);
+    --model-selector-effort-inset: calc(var(--spacing) * 0.5);
+    --model-selector-effort-thumb-width: calc(var(--spacing) * 2.5);
+    --model-selector-effort-thumb-radius: max(
+      0px,
+      calc(
+        var(--model-selector-effort-radius) -
+        var(--model-selector-effort-inset)
+      )
+    );
+    --model-selector-effort-edge: calc(
+      var(--model-selector-effort-inset) +
+      var(--model-selector-effort-thumb-width) /
+      2
+    );
+    --model-selector-effort-hit-size: calc(var(--spacing) * 6);
+    --model-selector-effort-tick-width: 2px;
+    --model-selector-effort-tick-height: 4px;
+    --model-selector-effort-step-duration: 200ms;
+    --model-selector-effort-sheen-duration: 8s;
+    --model-selector-effort-sheen-strength: 18%;
+    --model-selector-effort-sheen-ultra-opacity: 0.25;
+    --model-selector-effort-direction: 1;
+    --model-selector-effort-track: var(--default);
+    --model-selector-effort-ring: color-mix(
+      in oklab,
+      var(--foreground) 5%,
+      transparent
+    );
+    --model-selector-effort-fill: color-mix(
+      in oklab,
+      var(--foreground) 22%,
+      transparent
+    );
+    --model-selector-effort-thumb: var(--surface);
+    --model-selector-effort-thumb-shadow:
+      0 0 0 0.5px color-mix(in oklab, var(--foreground) 16%, transparent),
+      0 1px 2px color-mix(in oklab, var(--foreground) 18%, transparent);
+    --model-selector-effort-tick-filled: color-mix(
+      in oklab,
+      var(--surface) 85%,
+      transparent
+    );
+    --model-selector-effort-tick-empty: color-mix(
+      in oklab,
+      var(--foreground) 20%,
+      transparent
+    );
+    --model-selector-effort-accent: var(--primary);
+    --model-selector-effort-on-accent: var(--primary-foreground);
+    --model-selector-effort-sheen-color: var(--model-selector-effort-on-accent);
+    --model-selector-effort-glow: color-mix(
+      in oklab,
+      var(--primary) 30%,
+      transparent
+    );
+    --model-selector-effort-thumb-glow: color-mix(
+      in oklab,
+      var(--primary) 22%,
+      transparent
+    );
+    --model-selector-effort-glow-duration: 10s;
+    --model-selector-effort-glow-rest: 0.75;
+    --model-selector-effort-glow-enter-scale: 0.96;
+    --model-selector-effort-spark-reach-start: calc(var(--spacing) * 2.5);
+    --model-selector-effort-spark-reach-end: calc(var(--spacing) * 1.5);
+    --model-selector-effort-glow-spread: var(
+      --model-selector-effort-spark-reach-end
+    );
+    --model-selector-effort-spark-color: oklch(
+      from var(--primary) min(l, 0.57) c h
+    );
+    --model-selector-effort-star-color: oklch(
+      from var(--primary) min(l, 0.6) c h
+    );
+    --model-selector-effort-star-center: var(
+      --model-selector-effort-star-color
+    );
+    --model-selector-effort-spark-size: 4px;
+    --model-selector-effort-glint-size: 7px;
+    --model-selector-effort-star-size: 9px;
+    --model-selector-effort-spark-speed: 3.5px;
+    --model-selector-effort-spark-drift: 1.2px;
+    --model-selector-effort-spark-rise: 2px;
+    --model-selector-effort-spark-floor: 0.45;
+
+    &:dir(rtl) {
+      --model-selector-effort-direction: -1;
+    }
+    &:is([data-tone="max"], [data-tone="ultra"]) {
+      --model-selector-effort-thumb: var(--model-selector-effort-on-accent);
+      --model-selector-effort-thumb-shadow:
+        0 0 0 0.5px color-mix(in oklab, var(--black) 35%, transparent),
+        0 1px 2px color-mix(in oklab, var(--black) 45%, transparent);
+      --model-selector-effort-tick-filled: color-mix(
+        in oklab,
+        var(--model-selector-effort-on-accent) 80%,
+        transparent
+      );
+    }
+    &[data-tone="max"] {
+      --model-selector-effort-thumb-shadow:
+        0 0 0 1px
+        color-mix(
+          in oklab,
+          var(--model-selector-effort-accent) 55%,
+          transparent
+        ),
+        0 1px 2px color-mix(in oklab, var(--black) 25%, transparent);
+      --model-selector-effort-tick-empty: color-mix(
+        in oklab,
+        var(--foreground) 30%,
+        transparent
+      );
+    }
+    &[data-disabled] {
+      opacity: var(--disabled-opacity);
+    }
+  }
+
+  .dark [data-slot="model-selector-effort"] {
+    --model-selector-effort-ring: color-mix(
+      in oklab,
+      var(--foreground) 6%,
+      transparent
+    );
+    --model-selector-effort-thumb: var(--foreground);
+    --model-selector-effort-thumb-shadow:
+      0 0 0 0.5px color-mix(in oklab, var(--black) 35%, transparent),
+      0 1px 2px color-mix(in oklab, var(--black) 45%, transparent);
+    --model-selector-effort-sheen-color: var(
+      --model-selector-effort-spark-color
+    );
+    --model-selector-effort-glow: color-mix(
+      in oklab,
+      var(--primary) 45%,
+      transparent
+    );
+    --model-selector-effort-thumb-glow: color-mix(
+      in oklab,
+      var(--primary) 32%,
+      transparent
+    );
+    --model-selector-effort-spark-color: oklch(
+      from var(--primary) max(l, 0.84) calc(c * 0.45) h
+    );
+    --model-selector-effort-star-color: oklch(
+      from var(--primary) max(l, 0.9) calc(c * 0.36) h
+    );
+    --model-selector-effort-star-center: color-mix(
+      in oklab,
+      var(--primary) 6%,
+      var(--white)
+    );
+
+    &[data-tone="max"] {
+      --model-selector-effort-tick-empty: color-mix(
+        in oklab,
+        var(--foreground) 20%,
+        transparent
+      );
+    }
+  }
+
+  /* The track; its padding is the thumb's travel inset (Base UI reads it). */
+  [data-slot="model-selector-effort-track"] {
+    position: relative;
+    height: var(--model-selector-effort-height);
+    padding-inline: var(--model-selector-effort-edge);
+    border-radius: var(--model-selector-effort-radius);
+    background-color: var(--model-selector-effort-track);
+    box-shadow: inset 0 0 0 1px var(--model-selector-effort-ring);
+    cursor: var(--cursor-interactive);
+    touch-action: none;
+    user-select: none;
+    container-type: inline-size;
+    transition: background-color 150ms ease;
+
+    &::before {
+      content: "";
+      position: absolute;
+      inset-inline: 0;
+      inset-block: calc(
+        (
+          var(--model-selector-effort-hit-size) -
+          var(--model-selector-effort-height)
+        ) /
+        -2
+      );
+    }
+    [data-slot="model-selector-effort"][data-disabled] & {
+      cursor: var(--cursor-disabled);
+    }
+  }
+
+  @media (hover: hover) {
+    [data-slot="model-selector-effort"]:not([data-disabled])
+      [data-slot="model-selector-effort-track"]:hover {
+      --model-selector-effort-track: var(--default-hover);
+      --model-selector-effort-fill: color-mix(
+        in oklab,
+        var(--foreground) 26%,
+        transparent
+      );
+      --model-selector-effort-ring: color-mix(
+        in oklab,
+        var(--foreground) 7%,
+        transparent
+      );
+    }
+    [data-slot="model-selector-effort"]:not([data-disabled], [data-tone])
+      [data-slot="model-selector-effort-track"]:hover
+      [data-slot="model-selector-effort-thumb"] {
+      --model-selector-effort-thumb-shadow:
+        0 0 0 0.5px color-mix(in oklab, var(--foreground) 18%, transparent),
+        0 2px 6px color-mix(in oklab, var(--foreground) 22%, transparent);
+    }
+  }
+
+  [data-slot="model-selector-effort-rail"] {
+    position: relative;
+    isolation: isolate;
+    height: 100%;
+  }
+
+  /* Reaches past the thumb's travel to the track's ends. */
+  [data-slot="model-selector-effort-fill"] {
+    isolation: isolate;
+    overflow: hidden;
+    box-sizing: content-box;
+    padding-inline: var(--model-selector-effort-edge);
+    margin-inline-start: calc(var(--model-selector-effort-edge) * -1);
+    border-radius: var(--model-selector-effort-radius);
+    background-color: var(--model-selector-effort-fill);
+    transition:
+      width var(--model-selector-effort-step-duration) var(--ease-out-quint),
+      background-color 150ms ease;
+
+    &::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      z-index: -1;
+      pointer-events: none;
+      opacity: 0;
+      background-image:
+        linear-gradient(
+          in oklab 90deg,
+          color-mix(in oklab, var(--surface) 55%, transparent) 0%,
+          color-mix(in oklab, var(--surface) 15%, transparent) 60%,
+          transparent 100%
+        ),
+        linear-gradient(
+          in oklab 90deg,
+          transparent 45%,
+          color-mix(in oklab, var(--foreground) 32%, transparent) 100%
+        ),
+        linear-gradient(
+          in oklab 115deg,
+          transparent 30%,
+          color-mix(in oklab, var(--foreground) 16%, transparent) 50%,
+          transparent 70%
+        );
+      scale: var(--model-selector-effort-direction) 1;
+      transition: opacity 150ms ease;
+    }
+    [data-slot="model-selector-effort"][data-tone] & {
+      background-color: var(--model-selector-effort-accent);
+      box-shadow: inset 0 0 0 1px
+        color-mix(in oklab, var(--black) 6%, transparent);
+    }
+    [data-slot="model-selector-effort"][data-tone] &::after {
+      opacity: 1;
+    }
+  }
+
+  [data-slot="model-selector-effort-ticks"] {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+  }
+
+  [data-slot="model-selector-effort-tick"] {
+    position: absolute;
+    top: 50%;
+    width: var(--model-selector-effort-tick-width);
+    height: var(--model-selector-effort-tick-height);
+    translate: -50% -50%;
+    border-radius: calc(var(--model-selector-effort-tick-width) / 2);
+    background-color: var(--model-selector-effort-tick-empty);
+    transition: background-color var(--model-selector-effort-step-duration)
+      var(--ease-out-quint);
+
+    &[data-filled] {
+      background-color: var(--model-selector-effort-tick-filled);
+    }
+    &:dir(rtl) {
+      translate: 50% -50%;
+    }
+  }
+
+  [data-slot="model-selector-effort-thumb"] {
+    width: calc(var(--model-selector-effort-edge) * 2);
+    height: 100%;
+    border-radius: var(--model-selector-effort-radius);
+    outline: none;
+    transition:
+      left var(--model-selector-effort-step-duration) var(--ease-out-quint),
+      right var(--model-selector-effort-step-duration) var(--ease-out-quint),
+      box-shadow 150ms var(--ease-out);
+
+    &::after {
+      content: "";
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: var(--model-selector-effort-thumb-width);
+      height: calc(100% - var(--model-selector-effort-inset) * 2);
+      translate: -50% -50%;
+      border-radius: var(--model-selector-effort-thumb-radius);
+      background-color: var(--model-selector-effort-thumb);
+      box-shadow: var(--model-selector-effort-thumb-shadow);
+      transition:
+        background-color 150ms ease,
+        box-shadow 150ms var(--ease-out);
+    }
+    &:has(:focus-visible) {
+      box-shadow: 0 0 0 2px var(--focus);
+    }
+    [data-slot="model-selector-effort"]:not([data-tone]) &[data-dragging] {
+      --model-selector-effort-thumb: var(--surface-hover);
+    }
+  }
+
+  /* Max: a light band crosses the fill, then rests. */
+  [data-slot="model-selector-effort-sheen"] {
+    --_band: color-mix(
+      in oklab,
+      var(--model-selector-effort-sheen-color)
+        var(--model-selector-effort-sheen-strength),
+      transparent
+    );
+    --_band-edge: color-mix(in oklab, var(--_band) 40%, transparent);
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    opacity: 0;
+    background-image: linear-gradient(
+      in oklab 115deg,
+      transparent 42%,
+      var(--_band-edge) 47%,
+      var(--_band) 50%,
+      var(--_band-edge) 53%,
+      transparent 58%
+    );
+    scale: var(--model-selector-effort-direction) 1;
+    translate: calc(var(--model-selector-effort-direction) * -100%) 0;
+    transition: opacity 150ms ease;
+    animation: model-selector-effort-sheen
+      var(--model-selector-effort-sheen-duration) ease-in-out infinite;
+
+    [data-slot="model-selector-effort"][data-tone="max"] & {
+      opacity: 1;
+    }
+    [data-slot="model-selector-effort"][data-tone="ultra"] & {
+      opacity: var(--model-selector-effort-sheen-ultra-opacity);
+    }
+    [data-slot="model-selector-effort"]:not([data-tone]) & {
+      animation-play-state: paused;
+    }
+    [data-slot="model-selector-effort"][data-disabled] & {
+      animation: none;
+    }
+  }
+
+  [data-slot="model-selector-effort"]:has([data-dragging])
+    [data-slot="model-selector-effort-sheen"] {
+    opacity: 0;
+  }
+
+  /* Ultra: a glow around the track and a halo behind the thumb. */
+  [data-slot="model-selector-effort-glow"],
+  [data-slot="model-selector-effort-sparks"] {
+    position: absolute;
+    pointer-events: none;
+    visibility: hidden;
+    opacity: 0;
+    animation-play-state: paused;
+    transition:
+      opacity var(--model-selector-effort-step-duration) ease,
+      scale var(--model-selector-effort-step-duration) var(--ease-out-quint),
+      visibility var(--model-selector-effort-step-duration);
+  }
+
+  [data-slot="model-selector-effort-glow"] {
+    --_halo-offset: calc(
+      var(--model-selector-effort-edge) +
+      var(--model-selector-effort-glow-spread)
+    );
+    inset: calc(var(--model-selector-effort-glow-spread) * -1);
+    background-image: radial-gradient(
+      circle var(--_halo-offset) at
+        calc(
+          50% +
+          var(--model-selector-effort-direction) *
+          (50% - var(--_halo-offset))
+        )
+        50%,
+      var(--model-selector-effort-thumb-glow),
+      color-mix(
+          in oklab,
+          var(--model-selector-effort-thumb-glow) 35%,
+          transparent
+        )
+        50%,
+      transparent
+    );
+    scale: var(--model-selector-effort-glow-enter-scale);
+
+    &::before {
+      content: "";
+      position: absolute;
+      inset: var(--model-selector-effort-glow-spread);
+      border-radius: var(--model-selector-effort-radius);
+      box-shadow: 0 0 calc(var(--model-selector-effort-glow-spread) * 2)
+        var(--model-selector-effort-glow);
+      animation: model-selector-effort-glow
+        var(--model-selector-effort-glow-duration) ease-in-out infinite;
+      animation-play-state: inherit;
+    }
+  }
+
+  [data-slot="model-selector-effort-sparks"][data-layer="inner"] {
+    --_color: var(--model-selector-effort-on-accent);
+    --_star-color: var(--model-selector-effort-on-accent);
+    --_star-center: var(--model-selector-effort-on-accent);
+    --_star-size: var(--model-selector-effort-glint-size);
+    --_speed: var(--model-selector-effort-spark-speed);
+    --_dy: 0px;
+    inset-block: var(--model-selector-effort-inset);
+    inset-inline-start: 0;
+    inline-size: 100cqi;
+
+    & > * {
+      inset-block-start: calc(var(--_v) * 100% - var(--_size) / 2);
+    }
+  }
+
+  [data-slot="model-selector-effort-sparks"][data-layer="outer"] {
+    --_color: var(--model-selector-effort-spark-color);
+    --_star-color: var(--model-selector-effort-star-color);
+    --_star-center: var(--model-selector-effort-star-center);
+    --_star-size: var(--model-selector-effort-star-size);
+    --_speed: var(--model-selector-effort-spark-drift);
+    --_above: var(--model-selector-effort-spark-reach-start);
+    --_below: var(--model-selector-effort-spark-reach-end);
+    inset: 0;
+
+    & > * {
+      --_reach: calc(
+        (
+          (1 - var(--_side)) *
+          var(--_above) +
+          (1 + var(--_side)) *
+          var(--_below)
+        ) /
+        2
+      );
+      --_room: max(
+        0px,
+        calc(
+          var(--_reach) -
+          var(--model-selector-effort-spark-rise) -
+          var(--_size) /
+          2
+        )
+      );
+      --_dy: calc(var(--_side) * var(--model-selector-effort-spark-rise));
+      inset-block-start: calc(
+        50% +
+        var(--_side) *
+        (50% + var(--_v) * var(--_room)) -
+        var(--_size) /
+        2
+      );
+    }
+  }
+
+  [data-slot="model-selector-effort-spark"] {
+    --_size: var(--model-selector-effort-spark-size);
+    --_dx: calc(
+      var(--_life) *
+      var(--_speed) *
+      var(--model-selector-effort-direction)
+    );
+    --_peak: calc(
+      var(--model-selector-effort-spark-floor) +
+      (1 - var(--model-selector-effort-spark-floor)) *
+      var(--_x)
+    );
+    position: absolute;
+    inset-inline-start: calc(var(--_x) * 100% - var(--_size) / 2);
+    inline-size: var(--_size);
+    block-size: var(--_size);
+    border-radius: 9999px;
+    opacity: 0;
+    background-image: radial-gradient(
+      closest-side,
+      var(--_color) 35%,
+      color-mix(in oklab, var(--_color) 30%, transparent) 65%,
+      transparent
+    );
+    animation: model-selector-effort-drift calc(var(--_life) * 1s) linear
+      calc(var(--_delay) * 1s) infinite;
+    animation-play-state: inherit;
+
+    &[data-star] {
+      --_size: var(--_star-size);
+      border-radius: 0;
+      background-image: radial-gradient(
+        closest-side,
+        var(--_star-center) 20%,
+        var(--_star-color) 60%
+      );
+      animation-name: model-selector-effort-twinkle;
+      mask:
+        url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'><path d='M5 0C5.25 3.75 6.25 4.75 10 5C6.25 5.25 5.25 6.25 5 10C4.75 6.25 3.75 5.25 0 5C3.75 4.75 4.75 3.75 5 0Z'/></svg>")
+        center / contain no-repeat;
+    }
+  }
+
+  [data-tone="ultra"]:not([data-disabled])
+    :is(
+      [data-slot="model-selector-effort-glow"],
+      [data-slot="model-selector-effort-sparks"]
+    ) {
+    visibility: visible;
+    opacity: 1;
+    scale: 1;
+    animation-play-state: running;
+  }
+
+  .dark
+    :is(
+      [data-slot="model-selector-effort-glow"],
+      [data-slot="model-selector-effort-sheen"],
+      [data-slot="model-selector-effort-sparks"]
+    ) {
+    mix-blend-mode: plus-lighter;
+  }
+
+  /* The level's usage note opens under the slider and swaps with the level. */
+  [data-slot="model-selector-effort-hint"] {
+    display: grid;
+    grid-template-rows: 1fr;
+    transition: grid-template-rows var(--model-selector-effort-step-duration)
+      var(--ease-out-quint);
+
+    &[data-empty] {
+      grid-template-rows: 0fr;
+    }
+  }
+
+  [data-slot="model-selector-effort-hint-content"] {
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  [data-slot="model-selector-effort-hint-body"] {
+    display: flex;
+    align-items: flex-start;
+    gap: calc(var(--spacing) * 1.5);
+    padding-top: calc(var(--spacing) * 3);
+    font-size: var(--text-xs);
+    line-height: var(--text-xs--line-height);
+    color: var(--muted-foreground);
+    transition: translate var(--model-selector-effort-step-duration)
+      var(--ease-out-quint);
+
+    [data-empty] > * > & {
+      translate: 0 calc(var(--spacing) * -1);
+    }
+  }
+
+  [data-slot="model-selector-effort-hint-icon"] {
+    flex-shrink: 0;
+    width: calc(var(--spacing) * 3.5);
+    height: calc(var(--spacing) * 3.5);
+    margin-top: 1px;
+    transition:
+      opacity var(--model-selector-effort-step-duration) var(--ease-out-quint),
+      visibility var(--model-selector-effort-step-duration);
+
+    [data-empty] > * > * > & {
+      visibility: hidden;
+      opacity: 0;
+    }
+  }
+
+  [data-slot="model-selector-effort-hint-stack"] {
+    display: grid;
+    flex: 1;
+    min-width: 0;
+  }
+
+  [data-slot="model-selector-effort-hint-text"] {
+    grid-area: 1 / 1;
+    visibility: hidden;
+    opacity: 0;
+    transition:
+      opacity var(--model-selector-effort-step-duration) var(--ease-out-quint),
+      visibility var(--model-selector-effort-step-duration);
+
+    &[data-active] {
+      visibility: visible;
+      opacity: 1;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    [data-slot="model-selector-effort-tick"],
+    [data-slot="model-selector-effort-thumb"],
+    [data-slot="model-selector-effort-hint"],
+    [data-slot="model-selector-effort-hint-body"],
+    [data-slot="model-selector-effort-hint-icon"],
+    [data-slot="model-selector-effort-hint-text"] {
+      transition: none;
+    }
+    [data-slot="model-selector-effort-fill"] {
+      transition: background-color 120ms linear;
+    }
+    [data-slot="model-selector-effort-fill"]::after {
+      transition: opacity 120ms linear;
+    }
+    [data-slot="model-selector-effort-sheen"],
+    [data-slot="model-selector-effort-sparks"] {
+      display: none;
+    }
+    [data-slot="model-selector-effort-glow"] {
+      scale: none;
+    }
+    [data-slot="model-selector-effort-glow"]::before {
+      animation: none;
+    }
+  }
+
+  @media (forced-colors: active) {
+    [data-slot="model-selector-effort-glow"],
+    [data-slot="model-selector-effort-sparks"] {
+      display: none;
+    }
+    [data-slot="model-selector-effort-track"] {
+      outline: 1px solid CanvasText;
+      outline-offset: -1px;
+    }
+  }
+}
+
+/*
+ * agent-progress.tsx: HeroUI Pro AgentProgress tokens and motion. Marks
+ * crossfade and scale from 0.92 (200ms, out-quint; 150ms into the pause mark),
+ * a check draws its stroke in 250ms after 50ms, the panel height follows
+ * Apple's 350ms spring (bounce 0) as `linear()`, and parts that arrive after
+ * the first render fade in (tasks also rise 4px, actions unfold). Under
+ * reduced motion parts only fade and marks swap without scaling.
+ */
+@utility agent-progress {
+  --agent-progress-ease: var(--ease-out-quint);
+  --agent-progress-duration: 150ms;
+  --agent-progress-status-duration: 200ms;
+  --agent-progress-indicator-duration: 200ms;
+  --agent-progress-check-duration: 250ms;
+  --agent-progress-check-delay: 50ms;
+  --agent-progress-check-ease: var(--ease-out-cubic);
+  --agent-progress-enter-duration: 240ms;
+  --agent-progress-enter-offset: var(--spacing);
+  --agent-progress-spring: linear(
+    0,
+    0.0113 2.5%,
+    0.0407 5%,
+    0.0827 7.5%,
+    0.1331 10%,
+    0.2 13%,
+    0.2816 16.5%,
+    0.374 20.5%,
+    0.472 25%,
+    0.5697 30%,
+    0.6541 35%,
+    0.7253 40%,
+    0.7895 45.5%,
+    0.8449 51.5%,
+    0.8937 58.5%,
+    0.9333 66.5%,
+    0.9644 76%,
+    0.9868 87.5%,
+    1
+  );
+  --agent-progress-spring-duration: 350ms;
+  --agent-progress-inset: calc(var(--spacing) * 4);
+  --agent-progress-header-gap: calc(var(--spacing) * 3);
+  --agent-progress-mark-size: calc(var(--spacing) * 5);
+  --agent-progress-active-inset: var(--spacing);
+  --agent-progress-line: color-mix(
+    in oklab,
+    var(--muted-foreground) 26%,
+    transparent
+  );
+  --agent-progress-line-pending: color-mix(
+    in oklab,
+    var(--muted-foreground) 45%,
+    transparent
+  );
+
+  &[data-variant="plain"] {
+    --agent-progress-inset: 0px;
+  }
+  &[data-size="sm"] {
+    --agent-progress-header-gap: calc(var(--spacing) * 2);
+    --agent-progress-mark-size: calc(var(--spacing) * 4);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    --agent-progress-enter-duration: 200ms;
+    --agent-progress-check-duration: 0s;
+    --agent-progress-check-delay: 0s;
+  }
+}
+
+/* The lines from the previous mark and to the next; dashed after an unfinished task */
+@utility agent-progress-task-indicator {
+  &::before,
+  &::after {
+    content: "";
+    width: 0;
+    border-inline-start: 1px solid var(--agent-progress-line);
+    transition: border-color var(--agent-progress-duration)
+      var(--agent-progress-ease);
+  }
+  &::before {
+    height: calc(var(--spacing) * 0.75);
+    flex-shrink: 0;
+  }
+  &::after {
+    flex-grow: 1;
+  }
+  &[data-status="active"]::before,
+  &[data-status="requires-action"]::before,
+  &[data-status="error"]::before,
+  [data-size="sm"] &::before {
+    height: calc(var(--spacing) * 0.5);
+  }
+  &:not([data-status="complete"], [data-status="skipped"])::after {
+    border-inline-start-style: dashed;
+    border-inline-start-color: var(--agent-progress-line-pending);
+  }
+  [data-slot="agent-progress-task"]:last-child > &::after {
+    display: none;
+  }
+  [data-slot="agent-progress-task"]:first-child > &::before {
+    visibility: hidden;
+  }
+  [data-slot="agent-progress-task"]:not(
+      [data-status="complete"],
+      [data-status="skipped"]
+    )
+    + [data-slot="agent-progress-task"]
+    > &::before {
+    border-inline-start-style: dashed;
+    border-inline-start-color: var(--agent-progress-line-pending);
+  }
+}
+
+/* A mark glyph: hidden at 0.92 until `data-visible`; it snaps back after fading out */
+@utility agent-progress-glyph {
+  grid-area: 1 / 1;
+  opacity: 0;
+  scale: 0.92;
+  transition:
+    opacity var(--agent-progress-status-duration) var(--agent-progress-ease),
+    scale 0s var(--agent-progress-status-duration);
+
+  &[data-visible] {
+    opacity: 1;
+    scale: none;
+    transition:
+      opacity var(--agent-progress-status-duration) var(--agent-progress-ease),
+      scale var(--agent-progress-status-duration) var(--agent-progress-ease);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    scale: none;
+  }
+}
+
+/* The check (pathLength 1) draws once its glyph shows (`data-drawn`) */
+@utility agent-progress-check {
+  stroke-dasharray: 1 2;
+  stroke-dashoffset: 1.25px;
+  transition: stroke-dashoffset 0s var(--agent-progress-status-duration);
+
+  &[data-drawn] {
+    stroke-dashoffset: 0;
+    transition: stroke-dashoffset var(--agent-progress-check-duration)
+      var(--agent-progress-check-ease) var(--agent-progress-check-delay);
+  }
+}
+
+/* A status word, status mark, header action, or footer that arrives later fades in */
+@utility agent-progress-fade-in {
+  transition: opacity var(--agent-progress-status-duration)
+    var(--agent-progress-ease);
+
+  [data-slot="agent-progress"][data-mounted] & {
+    @starting-style {
+      opacity: 0;
+    }
+  }
+}
+
+/* A task or task content that arrives later fades in and rises 4px */
+@utility agent-progress-rise-in {
+  transition:
+    opacity var(--agent-progress-enter-duration) var(--agent-progress-ease),
+    translate var(--agent-progress-enter-duration) var(--agent-progress-ease);
+
+  [data-slot="agent-progress"][data-mounted] & {
+    @starting-style {
+      opacity: 0;
+      translate: 0 var(--agent-progress-enter-offset);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    [data-slot="agent-progress"][data-mounted] & {
+      @starting-style {
+        translate: none;
+      }
+    }
+  }
+}
+
+/* New task actions unfold with the spring, after the pause mark on a requires-action task */
+@utility agent-progress-unfold {
+  transition:
+    grid-template-rows var(--agent-progress-spring-duration)
+    var(--agent-progress-spring) var(--agent-progress-unfold-delay),
+    opacity var(--agent-progress-spring-duration) var(--agent-progress-spring)
+    var(--agent-progress-unfold-delay);
+
+  [data-slot="agent-progress"][data-mounted] & {
+    @starting-style {
+      opacity: 0;
+      grid-template-rows: minmax(0, 0fr);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    transition: opacity var(--agent-progress-status-duration)
+      var(--agent-progress-ease);
+  }
+}

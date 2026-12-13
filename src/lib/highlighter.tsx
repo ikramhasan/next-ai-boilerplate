@@ -1,10 +1,5 @@
 import * as React from "react";
-import {
-  createHighlighterCore,
-  type GrammarState,
-  type HighlighterCore,
-} from "shiki/core";
-import { createJavaScriptRegexEngine } from "shiki/engine/javascript";
+import type { GrammarState, HighlighterCore } from "shiki/core";
 
 // Add the languages you need. Each one loads the first time it is used.
 const languages = {
@@ -37,8 +32,19 @@ const aliases: Record<string, keyof typeof languages> = {
 
 let highlighter: Promise<HighlighterCore> | undefined;
 
-function getHighlighter() {
-  highlighter ??= createHighlighterCore({
+// Shiki is imported on first use rather than at the top of the module: it's
+// ESM-only, so a static import turns every module that reaches this file into
+// an async module on the server, and synchronous importers (client components
+// during SSR) would read its exports before they exist. It also keeps Shiki
+// out of the initial client bundle.
+async function createHighlighter() {
+  const [{ createHighlighterCore }, { createJavaScriptRegexEngine }] =
+    await Promise.all([
+      import("shiki/core"),
+      import("shiki/engine/javascript"),
+    ]);
+
+  return createHighlighterCore({
     themes: [
       import("shiki/themes/github-light.mjs"),
       import("shiki/themes/github-dark.mjs"),
@@ -46,6 +52,10 @@ function getHighlighter() {
     langs: [],
     engine: createJavaScriptRegexEngine({ forgiving: true }),
   });
+}
+
+function getHighlighter() {
+  highlighter ??= createHighlighter();
 
   return highlighter;
 }
