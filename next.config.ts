@@ -1,10 +1,27 @@
 import type { NextConfig } from "next";
+// Validate env vars at build time: a misconfigured deploy fails fast.
+import "./src/env";
+
+const securityHeaders = [
+  { key: "X-Content-Type-Options", value: "nosniff" },
+  { key: "X-Frame-Options", value: "DENY" },
+  { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+  {
+    key: "Permissions-Policy",
+    value: "camera=(), microphone=(), geolocation=()",
+  },
+  {
+    key: "Strict-Transport-Security",
+    value: "max-age=63072000; includeSubDomains; preload",
+  },
+];
 
 const nextConfig: NextConfig = {
-  /* config options here */
   cacheComponents: true,
   partialPrefetching: true,
   reactCompiler: true,
+  typedRoutes: true,
+  poweredByHeader: false,
   turbopack: {
     rules: {
       "*.css": {
@@ -12,6 +29,9 @@ const nextConfig: NextConfig = {
         as: "*.css",
       },
     },
+  },
+  headers() {
+    return [{ source: "/:path*", headers: securityHeaders }];
   },
 };
 

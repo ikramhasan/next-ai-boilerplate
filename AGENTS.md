@@ -15,3 +15,47 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
 
 <!-- END:nextjs-agent-upgrade -->
+
+## Project conventions
+
+Next.js 16 (App Router, Cache Components, React Compiler) · React 19 · TypeScript (strict) · Tailwind CSS v4 · shadcn/ui on Base UI · Biome · Vitest · Playwright · pnpm.
+
+### Before you say you're done
+
+Run `pnpm check` (lint, typecheck, knip, unit tests). If you touched routes, rendering, or config, also run `pnpm build` and `pnpm test:e2e`. The bar is zero errors **and zero warnings**: fix the cause, don't suppress it. A `biome-ignore` needs a reason that would convince a reviewer.
+
+### Layout
+
+| Path                  | What goes there                                                                                   |
+| --------------------- | ------------------------------------------------------------------------------------------------- |
+| `src/app/`            | Routes and Next.js file conventions only. Keep route files thin; move logic out.                  |
+| `src/components/`     | App components (`theme-toggle.tsx`, `providers.tsx`, …). Group by feature once there are several. |
+| `src/components/ui/`  | shadcn/ui components. **Generated** (see below).                                                  |
+| `src/hooks/`          | React hooks (`use-*.ts`).                                                                         |
+| `src/lib/`            | Framework-agnostic logic and utilities.                                                           |
+| `src/config/`         | Static, non-secret configuration (`site.ts`).                                                     |
+| `src/env.ts`          | The only place that reads `process.env`.                                                          |
+| `e2e/`                | Playwright tests (`*.spec.ts`), run against a production build.                                   |
+| `src/**/*.test.ts(x)` | Vitest unit tests, colocated with the code they test.                                             |
+
+### Rules (most are enforced by Biome, TypeScript, or knip)
+
+- **Environment variables:** import `env` from `@/env`; never read `process.env` directly. Add new variables to the schema in `src/env.ts` and to `.env.example`.
+- **Exports:** named exports only. Default exports are allowed only where Next.js requires them (`page`, `layout`, `route`, …, and config files). No barrel files (`index.ts` re-exports).
+- **Files:** kebab-case file names.
+- **Types:** no `any`, no non-null assertions (`!`). `noUncheckedIndexedAccess` is on, so handle `undefined` from indexed access.
+- **Server vs. client:** Server Components by default. Put `"use client"` on the smallest leaf that needs interactivity. Add `import "server-only"` (install `server-only`) to modules that must never reach the browser (secrets, DB, AI provider keys).
+- **Memoization:** the React Compiler is on. Don't add `useMemo`/`useCallback`/`memo` for performance unless profiling shows a need.
+- **Data and caching:** Cache Components is on. Cache with `"use cache"` + `cacheLife`/`cacheTag`, and wrap request-time data in `<Suspense>`. Read `node_modules/next/dist/docs/app/getting-started/caching.md` before changing data fetching.
+- **Links:** `typedRoutes` is on, so `href`s are type-checked. Use `next/link`, not `<a>`, for internal navigation.
+- **Dead code:** knip fails on unused files, exports, and dependencies. Delete instead of commenting out.
+- **Dependencies:** pnpm only. pnpm enforces a minimum release age on new packages; don't add `minimumReleaseAgeExclude` entries to get around it, pick an older version instead.
+
+### UI
+
+- Use shadcn/ui components from `@/components/ui` before writing your own. They are built on **Base UI**, not Radix: compose with the `render` prop (`<DialogTrigger render={<Button />} />`), not `asChild`.
+- Add components with `pnpm ui:add <name>`, then run `pnpm lint:fix` to format them.
+- `src/components/ui/**` and the shadcn-generated helpers (`src/hooks/use-mobile.ts`, `src/hooks/use-highlighted-code.ts`, `src/lib/highlighter.tsx`, `src/lib/utils.ts`) are formatted but **not linted**, because `shadcn add` regenerates them. Customize them deliberately; wrap them in `src/components/` when the change is app-specific.
+- Toasts: `toast.add({ title, description, type })` from `@/components/ui/toast` (Base UI toast manager; `<Toaster>` is mounted in `providers.tsx`).
+- Theme: `useTheme()` from `@/hooks/use-theme`. The inline script in `src/lib/theme.ts` applies the `dark` class before first paint. Style dark mode with Tailwind's `dark:` variant.
+- Design and animation skills are available in `.agents/skills/` (for example `emil-design-eng`, `make-interfaces-feel-better`, `animate`).

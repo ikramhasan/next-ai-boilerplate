@@ -1,36 +1,45 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Next AI Boilerplate
 
-## Getting Started
+A strict, batteries-included foundation for AI SaaS products.
 
-First, run the development server:
+**Stack:** Next.js 16 (App Router, Cache Components, React Compiler, typed routes) · React 19 · TypeScript (strict) · Tailwind CSS v4 · shadcn/ui (all components, Base UI primitives) · Zod-validated env · Biome · Vitest + Testing Library · Playwright · knip · Lefthook · GitHub Actions.
+
+## Getting started
+
+Requires Node.js 24.15+ and pnpm (the version is pinned in `package.json`; run `corepack enable` if you don't have it).
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+pnpm install          # also installs the git hooks
+cp .env.example .env.local
+pnpm dev              # http://localhost:3000
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## Scripts
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+| Command          | What it does                                                                                |
+| ---------------- | ------------------------------------------------------------------------------------------- |
+| `pnpm dev`       | Start the dev server.                                                                       |
+| `pnpm build`     | Production build (also validates env vars and types).                                       |
+| `pnpm start`     | Serve the production build.                                                                 |
+| `pnpm check`     | Everything CI checks except the build: lint, typecheck, knip, tests.                        |
+| `pnpm lint`      | Biome lint + format check. `pnpm lint:fix` applies safe fixes.                              |
+| `pnpm typecheck` | Generate route types and run `tsc`.                                                         |
+| `pnpm knip`      | Find unused files, exports, and dependencies.                                               |
+| `pnpm test`      | Unit tests (Vitest). `pnpm test:watch` for watch mode.                                      |
+| `pnpm test:e2e`  | Build, start, and run Playwright against it (`pnpm exec playwright install chromium` once). |
+| `pnpm ui:add`    | Add a shadcn/ui component.                                                                  |
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## Quality gates
 
-## Learn More
+- **On commit:** Biome formats and lints staged files (Lefthook).
+- **On push:** typecheck, knip, and unit tests.
+- **In CI:** all of the above, plus a production build and the Playwright suite.
 
-To learn more about Next.js, take a look at the following resources:
+## Starting a new project from this template
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+1. Rename the package in `package.json` and update `src/config/site.ts`.
+2. Set `NEXT_PUBLIC_APP_URL` in your hosting provider.
+3. Replace `src/app/page.tsx` and `src/app/favicon.ico`.
+4. Declare every new env var in `src/env.ts` and `.env.example`.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Conventions for humans and coding agents live in [`AGENTS.md`](./AGENTS.md).
