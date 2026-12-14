@@ -1,4 +1,3 @@
-// @vitest-environment node
 import { describe, expect, it } from "vitest";
 import { MODEL_IDS } from "../models.ts";
 import anthropicSlice from "./fixtures/models-dev-anthropic.json";

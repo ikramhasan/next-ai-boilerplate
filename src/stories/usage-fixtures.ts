@@ -145,6 +145,7 @@ function sum(calls: Call[]): UsageTotals {
     cost: 0,
     modelCalls: 0,
     unpricedCalls: 0,
+    interruptedCalls: 0,
   };
   for (const call of calls) {
     const input = call.noCache + call.cacheRead + call.cacheWrite;
@@ -259,6 +260,15 @@ export const unknownPrices = fixture({
   unpricedModels: ["claude-preview-2027-01"],
   unpricedShare: 0.05,
 });
+
+/** A month where a few answers were stopped mid-call (or a server died). */
+export const interruptedCalls: UsageDashboardProps = {
+  ...typicalMonth,
+  summary: {
+    ...typicalMonth.summary,
+    totals: { ...typicalMonth.summary.totals, interruptedCalls: 3 },
+  },
+};
 
 /** Close to today's limit: 88% spent. */
 export const nearCap = fixture({

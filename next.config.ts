@@ -38,7 +38,9 @@ function contentSecurityPolicy(options: {
     "base-uri 'none'",
     "form-action 'self'",
     `frame-ancestors ${options.frameAncestors}`,
-    ...(env.BETTER_AUTH_URL.startsWith("https:")
+    // Headers are fixed at build time, so this follows the public URL (a
+    // build argument of the image), not a runtime variable.
+    ...(env.NEXT_PUBLIC_APP_URL?.startsWith("https:")
       ? ["upgrade-insecure-requests"]
       : []),
   ].join("; ");
@@ -63,7 +65,27 @@ const securityHeaders = [
   { key: "Cross-Origin-Opener-Policy", value: "same-origin" },
 ];
 
+/*
+ * The workflow routes under `/.well-known/workflow/` are unauthenticated by
+ * design: the in-process worker calls them over loopback. Cloudflare must
+ * block them at the edge (docs/deployment.md); this is the second lock. A
+ * request that came through Cloudflare carries `CF-Connecting-IP` and
+ * `CF-Ray` (Cloudflare sets them, a client cannot remove them), a loopback
+ * delivery never does, so such a request is rewritten to a 404 before the
+ * route runs. A rewrite only reads headers, never the body, which the
+ * workflow routes need intact (the reason the proxy must not touch them).
+ * Without Cloudflare in front nothing marks an internet request, so the
+ * edge or firewall rule is what protects them there.
+ */
+const workflowRouteGuard = ["cf-connecting-ip", "cf-ray"].map((header) => ({
+  source: "/.well-known/workflow/:path*",
+  has: [{ type: "header" as const, key: header }],
+  destination: "/api/internal-only",
+}));
+
 const nextConfig: NextConfig = {
+  // A self-contained server for the Docker image (Dockerfile).
+  output: "standalone",
   cacheComponents: true,
   partialPrefetching: true,
   reactCompiler: true,
@@ -79,6 +101,15 @@ const nextConfig: NextConfig = {
         as: "*.css",
       },
     },
+  },
+  rewrites() {
+    // Before the filesystem: the workflow routes exist, so a later
+    // rewrite would never apply to them.
+    return Promise.resolve({
+      beforeFiles: workflowRouteGuard,
+      afterFiles: [],
+      fallback: [],
+    });
   },
   headers() {
     return [

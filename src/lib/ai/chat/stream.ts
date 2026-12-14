@@ -8,6 +8,7 @@ import { mapChatError, publicError } from "./errors";
 import {
   addUsage,
   type CallUsage,
+  contextTokensOf,
   emptyUsage,
   type RunEnd,
   toMessageUsage,
@@ -152,6 +153,8 @@ function decorate(
   // `reset-step` discards the latter: that execution was abandoned).
   let finished = emptyUsage();
   let current: CallUsage | null = null;
+  // The context meter follows the latest call, not the sums.
+  let lastFinishedCall: CallUsage | null = null;
   let servedModel: string | undefined;
   // Tool results streamed so far (the final count comes from the run).
   const toolResults = new Set<string>();
@@ -161,11 +164,13 @@ function decorate(
       current,
     );
     sums.toolCalls += toolResults.size;
+    const latest = current ?? lastFinishedCall;
     return {
-      usage: toMessageUsage(sums, {
-        servedModel,
-        requestedModel: decoration.requestedModel,
-      }),
+      usage: toMessageUsage(
+        sums,
+        { servedModel, requestedModel: decoration.requestedModel },
+        latest ? contextTokensOf(latest) : undefined,
+      ),
     };
   };
   return new TransformStream({
@@ -187,6 +192,7 @@ function decorate(
         }
         case "finish-step":
           finished = addUsage(finished, current);
+          lastFinishedCall = current ?? lastFinishedCall;
           current = null;
           controller.enqueue(chunk);
           return;
@@ -246,11 +252,18 @@ function runEndMetadata(
   const sums = addUsage(decoration.base ?? emptyUsage(), end.usage);
   const metadata: ChatMessageMetadata = {
     status: end.status,
-    usage: toMessageUsage(sums, {
-      servedModel: end.servedModel ?? servedModel,
-      requestedModel: decoration.requestedModel,
-    }),
+    usage: toMessageUsage(
+      sums,
+      {
+        servedModel: end.servedModel ?? servedModel,
+        requestedModel: decoration.requestedModel,
+      },
+      end.contextTokens,
+    ),
   };
+  if (end.reasoningMs) {
+    metadata.reasoningMs = end.reasoningMs;
+  }
   if (end.finishReason) {
     metadata.finishReason = end.finishReason;
   }

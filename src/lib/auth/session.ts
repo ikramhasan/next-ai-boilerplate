@@ -3,7 +3,7 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { cache } from "react";
 import { env } from "@/env";
-import { auth } from "@/lib/auth/auth";
+import { getAuth } from "@/lib/auth/auth";
 import { withTrustedClientIp } from "@/lib/auth/client-ip";
 import { SIGN_IN_PATH } from "@/lib/auth/config";
 import { safeRedirectPath } from "@/lib/auth/redirect";
@@ -70,8 +70,11 @@ function toDate(value: unknown): Date | null {
 /** The current session, verified against the database, or null. */
 export const getCurrentSession = cache(
   async (): Promise<CurrentSession | null> => {
-    const result = await auth.api.getSession({
-      headers: await authRequestHeaders(),
+    // Headers first: reading them is what defers this to request time while
+    // a page prerenders (no Better Auth, no runtime secrets, at build).
+    const requestHeaders = await authRequestHeaders();
+    const result = await getAuth().api.getSession({
+      headers: requestHeaders,
       query: { disableCookieCache: true },
     });
     if (!result) {

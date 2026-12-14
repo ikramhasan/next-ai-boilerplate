@@ -69,7 +69,18 @@ export interface ChatMessageUsage {
   timeToFirstTokenMs?: number;
   /** Model requests the turn made (tool loops make several). */
   modelCalls: number;
+  /**
+   * Of `modelCalls`, those cut off (stop, crash) before the provider
+   * reported usage: their input is counted when it was known, their
+   * output is not. Anthropic bills them anyway.
+   */
+  interruptedCalls?: number;
   toolCalls: number;
+  /**
+   * Tokens in the context window after the turn's last model call: what
+   * the next turn starts from. Older messages lack it.
+   */
+  contextTokens?: number;
 }
 
 /** `UIMessage.metadata` of every chat message. */
@@ -84,6 +95,12 @@ export interface ChatMessageMetadata {
   /** The last model call's finish reason ("stop", "tool-calls", "length", ...). */
   finishReason?: string;
   usage?: ChatMessageUsage;
+  /**
+   * How long each reasoning part took to stream, in milliseconds, in the
+   * order of the message's reasoning parts (null: not known). Set when the
+   * turn ends.
+   */
+  reasoningMs?: (number | null)[];
   /** Present when status is "failed" or "refused". */
   error?: ChatErrorInfo;
 }

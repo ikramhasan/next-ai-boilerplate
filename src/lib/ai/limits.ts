@@ -13,9 +13,20 @@ export const TURN_RATE_LIMIT = { window: 60, max: 20 } as const;
 
 /**
  * Recorded model spend per user per UTC day, in nano-dollars. Checked before
- * each run against `model_call` costs; a run already going may finish over it.
+ * each run against `model_call` costs (an interrupted call counts with its
+ * known input); a run already going may finish over it.
  */
 export const DAILY_SPEND_CAP_NANO_USD = 10 * USD;
+
+/**
+ * Recorded model spend of all users together per UTC day: a circuit breaker.
+ * Sign-ups are open, so many accounts multiply the per-user cap; past this,
+ * every new turn is refused (`spend-limit`) until 00:00 UTC and the server
+ * logs `[chat] global daily spend cap reached`. Set it from what you are
+ * willing to lose in a day, and set a matching spend limit in the Anthropic
+ * console too (docs/deployment.md).
+ */
+export const GLOBAL_DAILY_SPEND_CAP_NANO_USD = 250 * USD;
 
 /** Runs streaming at once per user (across all chats). */
 export const MAX_CONCURRENT_RUNS_PER_USER = 3;
@@ -67,6 +78,11 @@ export const TITLE_MAX_CHARS = 80;
 /** Today's spend against the cap. Pure, for tests. */
 export function isOverSpendCap(spentNanoUsd: number): boolean {
   return spentNanoUsd >= DAILY_SPEND_CAP_NANO_USD;
+}
+
+/** Everyone's spend today against the global breaker. Pure, for tests. */
+export function isOverGlobalSpendCap(spentNanoUsd: number): boolean {
+  return spentNanoUsd >= GLOBAL_DAILY_SPEND_CAP_NANO_USD;
 }
 
 /** Running runs against the concurrency cap. Pure, for tests. */

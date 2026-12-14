@@ -7,11 +7,13 @@ import { env } from "@/env";
  * attacker cannot get us to mail a victim a link to their own server.
  */
 
-const origin = new URL(env.BETTER_AUTH_URL).origin;
+// Read on use, not on import: `next build` loads this without the runtime
+// environment.
+const origin = () => new URL(env.BETTER_AUTH_URL).origin;
 
 /** Verification lands on Better Auth, which then redirects to our page. */
 export function verifyEmailUrl(token: string): string {
-  const url = new URL("/api/auth/verify-email", origin);
+  const url = new URL("/api/auth/verify-email", origin());
   url.searchParams.set("token", token);
   url.searchParams.set("callbackURL", "/verify-email?status=ok");
   return url.toString();
@@ -19,11 +21,11 @@ export function verifyEmailUrl(token: string): string {
 
 /** Straight to our reset page; it posts the token to Better Auth. */
 export function resetPasswordUrl(token: string): string {
-  const url = new URL("/reset-password", origin);
+  const url = new URL("/reset-password", origin());
   url.searchParams.set("token", token);
   return url.toString();
 }
 
 export function forgotPasswordUrl(): string {
-  return new URL("/forgot-password", origin).toString();
+  return new URL("/forgot-password", origin()).toString();
 }

@@ -1,4 +1,3 @@
-// @vitest-environment node
 import { APICallError, RetryError } from "ai";
 import { describe, expect, it } from "vitest";
 import {

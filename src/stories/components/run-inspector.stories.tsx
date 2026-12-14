@@ -139,6 +139,52 @@ function UsageStory() {
   );
 }
 
+// A stopped turn: the call the stop cut off knew only its input, and an
+// earlier execution lost to a crash knew nothing.
+const INTERRUPTED: RunData = {
+  model: "Claude Sonnet 4.5",
+  durationMs: 61_200,
+  totalTokens: 19_870,
+  cost: 0.0211,
+  interruptedCalls: 2,
+  steps: [
+    {
+      type: "model",
+      id: "i1",
+      model: "Claude Sonnet 4.5",
+      status: "interrupted",
+      usage: "unknown",
+      attempt: 1,
+      offsetMs: 0,
+      durationMs: 4_300,
+    },
+    {
+      type: "model",
+      id: "i2",
+      model: "Claude Sonnet 4.5",
+      status: "interrupted",
+      usage: "partial",
+      attempt: 2,
+      offsetMs: 52_100,
+      durationMs: 9_100,
+      timeToFirstTokenMs: 820,
+      inputTokens: 1_310,
+      cacheReadTokens: 18_560,
+      cacheWriteTokens: 0,
+      outputTokens: 0,
+      cost: 0.0211,
+    },
+  ],
+};
+
+function InterruptedStory() {
+  return (
+    <div className="mx-auto flex w-full max-w-lg flex-col gap-5 rounded-3xl bg-overlay p-6 text-overlay-foreground shadow-overlay">
+      <RunInspectorSteps run={INTERRUPTED} />
+    </div>
+  );
+}
+
 // The timeline without the sheet, at the sheet's width.
 function InlineStory() {
   return (
@@ -326,6 +372,12 @@ export const stories: StoryFile = {
       description:
         "The same content without the sheet: a retried call, tool calls (one failed), and the final call.",
       render: InlineStory,
+    },
+    {
+      name: "Interrupted calls",
+      description:
+        "Calls cut off before Claude reported usage (a crash, then the stop button): billed, with the output unknown. A call cut off after its response started still knows its input.",
+      render: InterruptedStory,
     },
     {
       name: "Streaming",

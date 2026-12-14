@@ -1,51 +1,118 @@
 # Next AI Boilerplate
 
-A strict, batteries-included foundation for AI SaaS products.
+The starting point for AI SaaS products: accounts, a durable Claude chat
+with usage and cost tracking, file attachments, and the path to a production
+deployment, built strictly (zero warnings, typed end to end, tested).
 
-**Stack:** Next.js 16 (App Router, Cache Components, React Compiler, typed routes) · React 19 · TypeScript (strict) · Tailwind CSS v4 · shadcn/ui (all components, Base UI primitives) · Zod-validated env · Biome · Vitest + Testing Library · Playwright · knip · Lefthook · GitHub Actions.
+## What's included
+
+- **Accounts** (Better Auth): email and password with verification, password
+  reset, two-factor (TOTP and backup codes), passkeys, avatars, session
+  management, optional Google sign-in, Cloudflare Turnstile, rate limits, an
+  audit log.
+- **Durable Claude chat** (AI SDK 7 on the Workflow SDK's Postgres World):
+  every answer is a workflow run that survives reloads, closed tabs, the stop
+  button and server crashes. Branches, regenerate, model and effort picker,
+  reasoning, tools with approval, a run inspector, titles.
+- **Usage and cost:** every model call metered and priced (models.dev),
+  per-user and global daily spend caps, a usage page.
+- **Attachments:** validated uploads to S3 or R2, served privately, cleaned up
+  hourly.
+- **UI:** shadcn/ui on Base UI restyled as one design system, with a
+  storyboard of every component and page.
+- **Production:** a Docker image, migrations as a one-shot job, a Compose
+  file for one server behind Cloudflare, graceful shutdown.
+
+**Stack:** Next.js 16 (App Router, Cache Components, React Compiler, typed
+routes) · React 19 · TypeScript (strict) · Tailwind CSS v4 · Drizzle on
+Postgres 18 · Better Auth · AI SDK 7 · Workflow SDK · Biome · Vitest ·
+Playwright · knip · Lefthook · GitHub Actions.
+
+Docs: [`docs/architecture.md`](./docs/architecture.md) (how the durable chat
+works, known limits, what to check with a real Claude key),
+[`docs/deployment.md`](./docs/deployment.md) (production),
+[`AGENTS.md`](./AGENTS.md) (the rules for changing the code, for people and
+coding agents).
 
 ## Getting started
 
-Requires Node.js 24.15+ and pnpm (the version is pinned in `package.json`; run `corepack enable` if you don't have it).
+Requires Node.js 24.15+, pnpm (the version is pinned in `package.json`;
+`npm install -g pnpm@11.10.0` if you don't have it) and Docker.
 
 ```bash
-pnpm install          # also installs the git hooks
-cp .env.example .env.local   # then fill in the secrets it marks
-pnpm services:up      # Postgres, S3 (RustFS) and Mailpit in Docker
-pnpm db:setup         # app tables + the durable workflow tables
-pnpm dev              # http://localhost:3000
+pnpm install                  # also installs the git hooks
+cp .env.example .env.local    # then fill in the values it marks
+pnpm services:up              # Postgres, S3 (RustFS) and Mailpit in Docker
+pnpm db:setup                 # migrations + the durable workflow tables
+pnpm dev                      # http://localhost:3000
 ```
 
-`pnpm db:setup` is safe to run again; run it after pulling schema changes.
+In `.env.local`, generate `BETTER_AUTH_SECRET`, `TOOL_APPROVAL_SECRET` and
+the key in `WORKFLOW_POSTGRES_ENCRYPTION_KEYS` with `openssl rand -base64 32`.
+Everything else matches the local services. Sign up at
+`/sign-up`; the verification email lands in Mailpit at
+http://127.0.0.1:54333.
+
+**The mock model.** `.env.example` starts with `AI_MOCK=true`: answers come
+from a scripted mock shaped like Claude's stream, no key needed. Put a
+trigger in a message to see a state: `mock:markdown`, `mock:tool`,
+`mock:approval`, `mock:slow`, `mock:refusal`, `mock:rate-limit`, and more
+(the list is in AGENTS.md).
+
+**A real Claude key.** Set `ANTHROPIC_API_KEY` and `AI_MOCK=false` in
+`.env.local`, then restart `pnpm dev`. Optionally `ANTHROPIC_BASE_URL` for a
+proxy such as Cloudflare AI Gateway. The real API has never been exercised
+by this repository's tests: work through "Never run against real Claude" in
+`docs/architecture.md`.
+
+After pulling changes, run `pnpm db:migrate`. A local database created with
+the old `db:push` needs `pnpm db:baseline` once.
 
 ## Scripts
 
-| Command                | What it does                                                                                |
-| ---------------------- | ------------------------------------------------------------------------------------------- |
-| `pnpm dev`             | Start the dev server.                                                                       |
-| `pnpm build`           | Production build (also validates env vars and types).                                       |
-| `pnpm start`           | Serve the production build.                                                                 |
-| `pnpm check`           | Everything CI checks except the build: lint, typecheck, knip, tests.                        |
-| `pnpm lint`            | Biome lint + format check. `pnpm lint:fix` applies safe fixes.                              |
-| `pnpm typecheck`       | Generate route types and run `tsc`.                                                         |
-| `pnpm knip`            | Find unused files, exports, and dependencies.                                               |
-| `pnpm test`            | Unit tests (Vitest). `pnpm test:watch` for watch mode.                                      |
-| `pnpm test:e2e`        | Build, start, and run Playwright against it (`pnpm exec playwright install chromium` once). |
-| `pnpm ui:add`          | Add a shadcn/ui component.                                                                  |
-| `pnpm db:setup`        | `db:push` (app tables) then `db:workflow` (the Workflow SDK's Postgres World tables).       |
-| `pnpm chat:crash-test` | Kill the production server mid-answer and check the chat recovers (not part of CI).         |
+| Command                                      | What it does                                                                                                  |
+| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `pnpm dev`                                   | Development server.                                                                                           |
+| `pnpm build`                                 | Production build (validates env vars and types).                                                              |
+| `pnpm start`                                 | Serve the production build.                                                                                   |
+| `pnpm check`                                 | Everything CI checks except the build: lint, typecheck, knip, unit tests.                                     |
+| `pnpm lint` / `lint:fix`                     | Biome lint and format check / apply safe fixes.                                                               |
+| `pnpm format`                                | Format everything with Biome.                                                                                 |
+| `pnpm typecheck`                             | Generate route types and run `tsc`.                                                                           |
+| `pnpm knip`                                  | Unused files, exports and dependencies.                                                                       |
+| `pnpm test` / `test:watch`                   | Unit tests (Vitest).                                                                                          |
+| `pnpm test:integration`                      | Integration tests against the compose services.                                                               |
+| `pnpm test:e2e`                              | Build, start on port 3939, run Playwright (`pnpm exec playwright install chromium` once).                     |
+| `pnpm services:up` / `down` / `reset`        | Start, stop, or delete (with data) the local services.                                                        |
+| `pnpm db:setup`                              | First-time database setup (same as `db:migrate`).                                                             |
+| `pnpm db:migrate`                            | Apply pending migrations and the workflow tables bootstrap. Idempotent.                                       |
+| `pnpm db:generate --name <change>`           | Write a migration for a schema change (AGENTS.md, "Database changes").                                        |
+| `pnpm db:baseline`                           | Adopt a database created by `db:push` before migrations existed (once).                                       |
+| `pnpm db:studio`                             | Browse the database (Drizzle Studio).                                                                         |
+| `pnpm prices:sync`                           | Refresh the bundled models.dev price snapshot.                                                                |
+| `pnpm chat:crash-test [n]`                   | Kill a production server mid-answer `n` times and check each answer recovers (after `pnpm build`; not in CI). |
+| `pnpm usage:seed <email> [days \| --remove]` | Fill a user's usage page with sample data.                                                                    |
+| `pnpm ui:add <name>`                         | Add a shadcn/ui component (then restyle it).                                                                  |
 
 ## Quality gates
 
 - **On commit:** Biome formats and lints staged files (Lefthook).
 - **On push:** typecheck, knip, and unit tests.
-- **In CI:** all of the above, plus a production build and the Playwright suite.
+- **In CI:** all of the above, a check that migrations match the schema, a
+  production build, the integration tests and the Playwright suite.
 
 ## Starting a new project from this template
 
-1. Rename the package in `package.json` and update `src/config/site.ts`.
-2. Set `NEXT_PUBLIC_APP_URL` in your hosting provider.
-3. Replace `src/app/page.tsx` and `src/app/favicon.ico`.
-4. Declare every new env var in `src/env.ts` and `.env.example`.
+1. Rename the package in `package.json`, the compose project in
+   `docker-compose.yml` and `deploy/docker-compose.production.yml`, and set
+   `src/config/site.ts`.
+2. Replace `src/app/(app)/page.tsx`'s welcome, `src/app/favicon.ico`, and the
+   system prompt in `src/lib/ai/chat/system-prompt.ts`.
+3. Review the limits in `src/lib/ai/limits.ts` (spend caps, rate, sizes) and
+   the models in `src/lib/ai/models.ts`.
+4. Replace or remove the example tools (`src/lib/ai/tools/`).
+5. Add each new environment variable to `src/env.ts` and `.env.example`.
+6. Keep `drizzle/` as is: new tables are new migrations on top.
+7. Deploy with `docs/deployment.md`.
 
 Conventions for humans and coding agents live in [`AGENTS.md`](./AGENTS.md).

@@ -3,7 +3,7 @@ import { cleanup } from "@testing-library/react";
 import { afterEach } from "vitest";
 
 afterEach(() => {
-  // Test files that opt into `// @vitest-environment node` have no DOM.
+  // Only tests that opt into `// @vitest-environment jsdom` have a DOM.
   if (typeof document === "undefined") {
     return;
   }

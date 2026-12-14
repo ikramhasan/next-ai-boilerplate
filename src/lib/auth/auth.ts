@@ -32,247 +32,268 @@ import {
   verifyEmailTemplate,
 } from "@/lib/email/templates";
 
-const appUrl = new URL(env.BETTER_AUTH_URL);
-const appOrigin = appUrl.origin;
-const isHttps = appUrl.protocol === "https:";
-const isLoopback = ["localhost", "127.0.0.1", "[::1]"].includes(
-  appUrl.hostname,
-);
-
-// Production cookies must be Secure, which needs an https origin. Plain
-// http is only allowed for a production build served on this machine (the
-// e2e suite on http://localhost:3939).
-if (env.NODE_ENV === "production" && !isHttps && !isLoopback) {
-  throw new Error("BETTER_AUTH_URL must use https in production.");
-}
-
 const VERIFY_EMAIL_TTL = 60 * 60;
 const RESET_PASSWORD_TTL = 30 * 60;
 
-// Cloudflare's documented test secrets answer for hostname "example.com",
-// so the hostname pin only applies to real keys.
-const isTurnstileTestKey = /^[123]x0+AA$/.test(env.TURNSTILE_SECRET_KEY);
-
-const googleEnabled = Boolean(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET);
-
-/**
- * The Better Auth instance. Server-only: import it from server code, never
- * from a Client Component (use `@/lib/auth/client` there). Pages and route
- * handlers should not call it directly for the session; use
- * `@/lib/auth/session`.
+/*
+ * The instance is built on first use, not when this module loads: `next
+ * build` loads every route's modules without the runtime environment (an
+ * image is built without secrets), and Better Auth reads its secret and
+ * URL as soon as it is constructed.
  */
-export const auth = betterAuth({
-  appName: siteConfig.name,
-  // Static: Better Auth never derives its URL (or email links) from a
-  // request's Host / X-Forwarded-* headers.
-  baseURL: env.BETTER_AUTH_URL,
-  basePath: "/api/auth",
-  secret: env.BETTER_AUTH_SECRET,
-  // CSRF/origin checks and callback URLs accept only the app itself.
-  trustedOrigins: [appOrigin],
-  telemetry: { enabled: false },
-  logger: { level: "warn" },
+function createAuth() {
+  const appUrl = new URL(env.BETTER_AUTH_URL);
+  const appOrigin = appUrl.origin;
+  const isHttps = appUrl.protocol === "https:";
+  const isLoopback = ["localhost", "127.0.0.1", "[::1]"].includes(
+    appUrl.hostname,
+  );
 
-  database: drizzleAdapter(db, {
-    provider: "pg",
-    schema: authSchema,
-    transaction: true,
-  }),
+  // Production cookies must be Secure, which needs an https origin. Plain
+  // http is only allowed for a production build served on this machine
+  // (the e2e suite on http://localhost:3939, a local container).
+  if (env.NODE_ENV === "production" && !isHttps && !isLoopback) {
+    throw new Error("BETTER_AUTH_URL must use https in production.");
+  }
 
-  emailAndPassword: {
-    enabled: true,
-    requireEmailVerification: true,
-    autoSignIn: false,
-    minPasswordLength: PASSWORD_RULES.min,
-    maxPasswordLength: PASSWORD_RULES.max,
-    revokeSessionsOnPasswordReset: true,
-    resetPasswordTokenExpiresIn: RESET_PASSWORD_TTL,
-    sendResetPassword: async ({ user, token }) => {
-      // Not awaited: a known email must not answer slower than an unknown one.
-      queueEmail(
-        user.email,
-        resetPasswordTemplate({
-          name: user.name,
-          url: resetPasswordUrl(token),
-          expiresInMinutes: RESET_PASSWORD_TTL / 60,
-        }),
-      );
-    },
-    onPasswordReset: async ({ user }, request) => {
-      // Reset links and pending sign-in challenges for this user are all
-      // spent: every verification row Better Auth keys by the user's id.
-      await db
-        .delete(authSchema.verification)
-        .where(eq(authSchema.verification.value, user.id));
-      await recordAuthEvent({
-        type: "password_reset",
-        userId: user.id,
-        headers: request?.headers,
-      });
-      notifyPasswordChanged(user, "reset");
-    },
-  },
+  // Cloudflare's documented test secrets answer for hostname "example.com",
+  // so the hostname pin only applies to real keys.
+  const isTurnstileTestKey = /^[123]x0+AA$/.test(env.TURNSTILE_SECRET_KEY);
 
-  emailVerification: {
-    sendOnSignUp: true,
-    // A correct password on an unverified account re-sends the link.
-    sendOnSignIn: true,
-    autoSignInAfterVerification: false,
-    expiresIn: VERIFY_EMAIL_TTL,
-    sendVerificationEmail: async ({ user, token }) => {
-      queueEmail(
-        user.email,
-        verifyEmailTemplate({
-          name: user.name,
-          url: verifyEmailUrl(token),
-          expiresInMinutes: VERIFY_EMAIL_TTL / 60,
-        }),
-      );
-    },
-    afterEmailVerification: async (user, request) => {
-      await recordAuthEvent({
-        type: "email_verified",
-        userId: user.id,
-        headers: request?.headers,
-      });
-    },
-  },
+  const googleEnabled = Boolean(
+    env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET,
+  );
 
-  socialProviders: googleEnabled
-    ? {
-        google: {
-          clientId: env.GOOGLE_CLIENT_ID ?? "",
-          clientSecret: env.GOOGLE_CLIENT_SECRET ?? "",
-          prompt: "select_account",
-        },
-      }
-    : {},
+  return betterAuth({
+    appName: siteConfig.name,
+    // Static: Better Auth never derives its URL (or email links) from a
+    // request's Host / X-Forwarded-* headers.
+    baseURL: env.BETTER_AUTH_URL,
+    basePath: "/api/auth",
+    secret: env.BETTER_AUTH_SECRET,
+    // CSRF/origin checks and callback URLs accept only the app itself.
+    trustedOrigins: [appOrigin],
+    telemetry: { enabled: false },
+    logger: { level: "warn" },
 
-  user: {
-    additionalFields: {
-      avatarKey: {
-        type: "string",
-        required: false,
-        input: false,
-        returned: false,
+    database: drizzleAdapter(db, {
+      provider: "pg",
+      schema: authSchema,
+      transaction: true,
+    }),
+
+    emailAndPassword: {
+      enabled: true,
+      requireEmailVerification: true,
+      autoSignIn: false,
+      minPasswordLength: PASSWORD_RULES.min,
+      maxPasswordLength: PASSWORD_RULES.max,
+      revokeSessionsOnPasswordReset: true,
+      resetPasswordTokenExpiresIn: RESET_PASSWORD_TTL,
+      sendResetPassword: async ({ user, token }) => {
+        // Not awaited: a known email must not answer slower than an unknown one.
+        queueEmail(
+          user.email,
+          resetPasswordTemplate({
+            name: user.name,
+            url: resetPasswordUrl(token),
+            expiresInMinutes: RESET_PASSWORD_TTL / 60,
+          }),
+        );
+      },
+      onPasswordReset: async ({ user }, request) => {
+        // Reset links and pending sign-in challenges for this user are all
+        // spent: every verification row Better Auth keys by the user's id.
+        await db
+          .delete(authSchema.verification)
+          .where(eq(authSchema.verification.value, user.id));
+        await recordAuthEvent({
+          type: "password_reset",
+          userId: user.id,
+          headers: request?.headers,
+        });
+        notifyPasswordChanged(user, "reset");
       },
     },
-    deleteUser: {
-      enabled: true,
-      afterDelete: async (user, request) => {
-        await deleteAllUserAvatars(user.id).catch((error: unknown) => {
-          console.error("[auth] failed to delete avatars", error);
-        });
-        await deleteAllUserAttachments(user.id).catch((error: unknown) => {
-          console.error("[auth] failed to delete attachments", error);
-        });
+
+    emailVerification: {
+      sendOnSignUp: true,
+      // A correct password on an unverified account re-sends the link.
+      sendOnSignIn: true,
+      autoSignInAfterVerification: false,
+      expiresIn: VERIFY_EMAIL_TTL,
+      sendVerificationEmail: async ({ user, token }) => {
+        queueEmail(
+          user.email,
+          verifyEmailTemplate({
+            name: user.name,
+            url: verifyEmailUrl(token),
+            expiresInMinutes: VERIFY_EMAIL_TTL / 60,
+          }),
+        );
+      },
+      afterEmailVerification: async (user, request) => {
         await recordAuthEvent({
-          type: "account_deleted",
+          type: "email_verified",
+          userId: user.id,
           headers: request?.headers,
         });
       },
     },
-  },
 
-  session: {
-    expiresIn: 60 * 60 * 24 * 7,
-    updateAge: 60 * 60 * 24,
-    // Better Auth's own freshness check (account deletion without a
-    // password, listing sessions). Passkey changes use `sudo.ts`.
-    freshAge: 60 * 10,
-    // Every request reads the session from Postgres, so revoking a session
-    // takes effect immediately. No signed copy in a cookie.
-    cookieCache: { enabled: false },
-    additionalFields: {
-      reauthenticatedAt: { type: "date", required: false, input: false },
-    },
-  },
+    socialProviders: googleEnabled
+      ? {
+          google: {
+            clientId: env.GOOGLE_CLIENT_ID ?? "",
+            clientSecret: env.GOOGLE_CLIENT_SECRET ?? "",
+            prompt: "select_account",
+          },
+        }
+      : {},
 
-  databaseHooks: {
     user: {
-      create: {
-        after: async (user, context) => {
-          const headers = context?.request?.headers ?? context?.headers;
-          await recordAuthEvent({ type: "sign_up", userId: user.id, headers });
-          const avatar = takePendingAvatar();
-          if (avatar) {
-            await setUserAvatar(user.id, avatar).catch((error: unknown) => {
-              console.error("[auth] failed to store sign-up avatar", error);
-            });
-          }
+      additionalFields: {
+        avatarKey: {
+          type: "string",
+          required: false,
+          input: false,
+          returned: false,
+        },
+      },
+      deleteUser: {
+        enabled: true,
+        afterDelete: async (user, request) => {
+          await deleteAllUserAvatars(user.id).catch((error: unknown) => {
+            console.error("[auth] failed to delete avatars", error);
+          });
+          await deleteAllUserAttachments(user.id).catch((error: unknown) => {
+            console.error("[auth] failed to delete attachments", error);
+          });
+          await recordAuthEvent({
+            type: "account_deleted",
+            headers: request?.headers,
+          });
         },
       },
     },
-  },
 
-  rateLimit: {
-    enabled: true,
-    storage: "database",
-    window: 60,
-    max: 100,
-    customRules: {
-      "/sign-in/email": { window: 60, max: 5 },
-      "/sign-up/email": { window: 10 * 60, max: 5 },
-      "/request-password-reset": { window: 10 * 60, max: 3 },
-      "/reset-password": { window: 10 * 60, max: 5 },
-      "/send-verification-email": { window: 10 * 60, max: 3 },
-      "/change-password": { window: 10 * 60, max: 5 },
-      "/delete-user": { window: 10 * 60, max: 5 },
-      "/two-factor/*": { window: 60, max: 5 },
-      "/passkey/verify-authentication": { window: 60, max: 10 },
-      "/passkey/generate-authenticate-options": { window: 60, max: 20 },
+    session: {
+      expiresIn: 60 * 60 * 24 * 7,
+      updateAge: 60 * 60 * 24,
+      // Better Auth's own freshness check (account deletion without a
+      // password, listing sessions). Passkey changes use `sudo.ts`.
+      freshAge: 60 * 10,
+      // Every request reads the session from Postgres, so revoking a session
+      // takes effect immediately. No signed copy in a cookie.
+      cookieCache: { enabled: false },
+      additionalFields: {
+        reauthenticatedAt: { type: "date", required: false, input: false },
+      },
     },
-  },
 
-  verification: {
-    // Tokens are stored hashed: a database leak does not leak live links.
-    storeIdentifier: "hashed",
-  },
+    databaseHooks: {
+      user: {
+        create: {
+          after: async (user, context) => {
+            const headers = context?.request?.headers ?? context?.headers;
+            await recordAuthEvent({
+              type: "sign_up",
+              userId: user.id,
+              headers,
+            });
+            const avatar = takePendingAvatar();
+            if (avatar) {
+              await setUserAvatar(user.id, avatar).catch((error: unknown) => {
+                console.error("[auth] failed to store sign-up avatar", error);
+              });
+            }
+          },
+        },
+      },
+    },
 
-  advanced: {
-    // Pinned on: Better Auth turns origin checks off when NODE_ENV=test,
-    // which would let the test suite pass while missing CSRF regressions.
-    disableOriginCheck: false,
-    disableCSRFCheck: false,
-    cookiePrefix: "app",
-    // Secure (and `__Secure-` prefixed) whenever the app is served over https.
-    useSecureCookies: isHttps,
-    defaultCookieAttributes: { httpOnly: true, sameSite: "lax", path: "/" },
-    ipAddress: { ipAddressHeaders: [CLIENT_IP_HEADER] },
-    database: { generateId: "uuid" },
-  },
+    rateLimit: {
+      enabled: true,
+      storage: "database",
+      window: 60,
+      max: 100,
+      customRules: {
+        "/sign-in/email": { window: 60, max: 5 },
+        "/sign-up/email": { window: 10 * 60, max: 5 },
+        "/request-password-reset": { window: 10 * 60, max: 3 },
+        "/reset-password": { window: 10 * 60, max: 5 },
+        "/send-verification-email": { window: 10 * 60, max: 3 },
+        "/change-password": { window: 10 * 60, max: 5 },
+        "/delete-user": { window: 10 * 60, max: 5 },
+        "/two-factor/*": { window: 60, max: 5 },
+        "/passkey/verify-authentication": { window: 60, max: 10 },
+        "/passkey/generate-authenticate-options": { window: 60, max: 20 },
+      },
+    },
 
-  plugins: [
-    captcha({
-      provider: "cloudflare-turnstile",
-      secretKey: env.TURNSTILE_SECRET_KEY,
-      endpoints: [
-        "/sign-up/email",
-        "/sign-in/email",
-        "/request-password-reset",
-        "/send-verification-email",
-      ],
-      allowedHostnames: isTurnstileTestKey
-        ? undefined
-        : [new URL(env.BETTER_AUTH_URL).hostname],
-    }),
-    haveIBeenPwned({
-      customPasswordCompromisedMessage:
-        "This password appears in a known data breach. Choose a different one.",
-    }),
-    twoFactor({
-      issuer: siteConfig.name,
-      backupCodeOptions: { amount: 10, length: 10 },
-    }),
-    passkey({
-      rpID: new URL(env.BETTER_AUTH_URL).hostname,
-      rpName: siteConfig.name,
-      origin: appOrigin,
-    }),
-    lastLoginMethod({ cookieName: LAST_LOGIN_METHOD_COOKIE }),
-    // After twoFactor (see security-plugin.ts), before nextCookies.
-    appSecurity(),
-    // Lets server actions set cookies through `auth.api`; must be last.
-    nextCookies(),
-  ],
-});
+    verification: {
+      // Tokens are stored hashed: a database leak does not leak live links.
+      storeIdentifier: "hashed",
+    },
+
+    advanced: {
+      // Pinned on: Better Auth turns origin checks off when NODE_ENV=test,
+      // which would let the test suite pass while missing CSRF regressions.
+      disableOriginCheck: false,
+      disableCSRFCheck: false,
+      cookiePrefix: "app",
+      // Secure (and `__Secure-` prefixed) whenever the app is served over https.
+      useSecureCookies: isHttps,
+      defaultCookieAttributes: { httpOnly: true, sameSite: "lax", path: "/" },
+      ipAddress: { ipAddressHeaders: [CLIENT_IP_HEADER] },
+      database: { generateId: "uuid" },
+    },
+
+    plugins: [
+      captcha({
+        provider: "cloudflare-turnstile",
+        secretKey: env.TURNSTILE_SECRET_KEY,
+        endpoints: [
+          "/sign-up/email",
+          "/sign-in/email",
+          "/request-password-reset",
+          "/send-verification-email",
+        ],
+        allowedHostnames: isTurnstileTestKey ? undefined : [appUrl.hostname],
+      }),
+      haveIBeenPwned({
+        customPasswordCompromisedMessage:
+          "This password appears in a known data breach. Choose a different one.",
+      }),
+      twoFactor({
+        issuer: siteConfig.name,
+        backupCodeOptions: { amount: 10, length: 10 },
+      }),
+      passkey({
+        rpID: appUrl.hostname,
+        rpName: siteConfig.name,
+        origin: appOrigin,
+      }),
+      lastLoginMethod({ cookieName: LAST_LOGIN_METHOD_COOKIE }),
+      // After twoFactor (see security-plugin.ts), before nextCookies.
+      appSecurity(),
+      // Lets server actions set cookies through `auth.api`; must be last.
+      nextCookies(),
+    ],
+  });
+}
+
+type Auth = ReturnType<typeof createAuth>;
+
+let instance: Auth | undefined;
+
+/**
+ * The Better Auth instance. Server-only: use it from server code, never
+ * from a Client Component (use `@/lib/auth/client` there). Pages and route
+ * handlers should not call it directly for the session; use
+ * `@/lib/auth/session`.
+ */
+export function getAuth(): Auth {
+  instance ??= createAuth();
+  return instance;
+}

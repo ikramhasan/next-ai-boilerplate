@@ -1,39 +1,75 @@
 import { getStepMetadata, getWorkflowMetadata } from "workflow";
 import type { ChatModelSpec } from "./model";
 import type { ModelFinishPart } from "./model-types";
+import type { CallTiming } from "./usage-store";
 
-export interface ModelCallRecord {
-  spec: ChatModelSpec;
-  finish: ModelFinishPart;
-  responseId: string | undefined;
-  requestId: string | undefined;
-  servedModelId: string;
-  startedAt: number;
-  firstOutputAt: number | undefined;
-  finishedAt: number;
-}
-
-/**
- * Record one completed provider call (`model_call`), with its cost.
+/*
+ * Metering of one provider call (`model_call`), called from the chat
+ * model's `doStream` inside a model step, where these run inline. The
+ * `"use step"` directive only keeps their bodies, and the database client
+ * they import, out of the workflow bundle.
  *
- * Called from inside a model step (the chat model's stream), where it runs
- * inline; the `"use step"` directive only keeps this body, and the database
- * client it imports, out of the workflow bundle. Idempotent per step
- * execution: the key is `<run>:<step>:<attempt>`, so a replayed insert does
- * nothing, while a step the runtime re-ran (a new, separately billed
- * provider call) gets its own row.
+ * The row's key is `<run>:<step>:<attempt>`: one row per step execution.
+ * A step the runtime re-ran after a crash is a new, separately billed
+ * provider call and gets its own row; `beginModelCall` marks the dead
+ * execution's row `interrupted`.
  */
-export async function recordModelCall(
-  record: ModelCallRecord,
-): Promise<{ costNanoUsd: number | null }> {
+
+/** Before the request: the `started` row. Returns the call's key. */
+export async function beginModelCall(input: {
+  spec: ChatModelSpec;
+  startedAt: number;
+}): Promise<string> {
   "use step";
   const { workflowRunId } = getWorkflowMetadata();
   const { stepId, attempt } = getStepMetadata();
-  const { insertModelCall } = await import("./usage-store");
-  return insertModelCall({
-    ...record,
-    runId: workflowRunId,
-    stepId,
-    attempt,
+  const { startModelCall } = await import("./usage-store");
+  return startModelCall({
+    identity: { runId: workflowRunId, stepId, attempt },
+    ...input,
   });
+}
+
+/** The response started: record its input-side usage. */
+export async function meterResponseStart(input: {
+  callKey: string;
+  servedModelId: string;
+  responseId: string | undefined;
+  rawUsage: unknown;
+}): Promise<void> {
+  "use step";
+  const { recordResponseStart } = await import("./usage-store");
+  await recordResponseStart(input);
+}
+
+/** The provider reported usage: final tokens and cost. */
+export async function meterCompletion(input: {
+  callKey: string;
+  finish: ModelFinishPart;
+  servedModelId: string;
+  responseId: string | undefined;
+  requestId: string | undefined;
+  timing: CallTiming;
+}): Promise<{ costNanoUsd: number | null }> {
+  "use step";
+  const { completeModelCall } = await import("./usage-store");
+  return completeModelCall(input);
+}
+
+/** Cut off before usage arrived (stop, stream error). */
+export async function meterInterruption(input: {
+  callKey: string;
+  requestId: string | undefined;
+  timing: CallTiming;
+}): Promise<void> {
+  "use step";
+  const { interruptModelCall } = await import("./usage-store");
+  await interruptModelCall(input);
+}
+
+/** Refused before the response started: not billed, so no row. */
+export async function meterRefusal(callKey: string): Promise<void> {
+  "use step";
+  const { abandonModelCall } = await import("./usage-store");
+  await abandonModelCall(callKey);
 }

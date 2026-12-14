@@ -6,22 +6,23 @@ import {
   UsagePageHeader,
 } from "@/components/usage/usage-page-header";
 import { UsageDashboardSkeleton } from "@/components/usage/usage-skeleton";
+import { AppStoryFrame } from "@/stories/fixtures/app-story-frame";
 import { atCap, noUsage, typicalMonth } from "@/stories/usage-fixtures";
 
 function Page({ children }: { children: ReactNode }) {
   return (
-    <div className="min-h-dvh bg-background">
+    <AppStoryFrame>
       <UsagePageFrame>
         <UsagePageHeader />
         {children}
       </UsagePageFrame>
-    </div>
+    </AppStoryFrame>
   );
 }
 
 export const stories: StoryFile = {
   description:
-    "The usage page (/usage) on its own, as it renders until the app shell wraps it. Switch the viewport to Mobile for 390px.",
+    "The usage page (/usage) in the app shell, with its header bar. Switch the viewport to Mobile for 390px (the header's button opens the sidebar).",
   layout: "fullscreen",
   stories: [
     {

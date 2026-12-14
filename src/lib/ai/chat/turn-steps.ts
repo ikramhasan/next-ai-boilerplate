@@ -56,7 +56,7 @@ export async function finalizeTurn(input: FinalizeTurnInput): Promise<{
   const store = await import("./turn-store");
   const { RUN_END_KIND, assembleMessage } = await import("./stream");
   const runEnd = (await store.chatStillExists(input.chatId))
-    ? await store.buildRunEnd(workflowRunId, input.outcome)
+    ? await store.buildRunEnd(workflowRunId, input.outcome, input.continueFrom)
     : { status: input.outcome.status, usage: emptyUsage() };
 
   const writable = getWritable<ModelCallStreamPart>();

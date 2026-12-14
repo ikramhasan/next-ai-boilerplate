@@ -9,6 +9,7 @@ import {
   ListTreeIcon,
   RotateCcwIcon,
   SparklesIcon,
+  UnplugIcon,
   WrenchIcon,
 } from "lucide-react";
 import {
@@ -96,7 +97,14 @@ import { useIsMobile } from "@/hooks/use-mobile";
 // `<RunInspectorSteps run={run} />` renders the summary and the timeline in
 // one go.
 
-type RunStepStatus = "running" | "success" | "error" | "retried";
+// `interrupted`: a model call cut off (stop, crash) before the provider
+// reported its usage. It was billed; its output tokens are unknown.
+type RunStepStatus =
+  | "running"
+  | "success"
+  | "error"
+  | "retried"
+  | "interrupted";
 
 interface RunModelStep {
   type: "model";
@@ -122,6 +130,11 @@ interface RunModelStep {
   /** The provider's request id. */
   requestId?: string;
   error?: string;
+  /**
+   * For an interrupted call: `partial` when its input counts are known
+   * (the response had started), `unknown` when nothing is.
+   */
+  usage?: "partial" | "unknown";
 }
 
 interface RunToolStep {
@@ -148,6 +161,8 @@ interface RunData {
   totalTokens?: number;
   cost?: number | null;
   currency?: string;
+  /** Model calls cut off before reporting usage (counted in `steps`). */
+  interruptedCalls?: number;
   steps: RunStep[];
 }
 
@@ -374,6 +389,16 @@ function RunInspectorSummary({
           }
         />
       </dl>
+      {run.interruptedCalls ? (
+        <p
+          data-slot="run-inspector-interrupted"
+          className="text-xs text-muted-foreground text-pretty"
+        >
+          {run.interruptedCalls === 1
+            ? "1 interrupted call with unknown usage. Its input is counted when it was known; its output is not, so the real cost is a little higher."
+            : `${run.interruptedCalls} interrupted calls with unknown usage. Their input is counted when it was known; their output is not, so the real cost is a little higher.`}
+        </p>
+      ) : null}
     </section>
   );
 }
@@ -418,9 +443,11 @@ function StepMark({ step }: { step: RunStep }) {
       ? CircleXIcon
       : step.status === "retried"
         ? RotateCcwIcon
-        : step.type === "model" && step.reasoningTokens
-          ? BrainIcon
-          : stepIcons[step.type];
+        : step.status === "interrupted"
+          ? UnplugIcon
+          : step.type === "model" && step.reasoningTokens
+            ? BrainIcon
+            : stepIcons[step.type];
   return (
     <span
       data-slot="run-inspector-step-mark"
@@ -430,6 +457,7 @@ function StepMark({ step }: { step: RunStep }) {
         "group-data-[status=error]/run-step:bg-danger-soft group-data-[status=error]/run-step:text-danger-soft-foreground",
         "group-data-[status=running]/run-step:bg-primary-soft group-data-[status=running]/run-step:text-primary-soft-foreground",
         "group-data-[status=retried]/run-step:border group-data-[status=retried]/run-step:border-dashed group-data-[status=retried]/run-step:border-muted-foreground/60 group-data-[status=retried]/run-step:bg-transparent",
+        "group-data-[status=interrupted]/run-step:bg-warning-soft group-data-[status=interrupted]/run-step:text-warning-soft-foreground",
       )}
     >
       {step.status === "running" ? <Spinner className="size-3" /> : <Icon />}
@@ -447,6 +475,7 @@ const barTone: Record<
   running: "bg-primary/60",
   error: "bg-danger/60",
   retried: "bg-muted-foreground/30",
+  interrupted: "bg-warning/60",
 };
 
 function stepTitle(step: RunStep) {
@@ -460,13 +489,25 @@ function stepFacts(step: RunStep) {
   }
   if (step.type === "model") {
     if (step.status === "retried") facts.push("Failed, retried");
-    if (step.inputTokens !== undefined || step.outputTokens !== undefined) {
+    if (step.status === "interrupted") {
+      // Short: the facts line truncates on phones. The summary explains.
+      facts.push("Interrupted");
+    }
+    // An interrupted call cut off before its response started measured
+    // nothing: no token line.
+    const measured = step.status !== "interrupted" || step.usage === "partial";
+    if (
+      measured &&
+      (step.inputTokens !== undefined || step.outputTokens !== undefined)
+    ) {
       const input =
         (step.inputTokens ?? 0) +
         (step.cacheReadTokens ?? 0) +
         (step.cacheWriteTokens ?? 0);
       facts.push(
-        `${formatTokenCount(input)} in · ${formatTokenCount(step.outputTokens ?? 0)} out`,
+        step.status === "interrupted"
+          ? `${formatTokenCount(input)} in`
+          : `${formatTokenCount(input)} in · ${formatTokenCount(step.outputTokens ?? 0)} out`,
       );
     }
     const cost = formatCost(step.cost);

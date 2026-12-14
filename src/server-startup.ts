@@ -1,0 +1,101 @@
+import { createWorld } from "@workflow/world-postgres";
+import { registerTelemetry } from "ai";
+import { setWorld } from "workflow/runtime";
+import { closeDb } from "@/db/client";
+import { env } from "@/env";
+import { chatTelemetry } from "@/lib/ai/chat/telemetry";
+import { startScheduler } from "@/lib/scheduler/scheduler";
+import { TASKS } from "@/lib/scheduler/tasks";
+
+/*
+ * Node.js server startup: the durable chat turns' worker, the AI SDK
+ * telemetry sink, the recurring tasks (`src/lib/scheduler/`), and an
+ * orderly shutdown.
+ *
+ * The Postgres World runs its queue worker inside this process. On start it
+ * also recovers runs that a crashed process left behind (after
+ * WORKFLOW_POSTGRES_JOB_LOCK_STALE_SECONDS), which is what lets a chat turn
+ * finish after a `kill -9`.
+ */
+
+if (env.WORKFLOW_TARGET_WORLD !== "@workflow/world-postgres") {
+  // Without it the SDK falls back to its in-memory development World: runs
+  // would not survive a restart and the crash-recovery guarantees are gone.
+  throw new Error(
+    "WORKFLOW_TARGET_WORLD must be @workflow/world-postgres (see .env.example).",
+  );
+}
+
+// Created here and handed to the SDK, rather than letting it import the
+// package named in WORKFLOW_TARGET_WORLD at runtime: file tracing cannot
+// see that import, so the standalone server (the Docker image) would not
+// contain the package. It reads its WORKFLOW_POSTGRES_* settings itself.
+const world = createWorld();
+setWorld(world);
+await world.start();
+registerTelemetry(chatTelemetry());
+console.info("[workflow] Postgres World worker started");
+const scheduler = startScheduler(TASKS);
+
+let shuttingDown = false;
+
+/** Past this, exit anyway: inside Docker's and Compose's grace period. */
+const SHUTDOWN_DEADLINE_MS = 20_000;
+
+/**
+ * An orderly stop on SIGTERM/SIGINT:
+ *
+ * 1. the scheduler, waiting for a task in progress;
+ * 2. the World (WORKFLOW_POSTGRES_APPLICATION_MANAGED_SHUTDOWN=1 hands this
+ *    to us): it stops taking jobs, lets running deliveries finish and
+ *    aborts the rest after about 5 seconds, unlocking them, so the next
+ *    process to start picks them up at once;
+ * 3. the app's pool.
+ *
+ * The World delivers over HTTP to this same server, so the server must keep
+ * accepting requests until step 2 is done. Next.js's own handler closes it
+ * immediately, which is why production runs with NEXT_MANUAL_SIG_HANDLE=true
+ * (the Dockerfile and `pnpm start` set it): Next.js then leaves the signal
+ * to us, and we exit when done. Open chat streams end at that point; their
+ * clients reconnect. In development Next.js keeps its handler and exits
+ * itself.
+ */
+async function shutdown(signal: string) {
+  if (shuttingDown) {
+    return;
+  }
+  shuttingDown = true;
+  console.info(`[server] ${signal}: shutting down`);
+  if (env.NEXT_MANUAL_SIG_HANDLE) {
+    setTimeout(() => {
+      console.error("[server] shutdown took too long, exiting");
+      process.exit(1);
+    }, SHUTDOWN_DEADLINE_MS).unref();
+  }
+  try {
+    await scheduler.stop();
+  } catch (error) {
+    console.error("[scheduler] shutdown failed", error);
+  }
+  try {
+    await world.close?.();
+  } catch (error) {
+    console.error("[workflow] worker shutdown failed", error);
+  }
+  try {
+    await closeDb();
+  } catch (error) {
+    console.error("[db] pool shutdown failed", error);
+  }
+  console.info("[server] shutdown complete");
+  if (env.NEXT_MANUAL_SIG_HANDLE) {
+    process.exit(0);
+  }
+}
+
+process.once("SIGTERM", () => {
+  shutdown("SIGTERM").catch(() => undefined);
+});
+process.once("SIGINT", () => {
+  shutdown("SIGINT").catch(() => undefined);
+});

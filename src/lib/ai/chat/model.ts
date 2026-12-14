@@ -1,7 +1,7 @@
 import type { CompatibleLanguageModel } from "@ai-sdk/workflow";
 import { resolveAttachments } from "./attachment-loader";
 import { ATTACHMENT_REF_PATTERN } from "./attachment-ref";
-import { toPortableError } from "./errors";
+import { isAbortError, toPortableError } from "./errors";
 import type {
   ModelCallOptions,
   ModelStreamPart,
@@ -21,9 +21,14 @@ import type {
  * - swaps attachment references (`app-attachment://<id>`) for the stored
  *   bytes, right before the provider call, so file data never enters
  *   workflow storage;
- * - meters the call: every provider call that completes writes a
- *   `model_call` row (tokens, served model, cost, timing), including calls
- *   whose output the runtime later discards.
+ * - meters the call (`meter.ts`): a `model_call` row is written before the
+ *   request is sent, gets the input-side usage when the response starts,
+ *   and the full usage when the provider reports it. A call cut off before
+ *   that (the stop button, a stream error) is recorded as `interrupted`
+ *   with what was known, because Anthropic bills it all the same. This
+ *   includes calls whose output the runtime later discards.
+ * - times each reasoning block, so a reloaded answer can still say how long
+ *   it thought.
  *
  * The mock model (AI_MOCK=true) runs behind the same wrapper, so attachments
  * and metering behave identically.
@@ -91,10 +96,26 @@ class ChatLanguageModel implements CompatibleLanguageModel {
     const startedAt = Date.now();
     const prompt = await resolveAttachments(options.prompt, this.spec.userId);
     const call = { ...options, prompt };
+    const meter = await import("./meter");
+    const callKey = await meter.beginModelCall({ spec: this.spec, startedAt });
     let result: ModelStreamResult;
     try {
       result = await this.inner(call);
     } catch (error) {
+      // A request cut off while waiting for the response may have been
+      // processed (and billed); one the provider refused was not.
+      const timing = {
+        startedAt,
+        firstOutputAt: undefined,
+        finishedAt: Date.now(),
+        reasoningMs: [],
+      };
+      await (isAbortError(error) || options.abortSignal?.aborted
+        ? meter.meterInterruption({ callKey, requestId: undefined, timing })
+        : meter.meterRefusal(callKey)
+      ).catch((meterError: unknown) => {
+        console.error("[chat] could not record a model call", meterError);
+      });
       throw toPortableError(error);
     }
     const headers = result.response?.headers ?? {};
@@ -102,9 +123,12 @@ class ChatLanguageModel implements CompatibleLanguageModel {
       headers["request-id"] ?? headers["x-request-id"] ?? undefined;
     return {
       ...result,
-      stream: portableErrors(result.stream).pipeThrough(
-        meterStream(this.spec, startedAt, requestId),
-      ),
+      stream: meteredStream(result.stream, {
+        callKey,
+        spec: this.spec,
+        startedAt,
+        requestId,
+      }),
     };
   }
 
@@ -120,97 +144,221 @@ class ChatLanguageModel implements CompatibleLanguageModel {
   }
 }
 
-/**
- * Classify errors where their details still exist (see `toPortableError`):
- * `error` parts and a failing stream both carry a plain Error afterwards.
- */
-function portableErrors(
-  source: ReadableStream<ModelStreamPart>,
-): ReadableStream<ModelStreamPart> {
-  const reader = source.getReader();
-  return new ReadableStream<ModelStreamPart>({
-    async pull(controller) {
-      try {
-        const { done, value } = await reader.read();
-        if (done) {
-          controller.close();
-        } else if (value.type === "error") {
-          controller.enqueue({ ...value, error: toPortableError(value.error) });
-        } else {
-          controller.enqueue(value);
-        }
-      } catch (error) {
-        controller.error(toPortableError(error));
-      }
-    },
-    cancel(reason) {
-      return reader.cancel(reason);
-    },
-  });
+/** Anthropic's `custom` part with the usage of `message_start`. */
+const MESSAGE_START_KIND = "anthropic.message_start";
+
+interface MeterContext {
+  callKey: string;
+  spec: ChatModelSpec;
+  startedAt: number;
+  requestId: string | undefined;
+}
+
+function logMeterError(error: unknown) {
+  console.error("[chat] could not record a model call", error);
 }
 
 /**
- * Passes every part through and, when the provider reports usage, records
- * the call. The insert runs before `finish` is released, so it is done
- * before the model step completes.
+ * Follows one call's stream and keeps its `model_call` row current. The
+ * final write (completion or interruption) finishes before `finish` or the
+ * stream's end is released, so it is done before the model step completes;
+ * the response-start write runs alongside and is awaited by it.
  */
-function meterStream(
-  spec: ChatModelSpec,
-  startedAt: number,
-  requestId: string | undefined,
-): TransformStream<ModelStreamPart, ModelStreamPart> {
-  let responseId: string | undefined;
-  let servedModelId: string | undefined;
-  let firstOutputAt: number | undefined;
-  return new TransformStream({
-    async transform(part, controller) {
-      if (part.type === "response-metadata") {
-        responseId = part.id ?? responseId;
-        servedModelId = part.modelId ?? servedModelId;
-      } else if (
-        firstOutputAt === undefined &&
-        (part.type === "text-delta" ||
-          part.type === "reasoning-delta" ||
-          part.type === "tool-input-start")
-      ) {
-        firstOutputAt = Date.now();
+class CallMeter {
+  private responseId: string | undefined;
+  private servedModelId: string | undefined;
+  private firstOutputAt: number | undefined;
+  private readonly reasoningStarts = new Map<string, number>();
+  private readonly reasoningMs: number[] = [];
+  private responseStart: Promise<void> = Promise.resolve();
+  private ended = false;
+
+  constructor(private readonly context: MeterContext) {}
+
+  private get served(): string {
+    return this.servedModelId ?? this.context.spec.modelId;
+  }
+
+  private timing(finishedAt: number) {
+    // A block still open when the call ends ran until then.
+    const reasoningMs = [...this.reasoningMs];
+    for (const index of this.reasoningStarts.values()) {
+      const started = reasoningMs[index] ?? finishedAt;
+      reasoningMs[index] = Math.max(0, finishedAt - started);
+    }
+    return {
+      startedAt: this.context.startedAt,
+      firstOutputAt: this.firstOutputAt,
+      finishedAt,
+      reasoningMs,
+    };
+  }
+
+  /** The part to pass on, or null to drop it. */
+  async observe(part: ModelStreamPart): Promise<ModelStreamPart | null> {
+    const now = Date.now();
+    switch (part.type) {
+      case "response-metadata":
+        this.responseId = part.id ?? this.responseId;
+        this.servedModelId = part.modelId ?? this.servedModelId;
+        return part;
+      case "custom":
+        return part.kind === MESSAGE_START_KIND
+          ? this.onResponseStart(part)
+          : part;
+      case "reasoning-start":
+        // Until it ends, the slot holds the start time.
+        this.reasoningStarts.set(part.id, this.reasoningMs.length);
+        this.reasoningMs.push(now);
+        break;
+      case "reasoning-end": {
+        const index = this.reasoningStarts.get(part.id);
+        if (index !== undefined) {
+          this.reasoningMs[index] = now - (this.reasoningMs[index] ?? now);
+          this.reasoningStarts.delete(part.id);
+        }
+        break;
       }
-      if (part.type !== "finish") {
-        controller.enqueue(part);
-        return;
-      }
-      const served = servedModelId ?? spec.modelId;
-      const finishedAt = Date.now();
-      const { recordModelCall } = await import("./meter");
-      const recorded = await recordModelCall({
-        spec,
-        finish: part,
-        responseId,
-        requestId,
-        servedModelId: served,
-        startedAt,
-        firstOutputAt,
-        finishedAt,
-      }).catch((error: unknown) => {
-        console.error("[chat] could not record a model call", error);
-        return null;
-      });
-      // The stream pipeline reads these from the step's `model-call-end`
-      // to show live cost and timing.
-      controller.enqueue({
-        ...part,
-        providerMetadata: {
-          ...part.providerMetadata,
-          app: {
-            servedModelId: served,
-            costNanoUsd: recorded?.costNanoUsd ?? null,
-            latencyMs: finishedAt - startedAt,
-            ...(firstOutputAt === undefined
-              ? {}
-              : { timeToFirstTokenMs: firstOutputAt - startedAt }),
-          },
+      case "finish":
+        return this.onFinish(part, now);
+      default:
+        break;
+    }
+    if (
+      this.firstOutputAt === undefined &&
+      (part.type === "text-delta" ||
+        part.type === "reasoning-delta" ||
+        part.type === "tool-input-start")
+    ) {
+      this.firstOutputAt = now;
+    }
+    return part;
+  }
+
+  /**
+   * Record the input-side usage without holding the stream up; the
+   * completion or interruption waits for it. The part itself is dropped:
+   * only the meter reads it.
+   */
+  private onResponseStart(part: Extract<ModelStreamPart, { type: "custom" }>) {
+    const anthropic = part.providerMetadata?.anthropic as
+      | { id?: unknown; model?: unknown; usage?: unknown }
+      | undefined;
+    if (typeof anthropic?.model === "string") {
+      this.servedModelId = anthropic.model;
+    }
+    if (typeof anthropic?.id === "string") {
+      this.responseId = anthropic.id;
+    }
+    const meterResponseStart = import("./meter").then((meter) =>
+      meter.meterResponseStart({
+        callKey: this.context.callKey,
+        servedModelId: this.served,
+        responseId: this.responseId,
+        rawUsage: anthropic?.usage,
+      }),
+    );
+    this.responseStart = meterResponseStart.catch(logMeterError);
+    return null;
+  }
+
+  private async onFinish(
+    part: Extract<ModelStreamPart, { type: "finish" }>,
+    finishedAt: number,
+  ): Promise<ModelStreamPart> {
+    this.ended = true;
+    await this.responseStart;
+    const { meterCompletion } = await import("./meter");
+    const recorded = await meterCompletion({
+      callKey: this.context.callKey,
+      finish: part,
+      servedModelId: this.served,
+      responseId: this.responseId,
+      requestId: this.context.requestId,
+      timing: this.timing(finishedAt),
+    }).catch((error: unknown) => {
+      logMeterError(error);
+      return null;
+    });
+    // The stream pipeline reads these from the step's `model-call-end`
+    // to show live cost and timing.
+    return {
+      ...part,
+      providerMetadata: {
+        ...part.providerMetadata,
+        app: {
+          servedModelId: this.served,
+          costNanoUsd: recorded?.costNanoUsd ?? null,
+          latencyMs: finishedAt - this.context.startedAt,
+          ...(this.firstOutputAt === undefined
+            ? {}
+            : {
+                timeToFirstTokenMs: this.firstOutputAt - this.context.startedAt,
+              }),
         },
-      });
+      },
+    };
+  }
+
+  /** The stream ended, failed or was cancelled before `finish`. */
+  async interrupt(): Promise<void> {
+    if (this.ended) {
+      return;
+    }
+    this.ended = true;
+    await this.responseStart;
+    const { meterInterruption } = await import("./meter");
+    await meterInterruption({
+      callKey: this.context.callKey,
+      requestId: this.context.requestId,
+      timing: this.timing(Date.now()),
+    }).catch(logMeterError);
+  }
+}
+
+/**
+ * The provider's stream, metered, with errors classified where their
+ * details still exist (see `toPortableError`): `error` parts and a failing
+ * stream both carry a plain Error afterwards.
+ */
+function meteredStream(
+  source: ReadableStream<ModelStreamPart>,
+  context: MeterContext,
+): ReadableStream<ModelStreamPart> {
+  const reader = source.getReader();
+  const meter = new CallMeter(context);
+  return new ReadableStream<ModelStreamPart>({
+    async pull(controller) {
+      // A pull that enqueues nothing is not called again, so read on past
+      // dropped parts.
+      for (;;) {
+        let next: ReadableStreamReadResult<ModelStreamPart>;
+        try {
+          next = await reader.read();
+        } catch (error) {
+          await meter.interrupt();
+          controller.error(toPortableError(error));
+          return;
+        }
+        if (next.done) {
+          await meter.interrupt();
+          controller.close();
+          return;
+        }
+        const part = await meter.observe(next.value);
+        if (part !== null) {
+          controller.enqueue(
+            part.type === "error"
+              ? { ...part, error: toPortableError(part.error) }
+              : part,
+          );
+          return;
+        }
+      }
+    },
+    async cancel(reason) {
+      await reader.cancel(reason).catch(() => undefined);
+      await meter.interrupt();
     },
   });
 }

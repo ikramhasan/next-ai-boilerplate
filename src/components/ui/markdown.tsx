@@ -25,22 +25,25 @@ import {
 import { useHighlightedCode } from "@/hooks/use-highlighted-code";
 
 // HeroUI Pro Markdown on Streamdown: 14px relaxed (22.75px) foreground text.
-// Headings are semibold with 16px above and 8px below (h1 20/28, h2 18/28,
-// h3 14/20), paragraphs and lists 12px below, list items 4px apart, inside
-// markers 8px in (bullets in muted at 40%). Blockquotes have a 2px border, a
-// 16px indent, and muted italic text; tables are full-width with 1px borders,
-// 12px/8px cells, and a `surface-secondary` medium header. Inline code is
-// 0.875em mono on `default` with a 4px radius; fenced code renders our
-// CodeBlock (8px block margin, uppercase 12px language label, copy button)
-// highlighted with Shiki.
+// Headings are semibold with 24px (h1 20/28, h2 18/28) or 20px (h3-h6
+// 14/20) above and 8px below; paragraphs and lists are 12px apart, list
+// items 4px (8px in loose lists), with outside markers so wrapped lines hang
+// (bullets in muted at 40%). Code blocks, tables and blockquotes take 16px
+// around them, a rule 24px. Blockquotes have a 2px border, a 16px indent,
+// and muted italic text; tables are full-width with 1px borders, 12px/8px
+// cells, and a `surface-secondary` medium header. Inline code is 0.875em
+// mono on `default` with a 4px radius; fenced code renders our CodeBlock
+// (uppercase 12px language label, copy button) highlighted with Shiki.
 //
 // Streamdown splits the content into memoized blocks (only the block that
 // changed re-renders while tokens stream), repairs unterminated markdown, and
 // sanitizes raw HTML and URLs. Every element is overridden with a plain one so
 // HeroUI's typography (the `markdown.tsx` block in `globals.css`) applies
 // instead of Streamdown's Tailwind defaults. Each block sits in its own
-// `.markdown__block`, so first/last-child margins reset per block, as in
-// HeroUI. `animated` fades new words in (`streamdown/styles.css`); `caret`
+// `.markdown__block`; the wrappers add no spacing, the elements' margins
+// collapse through them, and only the answer's own first and last element
+// drop their outer margin (the `markdown.tsx` block in `globals.css`).
+// `animated` fades new words in (`streamdown/styles.css`); `caret`
 // shows a caret after the last block while `isAnimating`.
 
 function MarkdownCodeBlock({
@@ -195,7 +198,7 @@ const defaultComponents: Components = {
   ul: plain("ul"),
 };
 
-// Streamdown's memoized block, wrapped so margins reset per block.
+// Streamdown's memoized block, in a plain wrapper the margins collapse through.
 function MarkdownBlock(props: BlockProps) {
   return (
     <div data-slot="markdown-block" className="markdown__block">

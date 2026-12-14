@@ -15,6 +15,7 @@
       "!**/playwright-report",
       "!**/test-results",
       "!**/coverage",
+      "!drizzle/meta",
       "!.agents",
       "!.claude",
       "!skills-lock.json"
@@ -120,7 +121,13 @@
       }
     },
     {
-      "includes": ["src/env.ts", "*.config.{ts,mts}", "src/instrumentation.ts"],
+      "includes": [
+        "src/env.ts",
+        "*.config.{ts,mts}",
+        "src/instrumentation.ts",
+        "src/instrumentation-node.ts",
+        "scripts/db-migrate.mts"
+      ],
       "linter": {
         "rules": {
           "style": { "noProcessEnv": "off" }

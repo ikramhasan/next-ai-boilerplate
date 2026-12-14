@@ -17,6 +17,7 @@ import {
 } from "@/components/ui/sidebar";
 import { siteConfig } from "@/config/site";
 import { useIsMac } from "./shortcuts";
+import { SidebarStateScript } from "./sidebar-state";
 
 /*
  * The app's sidebar: the brand and the collapse button, "New chat" and
@@ -41,6 +42,7 @@ export function AppSidebar({
   const mod = mac ? "⌘" : "Ctrl";
   return (
     <Sidebar collapsible="icon">
+      <SidebarStateScript collapsible="icon" />
       <SidebarHeader className="gap-1 pt-[max(env(safe-area-inset-top),1rem)]">
         <div className="flex h-9 items-center justify-between gap-2 ps-2 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:ps-0">
           <Link

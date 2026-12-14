@@ -8,7 +8,6 @@ import {
   type MessageAttachmentImageData,
   MessageAttachments,
 } from "@/components/ui/message-attachment";
-import { formatDuration } from "@/components/ui/message-usage";
 import {
   Reasoning,
   ReasoningContent,
@@ -16,6 +15,7 @@ import {
   ReasoningTrigger,
 } from "@/components/ui/reasoning";
 import { attachmentIdFromUrl } from "@/lib/attachments/url";
+import { formatThinkingDuration } from "./thinking-duration";
 
 /*
  * Pieces of a message: reasoning with how long it took, and attachments.
@@ -25,8 +25,9 @@ import { attachmentIdFromUrl } from "@/lib/attachments/url";
 
 /**
  * How long each reasoning part took, measured in this tab while it
- * streamed (saved messages don't carry it, so they read "Thought for a few
- * seconds"). Lives with the chat session, so it survives navigations.
+ * streamed, until the server's recorded duration arrives with the turn's
+ * end (`metadata.reasoningMs`, also what a reload shows). Lives with the
+ * chat session, so it survives navigations.
  */
 export interface ReasoningTimes {
   times: Map<string, { start: number; end?: number }>;
@@ -57,7 +58,7 @@ function useReasoningDuration(key: string, streaming: boolean) {
   const [duration, setDuration] = useState<string | undefined>(() => {
     const entry = times?.get(key);
     return entry?.end
-      ? formatDuration(Math.max(1000, entry.end - entry.start))
+      ? formatThinkingDuration(entry.end - entry.start)
       : undefined;
   });
 
@@ -74,7 +75,7 @@ function useReasoningDuration(key: string, streaming: boolean) {
     }
     if (entry && !entry.end) {
       entry.end = Date.now();
-      setDuration(formatDuration(Math.max(1000, entry.end - entry.start)));
+      setDuration(formatThinkingDuration(entry.end - entry.start));
     }
   }, [times, context, key, streaming]);
 
@@ -83,16 +84,21 @@ function useReasoningDuration(key: string, streaming: boolean) {
 
 export function ReasoningPart({
   partKey,
+  recordedMs,
   text,
   streaming,
   stopped,
 }: {
   partKey: string;
+  /** The server's measurement, once the turn has ended. */
+  recordedMs?: number;
   text: string;
   streaming: boolean;
   stopped: boolean;
 }) {
-  const duration = useReasoningDuration(partKey, streaming);
+  const measured = useReasoningDuration(partKey, streaming);
+  const duration =
+    recordedMs === undefined ? measured : formatThinkingDuration(recordedMs);
   let status: "streaming" | "stopped" | "complete" = "complete";
   if (streaming) {
     status = "streaming";

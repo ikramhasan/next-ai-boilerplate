@@ -1,6 +1,7 @@
 import { env } from "@/env";
-import { auth } from "@/lib/auth/auth";
+import { getAuth } from "@/lib/auth/auth";
 import { withTrustedClientIp } from "@/lib/auth/client-ip";
+import { clientGoneResponse, isClientAbort } from "@/lib/http/client-abort";
 
 /*
  * Better Auth's HTTP endpoints, behind three extra guards:
@@ -60,6 +61,38 @@ function notFound(): Response {
   );
 }
 
+/**
+ * The request's body, capped, or a response to send instead. Every body
+ * these endpoints take is a few hundred bytes of JSON: anything large (or of
+ * unknown size) is refused before anyone reads it. The body is read here
+ * rather than streamed into Better Auth, so a client that disconnects
+ * mid-request is recognised as such and answered quietly, instead of
+ * surfacing inside Better Auth's router as a logged 500.
+ */
+async function readSmallBody(
+  request: Request,
+): Promise<ArrayBuffer | null | Response> {
+  if (request.method === "GET" || request.method === "HEAD") {
+    return null;
+  }
+  const length = request.headers.get("content-length");
+  const declared = length === null ? Number.NaN : Number(length);
+  if (!Number.isFinite(declared) || declared > MAX_BODY_BYTES) {
+    return Response.json(
+      { code: "PAYLOAD_TOO_LARGE", message: "Request body too large." },
+      { status: 413, headers: { "Cache-Control": "no-store" } },
+    );
+  }
+  try {
+    return await request.arrayBuffer();
+  } catch (error) {
+    if (isClientAbort(request, error)) {
+      return clientGoneResponse();
+    }
+    throw error;
+  }
+}
+
 async function handle(request: Request): Promise<Response> {
   const { pathname } = new URL(request.url);
   const path = pathname.startsWith(BASE_PATH)
@@ -68,30 +101,18 @@ async function handle(request: Request): Promise<Response> {
   if (!ALLOWED[request.method]?.includes(path)) {
     return notFound();
   }
-
-  const hasBody = request.method !== "GET" && request.method !== "HEAD";
-  // Every body these endpoints take is a few hundred bytes of JSON. Refuse
-  // anything large (or of unknown size) before Better Auth reads it.
-  if (hasBody) {
-    const length = request.headers.get("content-length");
-    const declared = length === null ? Number.NaN : Number(length);
-    if (!Number.isFinite(declared) || declared > MAX_BODY_BYTES) {
-      return Response.json(
-        { code: "PAYLOAD_TOO_LARGE", message: "Request body too large." },
-        { status: 413, headers: { "Cache-Control": "no-store" } },
-      );
-    }
+  const body = await readSmallBody(request);
+  if (body instanceof Response) {
+    return body;
   }
   const forwarded = new Request(request.url, {
     method: request.method,
     headers: withTrustedClientIp(request.headers, env.TRUST_CLOUDFLARE_PROXY),
-    body: hasBody ? request.body : null,
+    body,
     signal: request.signal,
-    // Required by Node's fetch to stream a request body.
-    ...(hasBody ? { duplex: "half" } : {}),
-  } as RequestInit);
+  });
   try {
-    return await auth.handler(forwarded);
+    return await getAuth().handler(forwarded);
   } catch (error) {
     console.error("[auth] handler error", error);
     return Response.json(

@@ -7,6 +7,7 @@ import {
   pgTable,
   text,
   unique,
+  uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
 // Relative, not `@/`: drizzle-kit loads schema files without tsconfig paths.
@@ -87,7 +88,8 @@ export const account = pgTable(
   },
   (table) => [
     index("account_user_id_idx").on(table.userId),
-    unique("account_provider_id_account_id_key").on(
+    // A unique index, not `unique()`: see "Composite unique keys" in AGENTS.md.
+    uniqueIndex("account_provider_id_account_id_key").on(
       table.providerId,
       table.accountId,
     ),

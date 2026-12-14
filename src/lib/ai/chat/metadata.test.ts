@@ -1,4 +1,3 @@
-// @vitest-environment node
 import { describe, expect, expectTypeOf, it } from "vitest";
 import type { MessageUsageData } from "@/components/ui/message-usage";
 import {
@@ -47,6 +46,19 @@ describe("usage metadata", () => {
     expect(toMessageUsage(sums, {}).cost).toBeNull();
     // Tokens are still counted.
     expect(sums.outputTokens).toBe(100);
+  });
+
+  it("carries interrupted calls through sums and a continuation's base", () => {
+    const run = { ...emptyUsage(), modelCalls: 2, interruptedCalls: 1 };
+    const sums = addUsage(addUsage(emptyUsage(), run), run);
+    expect(sums).toMatchObject({ modelCalls: 4, interruptedCalls: 2 });
+    const usage = toMessageUsage(sums, {}, 1234);
+    expect(usage).toMatchObject({ interruptedCalls: 2, contextTokens: 1234 });
+    expect(usageBaseOf(usage)?.interruptedCalls).toBe(2);
+    // Absent, not zero, when nothing was interrupted.
+    expect(toMessageUsage(emptyUsage(), {})).not.toHaveProperty(
+      "interruptedCalls",
+    );
   });
 
   it("keeps the first turn's time to first token", () => {

@@ -126,6 +126,23 @@ test("sign in, send a first message, and see the chat get its title", async ({
   expect(problems).toEqual([]);
 });
 
+test("reloading the moment a new chat gets its address finds the chat", async ({
+  page,
+  baseURL,
+}) => {
+  await signedIn(page, baseURL, "early-reload");
+  await page.goto("/");
+  await send(page, "Reload me right away mock:slow");
+  // The address changes once the server has saved the chat; reload then.
+  await expect(page).toHaveURL(/\/chat\/[0-9a-f-]{36}$/);
+  await page.reload();
+  await expect(user(page)).toHaveText("Reload me right away mock:slow");
+  await expect(
+    page.getByRole("heading", { name: "This chat doesn't exist" }),
+  ).toHaveCount(0);
+  await answered(page, 90_000);
+});
+
 test("reloading mid-answer continues it, with no duplicate message", async ({
   page,
   baseURL,

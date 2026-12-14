@@ -20,7 +20,7 @@ export default defineConfig({
   casing: "snake_case",
   dbCredentials: { url },
   // Only manage `public`. The Workflow SDK keeps its tables in the `workflow`
-  // and `graphile_worker` schemas; `db:push` must never touch them.
+  // and `graphile_worker` schemas; generated migrations must never touch them.
   schemaFilter: ["public"],
   verbose: true,
 });

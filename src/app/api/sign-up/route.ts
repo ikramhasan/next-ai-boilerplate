@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { env } from "@/env";
-import { auth } from "@/lib/auth/auth";
+import { getAuth } from "@/lib/auth/auth";
 import { withPendingAvatar } from "@/lib/auth/avatar";
 import { withTrustedClientIp } from "@/lib/auth/client-ip";
 import { PASSWORD_RULES } from "@/lib/auth/config";
@@ -89,7 +89,7 @@ function callBetterAuth(request: Request, fields: Fields): Promise<Response> {
   headers.set("x-captcha-response", fields.captcha);
   headers.delete("content-length");
   headers.delete("cookie");
-  return auth.handler(
+  return getAuth().handler(
     new Request(new URL("/api/auth/sign-up/email", env.BETTER_AUTH_URL), {
       method: "POST",
       headers,

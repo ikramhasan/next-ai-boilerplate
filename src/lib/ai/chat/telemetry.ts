@@ -2,7 +2,7 @@ import type { Telemetry } from "ai";
 
 /*
  * The AI SDK telemetry sink for chat turns, registered once per server
- * process (`src/instrumentation-node.ts`). For durable runs the SDK reports
+ * process (`src/server-startup.ts`). For durable runs the SDK reports
  * the run's lifecycle once, when the run ends, with each event's original
  * timestamp. Each event becomes a `trace_event` row: its type, time, ids
  * and a capped summary (no prompts or outputs; those are stored as

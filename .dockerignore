@@ -1,0 +1,33 @@
+# The image is built from source with its own install. Nothing secret, local
+# or generated goes into the build context.
+
+# Secrets and local configuration (only the documented example may go in).
+.env*
+!.env.example
+*.pem
+
+# Installed and generated.
+node_modules
+.next
+.swc
+*.tsbuildinfo
+next-env.d.ts
+coverage
+playwright-report
+test-results
+blob-report
+src/app/.well-known/workflow
+
+# Tooling and editor state.
+.git
+.github
+.agents
+.claude
+.vscode
+.idea
+.DS_Store
+
+# Container files themselves.
+Dockerfile
+.dockerignore
+deploy

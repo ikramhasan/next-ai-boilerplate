@@ -60,7 +60,7 @@ function ListStory({ initial }: { initial: readonly ChatListItem[] }) {
 
 export const stories: StoryFile = {
   description:
-    "The sidebar's conversation list: grouped by recency, a spinner while an answer is written, a dot for an unread answer, and a menu to rename inline, pin, archive and delete. Plus the loading skeleton, the archived list and search results.",
+    "The sidebar's conversation list: grouped by recency, a spinner while an answer is written, a dot for an unread answer, and a menu to rename inline, pin, archive and delete. Plus the loading skeleton, the archived list and search results (archived matches labelled).",
   layout: "padded",
   stories: [
     { name: "Grouped", render: () => <ListStory initial={LIST_ITEMS} /> },
@@ -119,6 +119,23 @@ export const stories: StoryFile = {
           <SearchResults
             query="re"
             results={LIST_ITEMS.slice(3, 8)}
+            recent={LIST_ITEMS}
+            loading={false}
+            onSelect={() => undefined}
+            onNewChat={() => undefined}
+          />
+        </Command>
+      ),
+    },
+    {
+      name: "Search results with archived",
+      description:
+        "Archived chats that match come after the active ones, labelled.",
+      render: () => (
+        <Command shouldFilter={false} className="max-w-lg shadow-overlay">
+          <SearchResults
+            query="o"
+            results={[...LIST_ITEMS.slice(3, 6), ...ARCHIVED_ITEMS]}
             recent={LIST_ITEMS}
             loading={false}
             onSelect={() => undefined}

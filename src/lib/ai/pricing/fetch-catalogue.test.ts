@@ -1,4 +1,3 @@
-// @vitest-environment node
 import { describe, expect, it, vi } from "vitest";
 import { fetchAnthropicCatalogue } from "./fetch-catalogue.mts";
 import anthropicSlice from "./fixtures/models-dev-anthropic.json";

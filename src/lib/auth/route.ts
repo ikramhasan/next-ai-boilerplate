@@ -7,7 +7,9 @@ import {
   unauthorizedResponse,
 } from "@/lib/auth/session";
 
-const appOrigin = new URL(env.BETTER_AUTH_URL).origin;
+// Read on use, not on import: `next build` loads this without the runtime
+// environment.
+const appOrigin = () => new URL(env.BETTER_AUTH_URL).origin;
 
 /**
  * CSRF guard for our own state-changing route handlers (Better Auth checks
@@ -19,7 +21,7 @@ const appOrigin = new URL(env.BETTER_AUTH_URL).origin;
 export function isSameOriginRequest(request: Request): boolean {
   const origin = request.headers.get("origin");
   if (origin !== null) {
-    return origin === appOrigin;
+    return origin === appOrigin();
   }
   return request.headers.get("sec-fetch-site") === "same-origin";
 }

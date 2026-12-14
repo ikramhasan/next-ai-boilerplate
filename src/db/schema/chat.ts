@@ -11,6 +11,7 @@ import {
   pgTable,
   text,
   unique,
+  uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
 // Relative, not `@/`: drizzle-kit loads schema files without tsconfig paths.
@@ -58,6 +59,11 @@ export const RUN_STATUSES = [
   "failed",
   "refused",
   "awaiting-approval",
+] as const;
+export const MODEL_CALL_STATUSES = [
+  "started",
+  "completed",
+  "interrupted",
 ] as const;
 export const RUN_TRIGGERS = ["submit", "regenerate", "approval"] as const;
 export const TOOL_CALL_STATUSES = [
@@ -223,10 +229,24 @@ export const run = pgTable(
 );
 
 /**
- * One row per provider call that completed (sent its usage), recorded from
- * inside the model step. A model step that the runtime re-ran produces a
- * second row; the call whose output the run kept is flagged `kept` by the
- * step's `onStepEnd`. Both were billed, so run totals count both.
+ * One row per provider call, written from inside the model step
+ * (`src/lib/ai/chat/model.ts`):
+ *
+ * - `started` just before the request is sent; when the response starts
+ *   (Anthropic's `message_start`) the input-side token counts and their
+ *   cost are filled in.
+ * - `completed` when the provider reports the call's usage: every column
+ *   is final.
+ * - `interrupted` when the call was cut off before reporting usage (the
+ *   stop button, a stream error, or a crash noticed when the step re-runs
+ *   or the run ends). Only the input side is known (zero when the call was
+ *   cut off before the response started); the output is not. Anthropic
+ *   bills it anyway, so it stays in totals and is counted separately.
+ *
+ * A request the provider refused before starting is deleted (not billed).
+ * A model step that the runtime re-ran produces a second row; the call
+ * whose output the run kept is flagged `kept` by the step's `onStepEnd`.
+ * Both were billed, so run totals count both.
  */
 export const modelCall = pgTable(
   "model_call",
@@ -244,6 +264,7 @@ export const modelCall = pgTable(
     purpose: text({ enum: ["chat", "title"] })
       .notNull()
       .default("chat"),
+    status: text({ enum: MODEL_CALL_STATUSES }).notNull().default("completed"),
     /** The agent step (0-based) whose output used this call, once kept. */
     stepNumber: integer(),
     kept: boolean().notNull().default(false),
@@ -278,11 +299,17 @@ export const modelCall = pgTable(
     warnings: jsonb().$type<string[]>().notNull().default([]),
     latencyMs: integer(),
     timeToFirstTokenMs: integer(),
+    /**
+     * How long each reasoning block of the response took to stream, in
+     * order (milliseconds). Shown as "Thought for ..." after a reload.
+     */
+    reasoningMs: jsonb().$type<number[]>(),
     /** The provider's own usage object, verbatim. */
     rawUsage: jsonb().$type<unknown>(),
     providerMetadata: jsonb().$type<unknown>(),
     startedAt: timestamptz().notNull(),
-    finishedAt: timestamptz().notNull(),
+    /** Null while `started`. */
+    finishedAt: timestamptz(),
     createdAt: timestamptz().notNull().defaultNow(),
   },
   (table) => [
@@ -292,7 +319,13 @@ export const modelCall = pgTable(
       table.userId,
       table.createdAt,
     ),
+    // The global daily spend breaker sums every user's calls since midnight.
+    index("model_call_created_at_idx").on(table.createdAt),
     index("model_call_provider_response_id_idx").on(table.providerResponseId),
+    check(
+      "model_call_status_check",
+      sql`${table.status} in (${inList(MODEL_CALL_STATUSES)})`,
+    ),
   ],
 );
 
@@ -324,7 +357,8 @@ export const toolCall = pgTable(
     ...timestamps(),
   },
   (table) => [
-    unique("tool_call_run_id_tool_call_id_key").on(
+    // A unique index, not `unique()`: see "Composite unique keys" in AGENTS.md.
+    uniqueIndex("tool_call_run_id_tool_call_id_key").on(
       table.runId,
       table.toolCallId,
     ),

@@ -1,4 +1,4 @@
-import { jsonb, pgTable, text, unique } from "drizzle-orm/pg-core";
+import { jsonb, pgTable, text, uniqueIndex } from "drizzle-orm/pg-core";
 // Relative, not `@/`: drizzle-kit loads schema files without tsconfig paths.
 import { primaryId, timestamps, timestamptz } from "../columns";
 
@@ -26,9 +26,10 @@ export const modelPrice = pgTable(
     fetchedAt: timestamptz().notNull(),
     ...timestamps(),
   },
-  // Named explicitly: the generated name would keep the camelCase key.
+  // A unique index, not a `unique()` constraint: see "Composite unique keys"
+  // in AGENTS.md. Named explicitly (the generated name keeps camelCase).
   (table) => [
-    unique("model_price_provider_model_id_key").on(
+    uniqueIndex("model_price_provider_model_id_key").on(
       table.provider,
       table.modelId,
     ),

@@ -54,11 +54,7 @@ function startServer(): ChildProcess {
       `BETTER_AUTH_URL=${BASE}`,
       `NEXT_PUBLIC_APP_URL=${BASE}`,
       "pnpm",
-      "exec",
-      "next",
       "start",
-      "--port",
-      String(PORT),
     ],
     { detached: true, stdio: ["ignore", "ignore", "inherit"] },
   );

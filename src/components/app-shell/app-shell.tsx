@@ -17,12 +17,14 @@ import { useConversationActions } from "./conversation-list-container";
 import { DeleteChatDialog } from "./delete-chat-dialog";
 import { SearchDialog } from "./search-dialog";
 import { ShortcutsDialog, useAppShortcuts } from "./shortcuts";
+import { sidebarCookieOpen } from "./sidebar-state";
 
 /*
  * The signed-in app's frame, shared by chat, usage and settings: the
  * sidebar (its list and account menu stream in as slots), the page, and
  * the app-wide dialogs (search, archived chats, keyboard shortcuts) with
- * their shortcuts. The sidebar's collapsed state is remembered in a cookie.
+ * their shortcuts. The sidebar's collapsed state is remembered in a cookie
+ * and applied before the first paint (see `sidebar-state.tsx`).
  */
 
 interface ShellActions {
@@ -39,16 +41,6 @@ const ShellContext = createContext<ShellActions>({
 
 export function useShell(): ShellActions {
   return use(ShellContext);
-}
-
-const SIDEBAR_COOKIE = "sidebar_state";
-
-function subscribeNothing() {
-  return () => undefined;
-}
-
-function sidebarCookieOpen(): boolean {
-  return !document.cookie.split("; ").includes(`${SIDEBAR_COOKIE}=false`);
 }
 
 function ShellDialogs({
@@ -115,12 +107,11 @@ export function AppShell({
   children: ReactNode;
 }) {
   const app = useChatApp();
-  const stored = useSyncExternalStore(
-    subscribeNothing,
-    sidebarCookieOpen,
-    () => true,
+  // The server renders expanded; hydration reads the cookie, matching the
+  // DOM that `SidebarStateScript` already corrected before the first paint.
+  const [open, setOpen] = useState(() =>
+    typeof document === "undefined" ? true : sidebarCookieOpen(),
   );
-  const [open, setOpen] = useState<boolean | null>(null);
   const [search, setSearch] = useState(false);
   const [archived, setArchived] = useState(false);
   const [shortcuts, setShortcuts] = useState(false);
@@ -146,7 +137,7 @@ export function AppShell({
   return (
     <ShellContext value={actions}>
       <SidebarProvider
-        open={open ?? stored}
+        open={open}
         onOpenChange={setOpen}
         data-settled={settled || undefined}
         className="not-data-settled:**:data-[slot=sidebar-container]:transition-none not-data-settled:**:data-[slot=sidebar-gap]:transition-none"

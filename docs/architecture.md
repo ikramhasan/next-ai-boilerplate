@@ -1,0 +1,189 @@
+# The durable chat
+
+How a Claude answer survives reloads, closed tabs, the stop button and server
+crashes, and where each piece lives. Rules for changing it are in AGENTS.md
+("Durable runs").
+
+## Moving parts
+
+| Piece            | File                                                                                     | Role                                                                                                                                                                       |
+| ---------------- | ---------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /api/chat` | `src/lib/ai/chat/start-turn.ts`                                                          | Validates, enforces limits, works out the turn from the database (never from client-sent history), starts the run, saves the user message, streams the run back.           |
+| The turn         | `src/workflows/chat-turn.ts`                                                             | One `"use workflow"` run per assistant turn: a `WorkflowAgent` (AI SDK) streaming into the run's durable stream, a stop hook, a title step, a final save.                  |
+| Model            | `src/lib/ai/chat/model.ts`, `meter.ts`                                                   | Wraps Anthropic (or the mock) inside each model step: loads attachment bytes, meters the call into `model_call`, times reasoning.                                          |
+| Steps            | `src/lib/ai/chat/turn-steps.ts`, `src/lib/ai/tools/`                                     | The turn's own steps (save, title, mark the kept call) and the tools.                                                                                                      |
+| Stream pipeline  | `src/lib/ai/chat/stream.ts`                                                              | Raw durable stream to UI chunks, with usage as message metadata. The POST, every reconnect and the final save run the same deterministic pipeline, so chunk indexes agree. |
+| Reconnect        | `/api/chat/[chatId]/stream`, `/api/chat/[chatId]/runs/[runId]/stream`                    | Replay a run's stream from a chunk index.                                                                                                                                  |
+| Stop             | `/api/chat/[chatId]/stop`                                                                | Resumes the run's hook with `stop`.                                                                                                                                        |
+| Client           | `src/lib/chat-ui/transport.ts`, `chat-session.ts`, `src/components/chat/chat-screen.tsx` | `useChat` with a transport that reconnects (retrying through outages) and a per-tab session registry.                                                                      |
+| Worker           | `src/server-startup.ts`                                                                  | The Postgres World's queue worker, in the server process; delivers jobs to `/.well-known/workflow/v1/flow` over loopback.                                                  |
+
+## Data model
+
+```
+user ─┬─ chat ─┬─ message (a tree: parent_id; branches are siblings)
+      │        └─ run (one workflow run = one assistant turn or approval continuation)
+      │              ├─ model_call  (every provider call: started → completed | interrupted)
+      │              ├─ tool_call   (one per tool call id)
+      │              └─ trace_event (telemetry, metadata only)
+      ├─ tool_effect (idempotency record of a tool's side effect)
+      └─ attachment  (files in S3/R2; linked to a message once sent)
+```
+
+The Workflow SDK keeps its own copy of each run (inputs, the streamed
+output, step results, encrypted) in the `workflow` schema and its queue in
+`graphile_worker`. The app's tables are the record; the workflow copy expires
+(docs/deployment.md, "Retention").
+
+## One turn, from POST to saved message
+
+1. **POST** `{ id, message, model, effort }`. Rate limit, concurrency cap,
+   per-user and global daily spend caps (`src/lib/ai/limits.ts`). The plan
+   (submit, regenerate, approval) is resolved against stored messages.
+2. **Start the run** with the chat's hook token `chat:<id>`. A second run
+   for the same chat conflicts on the token: that is the one-run-per-chat
+   guard.
+3. **Record the turn** in one transaction: the chat (if new), the user
+   message, an empty assistant message `streaming`, the `run` row, and
+   `chat.active_run_id`. Then the response streams the run from chunk 0; the
+   browser's URL becomes `/chat/<id>` once it streams (the chat exists by
+   then).
+4. **In the worker**, the agent calls the model in a step. `model.ts` writes a
+   `started` `model_call` row, swaps attachment references for their bytes,
+   calls Claude, fills in the input-side usage when the response starts, and
+   the full usage at the end (`completed`). Tool calls run as their own
+   steps; side-effecting tools are idempotent on the tool call id and can
+   require approval (the run then ends `awaiting-approval`, and the answer
+   starts a continuation run). A new chat's title is generated in parallel.
+5. **Finish** (`finalizeTurn`): totals from `model_call`, the run-end
+   metadata (status, usage, context size, reasoning durations) is written to
+   the stream, the stream is closed, read back through the same pipeline, and
+   the assembled message is saved exactly as a client sees it, with its tool
+   calls, the run's status, and `chat.active_run_id` cleared.
+
+## Refresh, stop, crash
+
+- **Refresh or a closed tab.** The run does not depend on the request. The
+  page loads the stored messages and `active_run_id`; the client reconnects
+  to the run's stream and skips the chunks it already rendered. Another tab
+  follows the same way.
+- **Stop.** The stop route resumes the hook; the workflow aborts the agent;
+  the abort reaches the model step within about 2 seconds. The partial answer
+  is saved as `stopped`, and the cut-off call is recorded as `interrupted`
+  (its input usage is known, its output is not).
+- **Crash** (`kill -9`, OOM, power). The step that was running has no result.
+  When its job lock goes stale (30 s, plus up to 15 s for the next check),
+  any live process, or this one after a restart, delivers the run again:
+  finished steps are replayed from storage, the interrupted step runs again
+  from its start. The client shows "reconnecting" and keeps retrying. The
+  dead attempt's model call is marked `interrupted` when the new attempt
+  starts. A graceful stop (SIGTERM, a deploy) hands the job back at once
+  instead of waiting for the stale window.
+
+## Known limits
+
+- An interrupted model call is re-run from its start: the user sees the
+  answer restart, and both calls are billed.
+- After a crash a turn resumes in about 50 seconds (the stale-lock window);
+  after a graceful restart, in about 20 to 30.
+- A stop takes about 2 seconds to reach the model; tokens streamed in that
+  time are billed and kept.
+- The SDK allows a model step one retry: a model call interrupted twice (two
+  crashes or restarts during the same call) fails the turn with a retryable
+  error. The SDK then logs a `Serialization failed` warning for its
+  telemetry report of that failure; the turn itself is saved correctly.
+- Interrupted calls have unknown output usage, so the app's spend figures can
+  be below Anthropic's (docs/deployment.md, section 11).
+- A run started by the old code continues on the new code after a deploy.
+  Changing the order or names of a turn's steps, the system prompt or the
+  tool list while runs are in flight can break their replay.
+- One active run per chat; up to 3 running turns per user.
+
+## Never run against real Claude
+
+There is no Anthropic key on the development machine: everything above has
+only run against the scripted mock (`AI_MOCK=true`, `src/lib/ai/mock/`),
+which never validates the prompt it receives. Check these the first time you
+add a key. "Inferred" means nothing in the code says so; it follows from it.
+
+**Requests and stream shape**
+
+- The provider options (`chat-turn.ts`: adaptive summarized thinking,
+  `effort`, `fallbacks: "default"`, `cacheControl`, 32K max output) are
+  accepted for all four model ids and five effort levels, with no warnings
+  in `stream-start` (`src/lib/ai/models.ts` was checked against the docs
+  only).
+- Thinking signatures: the real provider sends them on an empty
+  `reasoning-delta` (the mock puts them on `reasoning-end`). Stored reasoning
+  parts must keep `anthropic.signature`, and the next turn, a tool loop and
+  an approval continuation must replay without a 400 (`history.ts` keeps only
+  signed or redacted reasoning). Redacted thinking has never been produced.
+- `message_start` metering: an interrupted row (press stop mid-answer) has a
+  non-zero input cost and `provider_response_id` set (`model.ts`).
+- `model_call.kept` becomes true (matched on `step.response.id`).
+- _Inferred:_ hitting `max_tokens` ends as `completed` with no notice; see
+  what a truncated answer looks like.
+- _Inferred:_ the title call (`title.ts`, effort low, 400 tokens) is not
+  emptied by thinking.
+
+**Usage and cost**
+
+- `reasoningTokens` is non-zero (the provider reads
+  `output_tokens_details.thinking_tokens`); the context meter subtracts it.
+- No `cache-write-ttl-unknown` warning on real rows (the 5m/1h split in
+  `usage.raw.cache_creation`).
+- Recorded cost matches the Anthropic console for a few calls (speed,
+  inference geo, 1-hour writes).
+- `provider_request_id` is filled in (`request-id` header).
+- Run totals equal the sum of their call rows.
+
+**Errors and retries**
+
+- Real 429, 529, 500, 400 (context length: matched on "prompt is too long"),
+  low credit (matched on "credit balance") and 413 each map to the intended
+  error kind (`errors.ts`). _Inferred:_ 413 becomes `generic`.
+- The AI SDK's own retries happen inside the step, `retry-after` survives to
+  the UI, and retries stay inside `RUN_TIMEOUTS.stepMs`.
+- A refused request (error before the response starts) leaves no
+  `model_call` row; check the rows after a 429 that then succeeds.
+- A real mid-stream error ends as `failed` with the partial text saved.
+
+**Refusals and fallbacks**
+
+- What triggers a fallback with `fallbacks: "default"` (the provider
+  documents it as a retry after a safety refusal; the app's comment and UI
+  notice say "unavailable"), and whether that wording is right.
+- A fallback is detected when the served model id differs from the requested
+  one; check `message_start.model` reports the fallback model. The
+  `anthropic.fallback` custom part is passed through, stored, and replayed:
+  check the next turn accepts it.
+- Fallback usage (`usage.iterations`) is priced at the served model with an
+  `other-model-iterations` warning; check how the refused attempt is billed.
+- What a real refusal streams with fallbacks on.
+
+**Tools**
+
+- Parallel tool calls, several pending approvals in one message, thinking
+  between tool calls, and whether the model calls `getCurrentTime` and
+  `sendNoteToSelf` as the system prompt intends (the mock makes exactly one
+  call per step).
+
+**Models and prices**
+
+- `served_model_id` equals one of the ids in `src/lib/ai/models.ts`.
+  _Inferred:_ a dated or other id has no price, counts $0 toward the spend
+  caps, and shows a false fallback notice.
+
+**Prompt caching**
+
+- Turn 2 shows `cache_read_input_tokens > 0`, and replaying attachments or
+  thinking does not break the cached prefix. _Inferred:_ the system prompt
+  plus tools may be below the minimum cacheable length, so that breakpoint
+  may never cache.
+
+**Attachments**
+
+- Real image and PDF input works (images re-encoded to WebP, at most 5 MB
+  and 2576 px; PDFs up to 20 MB, 10 per message). _Inferred:_ several large
+  PDFs plus history can exceed the API's request size (bytes are sent inline,
+  base64, on every turn), and PDF page limits are not checked.

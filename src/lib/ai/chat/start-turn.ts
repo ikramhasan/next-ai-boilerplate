@@ -7,8 +7,8 @@ import { db } from "@/db/client";
 import { chat, message, run } from "@/db/schema/chat";
 import { env } from "@/env";
 import {
+  GLOBAL_DAILY_SPEND_CAP_NANO_USD,
   isOverConcurrencyCap,
-  isOverSpendCap,
   MAX_REQUEST_BODY_BYTES,
   TURN_RATE_LIMIT,
 } from "@/lib/ai/limits";
@@ -33,7 +33,7 @@ import {
   findOwnedChat,
   messagePath,
   runningRuns,
-  spentToday,
+  spendCapReached,
   toUIMessage,
 } from "./chat-store";
 import { type ChatControl, chatHookToken } from "./control";
@@ -239,13 +239,38 @@ async function checkLimits(user: SessionUser): Promise<Response | null> {
       "Too many answers are being written at once. Wait for one to finish.",
     );
   }
-  if (isOverSpendCap(await spentToday(user.id))) {
+  const capped = await spendCapReached(user.id);
+  if (capped?.scope === "user") {
     return chatErrorResponse(
       "spend-limit",
       "You have reached today's usage limit.",
     );
   }
+  if (capped?.scope === "global") {
+    logGlobalCapTrip(capped.spentNanoUsd);
+    return chatErrorResponse(
+      "spend-limit",
+      "The service has reached today's usage limit. Try again after 00:00 UTC.",
+    );
+  }
   return null;
+}
+
+const NANO_USD_PER_USD = 1_000_000_000;
+let globalCapLoggedAt = 0;
+
+/** One line a minute per process while the global breaker is open. */
+function logGlobalCapTrip(spentNanoUsd: number) {
+  const now = Date.now();
+  if (now - globalCapLoggedAt < 60_000) {
+    return;
+  }
+  globalCapLoggedAt = now;
+  const spent = (spentNanoUsd / NANO_USD_PER_USD).toFixed(2);
+  const cap = (GLOBAL_DAILY_SPEND_CAP_NANO_USD / NANO_USD_PER_USD).toFixed(2);
+  console.warn(
+    `[chat] global daily spend cap reached: ${spent} of ${cap} USD since 00:00 UTC, refusing new turns (GLOBAL_DAILY_SPEND_CAP_NANO_USD in src/lib/ai/limits.ts)`,
+  );
 }
 
 function modelSpec(

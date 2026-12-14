@@ -7,6 +7,7 @@ import { UsageDashboardSkeleton } from "@/components/usage/usage-skeleton";
 import {
   atCap,
   heavyUsage,
+  interruptedCalls,
   nearCap,
   noUsage,
   singleDay,
@@ -51,6 +52,12 @@ export const stories: StoryFile = {
       description:
         "A model with no known price and a few stray misses: costs say what they leave out, and the model's cost reads Unknown.",
       render: () => <Dashboard data={unknownPrices} />,
+    },
+    {
+      name: "Interrupted calls",
+      description:
+        "Calls cut off by the stop button or a crash before Claude reported their usage: the spend says how many, since their output is not counted.",
+      render: () => <Dashboard data={interruptedCalls} />,
     },
     {
       name: "Near the limit",

@@ -7,7 +7,13 @@ import { publicError } from "./errors";
 import type { RunEnd } from "./metadata";
 import type { TurnOutcome } from "./turn-steps";
 import type { ChatUIMessage } from "./types";
-import { refreshRunTotals, sumRunCalls, waitForRun } from "./usage-store";
+import {
+  interruptLeftoverCalls,
+  messageCallFacts,
+  refreshRunTotals,
+  sumRunCalls,
+  waitForRun,
+} from "./usage-store";
 
 /*
  * Database side of finishing a turn (`finalizeTurn`). Every write is an
@@ -22,15 +28,34 @@ export async function chatStillExists(chatId: string): Promise<boolean> {
   return row !== undefined;
 }
 
-/** The run's final metadata, from its billed calls and its row. */
+/**
+ * Reasoning durations of the message an approval run continues, one per
+ * reasoning part it already has (null where unknown), so this run's
+ * durations line up with the parts it appends.
+ */
+function earlierReasoningMs(continueFrom?: ChatUIMessage): (number | null)[] {
+  if (!continueFrom) {
+    return [];
+  }
+  const known = continueFrom.metadata?.reasoningMs ?? [];
+  const count = continueFrom.parts.filter(
+    (part) => part.type === "reasoning",
+  ).length;
+  return Array.from({ length: count }, (_, index) => known[index] ?? null);
+}
+
+/** The run's final metadata, from its calls and its row. */
 export async function buildRunEnd(
   runId: string,
   outcome: TurnOutcome,
+  continueFrom?: ChatUIMessage,
 ): Promise<RunEnd> {
   await waitForRun(runId);
+  await interruptLeftoverCalls(runId);
   await refreshRunTotals(runId);
   // The message shows the answer's calls; the title's are billed to the run.
   const totals = await sumRunCalls(runId, "chat");
+  const facts = await messageCallFacts(runId, outcome.status === "stopped");
   const [row] = await db
     .select({ startedAt: run.startedAt, finishedAt: run.finishedAt })
     .from(run)
@@ -56,11 +81,24 @@ export async function buildRunEnd(
       durationMs: Math.max(0, finishedAt - startedAt),
     },
   };
+  if (totals.interruptedCalls > 0) {
+    end.usage.interruptedCalls = totals.interruptedCalls;
+  }
   if (totals.firstTokenAt !== null) {
     end.usage.timeToFirstTokenMs = Math.max(0, totals.firstTokenAt - startedAt);
   }
   if (totals.lastServedModelId) {
     end.servedModel = totals.lastServedModelId;
+  }
+  if (facts.contextTokens !== null) {
+    end.contextTokens = facts.contextTokens;
+  }
+  const reasoningMs = [
+    ...earlierReasoningMs(continueFrom),
+    ...facts.reasoningMs,
+  ];
+  if (reasoningMs.length > 0) {
+    end.reasoningMs = reasoningMs;
   }
   if (outcome.finishReason) {
     end.finishReason = outcome.finishReason;

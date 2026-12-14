@@ -130,6 +130,13 @@ export const env = createEnv({
      * the header and dodge IP rate limits.
      */
     TRUST_CLOUDFLARE_PROXY: z.stringbool().default(false),
+
+    /**
+     * Next.js's own switch: when true it leaves SIGTERM/SIGINT to the app,
+     * which shuts the workflow worker down in order and exits
+     * (`src/server-startup.ts`). Set by the Dockerfile and `pnpm start`.
+     */
+    NEXT_MANUAL_SIG_HANDLE: z.stringbool().default(false),
   },
   client: {
     NEXT_PUBLIC_APP_URL: z.url().default("http://localhost:3000"),

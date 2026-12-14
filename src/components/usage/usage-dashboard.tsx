@@ -39,6 +39,7 @@ function zeroDay(day: string): UsageDay {
     cost: 0,
     modelCalls: 0,
     unpricedCalls: 0,
+    interruptedCalls: 0,
   };
 }
 

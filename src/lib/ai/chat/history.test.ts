@@ -1,4 +1,3 @@
-// @vitest-environment node
 import { describe, expect, it } from "vitest";
 import { cleanHistory, toModelHistory } from "./history";
 import type { ChatUIMessage } from "./types";

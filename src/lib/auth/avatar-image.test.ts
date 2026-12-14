@@ -1,4 +1,3 @@
-// @vitest-environment node
 import { crc32 } from "node:zlib";
 import sharp from "sharp";
 import { describe, expect, it, vi } from "vitest";

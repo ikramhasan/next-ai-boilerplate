@@ -34,6 +34,8 @@ export interface UsageSums {
   costNanoUsd: number | null;
   modelCalls: number;
   toolCalls: number;
+  /** Of `modelCalls`, cut off before reporting usage (output unknown). */
+  interruptedCalls?: number;
   durationMs?: number;
   timeToFirstTokenMs?: number;
 }
@@ -44,8 +46,12 @@ export interface RunEnd {
   finishReason?: string;
   error?: ChatErrorInfo;
   servedModel?: string;
-  /** The run's billed totals (every completed call). */
+  /** The run's billed totals (every call, with what is known of it). */
   usage: UsageSums;
+  /** Context size after the last completed call (see `ChatMessageUsage`). */
+  contextTokens?: number;
+  /** Each reasoning block's duration, in message order (null: unknown). */
+  reasoningMs?: (number | null)[];
 }
 
 export function emptyUsage(): UsageSums {
@@ -94,6 +100,12 @@ export function addUsage(
     modelCalls: sums.modelCalls + (isCall(more) ? 1 : more.modelCalls),
     toolCalls: sums.toolCalls + (isCall(more) ? 0 : more.toolCalls),
   };
+  const interrupted =
+    (sums.interruptedCalls ?? 0) +
+    (isCall(more) ? 0 : (more.interruptedCalls ?? 0));
+  if (interrupted > 0) {
+    next.interruptedCalls = interrupted;
+  }
   const duration = isCall(more)
     ? sums.durationMs
     : addOptional(sums.durationMs, more.durationMs);
@@ -114,6 +126,7 @@ const NANO_USD_PER_USD = 1_000_000_000;
 export function toMessageUsage(
   sums: UsageSums,
   models: { servedModel?: string; requestedModel?: string },
+  contextTokens?: number,
 ): ChatMessageUsage {
   const usage: ChatMessageUsage = {
     inputTokens: sums.inputNoCacheTokens,
@@ -146,7 +159,24 @@ export function toMessageUsage(
   if (sums.timeToFirstTokenMs !== undefined) {
     usage.timeToFirstTokenMs = sums.timeToFirstTokenMs;
   }
+  if (sums.interruptedCalls) {
+    usage.interruptedCalls = sums.interruptedCalls;
+  }
+  if (contextTokens !== undefined) {
+    usage.contextTokens = contextTokens;
+  }
   return usage;
+}
+
+/** One call's context size: its input, plus its output minus thinking. */
+export function contextTokensOf(call: CallUsage): number {
+  return (
+    call.inputNoCacheTokens +
+    call.cacheReadTokens +
+    call.cacheWriteTokens +
+    call.outputTokens -
+    call.reasoningTokens
+  );
 }
 
 /** A stored message's usage, as the base an approval continuation adds to. */
@@ -166,6 +196,9 @@ export function usageBaseOf(
     modelCalls: usage.modelCalls,
     toolCalls: usage.toolCalls,
   };
+  if (usage.interruptedCalls) {
+    base.interruptedCalls = usage.interruptedCalls;
+  }
   if (usage.durationMs !== undefined) {
     base.durationMs = usage.durationMs;
   }

@@ -1,4 +1,3 @@
-// @vitest-environment node
 import { describe, expect, it } from "vitest";
 import { MAX_MESSAGE_CHARS } from "@/lib/ai/limits";
 import { applyApprovals } from "./approvals";

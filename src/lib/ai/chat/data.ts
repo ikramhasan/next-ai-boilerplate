@@ -413,13 +413,21 @@ function usd(nano: number | null): number | null {
   return nano === null ? null : nano / NANO_USD_PER_USD;
 }
 
-function modelStep(call: ModelCallRow, origin: number): RunModelStep {
-  let status: RunStepStatus = "success";
-  if (!call.kept && call.purpose === "chat") {
-    status = "retried";
-  } else if (call.finishReason === "error") {
-    status = "error";
+function modelStepStatus(call: ModelCallRow): RunStepStatus {
+  if (call.status === "started") {
+    return "running";
   }
+  if (call.status === "interrupted") {
+    return "interrupted";
+  }
+  if (!call.kept && call.purpose === "chat") {
+    return "retried";
+  }
+  return call.finishReason === "error" ? "error" : "success";
+}
+
+function modelStep(call: ModelCallRow, origin: number): RunModelStep {
+  const status = modelStepStatus(call);
   const step: RunModelStep = {
     type: "model",
     id: call.id,
@@ -437,6 +445,10 @@ function modelStep(call: ModelCallRow, origin: number): RunModelStep {
     outputTokens: call.outputTokens,
     cost: usd(call.costNanoUsd),
   };
+  if (call.status === "interrupted") {
+    // Input counts arrive when the response starts; output never did.
+    step.usage = call.totalTokens > 0 ? "partial" : "unknown";
+  }
   if (call.timeToFirstTokenMs !== null) {
     step.timeToFirstTokenMs = call.timeToFirstTokenMs;
   }
@@ -544,6 +556,12 @@ async function traceOf(runs: RunRow[]): Promise<RunData | null> {
     currency: "USD",
     steps,
   };
+  const interrupted = calls.filter(
+    (call) => call.status === "interrupted",
+  ).length;
+  if (interrupted > 0) {
+    data.interruptedCalls = interrupted;
+  }
   if (lastChat) {
     data.model = lastChat.servedModelId;
     if (lastChat.servedModelId === data.requestedModel) {
@@ -605,6 +623,11 @@ export interface UsageTotals {
   modelCalls: number;
   /** Calls whose price was unknown (their tokens are counted). */
   unpricedCalls: number;
+  /**
+   * Calls cut off (stop, crash) before reporting usage. Their input is in
+   * the totals when it was known; their output is not.
+   */
+  interruptedCalls: number;
 }
 
 export interface UsageSummary {
@@ -628,6 +651,7 @@ const sums = {
   costNanoUsd: sql<string>`coalesce(sum(${modelCall.costNanoUsd}), 0)`,
   modelCalls: sql<string>`count(*)`,
   unpricedCalls: sql<string>`count(*) filter (where ${modelCall.costNanoUsd} is null)`,
+  interruptedCalls: sql<string>`count(*) filter (where ${modelCall.status} = 'interrupted')`,
 };
 
 function totalsOf(
@@ -646,6 +670,7 @@ function totalsOf(
     cost: number("costNanoUsd") / NANO_USD_PER_USD,
     modelCalls: number("modelCalls"),
     unpricedCalls: number("unpricedCalls"),
+    interruptedCalls: number("interruptedCalls"),
   };
 }
 

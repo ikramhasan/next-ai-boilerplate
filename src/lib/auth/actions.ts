@@ -4,7 +4,7 @@ import { isAPIError } from "better-auth/api";
 import { z } from "zod";
 import { ActionError, type ActionResult, runAction } from "@/lib/auth/action";
 import { recordAuthEvent } from "@/lib/auth/audit";
-import { auth } from "@/lib/auth/auth";
+import { getAuth } from "@/lib/auth/auth";
 import { removeUserAvatar } from "@/lib/auth/avatar";
 import {
   markSessionReauthenticated,
@@ -26,7 +26,7 @@ import { authRequestHeaders, getCurrentSession } from "@/lib/auth/session";
  */
 export async function signOut(): Promise<void> {
   try {
-    await auth.api.signOut({ headers: await authRequestHeaders() });
+    await getAuth().api.signOut({ headers: await authRequestHeaders() });
   } catch {
     // Already signed out (or the session expired): nothing to revoke.
   }
@@ -47,7 +47,7 @@ export async function confirmPassword(input: unknown): Promise<ActionResult> {
     async ({ password }, user) => {
       const headers = await authRequestHeaders();
       try {
-        await auth.api.verifyPassword({ body: { password }, headers });
+        await getAuth().api.verifyPassword({ body: { password }, headers });
       } catch (error) {
         if (isAPIError(error)) {
           throw new ActionError(400, "That password is not correct.");

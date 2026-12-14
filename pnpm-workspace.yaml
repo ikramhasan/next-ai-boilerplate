@@ -1,3 +1,9 @@
+# Supply-chain guard: never resolve a package version published less than a
+# day ago (pnpm 11's default, set explicitly so it is visible and strict).
+# When a fresh release is refused, pick an older version; do not add
+# `minimumReleaseAgeExclude` entries.
+minimumReleaseAge: 1440
+
 allowBuilds:
   # All three ship prebuilt platform binaries as optional dependencies; their
   # install scripts only verify or rebuild them. cbor-x (Workflow SDK) falls

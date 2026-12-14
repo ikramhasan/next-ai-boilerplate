@@ -9,6 +9,7 @@ import {
 import type { UsageTotals } from "@/lib/ai/chat/data";
 import { formatCost, formatTokens } from "@/lib/ai/pricing/format";
 import { formatCount, formatShare } from "./usage-format";
+import { InterruptedNote } from "./usage-interrupted-note";
 import { cacheShare } from "./usage-series";
 import { UnpricedNote } from "./usage-unpriced-note";
 
@@ -41,6 +42,12 @@ export function UsageSummary({
           </span>
           {totals.unpricedCalls > 0 ? (
             <UnpricedNote count={totals.unpricedCalls} className="mt-1" />
+          ) : null}
+          {totals.interruptedCalls > 0 ? (
+            <InterruptedNote
+              count={totals.interruptedCalls}
+              className={totals.unpricedCalls > 0 ? undefined : "mt-1"}
+            />
           ) : null}
         </div>
         <dl className="grid grid-cols-3 gap-x-4 gap-y-3 border-t border-separator pt-4">

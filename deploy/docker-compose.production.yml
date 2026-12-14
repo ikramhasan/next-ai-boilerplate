@@ -1,0 +1,103 @@
+# Production example: the app, Postgres beside it, a one-shot migration job,
+# and a Cloudflare Tunnel as the only way in. Files go to Cloudflare R2 and
+# email to Resend (SMTP), so neither runs here. docs/deployment.md explains
+# every step; in short:
+#
+#   cp deploy/production.env.example deploy/production.env   # fill it in
+#   docker compose -f deploy/docker-compose.production.yml \
+#     --env-file deploy/production.env up -d --build
+#
+# Nothing listens on the host: the tunnel reaches the app over the internal
+# network, and the app reaches Postgres over another one.
+
+name: next-ai-boilerplate
+
+# Both images come from one build (Dockerfile): the public values it bakes
+# into the browser bundle.
+x-build-args: &build-args
+  NEXT_PUBLIC_APP_URL: ${NEXT_PUBLIC_APP_URL:?Set NEXT_PUBLIC_APP_URL in production.env}
+  NEXT_PUBLIC_TURNSTILE_SITE_KEY: ${NEXT_PUBLIC_TURNSTILE_SITE_KEY:?Set NEXT_PUBLIC_TURNSTILE_SITE_KEY in production.env}
+
+services:
+  postgres:
+    image: postgres:18.7-alpine
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_DB: app
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in production.env}
+    # Room for two app instances (each about 35 connections, see the
+    # deployment guide) plus psql and backups.
+    command: ["postgres", "-c", "max_connections=100"]
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U app -d app"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+    networks: [backend]
+
+  # Applies the app's migrations and the workflow tables bootstrap, then
+  # exits. Safe to run on every deploy and alongside another copy (it takes
+  # a lock). The app starts only after it succeeded.
+  migrate:
+    build:
+      context: ..
+      target: migrate
+      args: *build-args
+    image: ${APP_IMAGE:-next-ai-boilerplate}-migrate:${APP_VERSION:-latest}
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in production.env}
+      WORKFLOW_POSTGRES_URL: ${WORKFLOW_POSTGRES_URL:?Set WORKFLOW_POSTGRES_URL in production.env}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+    networks: [backend]
+
+  app:
+    build:
+      context: ..
+      args: *build-args
+    image: ${APP_IMAGE:-next-ai-boilerplate}:${APP_VERSION:-latest}
+    env_file: production.env
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    # SIGTERM drains requests and hands running chat turns back to the
+    # queue (src/server-startup.ts); it exits well within this.
+    stop_grace_period: 30s
+    read_only: true
+    tmpfs:
+      # Next.js's runtime cache and temporary files; nothing else is written.
+      - /app/.next/cache:uid=1000,gid=1000
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+    networks: [backend, edge]
+
+  # Cloudflare Tunnel: an outbound connection to Cloudflare, so the server
+  # needs no open inbound port. In the tunnel's public hostname settings,
+  # point the service at http://app:3000.
+  cloudflared:
+    image: cloudflare/cloudflared:2026.12.0
+    command: ["tunnel", "--no-autoupdate", "run"]
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:?Set CLOUDFLARE_TUNNEL_TOKEN in production.env}
+    depends_on:
+      app:
+        condition: service_healthy
+    restart: unless-stopped
+    networks: [edge]
+
+volumes:
+  postgres-data:
+
+networks:
+  backend:
+    internal: true
+  edge: {}

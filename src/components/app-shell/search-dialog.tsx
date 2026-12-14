@@ -1,7 +1,13 @@
 "use client";
 
-import { MessageSquareIcon, PinIcon, SquarePenIcon } from "lucide-react";
+import {
+  ArchiveIcon,
+  MessageSquareIcon,
+  PinIcon,
+  SquarePenIcon,
+} from "lucide-react";
 import { useEffect, useState } from "react";
+import { Badge } from "@/components/ui/badge";
 import {
   Command,
   CommandDialog,
@@ -10,6 +16,7 @@ import {
   CommandInput,
   CommandItem,
   CommandList,
+  CommandShortcut,
 } from "@/components/ui/command";
 import { Spinner } from "@/components/ui/spinner";
 import { type ChatListItem, toListItem } from "@/lib/chat-ui/list-store";
@@ -18,8 +25,20 @@ import { UNTITLED } from "./conversation-list";
 /*
  * Search conversations by title (⌘K / Ctrl+K, or the sidebar's search
  * button). With no query it lists the recent chats the sidebar already has;
- * typing searches the server (debounced). Enter opens the chat.
+ * typing searches the server (debounced): the user's chats first, then
+ * matching archived chats, labelled "Archived". Enter opens the chat.
  */
+
+// Archived matches come after the active ones, so a shorter page is enough.
+const ACTIVE_LIMIT = 20;
+const ARCHIVED_LIMIT = 10;
+
+function ChatIcon({ item }: { item: ChatListItem }) {
+  if (item.archived) {
+    return <ArchiveIcon />;
+  }
+  return item.pinned ? <PinIcon /> : <MessageSquareIcon />;
+}
 
 export function SearchResults({
   query,
@@ -59,10 +78,17 @@ export function SearchResults({
               keywords={[item.title ?? UNTITLED]}
               onSelect={() => onSelect(item.id)}
             >
-              {item.pinned ? <PinIcon /> : <MessageSquareIcon />}
+              <ChatIcon item={item} />
               <span className="min-w-0 flex-1 truncate">
                 {item.title ?? UNTITLED}
               </span>
+              {item.archived ? (
+                <CommandShortcut>
+                  <Badge variant="soft" color="default" size="sm">
+                    Archived
+                  </Badge>
+                </CommandShortcut>
+              ) : null}
             </CommandItem>
           ))}
         </CommandGroup>
@@ -89,11 +115,23 @@ function useSearch(query: string, open: boolean) {
     setLoading(true);
     const controller = new AbortController();
     const timer = setTimeout(() => {
-      const params = new URLSearchParams({ query: term, limit: "20" });
-      fetch(`/api/chats?${params}`, { signal: controller.signal })
-        .then((response) => (response.ok ? response.json() : { items: [] }))
-        .then((page: { items: Parameters<typeof toListItem>[0][] }) => {
-          setResults(page.items.map(toListItem));
+      const page = (archived: boolean) => {
+        const params = new URLSearchParams({
+          query: term,
+          limit: String(archived ? ARCHIVED_LIMIT : ACTIVE_LIMIT),
+        });
+        if (archived) {
+          params.set("archived", "1");
+        }
+        return fetch(`/api/chats?${params}`, { signal: controller.signal })
+          .then((response) => (response.ok ? response.json() : { items: [] }))
+          .then((body: { items: Parameters<typeof toListItem>[0][] }) =>
+            body.items.map(toListItem),
+          );
+      };
+      Promise.all([page(false), page(true)])
+        .then(([active, archived]) => {
+          setResults([...active, ...archived]);
           setLoading(false);
         })
         .catch(() => {
@@ -135,7 +173,7 @@ export function SearchDialog({
         }
       }}
       title="Search chats"
-      description="Find a conversation by its title."
+      description="Find a conversation by its title, archived ones included."
     >
       <Command shouldFilter={false} loop>
         <CommandInput

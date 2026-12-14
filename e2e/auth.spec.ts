@@ -9,7 +9,7 @@ import sharp from "sharp";
  * confirm through the Mailpit inbox, sign in, turn on two-factor, sign out,
  * sign in again with the second factor, then add a passkey (virtual
  * authenticator) and sign in with it. Needs the compose services and
- * `pnpm db:push`.
+ * `pnpm db:setup`.
  */
 
 if (existsSync(".env.local")) {

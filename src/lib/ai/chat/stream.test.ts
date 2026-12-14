@@ -1,4 +1,3 @@
-// @vitest-environment node
 import type { ModelCallStreamPart } from "@ai-sdk/workflow";
 import { readUIMessageStream, type UIMessageChunk } from "ai";
 import { describe, expect, it } from "vitest";
@@ -154,6 +153,35 @@ describe("toUIChunkStream", () => {
     const final = metadata.at(-1);
     expect(final).toMatchObject({ status: "completed", finishReason: "stop" });
     expect(final?.usage).toMatchObject({ modelCalls: 2, toolCalls: 1 });
+  });
+
+  it("sizes the context by the latest call, not the turn's sum", async () => {
+    const metadata = metadataChunks(await collect(raw));
+    // Call one: 12 + 1610 + 180 in, 49 out of which 12 thinking.
+    // Call two: 12 + 1970 + 180 in, 46 out. Not their sum (4061).
+    expect(
+      metadata.slice(0, 2).map((entry) => entry?.usage?.contextTokens),
+    ).toEqual([1839, 2208]);
+  });
+
+  it("ends with the run's context size and reasoning durations", async () => {
+    const parts = raw.map((part) => {
+      if (part.type !== "custom") {
+        return part;
+      }
+      const app = (part.providerMetadata as { app: object }).app;
+      return {
+        ...part,
+        providerMetadata: {
+          app: { ...app, contextTokens: 2208, reasoningMs: [1234] },
+        },
+      };
+    });
+    const final = metadataChunks(await collect(parts)).at(-1);
+    expect(final?.usage?.contextTokens).toBe(2208);
+    expect(final?.reasoningMs).toEqual([1234]);
+    const message = await assembleChunks(await collect(parts));
+    expect(message?.metadata?.reasoningMs).toEqual([1234]);
   });
 
   it("adds a continued message's earlier usage", async () => {

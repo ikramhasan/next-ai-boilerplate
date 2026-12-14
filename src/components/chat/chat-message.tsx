@@ -139,6 +139,7 @@ function ThinkingIndicator() {
 function AssistantPart({
   part,
   partKey,
+  reasoningMs,
   animating,
   streaming,
   stopped,
@@ -147,6 +148,8 @@ function AssistantPart({
 }: {
   part: Part;
   partKey: string;
+  /** How long this reasoning part took, as the server recorded it. */
+  reasoningMs?: number | null;
   /** The text part the caret follows. */
   animating: boolean;
   streaming: boolean;
@@ -168,6 +171,7 @@ function AssistantPart({
     return part.text.trim() ? (
       <ReasoningPart
         partKey={partKey}
+        recordedMs={reasoningMs ?? undefined}
         text={part.text}
         streaming={streaming && part.state === "streaming"}
         stopped={stopped}
@@ -197,6 +201,13 @@ function AssistantParts({
   const files = message.parts.filter(
     (part): part is Part & FilePartData => part.type === "file",
   );
+  // The server records how long each reasoning part took, in part order.
+  const recorded = message.metadata?.reasoningMs ?? [];
+  const reasoningOrder = message.parts.map(
+    (_, index) =>
+      message.parts.slice(0, index).filter((p) => p.type === "reasoning")
+        .length,
+  );
   return (
     <>
       {message.parts.map((part, index) => (
@@ -204,6 +215,11 @@ function AssistantParts({
           key={isToolPart(part) ? part.toolCallId : `${message.id}:${index}`}
           part={part}
           partKey={`${message.id}:${index}`}
+          reasoningMs={
+            part.type === "reasoning"
+              ? recorded[reasoningOrder[index] ?? -1]
+              : undefined
+          }
           animating={streaming && index === lastTextIndex}
           streaming={streaming}
           stopped={stopped}

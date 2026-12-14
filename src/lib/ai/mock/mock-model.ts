@@ -197,20 +197,55 @@ function finishPart(
   };
 }
 
+/**
+ * What Anthropic's provider emits for `message_start`: the response's id
+ * and model, and the input-side usage (final at that point).
+ */
+function messageStartPart(
+  id: string,
+  modelId: string,
+  usage: MockUsage,
+): ModelStreamPart {
+  return {
+    type: "custom",
+    kind: "anthropic.message_start",
+    providerMetadata: {
+      anthropic: {
+        id,
+        model: modelId,
+        usage: {
+          input_tokens: usage.noCache,
+          cache_read_input_tokens: usage.cacheRead,
+          cache_creation_input_tokens: usage.cacheWrite,
+          cache_creation: {
+            ephemeral_5m_input_tokens: usage.cacheWrite,
+            ephemeral_1h_input_tokens: 0,
+          },
+          output_tokens: 1,
+          service_tier: "standard",
+        },
+      },
+    },
+  };
+}
+
 function scriptParts(
   script: MockScript,
   messageCount: number,
   modelId: string,
 ): ModelStreamPart[] {
   const id = random();
+  const usage = mockUsage(messageCount, script);
+  const servedModelId = script.servedModelId ?? modelId;
   const parts: ModelStreamPart[] = [
     { type: "stream-start", warnings: [] },
     {
       type: "response-metadata",
       id: `msg_mock_${id}`,
-      modelId: script.servedModelId ?? modelId,
+      modelId: servedModelId,
       timestamp: new Date(),
     },
+    messageStartPart(`msg_mock_${id}`, servedModelId, usage),
   ];
   if (script.reasoning) {
     parts.push({ type: "reasoning-start", id: "r0" });
@@ -260,7 +295,7 @@ function scriptParts(
     });
   }
   parts.push(
-    finishPart(mockUsage(messageCount, script), {
+    finishPart(usage, {
       unified: script.streamError ? "error" : script.finishReason,
       raw: script.streamError ? undefined : script.rawFinishReason,
     }),
@@ -270,18 +305,16 @@ function scriptParts(
 
 function titleParts(userText: string, modelId: string): ModelStreamPart[] {
   const title = mockTitle(userText);
+  const id = `msg_mock_${random()}`;
+  const usage = mockTitleUsage(title);
   return [
     { type: "stream-start", warnings: [] },
-    {
-      type: "response-metadata",
-      id: `msg_mock_${random()}`,
-      modelId,
-      timestamp: new Date(),
-    },
+    { type: "response-metadata", id, modelId, timestamp: new Date() },
+    messageStartPart(id, modelId, usage),
     { type: "text-start", id: "t0" },
     { type: "text-delta", id: "t0", delta: title },
     { type: "text-end", id: "t0" },
-    finishPart(mockTitleUsage(title), { unified: "stop", raw: "end_turn" }),
+    finishPart(usage, { unified: "stop", raw: "end_turn" }),
   ];
 }
 

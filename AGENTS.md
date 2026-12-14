@@ -33,7 +33,53 @@ Next.js 16 (App Router, Cache Components, React Compiler) · React 19 · TypeScr
 - Server Components by default; put `"use client"` on the smallest leaf that needs it. Add `import "server-only"` to modules holding secrets.
 - The React Compiler is on: no `useMemo`/`useCallback`/`memo` unless profiling shows a need.
 - Cache Components is on: read `node_modules/next/dist/docs/app/getting-started/caching.md` before changing data fetching.
-- pnpm enforces a minimum release age on new packages. Pick an older version instead of adding exclusions.
+- `pnpm-workspace.yaml` sets `minimumReleaseAge: 1440`: pnpm refuses versions published less than a day ago. Pick an older version instead of adding exclusions.
+- Nothing may read runtime configuration (secrets, `BETTER_AUTH_URL`) when a module loads: `next build` loads every module without it. Read `env` inside functions, and read request headers before calling `getAuth()`.
+
+## Sessions and authorization
+
+- Pages and layouts: `requireUser(returnTo)` from `src/lib/auth/session.ts` (redirects to sign-in). Optional session: `getCurrentUser()`.
+- Route handlers: wrap in `withUser(...)` from `src/lib/auth/route.ts` (401 for anonymous, 403 for cross-origin writes, generic 500). Server actions: `runAction(schema, input, fn)` from `src/lib/auth/action.ts`.
+- Never trust a user id from the client, a URL or the model. Every query on user-owned data filters by the session user's id; someone else's row must look exactly like a missing one (404).
+- Only `src/lib/auth/session.ts` calls `getAuth().api.getSession`. The proxy (`src/proxy.ts`) only redirects; it is not a security boundary.
+
+## Database changes
+
+- Tables live in `src/db/schema/<feature>.ts` (found by glob, no index file). User-owned rows reference `user.id` with `onDelete: "cascade"`. Use `primaryId()`, `timestamps()`, `timestamptz()` from `src/db/columns.ts`, and name constraints and indexes explicitly.
+- Composite unique keys: `uniqueIndex(name).on(a, b)`, never `unique().on(a, b)`. drizzle-kit reads composite constraint columns back in no fixed order and would drop and re-add them on every comparison.
+- To change the schema: edit `src/db/schema/`, run `pnpm db:generate --name <what-changed>`, read the SQL in `drizzle/`, run `pnpm db:migrate`, commit both. Never edit a migration that has been applied anywhere; add a new one. CI fails if the schema and `drizzle/` disagree.
+- Migrations run before the new code starts and while the old code still runs: add columns as nullable or with defaults, and remove things in a later release.
+- No `drizzle-kit push`: migrations are the only way the schema changes.
+
+## Durable chat runs
+
+Read `docs/architecture.md` first. A turn is a Workflow SDK run (`src/workflows/chat-turn.ts`) that the runtime replays from its stored history after a crash or restart. These rules keep replays correct:
+
+- The conversation history is append-only and is sent to Claude byte for byte as stored, signed thinking included (`src/lib/ai/chat/history.ts`). Do not rewrite stored messages or parts.
+- Keep the system prompt (`system-prompt.ts`), the tool list, names, descriptions and schemas (`src/lib/ai/tools/registry.ts`) stable: they are the cached prefix, and runs in flight replay against them. Change them in a release you can let drain.
+- The workflow function only orchestrates. Database, network, `env`, randomness and time belong in `"use step"` functions. Nothing reachable from a `"use workflow"` file may import Node modules or server code at top level: import it inside the step body (`await import(...)`).
+- Never pass a provider instance (`anthropic(...)`) to the agent: it is serialised into workflow storage with its API key. Use `chatModel(spec)` (`src/lib/ai/chat/model-factory.ts`); the key is read inside the step.
+- Keep file bytes out of workflow storage: messages carry `app-attachment://<id>` references, resolved inside the model step.
+- One active run per chat, enforced by the hook token `chat:<id>`. Start turns only through `startChatTurn`.
+
+## Tools
+
+- Add a tool to `chatTools` in `src/lib/ai/tools/registry.ts`, with zod input and output schemas in `schemas.ts` and an `execute` that is a `"use step"` function calling `runTool(...)` (records `tool_call`). Follow `current-time.ts` (read-only) or `send-note.ts` (side effect).
+- Tool steps run at least once and maybe twice. A side effect must be idempotent on the tool call id (claim it in `tool_effect` first, like `send-note-effect.ts`).
+- Anything that changes the world (sends, pays, deletes, writes outside the app) sets `needsApproval: true` and is listed in `APPROVAL_TOOLS`.
+- Take the user from `ToolContext.userId` (the run's owner), never from the model's input.
+
+## Usage and cost
+
+- Every provider call writes a `model_call` row from inside the model step (`src/lib/ai/chat/model.ts`, `usage-store.ts`): `started`, then `completed` with the provider's usage and the cost from the models.dev price, or `interrupted` (stop, crash) with only the input known. Run totals are recomputed from those rows, never incremented.
+- Money is integer nano-dollars (`bigint`). Limits (per-user and global daily spend, rate, concurrency, sizes) are constants in `src/lib/ai/limits.ts`.
+- New model call sites go through `chatModel(...)` so they are metered; never call a provider directly.
+
+## Testing the chat
+
+- `AI_MOCK=true` answers with a scripted mock (`src/lib/ai/mock/`) shaped like Claude. Put a trigger in a message: `mock:long`, `mock:markdown`, `mock:tool`, `mock:approval`, `mock:slow` (about 20 s, for stop and reload), `mock:rate-limit`, `mock:overloaded`, `mock:refusal`, `mock:context-length`, `mock:spend-limit`, `mock:network`, `mock:stream-error`, `mock:fallback`.
+- `pnpm test:integration` needs the compose services; `pnpm chat:crash-test` kills a production server mid-answer and checks recovery. A second server on the same database needs its own `PORT` and `WORKFLOW_POSTGRES_JOB_PREFIX` (see `playwright.config.ts`).
+- The mock has never been compared with real Claude: see "Never run against real Claude" in `docs/architecture.md` before relying on a provider detail.
 
 ## UI
 

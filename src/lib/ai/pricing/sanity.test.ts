@@ -1,4 +1,3 @@
-// @vitest-environment node
 import { describe, expect, it } from "vitest";
 import { describePriceChanges, guardPriceUpdate } from "./sanity.mts";
 import type { ModelPricing } from "./schema.mts";

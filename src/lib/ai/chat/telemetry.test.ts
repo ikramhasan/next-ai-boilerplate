@@ -1,4 +1,3 @@
-// @vitest-environment node
 import { describe, expect, it } from "vitest";
 import { SYSTEM_PROMPT } from "./system-prompt";
 import { runIdOf, summarizeEvent } from "./telemetry";

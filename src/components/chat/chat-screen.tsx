@@ -45,8 +45,10 @@ import { useDraftAttachments } from "./use-draft-attachments";
  *   tab's registry, so it outlives this component: leave a chat mid-answer
  *   and come back, and it is still streaming.
  * - A new chat gets its id when the first message is sent; the URL becomes
- *   /chat/<id> with `history.replaceState`, so the composer and the
- *   messages stay mounted (no navigation, no flash).
+ *   /chat/<id> with `history.replaceState` (no navigation, no flash) once
+ *   the server has saved the chat, which it does just after starting the
+ *   run: its answer streaming is the signal. A reload before that lands on
+ *   a new chat, not on "chat not found".
  * - On load, and whenever the server's copy changes (refresh, branch
  *   switch, another tab started a run), the newer copy is adopted and an
  *   active run is resumed. A run that finished while away just shows.
@@ -286,8 +288,13 @@ function contextOf(messages: readonly ChatUIMessage[], model: ModelId) {
   if (!usage) {
     return undefined;
   }
+  // The context window holds what the latest model call read and wrote.
+  // Summing the turn's calls would count a tool loop's history repeatedly.
+  // Messages from before `contextTokens` existed fall back to the input.
   return {
-    used: usage.inputTokens + usage.cacheReadTokens + usage.cacheWriteTokens,
+    used:
+      usage.contextTokens ??
+      usage.inputTokens + usage.cacheReadTokens + usage.cacheWriteTokens,
     limit: MODELS[model].contextWindow,
   };
 }
@@ -378,6 +385,30 @@ function retryUnsent(session: ChatSession | null) {
   }
 }
 
+/** The server has the chat once its answer streams (or has streamed). */
+function savedOnServer(
+  status: string,
+  messages: readonly ChatUIMessage[],
+): boolean {
+  return (
+    status === "streaming" ||
+    messages.some((message) => message.role === "assistant")
+  );
+}
+
+/**
+ * Point the address bar at the chat once the server has it (`saved`), so
+ * a reload or a shared link never asks for a chat that does not exist yet.
+ */
+function useChatUrl(chatId: string | null, saved: boolean) {
+  useEffect(() => {
+    const path = `/chat/${chatId}`;
+    if (chatId && saved && window.location.pathname !== path) {
+      window.history.replaceState(null, "", path);
+    }
+  }, [chatId, saved]);
+}
+
 export function ChatScreen(props: ChatScreenProps) {
   const app = useChatApp();
   const { session, setSession, chat } = useSession(props);
@@ -417,6 +448,7 @@ export function ChatScreen(props: ChatScreenProps) {
   const last = messages.at(-1);
   const streamingId = busy && last?.role === "assistant" ? last.id : null;
 
+  useChatUrl(chatId, savedOnServer(status, messages));
   const { copy, reload } = useServerCopy(props, chatId);
   useServerSync(session, copy.messages, copy.activeRunId);
   useViewedChat(chatId, props.unread);
@@ -445,7 +477,6 @@ export function ChatScreen(props: ChatScreenProps) {
       newListItem(id, { modelId: selection.model, effort: selection.effort }),
     );
     clearDraft("new");
-    window.history.replaceState(null, "", `/chat/${id}`);
     return created;
   }
 

@@ -1471,23 +1471,28 @@
   }
 }
 
-/* markdown.tsx: HeroUI Pro Markdown typography. Each top-level block is its
- * own `.markdown__block`, so the first/last-child resets apply per block. */
+/* markdown.tsx: HeroUI Pro Markdown typography with a vertical rhythm.
+ *
+ * Streamdown wraps each top-level element in its own `.markdown__block`
+ * (plain block boxes), so spacing comes from the elements' own vertical
+ * margins, which collapse through the wrappers: the gap between two blocks
+ * is the larger of the two margins. Paragraphs and lists are 12px apart;
+ * code, tables and quotes 16px; a rule 24px; headings 24px (h1, h2) or 20px
+ * above and 8px below. Only the first and last element of the whole answer,
+ * and of a list item, quote or table cell, drop their outer margin, so the
+ * answer never adds space around itself. */
 @layer components {
   .markdown {
     @apply w-full text-sm leading-relaxed text-foreground;
 
     & p {
-      @apply mb-3;
+      @apply my-3;
     }
-    & p:last-child {
-      @apply mb-0;
+    & :is(h1, h2, h3, h4, h5, h6) {
+      @apply mt-5 mb-2 font-semibold text-balance text-foreground;
     }
-    & :is(h1, h2, h3, h4) {
-      @apply mt-4 mb-2 font-semibold text-foreground;
-    }
-    & :is(h1, h2, h3, h4):first-child {
-      @apply mt-0;
+    & :is(h1, h2) {
+      @apply mt-6;
     }
     & h1 {
       @apply text-xl;
@@ -1495,59 +1500,96 @@
     & h2 {
       @apply text-lg;
     }
-    & h3 {
+    & :is(h3, h4, h5, h6) {
       @apply text-sm;
     }
+    /* The element after a heading sits 8px under it, not 12px. */
+    & :is(h1, h2, h3, h4, h5, h6) + *,
+    &
+      .markdown__block:has(> :is(h1, h2, h3, h4, h5, h6):last-child)
+      + .markdown__block
+      > :first-child {
+      @apply mt-0;
+    }
+
+    /* Outside markers, so wrapped lines and multi-paragraph items hang
+     * under the text instead of the bullet. */
     & :is(ul, ol) {
-      @apply mb-3 list-inside ps-2;
-    }
-    & :is(ul, ol):last-child {
-      @apply mb-0;
-    }
-    & :where(ul, ol) > :not(:last-child) {
-      @apply mb-1;
+      @apply my-3 list-outside ps-5;
     }
     & ul {
       @apply list-disc;
     }
-    & ul > li::marker {
-      @apply text-muted-foreground/40;
+    & ul ul {
+      @apply list-[circle];
     }
     & ol {
       @apply list-decimal;
     }
-    & li {
-      @apply leading-relaxed;
+    & li::marker {
+      @apply text-muted-foreground;
     }
+    & ul > li::marker {
+      @apply text-muted-foreground/40;
+    }
+    & li {
+      @apply ps-1 leading-relaxed;
+    }
+    & li + li {
+      @apply mt-1;
+    }
+    /* Loose lists (an item with paragraphs) get more air between items. */
+    & :is(ul, ol):has(> li > p) > li + li {
+      @apply mt-2;
+    }
+    & li > * {
+      @apply my-0;
+    }
+    & li > * + * {
+      @apply mt-2;
+    }
+    & li > :is(ul, ol) {
+      @apply mt-1;
+    }
+
     & a {
       @apply text-link underline underline-offset-2;
     }
     & blockquote {
-      @apply my-3 border-s-2 border-border ps-4 text-muted-foreground italic;
+      @apply my-4 border-s-2 border-border ps-4 text-muted-foreground italic;
+    }
+    & blockquote > * {
+      @apply my-2;
     }
     & hr {
-      @apply my-4 border-border;
+      @apply my-6 border-border;
+    }
+    & [data-slot="code-block"] {
+      @apply my-4;
     }
     & .markdown__table {
-      @apply mb-3 max-w-full overflow-x-auto overscroll-x-contain rounded-sm scrollbar-thin outline-none focus-visible:focus-ring;
-    }
-    & .markdown__table:last-child {
-      @apply mb-0;
+      @apply my-4 max-w-full overflow-x-auto overscroll-x-contain rounded-sm scrollbar-thin outline-none focus-visible:focus-ring;
     }
     & table {
       @apply w-full border-collapse text-sm;
     }
     & :is(th, td) {
-      @apply min-w-24;
-    }
-    & :is(th, td) {
-      @apply border border-border px-3 py-2 text-start;
+      @apply min-w-24 border border-border px-3 py-2 text-start;
     }
     & th {
       @apply bg-surface-secondary font-medium;
     }
-    & [data-slot="code-block"] {
-      @apply my-2;
+
+    /* No outer margin at the edges of the answer or of a container. */
+    & > .markdown__block:first-child > :first-child,
+    & > :first-child:not(.markdown__block),
+    & :is(li, blockquote, th, td) > :first-child {
+      @apply mt-0;
+    }
+    & > .markdown__block:last-child > :last-child,
+    & > :last-child:not(.markdown__block),
+    & :is(li, blockquote, th, td) > :last-child {
+      @apply mb-0;
     }
   }
 

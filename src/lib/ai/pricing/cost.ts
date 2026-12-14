@@ -43,7 +43,7 @@ export type Speed = "standard" | "fast";
 export type InferenceGeo = "global" | "us";
 
 /** Multiplier for 1-hour cache writes, relative to the input rate. */
-export const ONE_HOUR_CACHE_WRITE_MULTIPLIER = 2;
+const ONE_HOUR_CACHE_WRITE_MULTIPLIER = 2;
 
 const PICO_PER_NANO = 1000n;
 

@@ -6,10 +6,8 @@ import { UNATTACHED_TTL_MS } from "@/lib/attachments/limits";
 import { deleteStoredObjects } from "@/lib/attachments/store";
 
 /*
- * Scheduled maintenance. Nothing calls this from a request; run it hourly
- * from whatever scheduler the deployment has (a Workflow SDK scheduled
- * workflow, a platform cron hitting an internal route protected by a
- * secret, or a system cron running a script).
+ * Scheduled maintenance. Nothing calls this from a request; the app's
+ * scheduler runs it hourly on one instance (`src/lib/scheduler/tasks.ts`).
  */
 
 const CLEANUP_BATCH = 500;
@@ -17,10 +15,9 @@ const CLEANUP_BATCH = 500;
 /**
  * Remove attachments that were never linked to a message (abandoned in the
  * composer, or uploads that died half-way) and are older than
- * `olderThanMs` (default a day): rows first, then objects. Run it hourly
- * from a scheduler; it is safe to run concurrently and against a live app (a
- * row is either linked or deleted, never both). Returns how many were
- * removed.
+ * `olderThanMs` (default a day): rows first, then objects. It is safe to
+ * run concurrently, twice, and against a live app (a row is either linked
+ * or deleted, never both). Returns how many were removed.
  */
 export async function cleanupUnattachedAttachments({
   olderThanMs = UNATTACHED_TTL_MS,

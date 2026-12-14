@@ -21,7 +21,7 @@ export const MODEL_IDS = [
 export type ModelId = (typeof MODEL_IDS)[number];
 
 /** `output_config.effort` values, cheapest first. */
-export const EFFORT_LEVELS = ["low", "medium", "high", "xhigh", "max"] as const;
+const EFFORT_LEVELS = ["low", "medium", "high", "xhigh", "max"] as const;
 
 export type Effort = (typeof EFFORT_LEVELS)[number];
 

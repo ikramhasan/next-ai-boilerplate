@@ -1,30 +1,17 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "entry": [
+    // The design system: every component and its helpers stay available to
+    // features that have not been built yet.
     "src/components/ui/**/*.tsx",
     "src/hooks/use-mobile.ts",
     "src/hooks/use-highlighted-code.ts",
     "src/lib/highlighter.tsx",
     "src/lib/utils.ts",
-    // Model registry and pricing API: the chat server uses them; entries
-    // stay for exports only the UI will use (model selector, effort levels,
-    // cost formatting). UI agent: remove each line once the UI imports it.
-    "src/lib/ai/models.ts",
-    "src/lib/ai/pricing/cost.ts",
-    "src/lib/ai/pricing/format.ts",
-    // The chat's API for the UI: data access, server actions, client types
-    // and the request body (UI agent: remove each line once the UI imports
-    // that module). The UI imports all of them now; these two stay as
-    // entries for public exports nothing uses yet (LoadedMessage,
-    // ChatDataParts).
-    "src/lib/ai/chat/data.ts",
-    "src/lib/ai/chat/types.ts",
-    // Attachments API for the chat and the UI, and the scheduled cleanup
-    // (attachments agent: chat and UI agents remove each line once they
-    // import that module; cleanup stays until a scheduler calls it).
-    "src/lib/attachments/cleanup.ts"
+    // Run by the Dockerfile's build stage, not imported.
+    "scripts/bundle-migrate.mjs"
   ],
-  // Installed up front so parallel agents never edit package.json at once.
-  // Each later agent removes its entries here as soon as it imports them.
-  "ignoreDependencies": []
+  // A type that appears in an exported function's signature stays exported,
+  // so callers can name it, even before one does.
+  "ignoreExportsUsedInFile": { "interface": true, "type": true }
 }

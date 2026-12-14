@@ -1,0 +1,305 @@
+# Deploying
+
+One Docker container on your own server behind Cloudflare, with Postgres
+beside it, Cloudflare R2 for files and Resend (SMTP) for email. Follow it top
+to bottom. `deploy/docker-compose.production.yml` puts it together; the
+sections below explain each piece.
+
+## 1. What runs
+
+| Piece                 | Where                          | Notes                                                                                                                             |
+| --------------------- | ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------- |
+| App                   | `Dockerfile`, default target   | Next.js standalone server, Node 24, user `node`, port 3000. Runs the durable workflow worker and the hourly scheduler in-process. |
+| Migrations            | `Dockerfile`, target `migrate` | One-shot: app migrations (`drizzle/`) then the Workflow SDK's tables. Exits 0.                                                    |
+| Postgres 18           | compose service                | App tables in `public`; workflow tables in `workflow` and `graphile_worker`.                                                      |
+| Cloudflare Tunnel     | compose service                | The only way in. No inbound port is open on the server.                                                                           |
+| R2, Resend, Anthropic | external                       | Reached over HTTPS / SMTPS from the app.                                                                                          |
+
+## 2. Build the images
+
+Two values are baked into the browser bundle, so they are build arguments.
+Nothing secret is needed to build, and no secret or `.env` file ends up in an
+image (`.dockerignore` keeps them out of the build context).
+
+```bash
+docker build -t myapp:2026-12-14 \
+  --build-arg NEXT_PUBLIC_APP_URL=https://app.example.com \
+  --build-arg NEXT_PUBLIC_TURNSTILE_SITE_KEY=0x4AAAA... .
+docker build --target migrate -t myapp-migrate:2026-12-14 \
+  --build-arg NEXT_PUBLIC_APP_URL=https://app.example.com \
+  --build-arg NEXT_PUBLIC_TURNSTILE_SITE_KEY=0x4AAAA... .
+```
+
+Sizes as built here: app 379 MB, migrate 256 MB (both mostly the shared
+`node:24-alpine` base; the migration bundle itself is 11 MB). With the
+compose file, `docker compose ... up -d --build` builds both from
+`production.env`.
+
+A new public URL or Turnstile site key means a new image. Everything else is
+read when the container starts.
+
+## 3. Environment
+
+Copy `deploy/production.env.example` to `deploy/production.env` (gitignored)
+and fill it in. `src/env.ts` validates it at startup; a container with an
+invalid or missing value logs the problem and exits 1 instead of serving.
+Generate every secret separately.
+
+| Variable                                                               | Value                                                                                                                                                                                                                                                                                                                                     |
+| ---------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `NEXT_PUBLIC_APP_URL`                                                  | `https://app.example.com` (build argument too)                                                                                                                                                                                                                                                                                            |
+| `BETTER_AUTH_URL`                                                      | The same origin. Must be https in production.                                                                                                                                                                                                                                                                                             |
+| `BETTER_AUTH_SECRET`                                                   | `openssl rand -base64 32`                                                                                                                                                                                                                                                                                                                 |
+| `TOOL_APPROVAL_SECRET`                                                 | `openssl rand -base64 32`                                                                                                                                                                                                                                                                                                                 |
+| `DATABASE_URL`, `WORKFLOW_POSTGRES_URL`                                | `postgres://app:<password>@postgres:5432/app` (both the same database)                                                                                                                                                                                                                                                                    |
+| `POSTGRES_PASSWORD`                                                    | `openssl rand -hex 24` (hex needs no URL escaping)                                                                                                                                                                                                                                                                                        |
+| `TRUST_CLOUDFLARE_PROXY`                                               | `true` (section 4)                                                                                                                                                                                                                                                                                                                        |
+| `TURNSTILE_SECRET_KEY`, `NEXT_PUBLIC_TURNSTILE_SITE_KEY`               | From your Turnstile widget (section 4)                                                                                                                                                                                                                                                                                                    |
+| `S3_*`                                                                 | R2 (section 5)                                                                                                                                                                                                                                                                                                                            |
+| `SMTP_*`, `EMAIL_FROM`                                                 | Resend (section 6)                                                                                                                                                                                                                                                                                                                        |
+| `ANTHROPIC_API_KEY`                                                    | From console.anthropic.com. `AI_MOCK=false`.                                                                                                                                                                                                                                                                                              |
+| `ANTHROPIC_BASE_URL`                                                   | Optional, e.g. a Cloudflare AI Gateway URL ending in `/v1`                                                                                                                                                                                                                                                                                |
+| `WORKFLOW_TARGET_WORLD`                                                | `@workflow/world-postgres`                                                                                                                                                                                                                                                                                                                |
+| `WORKFLOW_POSTGRES_ENCRYPTION_KEYS`                                    | `[{"id":"k1","from":"<deploy time, UTC>","key":"<openssl rand -base64 32>"}]`. Required in production. Rotate by adding an entry with a later `from`; keep old entries while their runs may still be read (until metadata retention removed them). Losing a key makes its runs unreadable, not the chats: those live in the app's tables. |
+| `WORKFLOW_POSTGRES_JOB_PREFIX`                                         | e.g. `prod_` (section 9)                                                                                                                                                                                                                                                                                                                  |
+| `WORKFLOW_POSTGRES_WORKER_CONCURRENCY`, `..._MAX_POOL_SIZE`            | `20` and `22`                                                                                                                                                                                                                                                                                                                             |
+| `WORKFLOW_POSTGRES_JOB_LOCK_STALE_SECONDS`                             | `30`                                                                                                                                                                                                                                                                                                                                      |
+| `WORKFLOW_POSTGRES_APPLICATION_MANAGED_SHUTDOWN`                       | `1`                                                                                                                                                                                                                                                                                                                                       |
+| `WORKFLOW_POSTGRES_DATA_RETENTION_DAYS`, `..._METADATA_RETENTION_DAYS` | `30` and `60` (section 8)                                                                                                                                                                                                                                                                                                                 |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`                             | Optional (section 10)                                                                                                                                                                                                                                                                                                                     |
+| `CLOUDFLARE_TUNNEL_TOKEN`                                              | Compose only, for `cloudflared`                                                                                                                                                                                                                                                                                                           |
+
+The image sets `NODE_ENV=production`, `PORT=3000`, `HOSTNAME=0.0.0.0` and
+`NEXT_MANUAL_SIG_HANDLE=true`; leave them. `HOSTNAME` matters: Docker sets it
+to the container id, which would bind the server to the container's address
+only and break the workflow worker, which delivers to `http://localhost:3000`.
+
+`docker run --env-file` does not strip quotes; Compose's `env_file` does. Write
+values without quotes if you use `docker run`.
+
+## 4. Cloudflare
+
+**Tunnel.** Zero Trust > Networks > Tunnels > Create (cloudflared). Copy the
+token into `CLOUDFLARE_TUNNEL_TOKEN`. Add a public hostname
+(`app.example.com`) whose service is `http://app:3000`. Proxied orange-cloud
+DNS without a tunnel works too, but then firewall the server so only
+[Cloudflare's IP ranges](https://www.cloudflare.com/ips/) reach it.
+
+**Block the workflow routes.** `/.well-known/workflow/*` has no authentication
+by design: the in-process worker calls it over loopback, and anyone who can
+reach it can forge or replay workflow and step invocations. Security > WAF >
+Custom rules > Create:
+
+- Expression: `(starts_with(http.request.uri.path, "/.well-known/workflow/"))`
+- Action: Block
+
+The app does not use `createWebhook()`, so nothing under that prefix needs to
+be public. As a second lock, `next.config.ts` rewrites any request for that
+prefix that carries Cloudflare's `CF-Connecting-IP` or `CF-Ray` header to a
+404 before the route runs (loopback deliveries never carry them). Check both
+after deploying: `curl -X POST https://app.example.com/.well-known/workflow/v1/flow`
+must not reach the app (Cloudflare's block page).
+
+**`TRUST_CLOUDFLARE_PROXY=true`.** Rate limits on sign-in, sign-up, password
+reset and verification emails are per client IP. The app takes that IP only
+from `CF-Connecting-IP`, and only when this is true. Left false behind
+Cloudflare, no request has a trustworthy IP, so every visitor shares one
+bucket per endpoint: after five sign-in attempts in a minute, from anyone,
+nobody can sign in until the minute is over (sign-up allows five per ten
+minutes, for everyone together). Set it true only when every request arrives
+through Cloudflare (the tunnel guarantees that); otherwise a client could
+send the header itself.
+
+**Turnstile.** Turnstile > Add widget, hostname `app.example.com`, mode
+Managed. The site key is a build argument
+(`NEXT_PUBLIC_TURNSTILE_SITE_KEY`), the secret key is `TURNSTILE_SECRET_KEY`.
+With real keys the server also checks that the token was issued for your
+hostname.
+
+**Uploads.** Attachments go through the app (20 MB per file). Cloudflare's
+request body limit (100 MB on the Free plan) is above that.
+
+## 5. Cloudflare R2
+
+Create a bucket (private; no public access, no custom domain: the app serves
+files itself after checking ownership). R2 > Manage API tokens > Create, with
+Object Read & Write on that bucket only.
+
+```
+S3_ENDPOINT=https://<account-id>.r2.cloudflarestorage.com
+S3_REGION=auto
+S3_ACCESS_KEY_ID=<token access key id>
+S3_SECRET_ACCESS_KEY=<token secret>
+S3_BUCKET=<bucket>
+S3_FORCE_PATH_STYLE=true
+```
+
+No CORS rule is needed: the browser never talks to R2.
+
+## 6. Email: Resend over SMTP
+
+Verify your sending domain in Resend (the DNS records it lists), create an API
+key with sending access, then:
+
+```
+SMTP_HOST=smtp.resend.com
+SMTP_PORT=465          # implicit TLS
+SMTP_USER=resend
+SMTP_PASSWORD=<Resend API key>
+EMAIL_FROM="Your App <no-reply@example.com>"   # on the verified domain
+```
+
+## 7. Database and migrations
+
+**Migrations run as their own step, before the app starts.** In the compose
+file the `migrate` service does it on every `up`, and the app waits for it to
+exit 0. By hand:
+
+```bash
+docker run --rm --network <net> \
+  -e DATABASE_URL=... -e WORKFLOW_POSTGRES_URL=... myapp-migrate:2026-12-14
+```
+
+It applies the app's pending migrations in one transaction, then the Workflow
+SDK's own bootstrap, all while holding one Postgres advisory lock: jobs
+started together (two deploys, two hosts) run one after another, and the
+later ones find nothing to do. It needs only the two database URLs. Migrations must stay backward compatible for the length of a
+deploy: the old container keeps running while the new one's migrations
+apply. To change the schema, see AGENTS.md ("Database changes").
+
+**Connections.** Each app container holds up to: 10 (the app's pool) +
+`WORKFLOW_POSTGRES_MAX_POOL_SIZE` (22) + 1 to 2 dedicated LISTEN connections,
+so about 35. The migration job uses 2 briefly. Postgres' default
+`max_connections=100` fits two containers plus admin sessions; raise it
+before running a third (each connection costs Postgres a few MB). A pooler in
+transaction mode cannot carry the World's LISTEN; connect directly or through
+a session-mode pool.
+
+**Backups.** Everything that matters is in this one database: users, chats,
+usage, and the durable runs. Take a daily `pg_dump -Fc` (or continuous WAL
+archiving such as pgBackRest or WAL-G for point-in-time recovery), keep
+copies off the server, encrypt them (they contain chats), and test a restore.
+R2 holds the attachments and avatars; turn on R2 object versioning or a
+lifecycle rule if you need them recoverable too. Keep the workflow encryption
+keys with the backups' secrets: without them restored runs cannot be read.
+
+## 8. Retention
+
+- **Workflow data.** The durable runs (inputs, streamed output, tool payloads,
+  encrypted) lose their payloads `WORKFLOW_POSTGRES_DATA_RETENTION_DAYS` after
+  they finish and are deleted after `..._METADATA_RETENTION_DAYS`. A sweep on
+  every instance enforces it every 5 minutes. Chats, messages and usage live
+  in the app's tables and are not affected; deleting a chat deletes its runs
+  at once.
+- **Unattached uploads** are deleted after a day by the hourly scheduled task
+  (`src/lib/scheduler/tasks.ts`, `scheduled_task` table shows its last run
+  and error).
+- **Usage rows** (`model_call`, `run`, `trace_event`) are kept until the chat
+  or user is deleted.
+
+## 9. Running more than one instance
+
+The app is ready for it; these must hold:
+
+- **Same settings everywhere:** `WORKFLOW_POSTGRES_JOB_LOCK_STALE_SECONDS`
+  (30) and the retention days. A crashed instance's runs move to a live one
+  after about 1.5 times the stale window (about 45 seconds).
+- **`WORKFLOW_POSTGRES_JOB_PREFIX`:** identical on every instance of one
+  deployment (any instance may run any turn), and different between
+  deployments that share a database (staging and production on one server, or
+  a developer's machine pointed at it), or they take each other's jobs.
+- **Builds:** all instances run the same image. Build once with
+  `NEXT_SERVER_ACTIONS_ENCRYPTION_KEY` set (a build argument you add to the
+  Dockerfile; `openssl rand -base64 32`) so server actions encrypted by one
+  instance decrypt on another, and consider `deploymentId` in
+  `next.config.ts` for version-skew protection during rolling deploys (see
+  `node_modules/next/dist/docs/app/guides/self-hosting.md`).
+- **Already safe:** the hourly scheduler runs each task on one instance (a
+  lease row), migrations lock, rate limits and spend caps live in Postgres,
+  sessions are in the database.
+- **Load balancing:** any instance can serve any request, including a chat
+  stream's reconnect. No sticky sessions.
+- **Upgrades with turns in flight:** a run started by the old code continues
+  on the new code. Keep workflow and step code backward compatible within a
+  release, or drain (stop accepting new chats, wait for runs to finish)
+  before deploying incompatible changes (docs/architecture.md).
+
+## 10. Google sign-in (later)
+
+1. Google Cloud console > APIs & Services > Credentials > OAuth client ID,
+   type Web application. Authorized redirect URI:
+   `https://app.example.com/api/auth/callback/google`.
+2. Set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` (both or neither) and
+   restart. Nothing else: the sign-in page shows the Google button when both
+   are set, and the auth route's allowlist opens the callback.
+3. Try it with an account whose email already has a password account, and
+   check the result is what you want (Better Auth's account linking settings
+   in `src/lib/auth/auth.ts`). This path has not been run against Google yet.
+
+## 11. Spend, and Anthropic's report as the source of truth
+
+The app records every model call (`model_call`), prices it from the
+models.dev catalogue, and enforces a per-user cap ($10 per UTC day) and a
+global breaker (`GLOBAL_DAILY_SPEND_CAP_NANO_USD`, $250 per UTC day for all
+users together) in `src/lib/ai/limits.ts`. When the breaker trips, new turns
+get the `spend-limit` error and the log says
+`[chat] global daily spend cap reached`. Also set a monthly spend limit in the
+Anthropic console; the app's numbers are estimates.
+
+**Anthropic's usage and cost report is the billing source of truth.** The
+app's figures can be lower because:
+
+- a call cut off by the stop button or a crash is recorded as `interrupted`:
+  its input tokens are counted (Claude reports them when the response
+  starts), its output tokens are not, because the provider never sent them;
+  the usage page and the run inspector say how many such calls there were;
+- a call to a model the price catalogue does not know is counted with no cost
+  (`unpriced`);
+- prices come from models.dev and can lag a price change.
+
+To reconcile a day: in the Anthropic console, export usage for the day (UTC)
+and the API key; compare with
+
+```sql
+select served_model_id, status, count(*),
+       sum(input_tokens) input, sum(output_tokens) output,
+       sum(cost_nano_usd) / 1e9 usd
+from model_call
+where created_at >= '2026-12-14' and created_at < '2026-12-15'
+group by 1, 2 order by 1, 2;
+```
+
+Differences should be explained by interrupted calls' output and unpriced
+calls. Individual calls match on `provider_request_id` (Anthropic's
+`request-id`) and `provider_response_id` (`msg_...`).
+
+## 12. Operating it
+
+- **Health:** `/api/health` (liveness, no dependencies; the image's
+  HEALTHCHECK) and `/api/health/ready` (checks the database; use it for deploy
+  gates).
+- **Stopping:** on SIGTERM the app stops the scheduler, hands running chat
+  turns back to the queue (a model call in progress is cut and re-run from its
+  start by the next process; up to about 5 seconds), closes its pool and exits
+  0, within 20 seconds; the compose file allows 30
+  (`stop_grace_period`). Open chat streams end and their browsers reconnect.
+  A `[Graphile Worker] Failed task ... This operation was aborted` line at
+  shutdown is that handover, not a fault.
+- **Logs:** stdout/stderr (`docker compose logs app`). Prefixes: `[chat]`,
+  `[workflow]`, `[scheduler]`, `[auth]`, `[server]`, `[db]`.
+
+## Go-live checklist
+
+- [ ] DNS for `app.example.com` points at the tunnel; `https://app.example.com/api/health` answers `{"status":"ok"}`.
+- [ ] WAF rule blocks `/.well-known/workflow/*`; a POST from outside gets Cloudflare's block page.
+- [ ] `TRUST_CLOUDFLARE_PROXY=true`; `BETTER_AUTH_URL` and `NEXT_PUBLIC_APP_URL` are the https origin.
+- [ ] Every secret generated fresh (auth, tool approval, Postgres, workflow encryption key) and stored somewhere other than the server.
+- [ ] Real Turnstile keys; sign-up shows the widget and passes.
+- [ ] Sign up with a real address: the verification email arrives from your domain (Resend), the link opens the app.
+- [ ] Upload an image in a chat and reload: it is served (R2 works).
+- [ ] `AI_MOCK=false` and `ANTHROPIC_API_KEY` set; a chat answers; the usage page shows the call with a cost.
+- [ ] Work through "Never run against real Claude" in docs/architecture.md.
+- [ ] Anthropic console: monthly spend limit set; `GLOBAL_DAILY_SPEND_CAP_NANO_USD` reviewed.
+- [ ] `docker compose restart app` during an answer: the answer completes.
+- [ ] Backups scheduled and one restore tested; encryption keys backed up.
+- [ ] `migrate` ran (`docker compose logs migrate` ends with the workflow bootstrap's success line).
