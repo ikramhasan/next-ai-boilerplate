@@ -11,6 +11,7 @@ import {
 } from "react";
 import { useChatApp } from "@/components/chat/chat-app-provider";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
+import { chatHref } from "@/lib/chat-ui/focus-message";
 import { AppSidebar } from "./app-sidebar";
 import { ArchivedDialog } from "./archived-dialog";
 import { useConversationActions } from "./conversation-list-container";
@@ -77,7 +78,7 @@ function ShellDialogs({
         open={search}
         onOpenChange={setSearch}
         recent={recent}
-        onSelect={(id) => router.push(`/chat/${id}`)}
+        onSelect={(id, messageId) => router.push(chatHref(id, messageId))}
         onNewChat={app.startNewChat}
       />
       <ArchivedDialog

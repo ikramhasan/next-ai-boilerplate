@@ -5,7 +5,6 @@ import {
   desc,
   eq,
   gte,
-  ilike,
   inArray,
   isNotNull,
   isNull,
@@ -66,7 +65,7 @@ export interface ChatSummary {
 
 type ChatRow = typeof chat.$inferSelect;
 
-function summaryOf(row: ChatRow): ChatSummary {
+export function summaryOf(row: ChatRow): ChatSummary {
   return {
     id: row.id,
     title: row.title,
@@ -118,19 +117,14 @@ function decodeCursor(value: string | undefined): Cursor | null {
   }
 }
 
-function escapeLike(value: string): string {
-  return value.replace(/[\\%_]/g, (char) => `\\${char}`);
-}
-
 /**
  * The user's chats: pinned first, then the most recent. Archived chats are
- * listed only with `archived: true` (and then only those). `query` matches
- * titles, case-insensitively. Pass `nextCursor` back for the next page.
+ * listed only with `archived: true` (and then only those). Pass
+ * `nextCursor` back for the next page. Search is `searchChats` (`search.ts`).
  */
 export async function listChats(
   userId: string,
   options: {
-    query?: string;
     archived?: boolean;
     limit?: number;
     cursor?: string;
@@ -142,10 +136,6 @@ export async function listChats(
     eq(chat.userId, userId),
     options.archived ? isNotNull(chat.archivedAt) : isNull(chat.archivedAt),
   ];
-  const query = options.query?.trim();
-  if (query) {
-    conditions.push(ilike(chat.title, `%${escapeLike(query.slice(0, 200))}%`));
-  }
   const cursor = decodeCursor(options.cursor);
   if (cursor) {
     // Rows after the cursor in (pinned first, newest first, id) order.

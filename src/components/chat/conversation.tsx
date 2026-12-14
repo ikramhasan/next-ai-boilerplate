@@ -1,7 +1,13 @@
 "use client";
 
 import { FlaskConicalIcon, ImageUpIcon } from "lucide-react";
-import { type ReactNode, useEffectEvent, useRef, useState } from "react";
+import {
+  type ReactNode,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+} from "react";
 import {
   MessageScroller,
   MessageScrollerButton,
@@ -9,6 +15,7 @@ import {
   MessageScrollerItem,
   MessageScrollerProvider,
   MessageScrollerViewport,
+  useMessageScroller,
 } from "@/components/ui/message-scroller";
 import {
   PromptSuggestion,
@@ -55,9 +62,22 @@ export interface ConversationProps {
   busy?: boolean;
   /** Shown instead of the list when there are no messages. */
   empty?: ReactNode;
+  /**
+   * Scroll to this message and highlight it briefly (a search result),
+   * then call `onFocusHandled`. A message not in the list is ignored.
+   */
+  focusMessageId?: string | null;
+  onFocusHandled?: () => void;
 }
 
 export const CONTENT_WIDTH = "mx-auto w-full max-w-3xl px-4 sm:px-6";
+
+// The tint of a message opened from search: on at once, then it fades
+// (opacity only, so it stays off the main thread). Behind the content
+// (`isolate`, `-z-10`), within the item's padding box: `content-visibility`
+// clips anything outside it.
+const FOCUS_TINT =
+  "relative isolate -my-2 py-2 before:pointer-events-none before:absolute before:inset-0 before:-z-10 before:rounded-2xl before:bg-primary-soft before:opacity-0 before:transition-opacity before:duration-700 before:ease-out data-search-focus:before:opacity-100 data-search-focus:before:duration-0";
 
 function PendingAnswer() {
   return (
@@ -69,8 +89,65 @@ function PendingAnswer() {
   );
 }
 
+/** How long a message opened from search stays highlighted. */
+const FOCUS_HIGHLIGHT_MS = 1600;
+
+/**
+ * Scrolls to `messageId` once (instantly: the user asked to go there) and
+ * reports it for the highlight. Inside the scroller's provider.
+ */
+function FocusMessage({
+  messageId,
+  present,
+  onFocus,
+  onHandled,
+}: {
+  messageId: string;
+  present: boolean;
+  onFocus: (messageId: string) => void;
+  onHandled?: () => void;
+}) {
+  const { scrollToMessage } = useMessageScroller();
+  const focus = useEffectEvent((id: string) => {
+    if (present) {
+      const element = document.querySelector(
+        `[data-message-id="${CSS.escape(id)}"]`,
+      );
+      const viewport = element?.closest(
+        '[data-slot="message-scroller-viewport"]',
+      );
+      // A short message is centred; a long one shows from its start.
+      const tall =
+        element && viewport
+          ? element.getBoundingClientRect().height > viewport.clientHeight * 0.6
+          : true;
+      scrollToMessage(id, {
+        align: tall ? "start" : "center",
+        behavior: "instant",
+      });
+      onFocus(id);
+    }
+    onHandled?.();
+  });
+  useEffect(() => {
+    focus(messageId);
+  }, [messageId]);
+  return null;
+}
+
 export function MessageList(props: ConversationProps) {
   const { messages, streamingId, submitted, busy } = props;
+  const [highlighted, setHighlighted] = useState<string | null>(null);
+  const highlight = (messageId: string) => {
+    setHighlighted(messageId);
+  };
+  useEffect(() => {
+    if (!highlighted) {
+      return;
+    }
+    const timer = setTimeout(() => setHighlighted(null), FOCUS_HIGHLIGHT_MS);
+    return () => clearTimeout(timer);
+  }, [highlighted]);
   const branchFor = (id: string): BranchInfo | undefined => {
     const info = props.branches?.[id];
     const onChange = props.onBranchChange;
@@ -83,6 +160,16 @@ export function MessageList(props: ConversationProps) {
   return (
     <MessageScrollerProvider autoScroll defaultScrollPosition="end">
       <MessageScroller className="flex-1">
+        {props.focusMessageId ? (
+          <FocusMessage
+            messageId={props.focusMessageId}
+            present={messages.some(
+              (message) => message.id === props.focusMessageId,
+            )}
+            onFocus={highlight}
+            onHandled={props.onFocusHandled}
+          />
+        ) : null}
         <MessageScrollerViewport
           aria-label="Conversation"
           aria-busy={streamingId !== null || submitted}
@@ -97,13 +184,14 @@ export function MessageList(props: ConversationProps) {
                 key={message.id}
                 messageId={message.id}
                 scrollAnchor={message.role === "user"}
+                data-search-focus={message.id === highlighted || undefined}
                 // The streaming answer must never be skipped by
                 // `content-visibility`, or its height jumps when it scrolls in.
-                className={
+                className={`${FOCUS_TINT} ${
                   message.id === streamingId
                     ? "[content-visibility:visible]"
-                    : undefined
-                }
+                    : ""
+                }`}
               >
                 {message.role === "user" ? (
                   <UserMessage message={message} />

@@ -2,6 +2,7 @@
 
 import { Chat, useChat } from "@ai-sdk/react";
 import type { FileUIPart } from "ai";
+import { useSearchParams } from "next/navigation";
 import {
   useEffect,
   useEffectEvent,
@@ -22,6 +23,7 @@ import {
 } from "@/lib/chat-ui/chat-session";
 import type { ChatSnapshot } from "@/lib/chat-ui/chat-snapshot";
 import { parseRequestError, type RequestErrorInfo } from "@/lib/chat-ui/errors";
+import { FOCUS_MESSAGE_PARAM } from "@/lib/chat-ui/focus-message";
 import { rememberModelChoice } from "@/lib/chat-ui/preferences";
 import type { UploadedAttachment } from "@/lib/chat-ui/uploads";
 import { newListItem, useChatApp } from "./chat-app-provider";
@@ -419,6 +421,15 @@ function savedOnServer(
   );
 }
 
+/** Drop `?m=` once handled: a reload or a copied link opens the chat plainly. */
+function dropFocusParam() {
+  const url = new URL(window.location.href);
+  if (url.searchParams.has(FOCUS_MESSAGE_PARAM)) {
+    url.searchParams.delete(FOCUS_MESSAGE_PARAM);
+    window.history.replaceState(null, "", `${url.pathname}${url.search}`);
+  }
+}
+
 /**
  * Point the address bar at the chat once the server has it (`saved`), so
  * a reload or a shared link never asks for a chat that does not exist yet.
@@ -457,6 +468,7 @@ export function ChatScreen(props: ChatScreenProps) {
     measuring: () => session?.live ?? true,
   };
   const rootRef = useRef<HTMLDivElement>(null);
+  const focusMessageId = useSearchParams().get(FOCUS_MESSAGE_PARAM);
   const connection = useSyncExternalStore(
     session?.connection.subscribe ?? noSubscribe,
     () => session?.connection.get() ?? CONNECTED,
@@ -607,6 +619,8 @@ export function ChatScreen(props: ChatScreenProps) {
             loadTrace={traceLoaderFor(props.showUsage)}
             requestError={requestError}
             onRetryRequest={() => retryUnsent(session)}
+            focusMessageId={focusMessageId}
+            onFocusHandled={dropFocusParam}
           />
         )}
         <div

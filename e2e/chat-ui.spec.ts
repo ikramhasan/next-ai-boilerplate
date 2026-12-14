@@ -628,6 +628,92 @@ test("rename, pin, archive and delete from the list", async ({
   await expect(row("Second chat")).toHaveCount(0);
 });
 
+/**
+ * A chat of `count` messages, user and assistant in turn, seeded straight
+ * into the database (no model runs); `texts` replaces some by index.
+ */
+async function seedChat(
+  userId: string,
+  title: string,
+  count: number,
+  texts: Record<number, string>,
+) {
+  const chatId = crypto.randomUUID();
+  const ids = Array.from({ length: count }, () => crypto.randomUUID());
+  await db.query(
+    `insert into chat (id, user_id, title, model_id, effort)
+     values ($1, $2, $3, 'claude-opus-5-5', 'medium')`,
+    [chatId, userId, title],
+  );
+  for (const [index, id] of ids.entries()) {
+    const text =
+      texts[index] ??
+      `Message ${index}: ${"Plenty of ordinary words to give the message some height. ".repeat(6)}`;
+    await db.query(
+      `insert into message (id, chat_id, parent_id, role, parts, status, created_at)
+       values ($1, $2, $3, $4, $5, 'completed',
+         now() - make_interval(secs => $6))`,
+      [
+        id,
+        chatId,
+        ids[index - 1] ?? null,
+        index % 2 === 0 ? "user" : "assistant",
+        JSON.stringify([{ type: "text", text }]),
+        count - index,
+      ],
+    );
+  }
+  await db.query("update chat set selected_leaf_id = $1 where id = $2", [
+    ids.at(-1),
+    chatId,
+  ]);
+  return { chatId, ids };
+}
+
+test("search finds words in messages and opens the chat at the match", async ({
+  page,
+  baseURL,
+}) => {
+  const problems = watchConsole(page);
+  const session = await signedIn(page, baseURL, "search");
+  const { chatId, ids } = await seedChat(
+    session.userId,
+    "Island logistics",
+    30,
+    {
+      3: "The **Zanzibar** ferries leave at seven, so book the early one.",
+    },
+  );
+  const target = ids[3] ?? "";
+  await page.goto("/", HYDRATED);
+  await page.keyboard.press("ControlOrMeta+k");
+  await page.getByPlaceholder("Search chats…").fill("zanzib FERR");
+  const result = page.getByRole("option", { name: /Island logistics/ });
+  await expect(result).toContainText("ferries leave at seven");
+  await expect(result.locator("mark")).toHaveText(["Zanzibar", "ferries"]);
+  await page.keyboard.press("Enter");
+
+  // The chat opens at the match, highlighted, and the URL is the chat's.
+  await expect(page).toHaveURL(new RegExp(`/chat/${chatId}$`));
+  const message = page
+    .locator(`[data-message-id="${target}"]`)
+    .filter({ visible: true });
+  await expect(message).toBeInViewport();
+  await expect(
+    page.locator(`[data-message-id="${ids.at(-1)}"]`).filter({ visible: true }),
+  ).not.toBeInViewport();
+
+  // Nobody else finds it, and nobody signed out can search.
+  const other = await signIn(db, baseURL ?? "", "search-other");
+  const theirs = await fetch(`${baseURL}/api/chats/search?q=zanzibar`, {
+    headers: { cookie: other.cookie },
+  });
+  expect(await theirs.json()).toEqual({ items: [] });
+  const anonymous = await fetch(`${baseURL}/api/chats/search?q=zanzibar`);
+  expect(anonymous.status).toBe(401);
+  expect(problems).toEqual([]);
+});
+
 test("a chat that isn't yours is not found", async ({ page, baseURL }) => {
   await signedIn(page, baseURL, "notfound");
   await page.goto(`/chat/${crypto.randomUUID()}`);

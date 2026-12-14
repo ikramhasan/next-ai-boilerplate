@@ -19,19 +19,54 @@ import {
   CommandShortcut,
 } from "@/components/ui/command";
 import { Spinner } from "@/components/ui/spinner";
+import type { SearchMatch } from "@/lib/ai/chat/search-query";
 import { type ChatListItem, toListItem } from "@/lib/chat-ui/list-store";
 import { UNTITLED } from "./conversation-list";
 
 /*
- * Search conversations by title (⌘K / Ctrl+K, or the sidebar's search
- * button). With no query it lists the recent chats the sidebar already has;
- * typing searches the server (debounced): the user's chats first, then
- * matching archived chats, labelled "Archived". Enter opens the chat.
+ * Search conversations (⌘K / Ctrl+K, or the sidebar's search button). With
+ * no query it lists the recent chats the sidebar already has; typing
+ * searches titles and message text on the server (debounced,
+ * `/api/chats/search`): newest first, matching archived chats after the
+ * others, labelled "Archived". A chat whose messages matched shows a
+ * snippet with the matched words in bold; Enter opens the chat at that
+ * message.
  */
 
-// Archived matches come after the active ones, so a shorter page is enough.
-const ACTIVE_LIMIT = 20;
-const ARCHIVED_LIMIT = 10;
+export interface SearchResultItem extends ChatListItem {
+  match: SearchMatch | null;
+}
+
+function Snippet({ match }: { match: SearchMatch }) {
+  const { segments, cutStart, cutEnd } = match.snippet;
+  return (
+    <span className="line-clamp-2 text-xs/5 text-muted-foreground">
+      {match.role === "user" ? (
+        <span className="font-medium">You: </span>
+      ) : null}
+      {/* Its own direction: a right-to-left snippet reads, and is cut, from the right. */}
+      <span dir="auto">
+        {cutStart ? "…" : null}
+        {segments.map((segment, index) =>
+          segment.hit ? (
+            <mark
+              // Segments never reorder: the index is their identity.
+              // biome-ignore lint/suspicious/noArrayIndexKey: see above
+              key={index}
+              className="bg-transparent font-medium text-foreground"
+            >
+              {segment.text}
+            </mark>
+          ) : (
+            // biome-ignore lint/suspicious/noArrayIndexKey: see above
+            <span key={index}>{segment.text}</span>
+          ),
+        )}
+        {cutEnd ? "…" : null}
+      </span>
+    </span>
+  );
+}
 
 function ChatIcon({ item }: { item: ChatListItem }) {
   if (item.archived) {
@@ -49,13 +84,16 @@ export function SearchResults({
   onNewChat,
 }: {
   query: string;
-  results: readonly ChatListItem[];
+  results: readonly SearchResultItem[];
   recent: readonly ChatListItem[];
   loading: boolean;
-  onSelect: (id: string) => void;
+  /** `messageId`: the matching message to scroll to, if any. */
+  onSelect: (id: string, messageId?: string) => void;
   onNewChat: () => void;
 }) {
-  const items = query.trim() ? results : recent.slice(0, 8);
+  const items: readonly SearchResultItem[] = query.trim()
+    ? results
+    : recent.slice(0, 8).map((item) => ({ ...item, match: null }));
   return (
     <CommandList>
       {query.trim() && !loading ? (
@@ -76,12 +114,20 @@ export function SearchResults({
               key={item.id}
               value={item.id}
               keywords={[item.title ?? UNTITLED]}
-              onSelect={() => onSelect(item.id)}
+              onSelect={() => onSelect(item.id, item.match?.messageId)}
+              className={item.match ? "items-start" : undefined}
             >
               <ChatIcon item={item} />
-              <span className="min-w-0 flex-1 truncate">
-                {item.title ?? UNTITLED}
-              </span>
+              {item.match ? (
+                <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                  <span className="truncate">{item.title ?? UNTITLED}</span>
+                  <Snippet match={item.match} />
+                </span>
+              ) : (
+                <span className="min-w-0 flex-1 truncate">
+                  {item.title ?? UNTITLED}
+                </span>
+              )}
               {item.archived ? (
                 <CommandShortcut>
                   <Badge variant="soft" color="default" size="sm">
@@ -102,8 +148,12 @@ export function SearchResults({
   );
 }
 
+type RawResult = Parameters<typeof toListItem>[0] & {
+  match: SearchMatch | null;
+};
+
 function useSearch(query: string, open: boolean) {
-  const [results, setResults] = useState<ChatListItem[]>([]);
+  const [results, setResults] = useState<SearchResultItem[]>([]);
   const [loading, setLoading] = useState(false);
   const term = query.trim();
   useEffect(() => {
@@ -115,23 +165,17 @@ function useSearch(query: string, open: boolean) {
     setLoading(true);
     const controller = new AbortController();
     const timer = setTimeout(() => {
-      const page = (archived: boolean) => {
-        const params = new URLSearchParams({
-          query: term,
-          limit: String(archived ? ARCHIVED_LIMIT : ACTIVE_LIMIT),
-        });
-        if (archived) {
-          params.set("archived", "1");
-        }
-        return fetch(`/api/chats?${params}`, { signal: controller.signal })
-          .then((response) => (response.ok ? response.json() : { items: [] }))
-          .then((body: { items: Parameters<typeof toListItem>[0][] }) =>
-            body.items.map(toListItem),
+      fetch(`/api/chats/search?${new URLSearchParams({ q: term })}`, {
+        signal: controller.signal,
+      })
+        .then((response) => (response.ok ? response.json() : { items: [] }))
+        .then((body: { items: RawResult[] }) => {
+          setResults(
+            body.items.map((item) => ({
+              ...toListItem(item),
+              match: item.match,
+            })),
           );
-      };
-      Promise.all([page(false), page(true)])
-        .then(([active, archived]) => {
-          setResults([...active, ...archived]);
           setLoading(false);
         })
         .catch(() => {
@@ -158,7 +202,7 @@ export function SearchDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
   recent: readonly ChatListItem[];
-  onSelect: (id: string) => void;
+  onSelect: (id: string, messageId?: string) => void;
   onNewChat: () => void;
 }) {
   const [query, setQuery] = useState("");
@@ -173,7 +217,7 @@ export function SearchDialog({
         }
       }}
       title="Search chats"
-      description="Find a conversation by its title, archived ones included."
+      description="Find a conversation by its title or what was said in it, archived ones included."
     >
       <Command shouldFilter={false} loop>
         <CommandInput
@@ -187,10 +231,10 @@ export function SearchDialog({
           results={results}
           recent={recent}
           loading={loading}
-          onSelect={(id) => {
+          onSelect={(id, messageId) => {
             onOpenChange(false);
             setQuery("");
-            onSelect(id);
+            onSelect(id, messageId);
           }}
           onNewChat={() => {
             onOpenChange(false);

@@ -409,6 +409,33 @@ are refused with "Files can't be opened right now. Try again in a moment."
 stored keep working: the model reads the stored objects, never the
 converter. `/api/health/ready` does not check it.
 
+## Search
+
+The search dialog (⌘K / Ctrl+K, `search-dialog.tsx`) asks
+`GET /api/chats/search?q=` (`withUser`), which runs `searchChats`
+(`src/lib/ai/chat/search.ts`) for the signed-in user only:
+
+- **What matches.** A chat's title (case-insensitive substring, or every
+  word), or the text of any of its messages: the `text` parts only (what the
+  user typed, the answer's prose). Reasoning, tool inputs and outputs,
+  questions and answers, and attachments are not searched. Results are chats,
+  newest first, archived ones after the others.
+- **How.** Postgres full-text search in the language-neutral `simple`
+  configuration (no stemming), over the GIN expression index
+  `message_text_search_idx` on `messageTextVector(parts)` (`schema/chat.ts`;
+  the query uses the same function, so the planner can use the index).
+  Stored messages are not changed. Every word of the query must appear in
+  one message, each as a word prefix ("migrat" finds "migrations");
+  one-letter words must match whole. Words are quoted (`search-query.ts`),
+  so tsquery operators in the input are plain text.
+- **The snippet** is `ts_headline` of the matching message, with control
+  characters as highlight marks (stripped from the text first), parsed into
+  text segments and rendered as React text, never HTML.
+- **Opening a result** goes to `/chat/<id>?m=<messageId>` (the newest
+  matching message, preferring the branch on screen). The chat scrolls to it,
+  tints it briefly, and removes `?m=` from the URL. A match on another
+  branch opens the chat as usual.
+
 ## Known limits
 
 - An interrupted model call is re-run from its start: the user sees the
@@ -438,6 +465,14 @@ converter. `/api/health/ready` does not check it.
 - One active run per chat; up to 3 running turns per user (a turn being
   started counts too). A process that dies while starting a turn holds its
   slot for at most a minute (`TURN_START_TTL_MS`).
+- Search splits words the way Postgres's default parser does: text with no
+  spaces between words (Chinese, Japanese) is one long word, so a message
+  matches only from the start of such a run, and a URL is matched as a whole
+  (titles still match any substring). The index covers every user's
+  messages and the query then keeps the user's own: a very common word on a
+  large database reads many rows (the planner falls back to scanning the
+  user's own chats when they have few). A per-user search table is the
+  next step if that becomes slow.
 - The spend caps are checked before a turn starts, not during it: up to 3
   turns already running can each finish past the cap. The concurrency cap
   bounds that overshoot.
