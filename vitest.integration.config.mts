@@ -5,6 +5,10 @@ import { defineConfig } from "vitest/config";
 // Integration tests talk to the real local services (`pnpm services:up`).
 // Locally they read `.env.local` like the app does; CI sets the variables on
 // the job instead. Real environment variables win over the file.
+//
+// The mock model is forced first, so a real Anthropic key in `.env.local`
+// can never make a test call (and pay for) real Claude.
+process.env.AI_MOCK = "true";
 if (existsSync(".env.local")) {
   process.loadEnvFile(".env.local");
 }

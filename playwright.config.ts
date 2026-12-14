@@ -26,6 +26,10 @@ export default defineConfig({
     env: {
       // The storyboard is off in production builds unless opted in.
       ENABLE_STORYBOARD: "true",
+      // The suite drives the scripted mock model. Set here, not left to
+      // `.env.local`: a developer with a real key there must not have the
+      // tests call (and pay for) real Claude.
+      AI_MOCK: "true",
       // Auth links, origin checks and passkeys are bound to this origin.
       BETTER_AUTH_URL: `http://localhost:${PORT}`,
       NEXT_PUBLIC_APP_URL: `http://localhost:${PORT}`,

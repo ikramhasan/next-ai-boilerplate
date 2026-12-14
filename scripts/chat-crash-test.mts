@@ -51,6 +51,9 @@ function startServer(): ChildProcess {
       // Its own queue: a `pnpm dev` on the same database must not pick up
       // (and so rescue) the killed server's runs.
       "WORKFLOW_POSTGRES_JOB_PREFIX=crash_test_",
+      // The test checks the mock's script; never let a real key in
+      // `.env.local` send these turns to Claude.
+      "AI_MOCK=true",
       `BETTER_AUTH_URL=${BASE}`,
       `NEXT_PUBLIC_APP_URL=${BASE}`,
       "pnpm",
