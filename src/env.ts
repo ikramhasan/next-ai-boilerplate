@@ -98,9 +98,16 @@ export const env = createEnv({
     ANTHROPIC_API_KEY: z.string().min(1).optional(),
     /**
      * Route Anthropic calls through a proxy such as Cloudflare AI Gateway.
-     * Unset means api.anthropic.com.
+     * Unset means https://api.anthropic.com/v1.
+     *
+     * Deliberately not `ANTHROPIC_BASE_URL`: coding agents (Claude Code and
+     * others) export that name for their own proxy, and a variable in the
+     * shell that starts `pnpm dev` outranks `.env.local`, so the app would
+     * send its key and every chat call there. The Anthropic SDK reads
+     * `ANTHROPIC_BASE_URL` itself when given no URL, so the chat model always
+     * passes one (`anthropic-provider.ts`).
      */
-    ANTHROPIC_BASE_URL: z.url().optional(),
+    APP_ANTHROPIC_BASE_URL: z.url().optional(),
     /** Answer with a scripted mock model instead of calling Anthropic. */
     AI_MOCK: z.stringbool().default(false),
 

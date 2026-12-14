@@ -1,9 +1,10 @@
 import type { CompatibleLanguageModel } from "@ai-sdk/workflow";
 import { MAX_OUTPUT_TOKENS } from "@/lib/ai/limits";
 import { countOutputChars, type OutputChars } from "@/lib/credits/math";
+import { anthropicProviderSettings } from "./anthropic-provider";
 import { resolveAttachments } from "./attachment-loader";
 import { ATTACHMENT_REF_PATTERN } from "./attachment-ref";
-import { isAbortError, toPortableError } from "./errors";
+import { isAbortError, modelErrorLogLine, toPortableError } from "./errors";
 import type {
   ModelCallOptions,
   ModelStreamPart,
@@ -87,10 +88,7 @@ class ChatLanguageModel implements CompatibleLanguageModel {
       import("@ai-sdk/anthropic"),
       import("@/env"),
     ]);
-    return createAnthropic({
-      apiKey: env.ANTHROPIC_API_KEY,
-      baseURL: env.ANTHROPIC_BASE_URL,
-    })(this.spec.modelId);
+    return createAnthropic(anthropicProviderSettings(env))(this.spec.modelId);
   }
 
   doGenerate(): never {
@@ -128,7 +126,7 @@ class ChatLanguageModel implements CompatibleLanguageModel {
       ).catch((meterError: unknown) => {
         console.error("[chat] could not record a model call", meterError);
       });
-      throw toPortableError(error);
+      throw failure(this.spec, error);
     }
     const headers = result.response?.headers ?? {};
     const requestId =
@@ -171,6 +169,20 @@ interface MeterContext {
 
 function logMeterError(error: unknown) {
   console.error("[chat] could not record a model call", error);
+}
+
+/**
+ * Log a failed call with what the provider said (status, host, error type
+ * and its message: server log only), then classify it (`toPortableError`,
+ * which keeps the message out of the run row). A stop is not a failure.
+ */
+function failure(spec: ChatModelSpec, error: unknown): unknown {
+  if (!isAbortError(error)) {
+    console.error(
+      `[chat] model call failed (${spec.modelId}, ${spec.purpose}): ${modelErrorLogLine(error)}`,
+    );
+  }
+  return toPortableError(error);
 }
 
 /**
@@ -361,8 +373,8 @@ class CallMeter {
 }
 
 /**
- * The provider's stream, metered, with errors classified where their
- * details still exist (see `toPortableError`): `error` parts and a failing
+ * The provider's stream, metered, with errors logged and classified where
+ * their details still exist (see `failure`): `error` parts and a failing
  * stream both carry a plain Error afterwards.
  */
 function meteredStream(
@@ -381,7 +393,7 @@ function meteredStream(
           next = await reader.read();
         } catch (error) {
           await meter.interrupt();
-          controller.error(toPortableError(error));
+          controller.error(failure(context.spec, error));
           return;
         }
         if (next.done) {
@@ -393,7 +405,7 @@ function meteredStream(
         if (part !== null) {
           controller.enqueue(
             part.type === "error"
-              ? { ...part, error: toPortableError(part.error) }
+              ? { ...part, error: failure(context.spec, part.error) }
               : part,
           );
           return;

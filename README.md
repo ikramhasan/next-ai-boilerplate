@@ -69,10 +69,11 @@ trigger in a message to see a state: `mock:markdown`, `mock:tool`,
 (the list is in AGENTS.md).
 
 **A real Claude key.** Set `ANTHROPIC_API_KEY` and `AI_MOCK=false` in
-`.env.local`, then restart `pnpm dev`. Optionally `ANTHROPIC_BASE_URL` for a
-proxy such as Cloudflare AI Gateway. The real API has never been exercised
-by this repository's tests: work through "Never run against real Claude" in
-`docs/architecture.md`.
+`.env.local`, then restart `pnpm dev`. Optionally `APP_ANTHROPIC_BASE_URL` for a
+proxy such as Cloudflare AI Gateway (not `ANTHROPIC_BASE_URL`: the app ignores
+that name, which coding agents export for their own proxy). The real API has
+never been exercised by this repository's tests: work through "Never run
+against real Claude" in `docs/architecture.md`.
 
 After pulling changes, run `pnpm db:migrate`. A local database created with
 the old `db:push` needs `pnpm db:baseline` once.

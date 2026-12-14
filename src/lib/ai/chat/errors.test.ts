@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   isAbortError,
   mapChatError,
+  modelErrorLogLine,
   parseRetryAfter,
   portableErrorMessage,
   publicError,
@@ -88,16 +89,108 @@ describe("mapChatError", () => {
     ).toBe("rate-limited");
   });
 
-  it("never puts provider text in the user-facing message", () => {
-    const mapped = mapChatError(
-      apiError(400, "invalid_request_error", "secret internal detail"),
-    );
+  it("keeps provider text out of the user message and the run row", () => {
+    const error = apiError(400, "invalid_request_error", "secret quoted text");
+    const mapped = mapChatError(error);
     expect(mapped.message).not.toContain("secret");
-    expect(mapped.detail).toContain("secret");
+    // The run row (admins see it) gets status, host and type only.
+    expect(mapped.detail).toBe(
+      "400 invalid_request_error from api.anthropic.com",
+    );
     expect(publicError(mapped)).toEqual({
       kind: "generic",
       message: mapped.message,
     });
+    // The provider's message goes to the server log.
+    expect(modelErrorLogLine(error)).toContain("secret quoted text");
+  });
+});
+
+describe("provider error detail", () => {
+  function proxyError(init: {
+    status: number;
+    body: string;
+    data?: unknown;
+    message: string;
+  }) {
+    return new APICallError({
+      message: init.message,
+      url: "http://omaku.tail1234.ts.net:8317/v1/messages?beta=true",
+      requestBodyValues: { messages: [{ role: "user", content: "my words" }] },
+      statusCode: init.status,
+      responseHeaders: { "x-api-key": "sk-ant-key", "set-cookie": "s=1" },
+      responseBody: init.body,
+      data: init.data,
+    });
+  }
+
+  it("keeps the status, host and type of an Anthropic error", () => {
+    const body = {
+      type: "error",
+      error: { type: "authentication_error", message: "invalid x-api-key" },
+    };
+    const error = proxyError({
+      status: 401,
+      body: JSON.stringify(body),
+      data: body,
+      message: "invalid x-api-key",
+    });
+    expect(mapChatError(error).detail).toBe(
+      "401 authentication_error from omaku.tail1234.ts.net:8317",
+    );
+    expect(modelErrorLogLine(error)).toBe(
+      "401 authentication_error from omaku.tail1234.ts.net:8317: invalid x-api-key [generic]",
+    );
+  });
+
+  it("logs the body of a response that is not Anthropic's shape", () => {
+    // The SDK falls back to the status text, often empty, as the message.
+    const error = proxyError({
+      status: 401,
+      body: '{"error":"unknown token"}',
+      message: "",
+    });
+    expect(mapChatError(error).detail).toBe(
+      "401 from omaku.tail1234.ts.net:8317",
+    );
+    expect(modelErrorLogLine(error)).toContain('{"error":"unknown token"}');
+  });
+
+  it("never logs the request, its headers or the URL's path", () => {
+    const error = proxyError({ status: 500, body: "", message: "boom" });
+    const line = modelErrorLogLine(error);
+    for (const leaked of ["my words", "sk-ant-key", "s=1", "/v1", "beta"]) {
+      expect(line).not.toContain(leaked);
+      expect(mapChatError(error).detail).not.toContain(leaked);
+    }
+  });
+
+  it("names the system error when no response came", () => {
+    const cause = Object.assign(
+      new Error("connect ECONNREFUSED 100.64.0.7:8317"),
+      { code: "ECONNREFUSED" },
+    );
+    const error = new APICallError({
+      message: `Cannot connect to API: ${cause.message}`,
+      cause,
+      url: "http://omaku.tail1234.ts.net:8317/v1/messages",
+      requestBodyValues: {},
+      isRetryable: true,
+    });
+    expect(mapChatError(error)).toMatchObject({
+      kind: "network",
+      detail: "ECONNREFUSED from omaku.tail1234.ts.net:8317",
+    });
+    expect(modelErrorLogLine(error)).toContain("connect ECONNREFUSED");
+  });
+
+  it("summarises a stream error event by its type", () => {
+    const mapped = mapChatError({
+      type: "overloaded_error",
+      statusCode: 529,
+      message: "Overloaded",
+    });
+    expect(mapped.detail).toBe("529 overloaded_error");
   });
 });
 
@@ -113,6 +206,17 @@ describe("toPortableError", () => {
       kind: "rate-limited",
       retryAfter: 30,
     });
+  });
+
+  it("carries the provider detail across a step boundary", () => {
+    const portable = toPortableError(
+      apiError(401, "authentication_error", "invalid x-api-key"),
+    ) as Error;
+    const roundTripped = { name: portable.name, message: portable.message };
+    expect(mapChatError(roundTripped).detail).toBe(
+      "401 authentication_error from api.anthropic.com",
+    );
+    expect(portable.message).not.toContain("invalid x-api-key");
   });
 
   it("carries an app check's kind out of a failed model step", () => {

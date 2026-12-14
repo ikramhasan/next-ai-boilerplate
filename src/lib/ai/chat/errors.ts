@@ -11,15 +11,20 @@ import type { ChatErrorInfo, ChatErrorKind } from "./types";
  * `instanceof`. Pure; runs in workflow context too.
  *
  * Only `kind`, a fixed user-safe `message` and `retryAfter` reach the
- * browser. `detail` (the provider's own text) is for the server log and the
- * run row.
+ * browser. `detail` goes to the run row, which admins see: for a provider
+ * error it is only the HTTP status, the host and Anthropic's error type,
+ * never the provider's message (a validation error can quote the request).
+ * The message goes to the server log only (`modelErrorLogLine`).
  */
 
 /** The abort reason the stop button uses. */
 export const STOP_REASON = "user-stop";
 
 export interface MappedChatError extends ChatErrorInfo {
-  /** Raw provider detail. Server-side only. */
+  /**
+   * What failed, for the run row. Server-side only. A provider error is
+   * summarised as `401 authentication_error from host:port`.
+   */
   detail: string;
 }
 
@@ -111,6 +116,94 @@ function anthropicTypeOf(value: unknown): string | undefined {
     }
   }
   return;
+}
+
+/** What a provider error says about itself (`APICallError`, stream errors). */
+interface ProviderError {
+  status: number | undefined;
+  /** `host[:port]` of the request URL; never its path or query. */
+  host: string | undefined;
+  /** Anthropic's error type, e.g. `authentication_error`. */
+  type: string | undefined;
+  /** A system error code when no response came (`ECONNREFUSED`, ...). */
+  code: string | undefined;
+  /** The provider's own message. Server log only. */
+  message: string;
+}
+
+function hostOf(url: unknown): string | undefined {
+  if (typeof url !== "string") {
+    return;
+  }
+  try {
+    return new URL(url).host || undefined;
+  } catch {
+    return;
+  }
+}
+
+function oneLine(value: string, max: number): string {
+  const flat = value.replace(/\s+/g, " ").trim();
+  return flat.length > max ? `${flat.slice(0, max)}…` : flat;
+}
+
+/** The provider's message: Anthropic's `error.message`, else what came back. */
+function providerMessageOf(value: Fields): string {
+  const data = value.data;
+  if (isRecord(data) && isRecord(data.error)) {
+    if (typeof data.error.message === "string") {
+      return data.error.message;
+    }
+  }
+  const message = typeof value.message === "string" ? value.message : "";
+  // A body that is not Anthropic's error shape (a proxy's, say) leaves only
+  // the status text as the message; the body says more.
+  const body =
+    typeof value.responseBody === "string" && !isRecord(data)
+      ? value.responseBody.trim()
+      : "";
+  return [message, body].filter(Boolean).join(" ");
+}
+
+/**
+ * The first provider error in `error`'s chain: one with an HTTP status or a
+ * request URL (`APICallError`), or an Anthropic error type (a stream's
+ * `error` event).
+ */
+function providerErrorOf(errors: unknown[]): ProviderError | null {
+  for (const candidate of errors) {
+    if (!isRecord(candidate)) {
+      continue;
+    }
+    const status = statusOf(candidate);
+    const host = hostOf(candidate.url);
+    const type = anthropicTypeOf(candidate);
+    if (status === undefined && host === undefined && type === undefined) {
+      continue;
+    }
+    return {
+      status,
+      host,
+      type,
+      code: errors
+        .map((error) => (isRecord(error) ? error.code : undefined))
+        .find((code): code is string => typeof code === "string"),
+      message: providerMessageOf(candidate),
+    };
+  }
+  return null;
+}
+
+/**
+ * `401 authentication_error from host:port`, or `ECONNREFUSED from
+ * host:port` when no response came: no provider text.
+ */
+function providerSummary(provider: ProviderError): string {
+  const what =
+    [provider.status, provider.type].filter(Boolean).join(" ") ||
+    provider.code ||
+    "no response";
+  return provider.host ? `${what} from ${provider.host}` : what;
 }
 
 function headerOf(value: unknown, name: string): string | undefined {
@@ -206,10 +299,13 @@ export function mapChatError(error: unknown): MappedChatError {
     .filter((status): status is number => status !== undefined);
   const all = errors.map(text).join(" | ");
   const kind = classify(types, statuses, all);
+  const provider = providerErrorOf(errors);
   const result: MappedChatError = {
     kind,
     message: MESSAGES[kind],
-    detail: all.slice(0, 2000) || String(error).slice(0, 2000),
+    detail: provider
+      ? providerSummary(provider)
+      : all.slice(0, 2000) || String(error).slice(0, 2000),
   };
   if (kind === "rate-limited" || kind === "overloaded") {
     for (const candidate of errors) {
@@ -284,6 +380,21 @@ export function portableErrorMessage(
 ): string {
   const retry = retryAfter === undefined ? "" : ` retry-after=${retryAfter}`;
   return `[chat-error kind=${kind}${retry}] ${detail}`;
+}
+
+/**
+ * The server log's account of a failed model call: the run row's detail
+ * plus, for a provider error, the provider's message, e.g.
+ * `401 authentication_error from host:8317: invalid x-api-key`. Never the
+ * request (headers, key, body). Call it where the error happened, before
+ * `toPortableError`: crossing a step boundary drops these fields.
+ */
+export function modelErrorLogLine(error: unknown): string {
+  const mapped = mapChatError(error);
+  const provider = providerErrorOf(chain(error));
+  const message = provider ? oneLine(provider.message, 500) : "";
+  const line = message ? `${mapped.detail}: ${message}` : mapped.detail;
+  return `${line} [${mapped.kind}]`;
 }
 
 /** The error a refusal (finish reason `content-filter`) is reported as. */
