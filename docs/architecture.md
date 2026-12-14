@@ -103,14 +103,25 @@ nothing else decides it, and nothing in `src/` writes the `admin` table.
 What admins change reaches the chat like this:
 
 - **Ban.** One transaction writes `user_ban`, deletes the user's sessions
-  and the `admin_event`; then each streaming turn is stopped through its
-  chat hook (as the stop button does). From then on: `getCurrentSession`
-  treats the user as signed out, `databaseHooks.session.create.before`
-  refuses every new session (password, passkey, second factor, Google, email
-  link) with `ACCOUNT_SUSPENDED` (only after the credentials checked out),
+  and the `admin_event`; after the commit the sessions are deleted once
+  more, then each streaming turn is stopped through its chat hook (as the
+  stop button does). From then on: `getCurrentSession` treats the user as
+  signed out, `databaseHooks.session.create.before` refuses every new
+  session (password, passkey, second factor, Google, email link) with
+  `ACCOUNT_SUSPENDED` (only after the credentials checked out),
   `startChatTurn` refuses, and a run the stop missed fails its next model or
   tool step (`waitForActiveRun`). Saving the end of a turn uses plain
   `waitForRun`, so the partial answer is still stored.
+  A sign-in racing the ban cannot leave a session behind: the ban holds a
+  lock on the user row, so a session insert either commits before it (and
+  the ban's delete removes it) or waits for the ban's commit, and
+  `databaseHooks.session.create.after` (which Better Auth runs after the
+  insert commits) then sees the ban, deletes the session and fails the
+  sign-in. Should a session of a banned user exist anyway, every
+  `/api/auth/*` request carrying it is refused and deletes it
+  (`refuseBannedSession` in `security-plugin.ts`; `get-session` answers as
+  signed out), and lifting the ban deletes the user's sessions too
+  (`integration/admin-security.test.ts` races sign-ins against bans).
 - **Per-user cap.** `spendCapReached` uses `user_limit` instead of
   `DAILY_SPEND_CAP_NANO_USD` when set (0 blocks spending).
 - **Switches.** `startChatTurn` refuses with `chat-paused` (kind `paused`,
@@ -123,6 +134,49 @@ What admins change reaches the chat like this:
   viewer who is not an admin only the run status fields and
   `usage.contextTokens` / `model` / `requestedModel` (the context meter and
   the fallback notice).
+
+**The admin area is hidden.** `src/proxy.ts` asks `canEnterAdminArea`
+(`session.ts`: the same lookup and predicate as `getCurrentSession`) for
+every request to `/admin/*`. Anyone but an admin or a grantee without
+two-factor is rewritten to `HIDDEN_NOT_FOUND_PATH`, a path no route
+answers, so Next.js renders the ordinary not-found response in whatever
+form was asked for (HTML, RSC, prefetch, server-action POST); the request
+guard drops the headers Next.js adds to a rewrite, so the response is
+byte for byte that of an unknown URL (`e2e/admin-hidden.spec.ts`). The
+proxy is an extra layer: pages still call `requireAdmin()`, actions
+`runAdminAction`, routes `withAdmin`, and data functions `assertAdmin`.
+
+**Admin sudo is the password.** `runAdminAction` with `sudo` accepts only
+`reauthenticatedAt` (set by `confirmPassword`) from the last 10 minutes
+(`isPasswordConfirmed`); session age never counts, so neither a passkey
+sign-in nor any other way of getting a new session skips it. Admin and user
+server actions also require the app's exact `Origin` (Next.js's own check
+lets a POST without one through). Passkeys need user verification
+(`userVerification: "required"`, which makes SimpleWebAuthn refuse a
+response without the UV flag), and `createSession` on passkey registration
+is refused, so a session cannot be minted from another one.
+
+**The admin UI** (`src/components/admin/`, pages in `src/app/(admin)/admin/`)
+is a separate shell (`AdminShell`) rendered only by the layout's gate for
+an admin, so nothing of it (navigation, labels, the admin's name) is in the
+static shell or in anyone else's page. Each page renders per request behind
+its own `<Suspense>`; the fallback is a shapes-only skeleton wrapped in
+`AdminFallback`, which draws nothing outside the admin shell (a non-admin
+sees exactly the ordinary 404). Lists keep their state in the URL: the
+server parses it (`parseAdminUserFilters`, `parseAdminEventFilters`), the
+client writes it back with the inverse (`adminUserFiltersToParams`,
+`adminEventFiltersToParams`) through `useAdminUrl`, which navigates in a
+transition so the current rows stay on screen (dimmed, with the new
+filters already shown via `useOptimistic`) until the next ones arrive.
+Admin actions go through `useAdminSudo`: a `reauthenticate` answer opens the
+shared password dialog, then the action is sent again. The account menu's
+admin links are rendered by the server into a slot (`AdminMenuItems` in
+`sidebar-slots.tsx`), never shipped to non-admins and hidden with CSS.
+Admin pages import their client components normally: since the proxy
+answers non-admins before any admin page renders, the only pages that
+reference admin chunks are ones a non-admin never receives
+(`e2e/admin-hidden.spec.ts` loads every page a normal user and a visitor
+can open and checks that none of their scripts contains admin strings).
 
 Admin figures are aggregated straight from `model_call` and `run` with
 covering indexes (migration 0004). Measured on a seeded database of 100k

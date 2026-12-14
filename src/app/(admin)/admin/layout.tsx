@@ -1,18 +1,20 @@
-import Link from "next/link";
+import { cookies } from "next/headers";
 import { Suspense } from "react";
+import { AdminNeedsTwoFactor } from "@/components/admin/admin-needs-two-factor";
+import { AdminShell } from "@/components/admin/admin-shell";
 import { getAdminGate } from "@/lib/auth/session";
 
 /*
- * The admin area. PLACEHOLDER markup: the gate and the data are final, the
- * look is not.
+ * The admin area's frame.
  *
  * Nothing here prerenders with data or reveals the area: the static shell
  * is empty (no title, no navigation), and the gate runs per request inside
  * <Suspense>. For anyone who is not an admin the layout adds nothing and
  * the page's own `requireAdmin` answers (sign-in redirect, or the app's
  * ordinary 404); a granted admin without two-factor sees only how to turn
- * it on. Every page and every data function checks
- * again on its own (`requireAdmin`, `assertAdmin`).
+ * it on. Only an admin gets the shell (its navigation, their name), and
+ * every page and every data function checks again on its own
+ * (`requireAdmin`, `assertAdmin`).
  */
 export default function AdminLayout({ children }: LayoutProps<"/admin">) {
   return (
@@ -29,33 +31,17 @@ async function AdminGate({ children }: { children: React.ReactNode }) {
     return children;
   }
   if (gate.status === "needs-two-factor") {
-    return (
-      <main
-        className="mx-auto flex max-w-lg flex-col gap-3 p-8"
-        data-testid="admin-needs-two-factor"
-      >
-        <h1 className="font-semibold text-xl">Turn on two-step verification</h1>
-        <p className="text-muted-foreground">
-          Admin access needs two-step verification on your account. Turn it on
-          in your security settings, then come back.
-        </p>
-        <Link href="/settings/security" className="underline">
-          Open security settings
-        </Link>
-      </main>
-    );
+    return <AdminNeedsTwoFactor />;
   }
+  const { user } = gate.admin;
+  // The sidebar's collapsed state, as the app shell remembers it.
+  const jar = await cookies();
   return (
-    <div className="flex flex-col gap-6 p-6">
-      <nav className="flex flex-wrap gap-4 text-sm" aria-label="Admin">
-        <Link href="/admin">Overview</Link>
-        <Link href="/admin/users">Users</Link>
-        <Link href="/admin/usage">Usage</Link>
-        <Link href="/admin/audit">Audit log</Link>
-        <Link href="/admin/settings">Settings</Link>
-        <Link href="/">Back to the app</Link>
-      </nav>
-      <main className="flex flex-col gap-4">{children}</main>
-    </div>
+    <AdminShell
+      user={{ name: user.name, email: user.email, image: user.image }}
+      defaultOpen={jar.get("sidebar_state")?.value !== "false"}
+    >
+      {children}
+    </AdminShell>
   );
 }

@@ -1,9 +1,9 @@
-import { type BrowserContext, expect, type Page, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 import type { Client } from "pg";
+import { ADMIN_READY, addCookies, passSudo } from "./admin-helpers.mts";
 import {
   type AdminSession,
   database,
-  type Session,
   signIn,
   signInAdmin,
 } from "./chat-helpers.mts";
@@ -33,23 +33,20 @@ test.afterAll(async () => {
   await db.end();
 });
 
-async function addCookies(context: BrowserContext, session: Session) {
-  await context.addCookies(
-    session.cookie.split("; ").map((pair) => {
-      const index = pair.indexOf("=");
-      return {
-        name: pair.slice(0, index),
-        value: pair.slice(index + 1),
-        url: session.baseURL,
-      };
-    }),
-  );
-}
-
-async function flip(page: Page, button: string) {
-  await page.goto("/admin/settings");
-  await page.getByRole("button", { name: button }).click();
-  await expect(page.getByRole("status")).toHaveText("Done.");
+/** Flip a switch on the settings page: confirm, password, toast. */
+async function flip(
+  page: Page,
+  name: "Sign-ups" | "Chat",
+  confirm: string,
+  done: string,
+) {
+  await page.goto("/admin/settings", ADMIN_READY);
+  await page.getByRole("switch", { name }).click();
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: confirm, exact: true })
+    .click();
+  await passSudo(page, admin.password, page.getByText(done, { exact: true }));
 }
 
 test("closed sign-ups say so and refuse, then open again", async ({
@@ -59,7 +56,7 @@ test("closed sign-ups say so and refuse, then open again", async ({
   const adminContext = await browser.newContext();
   await addCookies(adminContext, admin);
   const adminPage = await adminContext.newPage();
-  await flip(adminPage, "Close sign-ups");
+  await flip(adminPage, "Sign-ups", "Close sign-ups", "Sign-ups are closed");
   try {
     const visitor = await browser.newPage();
     await visitor.goto("/sign-up");
@@ -84,7 +81,7 @@ test("closed sign-ups say so and refuse, then open again", async ({
     });
     await visitor.close();
   } finally {
-    await flip(adminPage, "Open sign-ups");
+    await flip(adminPage, "Sign-ups", "Open sign-ups", "Sign-ups are open");
   }
   const visitor = await browser.newPage();
   await visitor.goto("/sign-up");
@@ -103,7 +100,7 @@ test("paused chat refuses new turns for everyone, then resumes", async ({
   const adminContext = await browser.newContext();
   await addCookies(adminContext, admin);
   const adminPage = await adminContext.newPage();
-  await flip(adminPage, "Pause chat");
+  await flip(adminPage, "Chat", "Pause chat", "Chat is paused for everyone");
   try {
     const userContext = await browser.newContext();
     await addCookies(userContext, user);
@@ -138,7 +135,7 @@ test("paused chat refuses new turns for everyone, then resumes", async ({
       error: { code: "chat-paused", kind: "paused" },
     });
   } finally {
-    await flip(adminPage, "Resume chat");
+    await flip(adminPage, "Chat", "Resume chat", "Chat is running again");
   }
   const { rows } = await db.query<{ action: string }>(
     "select action from admin_event where actor_user_id = $1 order by created_at",

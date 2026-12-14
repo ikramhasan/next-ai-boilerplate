@@ -1,7 +1,10 @@
-import type { IncomingMessage } from "node:http";
+import { IncomingMessage, ServerResponse } from "node:http";
+import { Socket } from "node:net";
 import { describe, expect, it } from "vitest";
 import {
   guardRequest,
+  HIDDEN_NOT_FOUND_PATH,
+  hideNotFoundRewrite,
   isExpectedAuthorization,
   isLoopbackIp,
   normalizeIp,
@@ -117,5 +120,31 @@ describe("request guard", () => {
     ]);
     // Other routes keep their Authorization header.
     expect(request.headers.authorization).toBe("Bearer kept");
+  });
+
+  it("hides that a refused admin request was rewritten, and nothing else", () => {
+    const response = () => {
+      const created = new ServerResponse(new IncomingMessage(new Socket()));
+      hideNotFoundRewrite(created);
+      return created;
+    };
+    const refused = response();
+    refused.setHeader(
+      "x-middleware-rewrite",
+      `${HIDDEN_NOT_FOUND_PATH}?_rsc=1`,
+    );
+    refused.setHeader("x-nextjs-rewritten-path", HIDDEN_NOT_FOUND_PATH);
+    refused.appendHeader("x-nextjs-rewritten-query", "_rsc=1");
+    refused.setHeader("content-type", "text/html");
+    expect(refused.getHeaders()).toEqual({ "content-type": "text/html" });
+
+    // Any other rewrite keeps its headers.
+    const other = response();
+    other.setHeader("x-middleware-rewrite", "/somewhere");
+    other.setHeader("x-nextjs-rewritten-path", "/somewhere");
+    expect(other.getHeaders()).toEqual({
+      "x-middleware-rewrite": "/somewhere",
+      "x-nextjs-rewritten-path": "/somewhere",
+    });
   });
 });

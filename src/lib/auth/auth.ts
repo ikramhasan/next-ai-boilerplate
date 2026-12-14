@@ -44,6 +44,13 @@ const RESET_PASSWORD_TTL = 30 * 60;
 
 type RateRule = { window: number; max: number };
 
+function accountSuspended() {
+  return APIError.from("FORBIDDEN", {
+    code: "ACCOUNT_SUSPENDED",
+    message: ACCOUNT_SUSPENDED_MESSAGE,
+  });
+}
+
 /**
  * Better Auth keys its rate limits on the client IP and, when it has none,
  * puts every such request in one shared bucket per endpoint: five failed
@@ -254,10 +261,22 @@ function createAuth() {
         create: {
           before: async (session) => {
             if (await isUserBanned(session.userId)) {
-              throw APIError.from("FORBIDDEN", {
-                code: "ACCOUNT_SUSPENDED",
-                message: ACCOUNT_SUSPENDED_MESSAGE,
-              });
+              throw accountSuspended();
+            }
+          },
+          // A sign-in can pass the check above just before a ban commits
+          // and insert its session just after the ban deleted the user's
+          // sessions. Better Auth runs this after the session is committed,
+          // so checking again here closes that window from the sign-in's
+          // side (`banUser` deletes the sessions once more after its
+          // commit, which closes it from the other). The throw makes the
+          // sign-in fail: no cookie is set.
+          after: async (session) => {
+            if (await isUserBanned(session.userId)) {
+              await db
+                .delete(authSchema.session)
+                .where(eq(authSchema.session.id, session.id));
+              throw accountSuspended();
             }
           },
         },
@@ -359,6 +378,14 @@ function createAuth() {
         rpID: appUrl.hostname,
         rpName: siteConfig.name,
         origin: appOrigin,
+        // A passkey signs in on its own (no password, no second factor), so
+        // it must prove who is holding it: the authenticator's PIN or
+        // biometric (the UV flag). "required" both asks for it and makes
+        // the plugin pass `requireUserVerification: true` to SimpleWebAuthn
+        // for registration and sign-in, which refuses a response without
+        // the flag. Passkeys registered before this without it no longer
+        // sign in (docs/deployment.md).
+        authenticatorSelection: { userVerification: "required" },
       }),
       lastLoginMethod({ cookieName: LAST_LOGIN_METHOD_COOKIE }),
       // After twoFactor (see security-plugin.ts), before nextCookies.

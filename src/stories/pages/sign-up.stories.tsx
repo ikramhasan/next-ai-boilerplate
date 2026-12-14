@@ -1,5 +1,6 @@
 import { CaptchaPlaceholder } from "@/components/auth/form-parts";
 import { SignUpView } from "@/components/auth/sign-up-view";
+import { SignupsClosedView } from "@/components/auth/signups-closed-view";
 import type { StoryFile } from "@/components/storyboard/types";
 import { fail, hang, worstCase } from "@/stories/pages/auth-story-helpers";
 
@@ -64,5 +65,6 @@ export const stories: StoryFile = {
     { name: "With photo", render: WithPhoto },
     { name: "Photo error", render: PhotoError },
     { name: "Worst case", render: WorstCase },
+    { name: "Sign-ups closed", render: SignupsClosedView },
   ],
 };

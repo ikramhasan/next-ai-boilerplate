@@ -1,16 +1,16 @@
-import Link from "next/link";
 import { Suspense } from "react";
-import { AdminData } from "@/app/(admin)/admin/admin-data";
+import { AdminPage } from "@/components/admin/admin-page";
+import { AdminUsersSkeleton } from "@/components/admin/admin-skeletons";
+import { AdminUsersTableContainer } from "@/components/admin/admin-users-table";
 import { parseAdminUserFilters } from "@/lib/admin/filters";
 import { listAdminUsers } from "@/lib/admin/users";
 import { requireAdmin } from "@/lib/auth/session";
 
-/* PLACEHOLDER markup: the user list (`listAdminUsers`). */
+/** Every account, filtered, sorted and paged on the server (`listAdminUsers`). */
 export default function AdminUsersPage(props: PageProps<"/admin/users">) {
-  // Per request: the admin check and the data stream in behind <Suspense>
-  // (nothing of the page is prerendered).
+  // Per request: the admin check and the data stream in behind <Suspense>.
   return (
-    <Suspense fallback={null}>
+    <Suspense fallback={<AdminUsersSkeleton />}>
       <AdminUsersPageContent {...props} />
     </Suspense>
   );
@@ -21,21 +21,19 @@ async function AdminUsersPageContent({
 }: PageProps<"/admin/users">) {
   const admin = await requireAdmin("/admin/users");
   const filters = parseAdminUserFilters(await searchParams);
-  const list = await listAdminUsers(admin, filters);
+  const now = new Date();
+  const list = await listAdminUsers(admin, filters, now);
   return (
-    <>
-      <h1 className="font-semibold text-xl">Users ({list.total})</h1>
-      <ul className="flex flex-col gap-1 text-sm">
-        {list.rows.map((row) => (
-          <li key={row.id}>
-            <Link href={`/admin/users/${row.id}`} className="underline">
-              {row.email}
-            </Link>{" "}
-            {row.admin ? "(admin)" : null} {row.ban ? "(banned)" : null}
-          </li>
-        ))}
-      </ul>
-      <AdminData name="users" data={{ filters, ...list }} />
-    </>
+    <AdminPage
+      title="Users"
+      description="Find an account by name, email, status or spend. Open one to see its usage, runs and sessions, or to ban it."
+    >
+      <AdminUsersTableContainer
+        list={list}
+        filters={filters}
+        columns="accounts"
+        now={now.getTime()}
+      />
+    </AdminPage>
   );
 }

@@ -14,7 +14,7 @@ import { session, user } from "@/db/schema/auth";
 import { chat, message, modelCall, run } from "@/db/schema/chat";
 import * as actions from "@/lib/admin/actions";
 import { isUserBanned, readAppSettings } from "@/lib/admin/enforcement";
-import { listAdminEvents } from "@/lib/admin/events";
+import { listAdminEventActors, listAdminEvents } from "@/lib/admin/events";
 import {
   parseAdminEventFilters,
   parseAdminUserDetail,
@@ -407,6 +407,9 @@ describe("everyone but a full admin is refused", () => {
       listAdminEvents(forged, parseAdminEventFilters({})),
     ).rejects.toBeInstanceOf(NotAdminError);
     await expect(getAppSettings(forged)).rejects.toBeInstanceOf(NotAdminError);
+    await expect(listAdminEventActors(forged)).rejects.toBeInstanceOf(
+      NotAdminError,
+    );
     // A real context copied is not the real one either.
     const copy = { ...fullAdmin } as AdminContext;
     await expect(getAppSettings(copy)).rejects.toBeInstanceOf(NotAdminError);
@@ -456,6 +459,18 @@ describe("a full admin", () => {
     );
     expect(detail?.user.email).toBe(normal.email);
     expect(detail?.sessions.active).toBeGreaterThanOrEqual(1);
+    // Every live session, newest first, with no token or id in it.
+    expect(detail?.sessions.list).toHaveLength(detail?.sessions.active ?? -1);
+    expect(Object.keys(detail?.sessions.list[0] ?? {}).sort()).toEqual([
+      "createdAt",
+      "expiresAt",
+      "ipAddress",
+      "lastActiveAt",
+      "userAgent",
+    ]);
+    expect(detail?.sessions.latest?.lastActiveAt).toEqual(
+      detail?.sessions.list[0]?.lastActiveAt,
+    );
     expect(detail?.authEvents.rows.some((row) => row.type === "sign_in")).toBe(
       true,
     );
@@ -667,6 +682,13 @@ describe("actions", () => {
       userAgent: "admin-itest",
       details: { sessionsRevoked: 1 },
     });
+    // The acting admin and the CLI (it granted them) are audit actors.
+    const actors = await listAdminEventActors(fullAdmin);
+    expect(actors[0]).toEqual({ value: full.id, label: full.email });
+    expect(actors).toContainEqual({ value: "cli", label: "cli" });
+    expect(new Set(actors.map((actor) => actor.value)).size).toBe(
+      actors.length,
+    );
   });
 });
 

@@ -1,6 +1,7 @@
 import { defineConfig, devices } from "@playwright/test";
 
-const PORT = 3939;
+// E2E_PORT: run beside another checkout's suite (each needs its own port).
+const PORT = Number(process.env.E2E_PORT ?? 3939);
 const isCI = Boolean(process.env.CI);
 
 /** End-to-end tests run against a production build, like real users see. */

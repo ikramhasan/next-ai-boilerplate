@@ -8,11 +8,10 @@ import {
   MonitorIcon,
   MoonIcon,
   SettingsIcon,
-  ShieldIcon,
   SunIcon,
 } from "lucide-react";
 import Link from "next/link";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import {
   DropdownMenu,
@@ -40,17 +39,17 @@ import { isTheme } from "@/lib/theme";
 
 /*
  * The account menu at the foot of the sidebar: avatar and name, then
- * settings, the admin area (admins only), archived chats, keyboard
- * shortcuts, the theme and sign out. Signing out reloads the page fully, so nothing of the account stays
- * in the router's cache.
+ * settings, the admin items (`adminItems`: only an admin's server render
+ * passes them, so neither their labels nor their links are in anyone
+ * else's page or JavaScript), archived chats, keyboard shortcuts, the theme
+ * and sign out. Signing out reloads the page fully, so nothing of the
+ * account stays in the router's cache.
  */
 
 export interface UserMenuUser {
   name: string;
   email: string;
   image: string | null;
-  /** From the server's admin check; only adds a link (pages check again). */
-  isAdmin?: boolean;
 }
 
 const THEMES = [
@@ -77,8 +76,11 @@ export function UserMenu({
   onShowArchived,
   onShowShortcuts,
   onNavigate,
+  adminItems,
 }: {
   user: UserMenuUser;
+  /** Admin-only entries, rendered by the server for admins only. */
+  adminItems?: ReactNode;
   onSignOut: () => Promise<void>;
   onShowArchived: () => void;
   onShowShortcuts: () => void;
@@ -128,13 +130,11 @@ export function UserMenu({
               <SettingsIcon />
               Settings
             </DropdownMenuItem>
-            {user.isAdmin ? (
-              <DropdownMenuItem
-                render={<Link href="/admin" onNavigate={onNavigate} />}
-              >
-                <ShieldIcon />
-                Admin
-              </DropdownMenuItem>
+            {adminItems ? (
+              // Closes the phone sidebar like the other links (`onNavigate`).
+              <DropdownMenuGroup onClick={onNavigate}>
+                {adminItems}
+              </DropdownMenuGroup>
             ) : null}
             <DropdownMenuItem onClick={onShowArchived}>
               <ArchiveIcon />

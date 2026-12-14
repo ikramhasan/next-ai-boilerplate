@@ -1,5 +1,17 @@
 import "server-only";
-import { and, count, desc, eq, gte, isNull, lt, type SQL } from "drizzle-orm";
+import {
+  and,
+  count,
+  desc,
+  eq,
+  gte,
+  isNotNull,
+  isNull,
+  lt,
+  max,
+  or,
+  type SQL,
+} from "drizzle-orm";
 import { db } from "@/db/client";
 import { type AdminEvent, adminEvent } from "@/db/schema/admin";
 import { type AdminContext, assertAdmin } from "@/lib/auth/session";
@@ -97,4 +109,49 @@ export async function listAdminEvents(
     pageSize: filters.pageSize,
     pageCount: Math.max(1, Math.ceil(totalCount / filters.pageSize)),
   };
+}
+
+/** Someone who appears as the actor of the audit log: an admin or the CLI. */
+export interface AdminEventActor {
+  /** The `actor` filter value: the admin's user id, or `cli`. */
+  value: string;
+  /** Their email at the time of their latest event, or `cli`. */
+  label: string;
+}
+
+/** @public How many actors the audit filter offers. */
+export const ADMIN_EVENT_ACTORS = 100;
+
+/**
+ * Everyone who acted in the audit log, most recent first: the choices of
+ * its actor filter. (Rows of a deleted admin keep their label but no id,
+ * so they cannot be filtered on and are left out.)
+ */
+export async function listAdminEventActors(
+  admin: AdminContext,
+): Promise<AdminEventActor[]> {
+  assertAdmin(admin);
+  const latest = max(adminEvent.createdAt);
+  const rows = await db
+    .select({
+      actorUserId: adminEvent.actorUserId,
+      actorLabel: adminEvent.actorLabel,
+      latest,
+    })
+    .from(adminEvent)
+    .where(
+      or(isNotNull(adminEvent.actorUserId), eq(adminEvent.actorLabel, "cli")),
+    )
+    .groupBy(adminEvent.actorUserId, adminEvent.actorLabel)
+    .orderBy(desc(latest))
+    .limit(ADMIN_EVENT_ACTORS * 2);
+  // An admin whose email changed appears once, under the latest label.
+  const actors = new Map<string, AdminEventActor>();
+  for (const row of rows) {
+    const value = row.actorUserId ?? "cli";
+    if (!actors.has(value)) {
+      actors.set(value, { value, label: row.actorLabel });
+    }
+  }
+  return [...actors.values()].slice(0, ADMIN_EVENT_ACTORS);
 }

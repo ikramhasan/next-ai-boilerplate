@@ -8,6 +8,7 @@ import {
 } from "better-auth/api";
 import { z } from "zod";
 import {
+  isUserBanned,
   readAppSettings,
   SIGNUPS_CLOSED_MESSAGE,
 } from "@/lib/admin/enforcement";
@@ -17,9 +18,9 @@ import { consumeRateLimit, emailKey } from "@/lib/auth/rate-limit";
 import { isSessionFresh } from "@/lib/auth/sudo";
 
 /*
- * The app's own Better Auth plugin: input rules Better Auth does not have,
- * per-account rate limits, the "recently re-authenticated" gate for passkey
- * changes, and the audit log.
+ * The app's own Better Auth plugin: banned sessions refused, input rules
+ * Better Auth does not have, per-account rate limits, the "recently
+ * re-authenticated" gate for passkey changes, and the audit log.
  *
  * It must come after `twoFactor` in the plugin list. Plugin after-hooks run
  * in plugin order, and the two-factor plugin is what turns a password sign-in
@@ -119,6 +120,16 @@ function checkInput(path: string, body: Body) {
   // password sign-in of a 2FA user needs a code.
   if (path.startsWith("/two-factor/") && body.trustDevice === true) {
     reject("TRUST_DEVICE_DISABLED", "Remembering devices is turned off.");
+  }
+  // Registering a passkey adds a credential to the signed-in account; it
+  // must not also sign in again. A new session would count as freshly
+  // authenticated (`isSessionFresh`) and so renew the sudo window from
+  // nothing but the current cookie.
+  if (
+    path === "/passkey/verify-registration" &&
+    body.createSession !== undefined
+  ) {
+    reject("CREATE_SESSION_DISABLED", "Adding a passkey does not sign in.");
   }
   // Account deletion always re-checks the password (Better Auth would
   // otherwise accept a recent session alone).
@@ -266,6 +277,43 @@ async function auditOutcome(outcome: Outcome, lookup: SessionLookup) {
   }
 }
 
+type HookContext = Parameters<Parameters<typeof createAuthMiddleware>[0]>[0];
+
+/**
+ * Every HTTP request to Better Auth whose session belongs to a banned user
+ * is refused, and the user's sessions are deleted. A ban deletes them
+ * already, but a sign-in racing it could leave one behind, and Better
+ * Auth's own endpoints (`get-session`, `update-user`, two-factor, passkeys,
+ * `delete-user`) know nothing of bans. `get-session` answers as signed out
+ * (it reads the session again, finds none and clears the cookie); every
+ * other endpoint gets a 401. Requests from server code (`auth.api.*`) are
+ * not HTTP requests and are left to `getCurrentSession`, which treats a
+ * banned user as signed out.
+ *
+ * The lookup leaves `ctx.context.session` as it found it, so endpoints and
+ * the audit hook see what they would have seen without this check.
+ */
+async function refuseBannedSession(ctx: HookContext) {
+  if (!ctx.request) {
+    return;
+  }
+  const previous = ctx.context.session;
+  const found = await getSessionFromCtx(ctx, { disableRefresh: true });
+  ctx.context.session = previous ?? null;
+  if (!(found && (await isUserBanned(found.user.id)))) {
+    return;
+  }
+  await ctx.context.internalAdapter.deleteUserSessions(found.user.id);
+  ctx.context.session = null;
+  if (ctx.path === "/get-session") {
+    return;
+  }
+  throw APIError.from("UNAUTHORIZED", {
+    code: "UNAUTHORIZED",
+    message: "Unauthorized",
+  });
+}
+
 /**
  * Minimum time (ms) from the end of the captcha and breach checks to the
  * response, on endpoints whose work differs between a known and an unknown
@@ -310,6 +358,7 @@ export const appSecurity = () =>
             if (TIMING_FLOORS[ctx.path] !== undefined) {
               startedAt.set(ctx.context, performance.now());
             }
+            await refuseBannedSession(ctx);
             const body = bodyOf(ctx);
             checkInput(ctx.path, body);
             await enforceSignupsOpen(ctx.path);

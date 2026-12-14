@@ -14,6 +14,7 @@
  * the admin can sign in (the others have no password). Runs on plain Node
  * (type stripping).
  */
+import { existsSync } from "node:fs";
 import { hashPassword, symmetricEncrypt } from "better-auth/crypto";
 import { database } from "../e2e/chat-helpers.mts";
 
@@ -29,20 +30,28 @@ if (!Number.isInteger(userCount) || userCount < 1 || userCount > 500_000) {
   process.exit(1);
 }
 
-const db = await database();
+if (existsSync(".env.local")) {
+  process.loadEnvFile(".env.local");
+}
 const { env } = await import("../src/env.ts");
 if (env.NODE_ENV === "production") {
   console.error("Refusing to seed with NODE_ENV=production.");
   process.exit(1);
 }
-const host = await db.query<{ host: string | null }>(
-  "select inet_server_addr()::text as host",
-);
-const serverHost = host.rows[0]?.host ?? "local socket";
-if (!/^(127\.|::1|172\.|local socket)/.test(serverHost)) {
-  console.error(`Refusing to seed a non-local database (${serverHost}).`);
+// The host we connect to, not the server's own address: Postgres in a
+// container reports its bridge address (172.x), which says nothing about
+// where it runs. Loopback only; any other host (a LAN or Docker address
+// included) could be someone else's database.
+const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
+const databaseHost = new URL(env.DATABASE_URL).hostname;
+if (!LOOPBACK_HOSTS.has(databaseHost)) {
+  console.error(
+    `Refusing to seed a database that is not on this machine (${databaseHost || "no host"}).`,
+  );
   process.exit(1);
 }
+// Checked before connecting: nothing is sent to any other host.
+const db = await database();
 
 const pattern = `%@${DOMAIN}`;
 // Audit rows outlive their users (set null); remove the seeded ones too.

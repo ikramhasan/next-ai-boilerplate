@@ -1,15 +1,16 @@
 import { Suspense } from "react";
-import { AdminData } from "@/app/(admin)/admin/admin-data";
-import { listAdminEvents } from "@/lib/admin/events";
+import { AdminAuditLogContainer } from "@/components/admin/admin-audit-log";
+import { AdminPage } from "@/components/admin/admin-page";
+import { AdminAuditSkeleton } from "@/components/admin/admin-skeletons";
+import { listAdminEventActors, listAdminEvents } from "@/lib/admin/events";
 import { parseAdminEventFilters } from "@/lib/admin/filters";
 import { requireAdmin } from "@/lib/auth/session";
 
-/* PLACEHOLDER markup: the admin audit log (`listAdminEvents`). */
+/** The admin audit log (`listAdminEvents`), filtered through the URL. */
 export default function AdminAuditPage(props: PageProps<"/admin/audit">) {
-  // Per request: the admin check and the data stream in behind <Suspense>
-  // (nothing of the page is prerendered).
+  // Per request: the admin check and the data stream in behind <Suspense>.
   return (
-    <Suspense fallback={null}>
+    <Suspense fallback={<AdminAuditSkeleton />}>
       <AdminAuditPageContent {...props} />
     </Suspense>
   );
@@ -20,11 +21,27 @@ async function AdminAuditPageContent({
 }: PageProps<"/admin/audit">) {
   const admin = await requireAdmin("/admin/audit");
   const filters = parseAdminEventFilters(await searchParams);
-  const events = await listAdminEvents(admin, filters);
+  const [events, actors] = await Promise.all([
+    listAdminEvents(admin, filters),
+    listAdminEventActors(admin),
+  ]);
   return (
-    <>
-      <h1 className="font-semibold text-xl">Audit log ({events.total})</h1>
-      <AdminData name="audit" data={{ filters, ...events }} />
-    </>
+    <AdminPage
+      title="Audit log"
+      description="Every change an admin or the CLI made, newest first. Entries are never edited or removed."
+    >
+      <AdminAuditLogContainer
+        list={events}
+        filters={filters}
+        actors={actors}
+        targetLabel={
+          filters.target
+            ? (events.rows.find((row) => row.targetUserId === filters.target)
+                ?.targetEmail ?? null)
+            : null
+        }
+        now={Date.now()}
+      />
+    </AdminPage>
   );
 }

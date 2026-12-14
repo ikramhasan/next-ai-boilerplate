@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  adminEventFiltersToParams,
+  adminUserFiltersToParams,
   DEFAULT_PAGE_SIZE,
   dayBounds,
   escapeLike,
@@ -8,6 +10,7 @@ import {
   parseAdminRange,
   parseAdminUserDetail,
   parseAdminUserFilters,
+  parseAdminUserTab,
 } from "@/lib/admin/filters";
 
 describe("parseAdminUserFilters", () => {
@@ -162,6 +165,10 @@ describe("other params", () => {
       parseAdminUserDetail({ range: "7d", runs: "2", events: "x" }),
     ).toEqual({ range: "7d", runsPage: 2, eventsPage: 1 });
     expect(parseAdminRange({ range: "1y" })).toBe("30d");
+    expect(parseAdminUserTab("runs")).toBe("runs");
+    expect(parseAdminUserTab(["security", "runs"])).toBe("security");
+    expect(parseAdminUserTab("admin")).toBe("usage");
+    expect(parseAdminUserTab(undefined)).toBe("usage");
   });
 
   it("turns inclusive days into half-open bounds", () => {
@@ -170,5 +177,76 @@ describe("other params", () => {
       to: new Date("2026-12-02T00:00:00Z"),
     });
     expect(dayBounds(undefined, undefined)).toEqual({ from: null, to: null });
+  });
+});
+
+describe("filters to URL params", () => {
+  it("round-trips every users filter", () => {
+    const query = new URLSearchParams({
+      q: "ada 50%",
+      status: "banned",
+      role: "user",
+      twoFactor: "on",
+      joinedFrom: "2026-01-01",
+      joinedTo: "2026-02-28",
+      activeFrom: "2026-03-01",
+      activeTo: "2026-03-31",
+      neverActive: "1",
+      period: "all",
+      spendMin: "0.000000001",
+      spendMax: "20.5",
+      customLimit: "1",
+      sort: "spend",
+      dir: "asc",
+      page: "3",
+      pageSize: "50",
+    });
+    const filters = parseAdminUserFilters(query);
+    const params = adminUserFiltersToParams(filters);
+    expect(Object.fromEntries(params)).toEqual(Object.fromEntries(query));
+    expect(parseAdminUserFilters(params)).toEqual(filters);
+  });
+
+  it("leaves defaults out of the URL", () => {
+    expect(adminUserFiltersToParams(parseAdminUserFilters({})).toString()).toBe(
+      "",
+    );
+    expect(
+      adminUserFiltersToParams(
+        parseAdminUserFilters({ dir: "asc" }),
+      ).toString(),
+    ).toBe("sort=joined&dir=asc");
+  });
+
+  it("takes the page's default order when the URL has none", () => {
+    const byUsage = { sort: "spend", dir: "desc" } as const;
+    const filters = parseAdminUserFilters({}, byUsage);
+    expect(filters).toMatchObject({ sort: "spend", dir: "desc" });
+    expect(adminUserFiltersToParams(filters, byUsage).toString()).toBe("");
+    expect(parseAdminUserFilters({ sort: "bogus" }, byUsage).sort).toBe(
+      "spend",
+    );
+    const joined = parseAdminUserFilters({ sort: "joined" }, byUsage);
+    expect(joined).toMatchObject({ sort: "joined", dir: "desc" });
+    expect(adminUserFiltersToParams(joined, byUsage).toString()).toBe(
+      "sort=joined&dir=desc",
+    );
+  });
+
+  it("round-trips the audit filters", () => {
+    const id = "0193b2a4-0000-7000-8000-000000000001";
+    const query = new URLSearchParams({
+      action: "user.ban",
+      actor: id,
+      target: id,
+      from: "2026-12-01",
+      to: "2026-12-14",
+      page: "2",
+    });
+    const params = adminEventFiltersToParams(parseAdminEventFilters(query));
+    expect(params.toString()).toBe(query.toString());
+    expect(
+      adminEventFiltersToParams(parseAdminEventFilters({})).toString(),
+    ).toBe("");
   });
 });

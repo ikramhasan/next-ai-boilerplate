@@ -141,11 +141,19 @@ export async function banUser(
     });
     return sessions.length;
   });
+  // Once more after the commit: a sign-in that checked for a ban before
+  // this commit could have inserted its session after the delete above.
+  // Every session inserted from now on sees the ban (the session-create
+  // hooks in auth.ts check before and after the insert).
+  const late = await db
+    .delete(session)
+    .where(eq(session.userId, input.userId))
+    .returning({ id: session.id });
   const turnsStopped = await stopUserTurns(input.userId);
-  return { sessionsRevoked: revoked, turnsStopped };
+  return { sessionsRevoked: revoked + late.length, turnsStopped };
 }
 
-/** Lift a ban (an expired one too). */
+/** Lift a ban (an expired one too). The user signs in again. */
 export async function unbanUser(
   admin: AdminContext,
   input: { userId: string },
@@ -158,6 +166,9 @@ export async function unbanUser(
       .delete(userBan)
       .where(eq(userBan.userId, target.id))
       .returning({ userId: userBan.userId });
+    // A banned account has no sessions; should one have slipped past the
+    // ban, it must not come back to life with the unban.
+    await tx.delete(session).where(eq(session.userId, target.id));
     await insertAdminEvent(tx, {
       admin,
       origin,

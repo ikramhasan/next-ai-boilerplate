@@ -1,5 +1,11 @@
 import type { StoryFile } from "@/components/storyboard/types";
 import { stories as accordionStories } from "@/stories/components/accordion.stories";
+import { stories as adminAuditLogStories } from "@/stories/components/admin-audit-log.stories";
+import { stories as adminSettingsStories } from "@/stories/components/admin-settings.stories";
+import { stories as adminStatStories } from "@/stories/components/admin-stat.stories";
+import { stories as adminUserActionsStories } from "@/stories/components/admin-user-actions.stories";
+import { stories as adminUserDetailStories } from "@/stories/components/admin-user-detail.stories";
+import { stories as adminUsersTableStories } from "@/stories/components/admin-users-table.stories";
 import { stories as agentProgressStories } from "@/stories/components/agent-progress.stories";
 import { stories as alertStories } from "@/stories/components/alert.stories";
 import { stories as alertDialogStories } from "@/stories/components/alert-dialog.stories";
@@ -95,6 +101,7 @@ import { stories as voiceVisualizerStories } from "@/stories/components/voice-vi
 import { stories as waveformStories } from "@/stories/components/waveform.stories";
 import { stories as widgetStories } from "@/stories/components/widget.stories";
 import type { StorySlug } from "@/stories/manifest";
+import { stories as adminStories } from "@/stories/pages/admin.stories";
 import { stories as chatStories } from "@/stories/pages/chat.stories";
 import { stories as checkEmailStories } from "@/stories/pages/check-email.stories";
 import { stories as forgotPasswordStories } from "@/stories/pages/forgot-password.stories";
@@ -119,6 +126,12 @@ export const storyFiles: Record<StorySlug, StoryFile> = {
   widget: widgetStories,
   chart: chartStories,
   "usage-dashboard": usageDashboardStories,
+  "admin-stat": adminStatStories,
+  "admin-users-table": adminUsersTableStories,
+  "admin-user-actions": adminUserActionsStories,
+  "admin-user-detail": adminUserDetailStories,
+  "admin-audit-log": adminAuditLogStories,
+  "admin-settings": adminSettingsStories,
   "button-group": buttonGroupStories,
   toggle: toggleStories,
   "toggle-group": toggleGroupStories,
@@ -219,4 +232,5 @@ export const storyFiles: Record<StorySlug, StoryFile> = {
   "two-factor": twoFactorStories,
   "verify-email": verifyEmailStories,
   usage: usageStories,
+  admin: adminStories,
 };

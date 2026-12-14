@@ -37,8 +37,8 @@ const passwordSchema = z.object({
 });
 
 /**
- * Re-enter the password to unlock passkey changes for 10 minutes ("sudo
- * mode", see `src/lib/auth/sudo.ts`).
+ * Re-enter the password to unlock passkey changes and admin actions for 10
+ * minutes ("sudo mode", see `src/lib/auth/sudo.ts`).
  */
 export async function confirmPassword(input: unknown): Promise<ActionResult> {
   return runAction(

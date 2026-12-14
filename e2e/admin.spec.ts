@@ -1,5 +1,6 @@
-import { type BrowserContext, expect, type Page, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 import type { Client } from "pg";
+import { ADMIN_READY, addCookies, passSudo } from "./admin-helpers.mts";
 import {
   type AdminSession,
   ChatClient,
@@ -43,29 +44,28 @@ const ADMIN_PAGES = [
 const USAGE_KEY =
   /"(inputTokens|outputTokens|cacheReadTokens|cacheWriteTokens|reasoningTokens|totalTokens|cost|costNanoUsd|currency|modelCalls|toolCalls|interruptedCalls|durationMs|timeToFirstTokenMs)"/;
 
-async function addCookies(context: BrowserContext, session: Session) {
-  await context.addCookies(
-    session.cookie.split("; ").map((pair) => {
-      const index = pair.indexOf("=");
-      return {
-        name: pair.slice(0, index),
-        value: pair.slice(index + 1),
-        url: session.baseURL,
-      };
-    }),
-  );
-}
-
 function watchConsole(page: Page) {
   const problems: string[] = [];
   page.on("console", (message) => {
-    if (message.type() === "error" || message.type() === "warning") {
+    // A 404 page is served with status 404 (like any unknown URL), which
+    // the browser notes in the console for the document itself.
+    const ownStatus =
+      message.text().includes("status of 404") &&
+      message.location().url === page.url();
+    if (
+      (message.type() === "error" || message.type() === "warning") &&
+      !ownStatus
+    ) {
       problems.push(message.text());
     }
   });
   page.on("pageerror", (error) => problems.push(error.message));
   return problems;
 }
+
+/** The admin shell's navigation (only an admin's page has it). */
+const adminNav = (page: Page) =>
+  page.getByRole("navigation", { name: "Admin" });
 
 const notFound = (page: Page) =>
   page.getByRole("heading", { name: "Page not found" });
@@ -142,7 +142,7 @@ test("a normal user finds no admin area, no trace and no usage", async ({
   for (const path of [...ADMIN_PAGES, `/admin/users/${session.userId}`]) {
     await page.goto(path);
     await expect(notFound(page), path).toBeVisible();
-    await expect(page.locator("[data-testid^=admin-data]")).toHaveCount(0);
+    await expect(adminNav(page)).toHaveCount(0);
   }
   for (const path of [
     "/api/admin/users",
@@ -170,7 +170,7 @@ test("a normal user finds no admin area, no trace and no usage", async ({
   expect(await page.content()).not.toMatch(
     /costNanoUsd|"totalTokens"|"modelCalls"/,
   );
-  // Not-found pages log nothing.
+  // Not-found pages log nothing (beyond the browser's note of the status).
   expect(problems).toEqual([]);
 });
 
@@ -190,10 +190,8 @@ test("an admin sees the admin area, usage and run details", async ({
   await addCookies(page.context(), admin);
   for (const path of [...ADMIN_PAGES, `/admin/users/${admin.userId}`]) {
     await page.goto(path);
-    await expect(
-      page.locator("[data-testid^=admin-data]").first(),
-      path,
-    ).toBeVisible();
+    await expect(adminNav(page), path).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1 }), path).toBeVisible();
     await expect(notFound(page)).toHaveCount(0);
   }
   const users = await rawGet(admin, "/api/admin/users?q=e2e-admin");
@@ -232,7 +230,7 @@ test("a granted admin without two-step verification is told to turn it on", asyn
       page.getByTestId("admin-needs-two-factor"),
       path,
     ).toBeVisible();
-    await expect(page.locator("[data-testid^=admin-data]")).toHaveCount(0);
+    await expect(adminNav(page)).toHaveCount(0);
   }
   expect((await rawGet(session, "/api/admin/users")).status).toBe(404);
 });
@@ -279,10 +277,16 @@ test("a banned user is signed out, cannot sign back in, and their answer stops",
   const adminContext = await browser.newContext();
   await addCookies(adminContext, admin);
   const adminPage = await adminContext.newPage();
-  await adminPage.goto(`/admin/users/${rows[0]?.id}`);
-  await adminPage.getByLabel("Ban reason").fill("e2e");
-  await adminPage.getByRole("button", { name: "Ban" }).click();
-  await expect(adminPage.getByRole("status")).toHaveText("Done.");
+  await adminPage.goto(`/admin/users/${rows[0]?.id}`, ADMIN_READY);
+  await adminPage.getByRole("button", { name: "Ban", exact: true }).click();
+  const dialog = adminPage.getByRole("dialog", { name: /^Ban / });
+  await dialog.getByLabel("Reason").fill("e2e");
+  await dialog.getByRole("button", { name: "Ban account" }).click();
+  await passSudo(
+    adminPage,
+    admin.password,
+    adminPage.getByText(/^Banned /).first(),
+  );
 
   // The running answer is stopped and saved.
   await waitForIdle(db, chatId);

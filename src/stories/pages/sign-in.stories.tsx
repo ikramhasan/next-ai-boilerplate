@@ -56,6 +56,22 @@ function ErrorState() {
   );
 }
 
+function Suspended() {
+  return (
+    <SignInView
+      lastMethod="email"
+      captcha={<CaptchaPlaceholder />}
+      defaultEmail={worstCase.email}
+      defaultError="This account is suspended. Contact support if you think this is a mistake."
+      defaultErrorField="account"
+      onPasswordSignIn={fail(
+        "This account is suspended. Contact support if you think this is a mistake.",
+      )}
+      onPasskeySignIn={succeed}
+    />
+  );
+}
+
 function AfterReset() {
   return (
     <SignInView
@@ -78,6 +94,7 @@ export const stories: StoryFile = {
     { name: "Last used passkey", render: LastUsedPasskey },
     { name: "With Google", render: WithGoogle },
     { name: "Error", render: ErrorState },
+    { name: "Suspended account", render: Suspended },
     { name: "After reset, long email", render: AfterReset },
   ],
 };

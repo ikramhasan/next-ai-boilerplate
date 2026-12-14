@@ -33,7 +33,8 @@ import { safeRedirectPath } from "@/lib/auth/redirect";
  *   every request, whatever its session row says.
  * - Admin power is decided here and nowhere else (AGENTS.md, "Admin"):
  *   `isAdmin` is recomputed from Postgres for every request. Never take a
- *   role from the client, a cookie, a header or a token.
+ *   role from the client, a cookie, a header or a token. The proxy asks
+ *   `canEnterAdminArea`, which shares the lookup and the predicate.
  */
 
 /** The signed-in user, as the app sees it. `id` is a UUID string. */
@@ -113,47 +114,87 @@ async function readAccountFacts(userId: string) {
   };
 }
 
+/**
+ * The session of a request with these headers (client IP already
+ * recomputed), verified against the database, with the account's admin and
+ * ban facts: the one lookup and the one predicate behind both
+ * `getCurrentSession` and `canEnterAdminArea`. `refresh: false` never
+ * extends the session (no cookie to write).
+ */
+async function resolveSession(
+  requestHeaders: Headers,
+  { refresh }: { refresh: boolean },
+): Promise<CurrentSession | null> {
+  const result = await getAuth().api.getSession({
+    headers: requestHeaders,
+    query: refresh
+      ? { disableCookieCache: true }
+      : { disableCookieCache: true, disableRefresh: true },
+  });
+  if (!result) {
+    return null;
+  }
+  const { user, session } = result;
+  const facts = await readAccountFacts(user.id);
+  // A banned account is signed out, whatever its session row says.
+  if (!facts || facts.banned) {
+    return null;
+  }
+  const status = adminStatus(facts);
+  return {
+    user: {
+      id: user.id,
+      name: user.name,
+      email: user.email,
+      image: user.image ?? null,
+      emailVerified: facts.emailVerified,
+      twoFactorEnabled: facts.twoFactorEnabled,
+      createdAt: user.createdAt,
+      isAdmin: status.isAdmin,
+      adminNeedsTwoFactor: status.adminNeedsTwoFactor,
+    },
+    session: {
+      id: session.id,
+      createdAt: session.createdAt,
+      expiresAt: session.expiresAt,
+      reauthenticatedAt: toDate(session.reauthenticatedAt),
+    },
+  };
+}
+
 /** The current session, verified against the database, or null. */
 export const getCurrentSession = cache(
   async (): Promise<CurrentSession | null> => {
     // Headers first: reading them is what defers this to request time while
     // a page prerenders (no Better Auth, no runtime secrets, at build).
     const requestHeaders = await authRequestHeaders();
-    const result = await getAuth().api.getSession({
-      headers: requestHeaders,
-      query: { disableCookieCache: true },
-    });
-    if (!result) {
-      return null;
-    }
-    const { user, session } = result;
-    const facts = await readAccountFacts(user.id);
-    // A banned account is signed out, whatever its session row says.
-    if (!facts || facts.banned) {
-      return null;
-    }
-    const status = adminStatus(facts);
-    return {
-      user: {
-        id: user.id,
-        name: user.name,
-        email: user.email,
-        image: user.image ?? null,
-        emailVerified: facts.emailVerified,
-        twoFactorEnabled: facts.twoFactorEnabled,
-        createdAt: user.createdAt,
-        isAdmin: status.isAdmin,
-        adminNeedsTwoFactor: status.adminNeedsTwoFactor,
-      },
-      session: {
-        id: session.id,
-        createdAt: session.createdAt,
-        expiresAt: session.expiresAt,
-        reauthenticatedAt: toDate(session.reauthenticatedAt),
-      },
-    };
+    return resolveSession(requestHeaders, { refresh: true });
   },
 );
+
+/**
+ * For the proxy (`src/proxy.ts`) only: whether the request may reach the
+ * admin pages at all, from its own headers (the proxy has no
+ * `next/headers` and no React request cache). True for an admin and for a
+ * granted admin without two-factor (the layout shows them how to turn it
+ * on); false for everyone else, who gets the ordinary 404 before any admin
+ * page renders. Same lookup and predicate as `getCurrentSession`.
+ *
+ * An extra layer, never the boundary: every admin page still calls
+ * `requireAdmin()`, every admin action and route its own admin check, and
+ * every function in `src/lib/admin/` asserts its `AdminContext`.
+ */
+export async function canEnterAdminArea(
+  requestHeaders: Headers,
+): Promise<boolean> {
+  const current = await resolveSession(
+    withTrustedClientIp(requestHeaders, env.TRUST_CLOUDFLARE_PROXY),
+    { refresh: false },
+  );
+  return Boolean(
+    current && (current.user.isAdmin || current.user.adminNeedsTwoFactor),
+  );
+}
 
 /**
  * The signed-in user, or null for anonymous visitors.

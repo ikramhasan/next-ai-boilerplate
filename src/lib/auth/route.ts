@@ -11,9 +11,11 @@ import {
   unauthorizedResponse,
 } from "@/lib/auth/session";
 
-// Read on use, not on import: `next build` loads this without the runtime
-// environment.
-const appOrigin = () => new URL(env.BETTER_AUTH_URL).origin;
+/**
+ * The app's own origin (`BETTER_AUTH_URL`). Read on use, not on import:
+ * `next build` loads this without the runtime environment.
+ */
+export const appOrigin = () => new URL(env.BETTER_AUTH_URL).origin;
 
 /**
  * CSRF guard for our own state-changing route handlers (Better Auth checks

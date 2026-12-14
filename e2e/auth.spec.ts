@@ -137,7 +137,7 @@ test("sign up with a photo, confirm the email and sign in", async ({
   const text = await latestEmail(email, /Confirm your email/);
   const link = text.match(/https?:\/\/\S+\/api\/auth\/verify-email\S+/)?.[0];
   expect(link).toBeTruthy();
-  expect(new URL(link ?? "").origin).toBe("http://localhost:3939");
+  expect(new URL(link ?? "").origin).toBe(new URL(page.url()).origin);
   await page.goto(link ?? "");
   await expect(
     page.getByRole("heading", { name: "Email confirmed" }),

@@ -361,8 +361,24 @@ Every grant and revoke is written to the `admin_event` audit log (actor
 `cli`), next to every change admins make in the app (`/admin/audit`).
 Admins cannot ban, limit or sign out another admin: revoke them here first.
 
-The admin area is `/admin`. To everyone else it is the app's ordinary "Page
-not found" page (served with status 200, as every streamed page is).
+The admin area is `/admin`. To everyone else (anonymous, normal accounts,
+banned or unverified ones) every request to it gets the very response an
+unknown URL gets: the app's "Page not found", status 404, same body and
+headers. The proxy (`src/proxy.ts`) answers before any admin page renders;
+the pages, actions and routes still check for themselves.
+
+Every admin change asks for the admin's password once every 10 minutes,
+including the first one after signing in: a new session, from a password,
+a passkey or anything else, does not count as having confirmed it.
+
+**Passkeys need user verification** (the authenticator's PIN or biometric,
+`userVerification: "required"`): a passkey signs in on its own, so it must
+prove who holds it. Phones, laptops (Touch ID, Windows Hello) and password
+managers do this already. A passkey registered before this was required
+whose authenticator did not verify the user (a security key without a PIN,
+some software keys) is refused at sign-in; its owner signs in with their
+password and adds it again from Settings > Security (setting a PIN on the
+key first).
 
 ## Go-live checklist
 

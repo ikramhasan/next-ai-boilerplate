@@ -1,15 +1,19 @@
 import { Suspense } from "react";
-import { AdminData } from "@/app/(admin)/admin/admin-data";
-import { parseAdminRange } from "@/lib/admin/filters";
+import { AdminOverviewView } from "@/components/admin/admin-overview";
+import { AdminPage } from "@/components/admin/admin-page";
+import { AdminOverviewSkeleton } from "@/components/admin/admin-skeletons";
+import { listAdminEvents } from "@/lib/admin/events";
+import { parseAdminEventFilters, parseAdminRange } from "@/lib/admin/filters";
 import { getAdminOverview } from "@/lib/admin/overview";
+import { getAppSettings } from "@/lib/admin/settings";
 import { requireAdmin } from "@/lib/auth/session";
 
-/* PLACEHOLDER markup: the admin overview (`getAdminOverview`). */
+/** The admin home (`getAdminOverview`). */
 export default function AdminOverviewPage(props: PageProps<"/admin">) {
-  // Per request: the admin check and the data stream in behind <Suspense>
-  // (nothing of the page is prerendered).
+  // Per request: the admin check and the data stream in behind <Suspense>.
+  // The fallback is shapes only (no text), the same for everyone.
   return (
-    <Suspense fallback={null}>
+    <Suspense fallback={<AdminOverviewSkeleton />}>
       <AdminOverviewPageContent {...props} />
     </Suspense>
   );
@@ -18,11 +22,23 @@ export default function AdminOverviewPage(props: PageProps<"/admin">) {
 async function AdminOverviewPageContent({ searchParams }: PageProps<"/admin">) {
   const admin = await requireAdmin("/admin");
   const range = parseAdminRange(await searchParams);
-  const overview = await getAdminOverview(admin, range);
+  const now = new Date();
+  const [overview, events, settings] = await Promise.all([
+    getAdminOverview(admin, range, now),
+    listAdminEvents(admin, parseAdminEventFilters({ pageSize: "6" })),
+    getAppSettings(admin),
+  ]);
   return (
-    <>
-      <h1 className="font-semibold text-xl">Overview</h1>
-      <AdminData name="overview" data={overview} />
-    </>
+    <AdminPage
+      title="Overview"
+      description="How many people use the app, how much it costs, and what changed."
+    >
+      <AdminOverviewView
+        overview={overview}
+        events={events.rows}
+        switches={settings}
+        now={now}
+      />
+    </AdminPage>
   );
 }

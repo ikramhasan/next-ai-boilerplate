@@ -1,0 +1,325 @@
+import { useState } from "react";
+import { AdminAuditLog } from "@/components/admin/admin-audit-log";
+import { AdminNeedsTwoFactor } from "@/components/admin/admin-needs-two-factor";
+import { AdminOverviewView } from "@/components/admin/admin-overview";
+import { AdminPage, AdminSection } from "@/components/admin/admin-page";
+import { AdminLimits, AdminList } from "@/components/admin/admin-settings";
+import { AdminShell } from "@/components/admin/admin-shell";
+import {
+  AdminAuditSkeleton,
+  AdminOverviewSkeleton,
+  AdminSettingsSkeleton,
+  AdminUserSkeleton,
+  AdminUsersSkeleton,
+} from "@/components/admin/admin-skeletons";
+import { AdminSwitches } from "@/components/admin/admin-switches";
+import { AdminUserActions } from "@/components/admin/admin-user-actions";
+import {
+  AdminRunsTable,
+  AdminUserProfile,
+  AdminUserSecurity,
+} from "@/components/admin/admin-user-detail";
+import { AdminUserTabs } from "@/components/admin/admin-user-tabs";
+import { AdminUsersTable } from "@/components/admin/admin-users-table";
+import type { StoryFile } from "@/components/storyboard/types";
+import { UsageDashboard } from "@/components/usage/usage-dashboard";
+import {
+  type AdminUserFilters,
+  parseAdminEventFilters,
+} from "@/lib/admin/filters";
+import {
+  ADMIN_NOW,
+  defaultFilters,
+  demoActors,
+  demoEvents,
+  demoOverview,
+  demoRows,
+  detailFor,
+  emptyOverview,
+  listOf,
+  worstOverview,
+  worstRows,
+} from "@/stories/admin-fixtures";
+import { typicalMonth } from "@/stories/usage-fixtures";
+
+const ADMIN = {
+  name: "Grace Hopper",
+  email: "grace@navy.example",
+  image: null,
+};
+
+function Shell({
+  href,
+  children,
+}: {
+  href: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <AdminShell
+      user={ADMIN}
+      activeHref={href}
+      onSignOut={() => Promise.resolve()}
+      prefetch={false}
+    >
+      {children}
+    </AdminShell>
+  );
+}
+
+function Overview({
+  overview = demoOverview,
+  switches = { signupsEnabled: true, chatEnabled: true },
+  events = demoEvents,
+}: {
+  overview?: typeof demoOverview;
+  switches?: { signupsEnabled: boolean; chatEnabled: boolean };
+  events?: typeof demoEvents;
+}) {
+  return (
+    <Shell href="/admin">
+      <AdminPage
+        title="Overview"
+        description="How many people use the app, how much it costs, and what changed."
+      >
+        <AdminOverviewView
+          overview={overview}
+          events={events.map((event) => ({
+            ...event,
+            createdAt: new Date(event.createdAt),
+            userAgent: null,
+          }))}
+          switches={switches}
+          now={ADMIN_NOW}
+        />
+      </AdminPage>
+    </Shell>
+  );
+}
+
+function Users() {
+  const [filters, setFilters] = useState(defaultFilters);
+  return (
+    <Shell href="/admin/users">
+      <AdminPage
+        title="Users"
+        description="Find an account by name, email, status or spend."
+      >
+        <AdminUsersTable
+          list={listOf([...demoRows, ...worstRows], {
+            total: 1284,
+            pageCount: 129,
+            pageSize: 10,
+          })}
+          filters={filters}
+          columns="accounts"
+          now={ADMIN_NOW.getTime()}
+          onChange={setFilters}
+          hrefFor={(next) => `?page=${next.page}`}
+        />
+      </AdminPage>
+    </Shell>
+  );
+}
+
+function Usage() {
+  const [filters, setFilters] = useState<AdminUserFilters>({
+    ...defaultFilters,
+    sort: "spend" as const,
+  });
+  return (
+    <Shell href="/admin/usage">
+      <AdminPage
+        title="Usage"
+        description="What everyone together spent on the model."
+      >
+        <UsageDashboard {...typicalMonth} />
+        <AdminSection id="usage-users" title="By user" className="pt-2">
+          <AdminUsersTable
+            list={listOf(demoRows, { total: 868, pageCount: 35 })}
+            filters={filters}
+            columns="usage"
+            now={ADMIN_NOW.getTime()}
+            onChange={setFilters}
+            hrefFor={(next) => `?page=${next.page}`}
+          />
+        </AdminSection>
+      </AdminPage>
+    </Shell>
+  );
+}
+
+function User({ worst = false }: { worst?: boolean }) {
+  const user = (worst ? worstRows[1] : demoRows[2]) ?? demoRows[0];
+  if (!user) {
+    return null;
+  }
+  const detail = detailFor(user);
+  return (
+    <Shell href="/admin/users">
+      <AdminPage
+        title={user.name.trim() || user.email}
+        crumbs={[{ label: "Users", href: "/admin/users" }]}
+        actions={
+          <AdminUserActions
+            target={{
+              id: user.id,
+              name: user.name,
+              email: user.email,
+              banned: user.ban !== null,
+              sessions: detail.sessions.active,
+              customCapNanoUsd: user.customCapNanoUsd,
+              defaultCapNanoUsd: detail.defaultCapNanoUsd,
+            }}
+            disabledReason={null}
+          />
+        }
+      >
+        <AdminUserProfile detail={detail} now={ADMIN_NOW} />
+        <AdminUserTabs
+          initial="usage"
+          counts={{
+            runs: detail.runs.total,
+            activity: detail.adminEvents.length,
+          }}
+          panels={{
+            usage: <UsageDashboard {...typicalMonth} />,
+            runs: <AdminRunsTable runs={detail.runs} now={ADMIN_NOW} />,
+            security: (
+              <AdminUserSecurity
+                sessions={detail.sessions}
+                events={detail.authEvents}
+                now={ADMIN_NOW}
+              />
+            ),
+            activity: null,
+          }}
+        />
+      </AdminPage>
+    </Shell>
+  );
+}
+
+function Audit() {
+  const [filters, setFilters] = useState(parseAdminEventFilters({}));
+  return (
+    <Shell href="/admin/audit">
+      <AdminPage
+        title="Audit log"
+        description="Every change an admin or the CLI made, newest first."
+      >
+        <AdminAuditLog
+          list={{
+            rows: demoEvents,
+            total: 125,
+            page: 1,
+            pageSize: 25,
+            pageCount: 5,
+          }}
+          filters={filters}
+          actors={demoActors}
+          targetLabel={null}
+          now={ADMIN_NOW.getTime()}
+          onChange={setFilters}
+          hrefFor={(next) => `?page=${next.page}`}
+        />
+      </AdminPage>
+    </Shell>
+  );
+}
+
+function Settings() {
+  return (
+    <Shell href="/admin/settings">
+      <AdminPage title="Settings" className="max-w-3xl">
+        <AdminSection id="switches" title="Switches">
+          <AdminSwitches
+            signupsEnabled
+            chatEnabled={false}
+            updatedAt={ADMIN_NOW}
+          />
+        </AdminSection>
+        <AdminSection id="limits" title="Limits">
+          <AdminLimits />
+        </AdminSection>
+        <AdminSection id="admins" title="Admins">
+          <AdminList
+            admins={demoRows.filter((row) => row.admin)}
+            total={1}
+            currentUserId={demoRows[1]?.id ?? ""}
+          />
+        </AdminSection>
+      </AdminPage>
+    </Shell>
+  );
+}
+
+export const stories: StoryFile = {
+  description:
+    "The admin area in its own shell (sidebar on desktop, a sheet from the header button on phones), page by page, with fixtures. Switch the viewport to Mobile for 390px.",
+  layout: "fullscreen",
+  stories: [
+    { name: "Overview", render: () => <Overview /> },
+    {
+      name: "Overview, switches off",
+      render: () => (
+        <Overview switches={{ signupsEnabled: false, chatEnabled: false }} />
+      ),
+    },
+    {
+      name: "Overview, worst case",
+      render: () => <Overview overview={worstOverview} />,
+    },
+    {
+      name: "Overview, brand new app",
+      render: () => <Overview overview={emptyOverview} events={[]} />,
+    },
+    { name: "Users", render: Users },
+    { name: "Usage", render: Usage },
+    { name: "User", render: () => <User /> },
+    { name: "User, worst case", render: () => <User worst /> },
+    { name: "Audit log", render: Audit },
+    { name: "Settings", render: Settings },
+    { name: "Needs two-step verification", render: AdminNeedsTwoFactor },
+    {
+      name: "Loading overview",
+      render: () => (
+        <Shell href="/admin">
+          <AdminOverviewSkeleton />
+        </Shell>
+      ),
+    },
+    {
+      name: "Loading users",
+      render: () => (
+        <Shell href="/admin/users">
+          <AdminUsersSkeleton />
+        </Shell>
+      ),
+    },
+    {
+      name: "Loading user",
+      render: () => (
+        <Shell href="/admin/users">
+          <AdminUserSkeleton />
+        </Shell>
+      ),
+    },
+    {
+      name: "Loading audit log",
+      render: () => (
+        <Shell href="/admin/audit">
+          <AdminAuditSkeleton />
+        </Shell>
+      ),
+    },
+    {
+      name: "Loading settings",
+      render: () => (
+        <Shell href="/admin/settings">
+          <AdminSettingsSkeleton />
+        </Shell>
+      ),
+    },
+  ],
+};

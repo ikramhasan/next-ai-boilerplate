@@ -60,6 +60,19 @@ export interface AdminAuthEventRow {
   detail: Record<string, string | number | boolean | null> | null;
 }
 
+/** One signed-in device (never its token). */
+export interface AdminSessionRow {
+  createdAt: Date;
+  /** Last request on it. */
+  lastActiveAt: Date;
+  expiresAt: Date;
+  ipAddress: string | null;
+  userAgent: string | null;
+}
+
+/** @public How many live sessions the detail lists (most recent first). */
+export const ADMIN_DETAIL_SESSIONS = 20;
+
 export interface Paged<T> {
   rows: T[];
   total: number;
@@ -81,6 +94,8 @@ export interface AdminUserDetail {
       userAgent: string | null;
       lastActiveAt: Date;
     } | null;
+    /** Live sessions, most recently used first (`ADMIN_DETAIL_SESSIONS`). */
+    list: AdminSessionRow[];
   };
   /** The cap that applies to them today. */
   effectiveCapNanoUsd: number;
@@ -176,20 +191,33 @@ async function authEvents(
 
 async function sessionFacts(userId: string, now: Date) {
   const live = and(eq(session.userId, userId), gt(session.expiresAt, now));
-  const [[active], [latest]] = await Promise.all([
+  const [[active], list] = await Promise.all([
     db.select({ total: count() }).from(session).where(live),
     db
       .select({
+        createdAt: session.createdAt,
+        lastActiveAt: session.updatedAt,
+        expiresAt: session.expiresAt,
         ipAddress: session.ipAddress,
         userAgent: session.userAgent,
-        lastActiveAt: session.updatedAt,
       })
       .from(session)
       .where(live)
-      .orderBy(desc(session.updatedAt))
-      .limit(1),
+      .orderBy(desc(session.updatedAt), desc(session.id))
+      .limit(ADMIN_DETAIL_SESSIONS),
   ]);
-  return { active: active?.total ?? 0, latest: latest ?? null };
+  const latest = list[0];
+  return {
+    active: active?.total ?? 0,
+    latest: latest
+      ? {
+          ipAddress: latest.ipAddress,
+          userAgent: latest.userAgent,
+          lastActiveAt: latest.lastActiveAt,
+        }
+      : null,
+    list,
+  };
 }
 
 /** The account, or null when there is no such user (a 404). */

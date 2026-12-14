@@ -8,6 +8,8 @@
     "src/hooks/use-highlighted-code.ts",
     "src/lib/highlighter.tsx",
     "src/lib/utils.ts",
+    // Swapped in for the story registry by next.config.ts, not imported.
+    "src/stories/registry-disabled.ts",
     // Run by the Dockerfile's build stage, not imported.
     "scripts/bundle-migrate.mjs"
   ],

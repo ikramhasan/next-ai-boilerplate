@@ -1,15 +1,18 @@
 import { Suspense } from "react";
-import { AdminSettingsActions } from "@/app/(admin)/admin/admin-actions";
-import { AdminData } from "@/app/(admin)/admin/admin-data";
+import { AdminPage, AdminSection } from "@/components/admin/admin-page";
+import { AdminLimits, AdminList } from "@/components/admin/admin-settings";
+import { AdminSettingsSkeleton } from "@/components/admin/admin-skeletons";
+import { AdminSwitches } from "@/components/admin/admin-switches";
+import { parseAdminUserFilters } from "@/lib/admin/filters";
 import { getAppSettings } from "@/lib/admin/settings";
+import { listAdminUsers } from "@/lib/admin/users";
 import { requireAdmin } from "@/lib/auth/session";
 
-/* PLACEHOLDER markup: the app switches (`getAppSettings`). */
+/** The app switches (`getAppSettings`), the limits, and the admins. */
 export default function AdminSettingsPage() {
-  // Per request: the admin check and the data stream in behind <Suspense>
-  // (nothing of the page is prerendered).
+  // Per request: the admin check and the data stream in behind <Suspense>.
   return (
-    <Suspense fallback={null}>
+    <Suspense fallback={<AdminSettingsSkeleton />}>
       <AdminSettingsPageContent />
     </Suspense>
   );
@@ -17,15 +20,50 @@ export default function AdminSettingsPage() {
 
 async function AdminSettingsPageContent() {
   const admin = await requireAdmin("/admin/settings");
-  const settings = await getAppSettings(admin);
+  const [settings, admins] = await Promise.all([
+    getAppSettings(admin),
+    listAdminUsers(
+      admin,
+      parseAdminUserFilters({
+        role: "admin",
+        sort: "name",
+        dir: "asc",
+        pageSize: "100",
+      }),
+    ),
+  ]);
   return (
-    <>
-      <h1 className="font-semibold text-xl">Settings</h1>
-      <AdminSettingsActions
-        signupsEnabled={settings.signupsEnabled}
-        chatEnabled={settings.chatEnabled}
-      />
-      <AdminData name="settings" data={settings} />
-    </>
+    <AdminPage
+      title="Settings"
+      description="Switches that change the app for everyone, the limits it enforces, and who can open this area."
+      className="max-w-3xl"
+    >
+      <AdminSection
+        id="switches"
+        title="Switches"
+        description="They take effect on the very next request."
+      >
+        <AdminSwitches
+          signupsEnabled={settings.signupsEnabled}
+          chatEnabled={settings.chatEnabled}
+          updatedAt={settings.updatedAt}
+          adminEmail={admin.user.email}
+        />
+      </AdminSection>
+      <AdminSection id="limits" title="Limits" description="Read-only here.">
+        <AdminLimits />
+      </AdminSection>
+      <AdminSection
+        id="admins"
+        title="Admins"
+        description={`${admins.total} ${admins.total === 1 ? "account has" : "accounts have"} admin access.`}
+      >
+        <AdminList
+          admins={admins.rows}
+          total={admins.total}
+          currentUserId={admin.user.id}
+        />
+      </AdminSection>
+    </AdminPage>
   );
 }

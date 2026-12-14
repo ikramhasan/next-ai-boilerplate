@@ -124,11 +124,89 @@ export const adminUserFiltersSchema = z.object({
 
 export type AdminUserFilters = z.infer<typeof adminUserFiltersSchema>;
 
-/** The users list filters from a page's `searchParams`. Never throws. */
+/** A list's default order (the users page: newest first; usage: spend). */
+export interface AdminUserSortDefault {
+  sort: AdminUserSort;
+  dir: "asc" | "desc";
+}
+
+export const DEFAULT_USER_SORT: AdminUserSortDefault = {
+  sort: "joined",
+  dir: "desc",
+};
+
+/**
+ * The users list filters from a page's `searchParams`. Never throws. A
+ * missing or invalid `sort` takes the page's default order.
+ */
 export function parseAdminUserFilters(
   input: SearchParamsInput,
+  defaults: AdminUserSortDefault = DEFAULT_USER_SORT,
 ): AdminUserFilters {
-  return adminUserFiltersSchema.parse(toRecord(input));
+  const record = toRecord(input);
+  const sorted = ADMIN_USER_SORTS.some((sort) => sort === record.sort);
+  return adminUserFiltersSchema.parse(
+    sorted
+      ? record
+      : { ...record, sort: defaults.sort, dir: record.dir ?? defaults.dir },
+  );
+}
+
+/** Nano-dollars back to the dollars a URL carries: `1500000000` → `1.5`. */
+function usdParam(nanoUsd: number): string {
+  const whole = Math.floor(nanoUsd / 1e9);
+  const fraction = String(nanoUsd % 1e9)
+    .padStart(9, "0")
+    .replace(/0+$/, "");
+  return fraction ? `${whole}.${fraction}` : String(whole);
+}
+
+/**
+ * The URL query of a users list: the inverse of `parseAdminUserFilters`
+ * (`parse(toParams(filters))` gives `filters` back). Values equal to the
+ * defaults are left out, so a cleared list has a clean URL.
+ */
+export function adminUserFiltersToParams(
+  filters: AdminUserFilters,
+  defaults: AdminUserSortDefault = DEFAULT_USER_SORT,
+): URLSearchParams {
+  const params = new URLSearchParams();
+  const set = (key: string, value: string | undefined) => {
+    if (value !== undefined) {
+      params.set(key, value);
+    }
+  };
+  set("q", filters.q);
+  set("status", filters.status);
+  set("role", filters.role);
+  set("twoFactor", filters.twoFactor);
+  set("joinedFrom", filters.joinedFrom);
+  set("joinedTo", filters.joinedTo);
+  set("activeFrom", filters.activeFrom);
+  set("activeTo", filters.activeTo);
+  set("neverActive", filters.neverActive ? "1" : undefined);
+  set("period", filters.period === "30d" ? undefined : filters.period);
+  set(
+    "spendMin",
+    filters.spendMin === undefined ? undefined : usdParam(filters.spendMin),
+  );
+  set(
+    "spendMax",
+    filters.spendMax === undefined ? undefined : usdParam(filters.spendMax),
+  );
+  set("customLimit", filters.customLimit ? "1" : undefined);
+  const defaultOrder =
+    filters.sort === defaults.sort && filters.dir === defaults.dir;
+  set("sort", defaultOrder ? undefined : filters.sort);
+  set("dir", defaultOrder ? undefined : filters.dir);
+  set("page", filters.page === 1 ? undefined : String(filters.page));
+  set(
+    "pageSize",
+    filters.pageSize === DEFAULT_PAGE_SIZE
+      ? undefined
+      : String(filters.pageSize),
+  );
+  return params;
 }
 
 /** The audit log: `?action=&actor=&target=&from=&to=&page=&pageSize=`. */
@@ -151,6 +229,26 @@ export function parseAdminEventFilters(
   return adminEventFiltersSchema.parse(toRecord(input));
 }
 
+/** The audit log's URL query: the inverse of `parseAdminEventFilters`. */
+export function adminEventFiltersToParams(
+  filters: AdminEventFilters,
+): URLSearchParams {
+  const params = new URLSearchParams();
+  for (const key of ["action", "actor", "target", "from", "to"] as const) {
+    const value = filters[key];
+    if (value !== undefined) {
+      params.set(key, value);
+    }
+  }
+  if (filters.page !== 1) {
+    params.set("page", String(filters.page));
+  }
+  if (filters.pageSize !== DEFAULT_PAGE_SIZE) {
+    params.set("pageSize", String(filters.pageSize));
+  }
+  return params;
+}
+
 /** One user's page: `?range=` for usage, `?runs=` and `?events=` pages. */
 export interface AdminUserDetailOptions {
   range: UsageRange;
@@ -167,6 +265,21 @@ export function parseAdminUserDetail(
     runsPage: page.parse(record.runs),
     eventsPage: page.parse(record.events),
   };
+}
+
+/** The sections of one user's page, `?tab=` (UI state only). */
+export const ADMIN_USER_TABS = [
+  "usage",
+  "runs",
+  "security",
+  "activity",
+] as const;
+export type AdminUserTab = (typeof ADMIN_USER_TABS)[number];
+
+/** An untrusted `?tab=` to a section (`usage` by default). */
+export function parseAdminUserTab(value: unknown): AdminUserTab {
+  const first = Array.isArray(value) ? value[0] : value;
+  return ADMIN_USER_TABS.find((tab) => tab === first) ?? "usage";
 }
 
 /** `?range=` of the overview and usage pages (7d / 30d / 90d). */

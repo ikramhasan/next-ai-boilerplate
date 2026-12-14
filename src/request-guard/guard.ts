@@ -1,6 +1,10 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { subscribe } from "node:diagnostics_channel";
-import type { IncomingMessage } from "node:http";
+import type {
+  IncomingMessage,
+  OutgoingHttpHeaders,
+  ServerResponse,
+} from "node:http";
 import { isIP, type Socket } from "node:net";
 
 /*
@@ -25,6 +29,10 @@ import { isIP, type Socket } from "node:net";
  * 2. The peer address of every request goes into `x-app-peer-ip`, replacing
  *    any copy the client sent. `src/lib/auth/client-ip.ts` uses it as the
  *    client IP when the app is not behind Cloudflare.
+ * 3. A response the proxy rewrote to `HIDDEN_NOT_FOUND_PATH` (someone who
+ *    may not see the admin area) loses the headers Next.js adds to every
+ *    rewrite (`x-middleware-rewrite`, `x-nextjs-rewritten-*`), so it is
+ *    the very response an unknown URL gets. Nothing else is touched.
  *
  * `src/instrumentation-node.ts` refuses to start the server without the
  * guard. Node built-ins only, and erasable TypeScript only: Node runs this
@@ -36,6 +44,72 @@ export const PEER_IP_HEADER = "x-app-peer-ip";
 
 /** Answers 404 for every method and never reads the body. */
 export const REFUSED_PATH = "/api/internal-only";
+
+/**
+ * Where `src/proxy.ts` rewrites admin requests from anyone who may not see
+ * the admin area: a path no route answers (folders starting with `_` are
+ * private in the App Router), so Next.js renders its ordinary not-found
+ * response.
+ */
+export const HIDDEN_NOT_FOUND_PATH = "/_not-a-route";
+
+const REWRITE_HEADER = "x-middleware-rewrite";
+const REWRITTEN_HEADERS = new Set([
+  "x-nextjs-rewritten-path",
+  "x-nextjs-rewritten-query",
+]);
+
+/**
+ * Makes `response` drop the rewrite headers once Next.js marks it as
+ * rewritten to `HIDDEN_NOT_FOUND_PATH` (it sets `x-middleware-rewrite`
+ * before it renders, and the `x-nextjs-rewritten-*` headers while it
+ * renders). Every other response passes through untouched.
+ */
+export function hideNotFoundRewrite(response: ServerResponse): void {
+  let hidden = false;
+  const drops = (name: string, value: unknown): boolean => {
+    const key = name.toLowerCase();
+    if (key === REWRITE_HEADER) {
+      const values = Array.isArray(value) ? value : [value];
+      if (values.some((v) => String(v).startsWith(HIDDEN_NOT_FOUND_PATH))) {
+        hidden = true;
+      }
+      return hidden;
+    }
+    return hidden && REWRITTEN_HEADERS.has(key);
+  };
+  const setHeader = response.setHeader.bind(response);
+  response.setHeader = ((name: string, value: number | string | string[]) =>
+    drops(name, value)
+      ? response
+      : setHeader(name, value)) as ServerResponse["setHeader"];
+  const appendHeader = response.appendHeader.bind(response);
+  response.appendHeader = ((name: string, value: string | string[]) =>
+    drops(name, value)
+      ? response
+      : appendHeader(name, value)) as ServerResponse["appendHeader"];
+  const writeHead = response.writeHead.bind(response) as (
+    ...args: unknown[]
+  ) => ServerResponse;
+  response.writeHead = ((...args: unknown[]) => {
+    if (hidden) {
+      for (const name of [REWRITE_HEADER, ...REWRITTEN_HEADERS]) {
+        response.removeHeader(name);
+      }
+    }
+    const last = args.at(-1);
+    if (last && typeof last === "object" && !Array.isArray(last)) {
+      const headers = { ...(last as OutgoingHttpHeaders) };
+      for (const [name, value] of Object.entries(headers)) {
+        if (drops(name, value)) {
+          delete headers[name];
+        }
+      }
+      args[args.length - 1] = headers;
+    }
+    return writeHead(...args);
+  }) as ServerResponse["writeHead"];
+}
 
 /** The user name in the worker's delivery URL (the password is the secret). */
 const DELIVERY_USER = "workflow";
@@ -174,8 +248,9 @@ export function installRequestGuard(): RequestGuard {
   const secret = randomBytes(32).toString("base64url");
   const expected = `Basic ${Buffer.from(`${DELIVERY_USER}:${secret}`).toString("base64")}`;
   subscribe("http.server.request.start", (message) => {
-    const { request, socket } = message as {
+    const { request, response, socket } = message as {
       request: IncomingMessage;
+      response: ServerResponse;
       socket: Socket;
     };
     try {
@@ -185,6 +260,7 @@ export function installRequestGuard(): RequestGuard {
       request.url = REFUSED_PATH;
       console.error("[guard] could not check a request", error);
     }
+    hideNotFoundRewrite(response);
   });
   const guard: RequestGuard = {
     configureWorkflowDeliveries(port) {

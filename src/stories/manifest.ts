@@ -58,6 +58,12 @@ export const storyManifest = [
   { slug: "widget", title: "Widget", group: "Data display" },
   { slug: "chart", title: "Chart", group: "Data display" },
   { slug: "usage-dashboard", title: "Usage Dashboard", group: "Data display" },
+  { slug: "admin-stat", title: "Admin Stat", group: "Admin" },
+  { slug: "admin-users-table", title: "Admin Users Table", group: "Admin" },
+  { slug: "admin-user-actions", title: "Admin User Actions", group: "Admin" },
+  { slug: "admin-user-detail", title: "Admin User Detail", group: "Admin" },
+  { slug: "admin-audit-log", title: "Admin Audit Log", group: "Admin" },
+  { slug: "admin-settings", title: "Admin Settings", group: "Admin" },
   { slug: "alert", title: "Alert", group: "Feedback" },
   { slug: "progress", title: "Progress", group: "Feedback" },
   { slug: "skeleton", title: "Skeleton", group: "Feedback" },
@@ -114,6 +120,7 @@ export const storyManifest = [
   { slug: "settings-security", title: "Settings: security", group: "Pages" },
   { slug: "chat", title: "Chat", group: "Pages" },
   { slug: "usage", title: "Usage", group: "Pages" },
+  { slug: "admin", title: "Admin", group: "Pages" },
 ] as const;
 
 export type StorySlug = (typeof storyManifest)[number]["slug"];

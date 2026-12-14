@@ -1,5 +1,6 @@
 "use client";
 
+import type { ReactNode } from "react";
 import { useSidebar } from "@/components/ui/sidebar";
 import { signOut } from "@/lib/auth/actions";
 import { SIGN_IN_PATH } from "@/lib/auth/config";
@@ -7,12 +8,19 @@ import { useShell } from "./app-shell";
 import { UserMenu, type UserMenuUser } from "./user-menu";
 
 /** The account menu wired to sign-out and the shell's dialogs. */
-export function UserMenuContainer({ user }: { user: UserMenuUser }) {
+export function UserMenuContainer({
+  user,
+  adminItems,
+}: {
+  user: UserMenuUser;
+  adminItems?: ReactNode;
+}) {
   const shell = useShell();
   const { isMobile, setOpenMobile } = useSidebar();
   return (
     <UserMenu
       user={user}
+      adminItems={adminItems}
       onShowArchived={shell.openArchived}
       onShowShortcuts={shell.openShortcuts}
       onNavigate={() => {

@@ -18,8 +18,11 @@ deployment, built strictly (zero warnings, typed end to end, tested).
   per-user and global daily spend caps. Usage, cost and run traces are
   admin-only.
 - **Admin:** CLI-granted admins (two-step verification required) with an
-  admin area (`/admin`): users, bans, per-user spend caps, sign-up and chat
-  switches, usage across users, and an audit log.
+  admin area (`/admin`): an overview (users, activity, spend against the
+  caps, trends, top spenders), a users list with URL-driven search, filters,
+  sorting and paging, each account's usage, runs, sessions and admin history
+  with ban / unban / sign out / daily cap (password-confirmed, audited),
+  usage across users, the audit log, and the sign-up and chat switches.
 - **Attachments:** validated uploads to S3 or R2, served privately, cleaned up
   hourly.
 - **UI:** shadcn/ui on Base UI restyled as one design system, with a

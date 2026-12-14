@@ -1,6 +1,6 @@
 "use client";
 
-import { FingerprintIcon } from "lucide-react";
+import { BanIcon, FingerprintIcon } from "lucide-react";
 import { type FormEvent, type ReactNode, useState } from "react";
 import { AuthCard, AuthLink } from "@/components/auth/auth-card";
 import {
@@ -8,6 +8,7 @@ import {
   PasswordInput,
   type SubmitResult,
 } from "@/components/auth/form-parts";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Field, FieldError, FieldLabel } from "@/components/ui/field";
@@ -27,6 +28,8 @@ export type SignInViewProps = {
   notice?: string;
   defaultEmail?: string;
   defaultError?: string;
+  /** The field `defaultError` belongs to (`account`: a suspended account). */
+  defaultErrorField?: string;
   onPasswordSignIn: (values: {
     email: string;
     password: string;
@@ -50,6 +53,7 @@ export function SignInView({
   notice,
   defaultEmail = "",
   defaultError,
+  defaultErrorField,
   onPasswordSignIn,
   onPasskeySignIn,
   onGoogleSignIn,
@@ -60,7 +64,9 @@ export function SignInView({
   const [error, setError] = useState<{
     message: string;
     field?: string;
-  } | null>(defaultError ? { message: defaultError } : null);
+  } | null>(
+    defaultError ? { message: defaultError, field: defaultErrorField } : null,
+  );
 
   async function run(
     method: SignInMethod,
@@ -104,6 +110,19 @@ export function SignInView({
       {notice ? <FormMessage tone="info">{notice}</FormMessage> : null}
       {error && !error.field ? (
         <FormMessage>{error.message}</FormMessage>
+      ) : null}
+      {error?.field === "account" ? (
+        <Alert
+          variant="destructive"
+          role="alert"
+          data-testid="account-suspended"
+        >
+          <BanIcon />
+          <AlertTitle>Account suspended</AlertTitle>
+          <AlertDescription className="text-pretty">
+            {error.message}
+          </AlertDescription>
+        </Alert>
       ) : null}
 
       <OtherMethods

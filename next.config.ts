@@ -15,6 +15,8 @@ import { env } from "./src/env";
  * no third-party connections).
  */
 const isDev = env.NODE_ENV === "development";
+const storyboardInBuild =
+  env.NODE_ENV !== "production" || env.ENABLE_STORYBOARD;
 const TURNSTILE = "https://challenges.cloudflare.com";
 
 function contentSecurityPolicy(options: {
@@ -95,6 +97,11 @@ const nextConfig: NextConfig = {
   // (dev only; production ignores this).
   allowedDevOrigins: ["**.opentunnel.xyz"],
   turbopack: {
+    // Production builds without the storyboard leave every story out
+    // (src/stories/registry-disabled.ts).
+    resolveAlias: storyboardInBuild
+      ? {}
+      : { "@/stories/registry": "./src/stories/registry-disabled.ts" },
     rules: {
       "*.css": {
         loaders: ["@tailwindcss/turbopack"],

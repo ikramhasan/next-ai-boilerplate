@@ -53,6 +53,10 @@ export function describeAuthError(
   if (CAPTCHA_CODES.has(code)) {
     return { error: message, field: "captcha" };
   }
+  if (code === "ACCOUNT_SUSPENDED") {
+    // Not a field: the sign-in page shows it as its own notice.
+    return { error: message, field: "account" };
+  }
   if (code.startsWith("PASSWORD_")) {
     return { error: message, field: "password" };
   }
