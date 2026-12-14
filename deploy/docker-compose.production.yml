@@ -8,7 +8,8 @@
 #     --env-file deploy/production.env up -d --build
 #
 # Nothing listens on the host: the tunnel reaches the app over the internal
-# network, and the app reaches Postgres over another one.
+# network, the app reaches Postgres over another one, and the document
+# converter over a third that nothing else is on.
 
 name: next-ai-boilerplate
 
@@ -67,6 +68,8 @@ services:
         condition: service_healthy
       migrate:
         condition: service_completed_successfully
+      converter:
+        condition: service_healthy
     # SIGTERM drains requests and hands running chat turns back to the
     # queue (src/server-startup.ts); it exits well within this.
     stop_grace_period: 30s
@@ -78,7 +81,50 @@ services:
     security_opt:
       - no-new-privileges:true
     restart: unless-stopped
-    networks: [backend, edge]
+    networks: [backend, edge, converter]
+
+  # Document converter (Gotenberg: LibreOffice behind an HTTP API). The app
+  # sends it Word and PowerPoint uploads to turn into PDFs, and every PDF to
+  # count its pages (src/lib/attachments/converter.ts). It parses files from
+  # strangers, so it gets nothing: no secrets, no volumes, no published
+  # port, a network with only the app on it and no way out, a read-only
+  # filesystem, no capabilities, and every route the app does not call is
+  # off. Same image and flags as docker-compose.yml; upgrade both together
+  # (docs/deployment.md).
+  converter:
+    image: gotenberg/gotenberg:9.13.1-libreoffice
+    command:
+      - gotenberg
+      - --api-timeout=60s
+      - --api-body-limit=25MB
+      - --api-disable-download-from
+      - --webhook-disable
+      - --pdf-disable-stages
+      - --libreoffice-auto-start
+      - --libreoffice-max-queue-size=8
+      - --libreoffice-deny-private-ips
+      - --libreoffice-deny-public-ips
+      - --log-level=error
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /home/gotenberg
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    # Memory grows with the size of the document being converted; the app
+    # refuses files with more markup than this leaves room for
+    # (MAX_CONVERSION_MARKUP_BYTES), and the 60-second limit ends the rest.
+    mem_limit: 2g
+    pids_limit: 256
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:3000/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 10s
+    restart: unless-stopped
+    networks: [converter]
 
   # Cloudflare Tunnel: an outbound connection to Cloudflare, so the server
   # needs no open inbound port. In the tunnel's public hostname settings,
@@ -101,3 +147,6 @@ networks:
   backend:
     internal: true
   edge: {}
+  # The app and the converter only: no route out, no Postgres.
+  converter:
+    internal: true

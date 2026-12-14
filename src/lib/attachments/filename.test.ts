@@ -17,6 +17,17 @@ describe("sanitizeFilename", () => {
     expect(sanitizeFilename("notes.v2", "pdf")).toBe("notes.v2.pdf");
   });
 
+  it("ends a document in the upload's real extension", () => {
+    expect(sanitizeFilename("deck.pptx", "pptx")).toBe("deck.pptx");
+    expect(sanitizeFilename("report.docx", "pptx")).toBe("report.pptx");
+    expect(sanitizeFilename("Budget.XLSX", "xlsx")).toBe("Budget.xlsx");
+    expect(sanitizeFilename("old.doc", "docx")).toBe("old.docx");
+    expect(sanitizeFilename("data.csv", "csv")).toBe("data.csv");
+    expect(sanitizeFilename("export.txt", "csv")).toBe("export.csv");
+    expect(sanitizeFilename("README.markdown", "md")).toBe("README.md");
+    expect(sanitizeFilename("table.xlsx.csv", "csv")).toBe("table.xlsx.csv");
+  });
+
   it("keeps only the last path segment", () => {
     expect(sanitizeFilename("../../etc/passwd", "pdf")).toBe("passwd.pdf");
     expect(sanitizeFilename("C:\\Users\\me\\scan.pdf", "pdf")).toBe("scan.pdf");

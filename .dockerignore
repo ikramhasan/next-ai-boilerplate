@@ -18,6 +18,9 @@ test-results
 blob-report
 src/app/.well-known/workflow
 
+# Sample files for the tests (documents, some built to be refused).
+test-fixtures
+
 # Tooling and editor state.
 .git
 .github

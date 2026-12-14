@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { type BrowserContext, expect, type Page, test } from "@playwright/test";
 import type { Client } from "pg";
 import sharp from "sharp";
@@ -55,6 +56,13 @@ async function signedIn(
   await addSessionCookies(page.context(), session);
   return session;
 }
+
+/**
+ * `goto` options for a page whose file input is used at once: wait for the
+ * network to settle (scripts loaded, React's handlers attached), or files
+ * set before hydration are dropped.
+ */
+const HYDRATED = { waitUntil: "networkidle" } as const;
 
 const composer = (page: Page) => page.getByRole("textbox", { name: "Message" });
 const assistant = (page: Page) =>
@@ -339,7 +347,7 @@ test("attachments: an image and a PDF are sent and shown; a wrong type is refuse
   baseURL,
 }) => {
   await signedIn(page, baseURL, "files");
-  await page.goto("/");
+  await page.goto("/", HYDRATED);
   const png = await sharp({
     create: { width: 640, height: 400, channels: 3, background: "#4f7cff" },
   })
@@ -354,9 +362,13 @@ test("attachments: an image and a PDF are sent and shown; a wrong type is refuse
     .setInputFiles([
       { name: "chart.png", mimeType: "image/png", buffer: png },
       { name: "report.pdf", mimeType: "application/pdf", buffer: pdf },
-      { name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("hi") },
+      {
+        name: "notes.zip",
+        mimeType: "application/zip",
+        buffer: Buffer.from("hi"),
+      },
     ]);
-  await expect(page.locator('[data-attachment="notes.txt"]')).toContainText(
+  await expect(page.locator('[data-attachment="notes.zip"]')).toContainText(
     "Only images",
   );
   await expect(page.locator('[data-attachment="chart.png"]')).toContainText(
@@ -365,7 +377,7 @@ test("attachments: an image and a PDF are sent and shown; a wrong type is refuse
   await expect(page.locator('[data-attachment="report.pdf"]')).toContainText(
     "PDF ·",
   );
-  await page.getByRole("button", { name: "Remove notes.txt" }).click();
+  await page.getByRole("button", { name: "Remove notes.zip" }).click();
   await send(page, "What are these?");
   await expect(page).toHaveURL(/\/chat\//);
   await answered(page);
@@ -376,6 +388,142 @@ test("attachments: an image and a PDF are sent and shown; a wrong type is refuse
   await expect(user(page).getByRole("link", { name: /report/ })).toBeVisible();
   await page.reload();
   await expect(user(page).getByRole("link", { name: /report/ })).toBeVisible();
+});
+
+const FIXTURES = "test-fixtures/attachments";
+
+/** The fixtures, with the card label, what the model reads, and pages. */
+const DOCUMENTS = [
+  { name: "report.docx", label: "Word", reads: "application/pdf", pages: 2 },
+  {
+    name: "deck.pptx",
+    label: "PowerPoint",
+    reads: "application/pdf",
+    pages: 3,
+  },
+  { name: "sales.xlsx", label: "Excel", reads: "text/plain", pages: null },
+  { name: "sales.csv", label: "CSV", reads: "text/plain", pages: null },
+] as const;
+
+test("attachments: Word, PowerPoint, Excel and CSV are read by the model and downloaded as uploaded", async ({
+  page,
+  baseURL,
+}) => {
+  const problems = watchConsole(page);
+  await signedIn(page, baseURL, "documents");
+  await page.goto("/", HYDRATED);
+  const picker = page.locator('input[type="file"]').first();
+  await picker.setInputFiles(
+    DOCUMENTS.map((file) => `${FIXTURES}/${file.name}`),
+  );
+  for (const file of DOCUMENTS) {
+    const card = page.locator(`[data-attachment="${file.name}"]`);
+    // Word and PowerPoint are converted on upload; allow for the converter.
+    await expect(card).toContainText(`${file.label} ·`, { timeout: 30_000 });
+    if (file.pages) {
+      await expect(card).toContainText(`${file.pages} pages`);
+    } else {
+      await expect(card).not.toContainText("page");
+    }
+  }
+
+  await send(page, "What are these?");
+  await expect(page).toHaveURL(/\/chat\//);
+  await answered(page);
+  // The mock lists what it was sent: the original names, the types read.
+  const answer = assistant(page).last();
+  await expect(answer).toContainText("I received 4 attachments");
+  for (const file of DOCUMENTS) {
+    await expect(answer).toContainText(`${file.name} (${file.reads},`);
+  }
+
+  // A sent document is a link that downloads it under its name.
+  const chip = (name: string) => user(page).locator(`a[download="${name}"]`);
+  const chips = async () => {
+    for (const file of DOCUMENTS) {
+      // The size is known only in the tab that uploaded the file.
+      await expect(
+        chip(file.name).locator('[data-slot="message-attachment-file-detail"]'),
+      ).toHaveText(new RegExp(`^${file.label}( ·|$)`));
+    }
+  };
+  await chips();
+  await page.reload();
+  await chips();
+
+  // The download is the file the user attached, byte for byte.
+  for (const file of DOCUMENTS) {
+    const href = await chip(file.name).getAttribute("href");
+    expect(href).toMatch(/^\/api\/attachments\/[0-9a-f-]{36}$/);
+    const response = await page.request.get(href ?? "");
+    expect(response.status()).toBe(200);
+    expect(response.headers()["content-disposition"]).toMatch(/^attachment/);
+    expect(
+      Buffer.compare(
+        await response.body(),
+        await readFile(`${FIXTURES}/${file.name}`),
+      ),
+    ).toBe(0);
+  }
+
+  expect(problems).toEqual([]);
+
+  // Files that can't be read are refused with their reason. The browser
+  // logs the server's refusal of the password-protected file (a 400);
+  // nothing else may appear.
+  await page.goto("/", HYDRATED);
+  await picker.setInputFiles([
+    `${FIXTURES}/password-protected.docx`,
+    `${FIXTURES}/legacy.doc`,
+  ]);
+  await expect(
+    page.locator('[data-attachment="password-protected.docx"]'),
+  ).toContainText("Password-protected files can't be read.", {
+    timeout: 30_000,
+  });
+  await expect(page.locator('[data-attachment="legacy.doc"]')).toContainText(
+    "Old .doc files can't be read. Save it as .docx first.",
+  );
+  expect(problems).toEqual([
+    "Failed to load resource: the server responded with a status of 400 (Bad Request)",
+  ]);
+});
+
+test("attachments: a turn over the conversation's budget is refused with what to do", async ({
+  page,
+  baseURL,
+}) => {
+  const problems = watchConsole(page);
+  const session = await signedIn(page, baseURL, "budget");
+  await page.goto("/", HYDRATED);
+  await page
+    .locator('input[type="file"]')
+    .first()
+    .setInputFiles(`${FIXTURES}/report.docx`);
+  await expect(page.locator('[data-attachment="report.docx"]')).toContainText(
+    "2 pages",
+    { timeout: 30_000 },
+  );
+  // Stand-in for a conversation that collected more pages than one request
+  // can carry (MAX_CONVERSATION_PDF_PAGES).
+  await db.query("update attachment set page_count = 501 where user_id = $1", [
+    session.userId,
+  ]);
+  await send(page, "Summarise this");
+  const error = page
+    .locator('[data-slot="chat-error"]')
+    .filter({ visible: true });
+  await expect(error).toHaveAttribute("data-kind", "context-length");
+  await expect(error).toContainText(
+    "This chat holds more files than the model can read at once, so start a new chat or send fewer or smaller files.",
+  );
+  await expect(
+    error.getByRole("link", { name: "Start a new chat" }),
+  ).toBeVisible();
+  // The browser logs the refused request (413); nothing else may appear.
+  expect(problems).toEqual([
+    "Failed to load resource: the server responded with a status of 413 (Payload Too Large)",
+  ]);
 });
 
 const ERRORS = [

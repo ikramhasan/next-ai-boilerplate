@@ -26,21 +26,38 @@ export class QuotaExceededError extends Error {
   }
 }
 
+// What a row counts against the quota: the object the model reads and the
+// kept upload, if any.
+const bytesUsed = sql<string>`coalesce(sum(${attachment.byteSize} + coalesce(${attachment.originalByteSize}, 0)), 0)`;
+
 /** Bytes the user has stored or is uploading right now. */
 export async function attachmentBytesUsed(userId: string): Promise<number> {
   const [row] = await db
-    .select({ used: sql<string>`coalesce(sum(${attachment.byteSize}), 0)` })
+    .select({ used: bytesUsed })
     .from(attachment)
     .where(eq(attachment.userId, userId));
   return Number(row?.used ?? 0);
 }
 
-type StoredKeys = { storageKey: string; thumbnailKey: string | null };
+/** The object keys of a row, for `deleteStoredObjects`. */
+export const storedKeyColumns = {
+  storageKey: attachment.storageKey,
+  thumbnailKey: attachment.thumbnailKey,
+  originalKey: attachment.originalKey,
+};
+
+type StoredKeys = {
+  storageKey: string;
+  thumbnailKey: string | null;
+  originalKey: string | null;
+};
 
 /** Delete the objects behind removed rows; failures are logged, not thrown. */
 export async function deleteStoredObjects(rows: readonly StoredKeys[]) {
   const keys = rows.flatMap((row) =>
-    row.thumbnailKey ? [row.storageKey, row.thumbnailKey] : [row.storageKey],
+    [row.storageKey, row.thumbnailKey, row.originalKey].filter(
+      (key): key is string => key !== null,
+    ),
   );
   await Promise.all(
     keys.map((key) =>
@@ -68,7 +85,10 @@ export async function createAttachment({
 }) {
   const storageKey = newAttachmentKey(userId);
   const thumbnailKey = file.thumbnail ? newAttachmentKey(userId) : null;
+  // Under the same prefix, so deleting the account removes it too.
+  const originalKey = file.original ? newAttachmentKey(userId) : null;
   const byteSize = file.data.byteLength;
+  const originalByteSize = file.original?.byteLength ?? null;
   const contentHash = createHash("sha256").update(file.data).digest("hex");
 
   const reserved = await db.transaction(async (tx) => {
@@ -76,10 +96,13 @@ export async function createAttachment({
       sql`select pg_advisory_xact_lock(hashtextextended(${`attachment-quota:${userId}`}, 0))`,
     );
     const [usage] = await tx
-      .select({ used: sql<string>`coalesce(sum(${attachment.byteSize}), 0)` })
+      .select({ used: bytesUsed })
       .from(attachment)
       .where(eq(attachment.userId, userId));
-    if (Number(usage?.used ?? 0) + byteSize > ATTACHMENT_QUOTA_BYTES) {
+    if (
+      Number(usage?.used ?? 0) + byteSize + (originalByteSize ?? 0) >
+      ATTACHMENT_QUOTA_BYTES
+    ) {
       return null;
     }
     const [row] = await tx
@@ -88,9 +111,12 @@ export async function createAttachment({
         userId,
         storageKey,
         thumbnailKey,
+        originalKey,
         filename,
         mediaType: file.mediaType,
         byteSize,
+        originalByteSize,
+        pageCount: file.pageCount,
         width: file.width,
         height: file.height,
         contentHash,
@@ -118,6 +144,14 @@ export async function createAttachment({
         contentLength: file.thumbnail.byteLength,
       });
     }
+    if (originalKey && file.original) {
+      await putObject({
+        key: storedStorageKey(originalKey),
+        body: file.original,
+        contentType: file.uploadMediaType,
+        contentLength: file.original.byteLength,
+      });
+    }
     const [ready] = await db
       .update(attachment)
       .set({ status: "ready" })
@@ -129,15 +163,17 @@ export async function createAttachment({
     }
   } catch (error) {
     await db.delete(attachment).where(eq(attachment.id, reserved.id));
-    await deleteStoredObjects([{ storageKey, thumbnailKey }]);
+    await deleteStoredObjects([{ storageKey, thumbnailKey, originalKey }]);
     throw error;
   }
 
   return {
     id: reserved.id,
     filename,
-    mediaType: file.mediaType,
+    mediaType: file.uploadMediaType,
     size: byteSize,
+    pageCount: file.pageCount,
+    truncated: file.truncated,
     width: file.width,
     height: file.height,
     animated: file.animated,
@@ -160,6 +196,7 @@ export async function findServableAttachment({
     .select({
       storageKey: attachment.storageKey,
       thumbnailKey: attachment.thumbnailKey,
+      originalKey: attachment.originalKey,
       filename: attachment.filename,
       mediaType: attachment.mediaType,
       byteSize: attachment.byteSize,
@@ -194,10 +231,7 @@ export async function deleteUnattachedAttachment({
   const rows = await db
     .delete(attachment)
     .where(and(owned, isNull(attachment.messageId)))
-    .returning({
-      storageKey: attachment.storageKey,
-      thumbnailKey: attachment.thumbnailKey,
-    });
+    .returning(storedKeyColumns);
   if (rows.length > 0) {
     await deleteStoredObjects(rows);
     return "deleted";

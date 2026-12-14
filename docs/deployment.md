@@ -12,8 +12,45 @@ sections below explain each piece.
 | App                   | `Dockerfile`, default target   | Next.js standalone server, Node 24, user `node`, port 3000. Runs the durable workflow worker and the hourly scheduler in-process, behind the request guard (section 4). |
 | Migrations            | `Dockerfile`, target `migrate` | One-shot: app migrations (`drizzle/`) then the Workflow SDK's tables. Exits 0.                                                                                          |
 | Postgres 18           | compose service                | App tables in `public`; workflow tables in `workflow` and `graphile_worker`.                                                                                            |
+| Document converter    | compose service                | Gotenberg 9.13.1 (LibreOffice behind HTTP). Converts Word and PowerPoint uploads to PDF and counts the pages of every PDF upload. Reachable by the app only (below).    |
 | Cloudflare Tunnel     | compose service                | The only way in. No inbound port is open on the server.                                                                                                                 |
 | R2, Resend, Anthropic | external                       | Reached over HTTPS / SMTPS from the app.                                                                                                                                |
+
+**The document converter.** Chat attachments in Word and PowerPoint are
+converted to PDF when they are uploaded, and every uploaded PDF is sent to
+the converter for its page count (docs/architecture.md, "Attachments"). It
+parses files from strangers with LibreOffice, so it is treated as hostile:
+
+- **Isolated.** It has its own network, `converter`, which is `internal:
+  true` and has only `app` and `converter` on it: no route to the internet,
+  none to Postgres, no published port. It gets no secrets, no environment,
+  no volumes, a read-only filesystem with tmpfs scratch space, no
+  capabilities and `no-new-privileges`. Its flags turn off downloads from
+  URLs and webhooks, and forbid LibreOffice from reaching any address,
+  private or public, that a document links to. The app sends it a
+  fixed file name, never the user's, and only files it identified from their
+  bytes: the converter itself validates nothing.
+- **Memory: 2 GB** (`mem_limit`). LibreOffice's memory grows about 110 MB
+  per MB of document markup, so the app refuses Word and PowerPoint files
+  with more than 8 MiB of markup, or whose ZIP entries hold more than they
+  declare, before sending them (`MAX_CONVERSION_MARKUP_BYTES`,
+  `checkConvertible`). Lowering the memory means lowering that limit too. Its 60-second
+  `--api-timeout` ends a conversion that runs away; the app waits at most 70
+  seconds (`CONVERSION_TIMEOUT_MS`) and sends two files at a time per
+  instance (`MAX_CONCURRENT_CONVERSIONS`).
+- **When it is down** (or still starting: the app waits for its health
+  check), uploads of Word, PowerPoint and PDF files are refused with "Files
+  can't be opened right now" (503). Images, Excel and text uploads, and
+  every attachment already stored, keep working. `/api/health/ready` does
+  not check it.
+- **Upgrading its image.** Change the tag in both
+  `deploy/docker-compose.production.yml` and `docker-compose.yml`, then run
+  `pnpm services:up`, `pnpm test:integration` and `pnpm test:e2e` against
+  it before deploying. An unknown form field or flag is an error (a field
+  documented for 9.14 did not exist in 9.13.1), and the app's error mapping
+  (`converter.ts`) depends on its status codes and messages. Conversions are
+  not reproducible between versions, which is fine: what was converted is
+  stored and never converted again.
 
 ## 2. Build the images
 
@@ -56,6 +93,7 @@ Generate every secret separately.
 | `TRUST_CLOUDFLARE_PROXY`                                               | `true` behind Cloudflare, `false` otherwise. Required: the server refuses to start without it (section 4)                                                                                                                                                                                                                                 |
 | `TURNSTILE_SECRET_KEY`, `NEXT_PUBLIC_TURNSTILE_SITE_KEY`               | From your Turnstile widget (section 4)                                                                                                                                                                                                                                                                                                    |
 | `S3_*`                                                                 | R2 (section 5)                                                                                                                                                                                                                                                                                                                            |
+| `DOCUMENT_CONVERTER_URL`                                               | `http://converter:3000` (the compose service; section 1)                                                                                                                                                                                                                                                                                  |
 | `SMTP_*`, `EMAIL_FROM`                                                 | Resend (section 6)                                                                                                                                                                                                                                                                                                                        |
 | `ANTHROPIC_API_KEY`                                                    | From console.anthropic.com. `AI_MOCK=false`.                                                                                                                                                                                                                                                                                              |
 | `APP_ANTHROPIC_BASE_URL`                                               | Optional, e.g. a Cloudflare AI Gateway URL ending in `/v1`                                                                                                                                                                                                                                                                                |
@@ -400,6 +438,7 @@ key first).
 - [ ] Real Turnstile keys; sign-up shows the widget and passes.
 - [ ] Sign up with a real address: the verification email arrives from your domain (Resend), the link opens the app.
 - [ ] Upload an image in a chat and reload: it is served (R2 works).
+- [ ] Attach a Word file in a chat: its card shows its pages, the answer reads it, and its download is the file you attached (the converter works).
 - [ ] `AI_MOCK=false` and `ANTHROPIC_API_KEY` set; a chat answers; `/admin/usage` shows the call with a cost.
 - [ ] The first admin granted (`node scripts/admin.mts grant <email>` in the migrate image, section 13), with two-step verification on; `/admin` opens for them and is a "Page not found" for a normal account.
 - [ ] Work through "Never run against real Claude" in docs/architecture.md.

@@ -21,6 +21,7 @@ crashes, and where each piece lives. Rules for changing it are in AGENTS.md
 | Usage visibility | `src/lib/ai/chat/usage-visibility.ts`                                                    | Strips usage from message metadata on its way to a viewer who is not an admin (page, chat JSON, every stream), one chunk out per chunk in. Storage is untouched.           |
 | Admin            | `src/lib/admin/`, `src/app/(admin)/admin/`, `scripts/admin.mts`                          | Bans, per-user caps, app switches, the admin's read-only views of accounts and usage. See "Admin" below and AGENTS.md.                                                     |
 | Credits          | `src/lib/credits/`, `usage-store.ts`                                                     | Each `model_call` is charged in credits (cost plus markup); a user's balance is grants minus charges, recomputed per read. See "Credits" below.                            |
+| Attachments      | `src/lib/attachments/`, `/api/attachments`                                               | Uploads checked and turned, once, into what the model reads (WebP, PDF or text); the document converter makes PDFs of Word and PowerPoint. See "Attachments" below.        |
 
 ## Data model
 
@@ -34,7 +35,9 @@ user ─┬─ chat ─┬─ message (a tree: parent_id; branches are siblings)
       │              └─ trace_event (telemetry, metadata only)
       ├─ credit_grant (credits in: one `signup`, any `admin`; append-only)
       ├─ tool_effect (idempotency record of a tool's side effect)
-      ├─ attachment  (files in S3/R2; linked to a message once sent)
+      ├─ attachment  (files in S3/R2: the object the model reads, the upload
+      │               when that differs, a thumbnail; page count; linked to
+      │               a message once sent)
       ├─ admin       (a grant; written only by the CLI)
       ├─ user_ban    (suspension; expires_at null = until lifted)
       └─ user_limit  (own daily spend cap)
@@ -55,7 +58,9 @@ output, step results, encrypted) in the `workflow` schema and its queue in
 
 1. **POST** `{ id, message, model, effort }`. Rate limit, per-user and
    global daily spend caps (`src/lib/ai/limits.ts`). The plan (submit,
-   regenerate, approval, answer) is resolved against stored messages. Then a
+   regenerate, approval, answer) is resolved against stored messages, and
+   the attachments its history carries are checked against the
+   conversation's budget (see "Attachments"). Then a
    concurrency slot is claimed (`claimTurnStart`: a `turn_start` row,
    checked and inserted under a per-user advisory lock), so parallel
    requests cannot all pass the cap before any of them has a run.
@@ -310,6 +315,100 @@ recomputed on each read (`src/lib/credits/balance.ts`).
   more 3 s later for the title's charge) and when the tab regains focus; it
   never polls.
 
+## Attachments
+
+A file is checked and turned into what the model reads once, when it is
+uploaded (`POST /api/attachments`, `src/lib/attachments/process.ts`). The
+stored object (`storage_key`, `media_type`, `byte_size`, `content_hash`) is
+what the model is sent on every turn, byte for byte; nothing converts or
+reads a file again later. Two conversions of the same document give
+different bytes, and the prompt cache only holds for equal bytes, so the
+result is stored and its SHA-256 is checked each time it is loaded
+(`loadAttachmentForModel`).
+
+| Upload                           | Identified by                                                      | The model reads                                                     | The download returns                                           |
+| -------------------------------- | ------------------------------------------------------------------ | ------------------------------------------------------------------- | -------------------------------------------------------------- |
+| JPEG, PNG, GIF, WebP             | Signature; sharp must decode the same format                       | WebP, at most 2576 px and 5 MB, first frame only                    | That WebP (shown inline). The upload is not kept               |
+| PDF                              | `%PDF-` and structural checks; pages counted by the converter      | The PDF as uploaded                                                 | The same object                                                |
+| Word (.docx), PowerPoint (.pptx) | ZIP holding the format's main part (`sniff.ts`, `zip.ts`)          | A PDF made by the document converter                                | The upload                                                     |
+| Excel (.xlsx)                    | ZIP holding a workbook                                             | Text: one CSV block per sheet (`spreadsheet.ts`)                    | The upload                                                     |
+| CSV, TSV, text, Markdown         | The name's extension, and content that decodes as text (`text.ts`) | UTF-8 text, cut at a line to `MAX_TEXT_BYTES` with a line saying so | The upload when the text differs from it, else the same object |
+
+- **Detection** is from the bytes (`detectFileType`). The client's media
+  type is never read, and the filename only chooses among the text formats,
+  which have no signature: a name never makes binary content acceptable.
+  Old Office files (.doc, .xls, .ppt) and password-protected Office files
+  (an OLE container; the password-protected kind holds an
+  `EncryptedPackage`) are refused here, with their own sentences.
+- **The converter** (Gotenberg 9.13.1, LibreOffice behind HTTP;
+  `converter.ts`) converts Word and PowerPoint to PDF and counts the pages
+  of every PDF the model will read, uploaded or converted. It does not
+  validate its input (random bytes named `.docx` come back as a PDF), so
+  detection is the only gate, and what it returns is checked like an
+  upload. It gets a fixed file name, never the user's. Its answers: 400 for
+  a file it cannot read (the text names a password-protected one), 429 when
+  its queue is full, 503 "The request exceeded the time limit" past its
+  `--api-timeout`, 422 when LibreOffice runs out of memory.
+- **Excel is read by the app**, not converted: a streaming reader over the
+  ZIP entries with a SAX parser, bounded in output, shared strings, time
+  (`SPREADSHEET_READ_TIMEOUT_MS`) and part size, so a workbook that unpacks
+  to gigabytes costs no more than one that does not.
+- **Originals.** Documents keep the upload as a second object
+  (`original_key`, `original_byte_size`), which is what the download
+  returns. Images never do: re-encoding them is what strips their EXIF, GPS
+  and anything appended. The quota counts both objects.
+- **Downloads** (`/api/attachments/<id>`) are served from our origin with a
+  type we chose, `nosniff`, a sandboxing CSP, and `Content-Disposition:
+  attachment` for everything but our own WebP images.
+- **What the browser shows** comes from the upload: the message's file part
+  carries the upload's media type and name, so a chip says "Word" while the
+  model reads a PDF, and the model is sent the file under its original name.
+
+**Limits** (`src/lib/attachments/limits.ts`) and why each exists:
+
+- 20 MB per upload and per PDF, 10 files per message, 100 pages per PDF
+  (Claude reads each page as text and as an image, roughly 3,000 to 4,500
+  tokens, on every turn). 400 KB of text per spreadsheet or text file
+  (about 100,000 tokens).
+- An Office file may list at most 10,000 entries and declare at most
+  512 MB unpacked, checked before anything is inflated.
+- Before a Word or PowerPoint file is sent to the converter,
+  `checkConvertible` refuses one with more than 8 MiB of markup (its XML
+  parts, unpacked) and unpacks every entry once to prove none holds more
+  than it declares (`zip-inflate.ts`): the converter trusts the declared
+  sizes. Its memory grows about 110 MB per MB of markup; a 280 KB .docx
+  holding a 150,000-row table (27 MB of XML) got a 1 GB container killed.
+  The largest of 66 real Word and PowerPoint files checked had 0.9 MB of
+  markup. The converter has 2 GB.
+- The converter's own limit is 60 seconds (`--api-timeout`); it ends a
+  conversion that runs away and recovers by itself (memory back to about
+  100 MB). The app waits at most `CONVERSION_TIMEOUT_MS` (70 s, waiting for
+  a slot included) and sends at most `MAX_CONCURRENT_CONVERSIONS` (2) at
+  once per process. Ordinary documents convert in under a second; a
+  109-page Word file that is one long table took 35 seconds.
+- **The conversation's budget.** Every turn sends all of the
+  conversation's attachments again, inline (base64). Claude accepts 600 PDF
+  pages per request and 128 MB per request on the first-party API, and
+  each page costs 1,500 to 3,000 text tokens plus up to 1,568 image tokens.
+  `startChatTurn` sums, for every file part in the history the turn will
+  send (a file sent twice counts twice), the session user's ready rows'
+  `byte_size` and `page_count` (`conversationAttachmentTotals`; rows from
+  before `page_count` count 0 pages), and refuses a turn over
+  `MAX_CONVERSATION_PDF_PAGES` (500) or `MAX_CONVERSATION_ATTACHMENT_BYTES`
+  (60 MB) with `attachments-too-large` (413, shown as "This conversation is
+  too long"), before anything is claimed or written. Admins too: it is the
+  provider's limit, not a quota. The check runs for a new message, a
+  regenerate and a continuation alike, so a conversation that is over (for
+  example after the limits were lowered) can only be continued in a new
+  chat.
+
+**When the converter is down**, uploads of Word, PowerPoint and PDF files
+are refused with "Files can't be opened right now. Try again in a moment."
+(503, `Retry-After: 30`); a full queue is "Too many files are being opened"
+(503). Images, Excel and text files do not need it, and attachments already
+stored keep working: the model reads the stored objects, never the
+converter. `/api/health/ready` does not check it.
+
 ## Known limits
 
 - An interrupted model call is re-run from its start: the user sees the
@@ -432,6 +531,16 @@ add a key. "Inferred" means nothing in the code says so; it follows from it.
 **Attachments**
 
 - Real image and PDF input works (images re-encoded to WebP, at most 5 MB
-  and 2576 px; PDFs up to 20 MB, 10 per message). _Inferred:_ several large
-  PDFs plus history can exceed the API's request size (bytes are sent inline,
-  base64, on every turn), and PDF page limits are not checked.
+  and 2576 px; PDFs up to 20 MB and 100 pages, 10 files per message).
+- Text documents: spreadsheets, CSV, TSV, text and Markdown are sent as
+  `text/plain` file parts, which the provider turns into document blocks.
+  Check that Claude reads them, that the file name reaches it, and that the
+  cut-off line of a truncated file is understood.
+- PDFs converted from Word and PowerPoint (LibreOffice's output, not a PDF
+  the user made) are read as well as uploaded ones, layout, images and
+  charts included.
+- _Inferred:_ the conversation budget (500 pages, 60 MB of attachments
+  before base64) keeps a request under the provider's 600 pages and 128 MB,
+  history and base64 overhead included. Neither limit has been hit for real;
+  the request size limit may be lower through a gateway
+  (`APP_ANTHROPIC_BASE_URL`).

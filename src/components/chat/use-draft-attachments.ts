@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { MAX_CONCURRENT_UPLOADS } from "@/lib/attachments/limits";
 import {
   deleteUpload,
   MAX_FILES,
@@ -14,8 +15,17 @@ import { attachmentDimensions } from "./message-parts";
 /*
  * The composer's attachments: each file uploads as soon as it is added,
  * with progress, a reason when it fails (checked here first, then the
- * server's), retry, and removal that deletes the upload.
+ * server's), retry, and removal that deletes the upload. Once the bytes are
+ * sent the server may still be working (converting a Word file can take
+ * seconds): a card that waits longer than `PROCESSING_DELAY_MS` for the
+ * answer turns `processing`, so quick uploads never flash that state.
+ *
+ * At most `MAX_CONCURRENT_UPLOADS` are in flight at once and the rest wait
+ * their turn: the server refuses more than that per user, and ten files
+ * picked together would otherwise lose some to "Too many uploads at once".
  */
+
+const PROCESSING_DELAY_MS = 500;
 
 export interface DraftAttachment {
   localId: string;
@@ -24,7 +34,8 @@ export interface DraftAttachment {
   mediaType: string;
   /** A local preview of an image (object URL). */
   previewUrl: string | null;
-  state: "uploading" | "done" | "error";
+  /** `processing`: sent, the server is still converting or reading it. */
+  state: "uploading" | "processing" | "done" | "error";
   /** 0–1 while uploading. */
   progress: number;
   error?: string;
@@ -41,6 +52,9 @@ interface Pending {
 export function useDraftAttachments() {
   const [items, setItems] = useState<DraftAttachment[]>([]);
   const pending = useRef(new Map<string, Pending>());
+  // Uploads waiting for a free slot, oldest first, and how many are in flight.
+  const waiting = useRef<string[]>([]);
+  const inFlight = useRef(0);
 
   useEffect(() => {
     const uploads = pending.current;
@@ -63,19 +77,54 @@ export function useDraftAttachments() {
     const controller = new AbortController();
     pending.current.set(localId, { file, controller });
     update(localId, { state: "uploading", progress: 0, error: undefined });
+    waiting.current.push(localId);
+    sendNext();
+  }
+
+  /** Send waiting uploads while there is a free slot. */
+  function sendNext() {
+    while (inFlight.current < MAX_CONCURRENT_UPLOADS) {
+      const localId = waiting.current.shift();
+      if (localId === undefined) {
+        return;
+      }
+      const upload = pending.current.get(localId);
+      // Removed, or the composer went away, while it waited.
+      if (upload && !upload.controller.signal.aborted) {
+        inFlight.current++;
+        send(localId, upload);
+      }
+    }
+  }
+
+  function send(localId: string, { file, controller }: Pending) {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    controller.signal.addEventListener("abort", () => clearTimeout(timer), {
+      once: true,
+    });
     uploadAttachment(file, {
       signal: controller.signal,
       onProgress: (progress) => update(localId, { progress }),
+      onSent: () => {
+        timer = setTimeout(
+          () => update(localId, { state: "processing", progress: 1 }),
+          PROCESSING_DELAY_MS,
+        );
+      },
     })
       .then((uploaded) => {
+        clearTimeout(timer);
         attachmentDimensions.set(uploaded.url, {
           width: uploaded.width ?? undefined,
           height: uploaded.height ?? undefined,
-          size: uploaded.size,
+          // The picked file's size, which the download gives back; the
+          // server's `size` is what the model reads (a converted PDF).
+          size: file.size,
         });
         update(localId, { state: "done", progress: 1, uploaded });
       })
       .catch((error: unknown) => {
+        clearTimeout(timer);
         if (controller.signal.aborted) {
           return;
         }
@@ -86,6 +135,10 @@ export function useDraftAttachments() {
               ? error.message
               : "The upload failed. Try again.",
         });
+      })
+      .finally(() => {
+        inFlight.current--;
+        sendNext();
       });
   }
 
@@ -157,7 +210,7 @@ export function useDraftAttachments() {
 
   return {
     items,
-    uploading: items.some((item) => item.state === "uploading"),
+    uploading: items.some(isInFlight),
     ready: items.filter((item) => item.state === "done").length,
     failed: items.some((item) => item.state === "error"),
     add,
@@ -165,4 +218,9 @@ export function useDraftAttachments() {
     retry,
     take,
   };
+}
+
+/** Still on its way: uploading, or sent and being converted or read. */
+export function isInFlight(item: Pick<DraftAttachment, "state">) {
+  return item.state === "uploading" || item.state === "processing";
 }

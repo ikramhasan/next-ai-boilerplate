@@ -109,6 +109,18 @@ Users see credits only, never dollars, prices or token counts. 1 credit = $0.01 
 - `credit_grant` is append-only (corrections are new rows). Only admin code adds `admin` grants; nothing updates or deletes a grant.
 - **Enforcement:** `startChatTurn` refuses a non-admin with no credits left (`out-of-credits`, 402). `startModelCall` (via `waitForActiveRun(..., { needsCredits })`) fails an answer's next model call with a `FatalError` of kind `out-of-credits` once the balance is gone; the title call is charged but not blocked. Both checks only need a balance above zero, so overdraft is not bounded by one call: each of the user's running turns (`MAX_CONCURRENT_RUNS_PER_USER`) may complete one call after the balance is gone, and one call on a large context can cost more than a whole sign-up grant. Admins are metered, never blocked: the exemption is `SessionUser.isAdmin` at turn start, stored as `run.credit_exempt`; never decide it anywhere else.
 
+## Attachments
+
+Read "Attachments" in `docs/architecture.md` first.
+
+- Formats live in `src/lib/attachments/file-types.ts`. Adding one means detection from the bytes (`sniff.ts`), processing (`process.ts`), the client's label and accept list, and tests for each, refusals included.
+- Conversion and reading happen once, at upload. The model reads the stored object (`storageKey`, checked against `contentHash`) on every turn; nothing may convert or read a file again at turn time.
+- Never send the converter a file that was not identified from its bytes and passed `checkConvertible`: it validates nothing and its memory grows with the markup. It gets no secrets, no volumes and no network beyond the app (`docker-compose.yml`, `deploy/docker-compose.production.yml`).
+- Limits are constants in `src/lib/attachments/limits.ts`. A turn whose history exceeds the conversation budget is refused in `startChatTurn` (`attachments-too-large`), admins included.
+- Documents keep the upload (`originalKey`) for the download; images never do (re-encoding strips their metadata).
+- The filename is consulted only to tell the text formats apart; it never makes content acceptable or picks a format that has a signature.
+- Every stored type is served as a download (`Content-Disposition: attachment`) except our own WebP images.
+
 ## Testing the chat
 
 - `AI_MOCK=true` answers with a scripted mock (`src/lib/ai/mock/`) shaped like Claude. Put a trigger in a message: `mock:long`, `mock:markdown`, `mock:tool`, `mock:approval`, `mock:permission`, `mock:question`, `mock:slow` (about 20 s, for stop and reload), `mock:rate-limit`, `mock:overloaded`, `mock:refusal`, `mock:context-length`, `mock:spend-limit`, `mock:network`, `mock:stream-error`, `mock:fallback`.

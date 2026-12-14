@@ -1,3 +1,6 @@
+import { randomBytes } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { createServer } from "node:net";
 import { crc32, deflateSync } from "node:zlib";
 import { eq, inArray } from "drizzle-orm";
 import sharp from "sharp";
@@ -13,7 +16,10 @@ import {
 import { closeDb, db } from "@/db/client";
 import { attachment } from "@/db/schema/attachment";
 import { cleanupUnattachedAttachments } from "@/lib/attachments/cleanup";
-import { ATTACHMENT_QUOTA_BYTES } from "@/lib/attachments/limits";
+import {
+  ATTACHMENT_QUOTA_BYTES,
+  MAX_CONVERSION_MARKUP_BYTES,
+} from "@/lib/attachments/limits";
 import {
   attachmentIdFromUrl,
   deleteChatAttachments,
@@ -21,7 +27,11 @@ import {
   loadAttachmentForModel,
   verifyAttachmentsOwned,
 } from "@/lib/attachments/model";
-import { deleteAllUserAttachments } from "@/lib/attachments/store";
+import {
+  attachmentBytesUsed,
+  deleteAllUserAttachments,
+} from "@/lib/attachments/store";
+import { buildZip } from "@/lib/attachments/test-zip";
 import {
   attachmentsPrefix,
   newAttachmentKey,
@@ -115,6 +125,8 @@ type Uploaded = {
   thumbnailUrl: string | null;
   mediaType: string;
   size: number;
+  pages: number | null;
+  truncated: boolean;
   width: number | null;
   height: number | null;
   filename: string;
@@ -204,10 +216,19 @@ function concat(...parts: Uint8Array[]): Uint8Array {
   return new Uint8Array(Buffer.concat(parts));
 }
 
-function pdf(body = ""): Uint8Array {
+/** A small PDF with `pages` blank pages (the converter counts them). */
+function pdf(body = "", pages = 1): Uint8Array {
+  const kids = Array.from({ length: pages }, (_, index) => `${index + 3} 0 R`);
+  const pageObjects = kids
+    .map(
+      (_kid, index) =>
+        `${index + 3} 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>\nendobj\n`,
+    )
+    .join("");
   return latin1(
     "%PDF-1.7\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n" +
-      "2 0 obj\n<< /Type /Pages /Kids [] /Count 0 >>\nendobj\n" +
+      `2 0 obj\n<< /Type /Pages /Kids [${kids.join(" ")}] /Count ${pages} >>\nendobj\n` +
+      pageObjects +
       body +
       "xref\n0 3\ntrailer\n<< /Root 1 0 R /Size 3 >>\nstartxref\n9\n%%EOF\n",
   );
@@ -238,6 +259,9 @@ function pngClaiming(width: number, height: number): Uint8Array {
   );
 }
 
+const latin1Text = (bytes: Uint8Array | null) =>
+  Buffer.from(bytes ?? []).toString("latin1");
+
 const includes = (haystack: Uint8Array, needle: string) =>
   Buffer.from(haystack).includes(needle);
 
@@ -252,6 +276,7 @@ describe("upload and serve", () => {
     expect(created.url).toBe(`/api/attachments/${created.id}`);
     expect(created.mediaType).toBe("image/webp");
     expect(created.filename).toBe("Holiday photo.webp");
+    expect(created.pages).toBeNull();
     expect([created.width, created.height]).toEqual([2576, 1932]);
     expect(created.animated).toBe(false);
     expect(created.thumbnailUrl).toBe(
@@ -334,6 +359,8 @@ describe("upload and serve", () => {
     });
     expect(created.mediaType).toBe("application/pdf");
     expect(created.filename).toBe("Q3 _report_.pdf");
+    expect(created.pages).toBe(1);
+    expect(created.truncated).toBe(false);
     expect(created.width).toBeNull();
     expect(created.thumbnailUrl).toBeNull();
 
@@ -392,7 +419,7 @@ describe("rejections", () => {
       latin1("<!doctype html><script>alert(document.cookie)</script>"),
       "cat.png",
     ],
-    ["a plain text file", latin1("hello"), "notes.txt"],
+    ["text without a text extension", latin1("hello"), "notes.html"],
     [
       "a TIFF",
       new Uint8Array([0x49, 0x49, 0x2a, 0x00, 8, 0, 0, 0, 0, 0]),
@@ -912,5 +939,427 @@ describe("lifecycle", () => {
       await db.select().from(attachment).where(eq(attachment.userId, carol.id)),
     ).toHaveLength(0);
     expect(await deletePrefix(attachmentsPrefix(carol.id))).toBe(0);
+  });
+});
+
+// --- Documents ---------------------------------------------------------------
+
+const fixture = (name: string) =>
+  new Uint8Array(readFileSync(`test-fixtures/attachments/${name}`));
+
+const DOCX =
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+const PPTX =
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation";
+const XLSX =
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+
+async function rowOf(id: string) {
+  const [row] = await db.select().from(attachment).where(eq(attachment.id, id));
+  if (!row) {
+    throw new Error(`no row for ${id}`);
+  }
+  return row;
+}
+
+async function storedBytes(key: string | null): Promise<Uint8Array | null> {
+  const object = await getObject(storedStorageKey(key ?? ""));
+  return object
+    ? new Uint8Array(await new Response(object.body).arrayBuffer())
+    : null;
+}
+
+const same = (a: Uint8Array | null | undefined, b: Uint8Array) =>
+  a !== null && a !== undefined && Buffer.from(a).equals(Buffer.from(b));
+
+const rowCount = async (userId: string) =>
+  (
+    await db
+      .select({ id: attachment.id })
+      .from(attachment)
+      .where(eq(attachment.userId, userId))
+  ).length;
+
+/** A TCP port nothing listens on (taken from the OS, then released). */
+function freePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const server = createServer();
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      const address = server.address();
+      const port = typeof address === "object" && address ? address.port : 0;
+      server.close(() => resolve(port));
+    });
+  });
+}
+
+/** A Word document with `pages` pages (page breaks), built in memory. */
+function docxWithPages(pages: number): Uint8Array {
+  const paragraph =
+    '<w:p><w:r><w:t>Page</w:t></w:r><w:r><w:br w:type="page"/></w:r></w:p>';
+  return buildZip([
+    {
+      name: "[Content_Types].xml",
+      data: '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>',
+    },
+    {
+      name: "_rels/.rels",
+      data: '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>',
+    },
+    {
+      name: "word/document.xml",
+      data: `<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${paragraph.repeat(pages - 1)}<w:p><w:r><w:t>Last</w:t></w:r></w:p></w:body></w:document>`,
+    },
+  ]);
+}
+
+describe("documents", () => {
+  it("converts a Word file to PDF for the model and keeps the upload", async () => {
+    const original = fixture("report.docx");
+    const before = await attachmentBytesUsed(alice.id);
+    const created = await uploadOk(alice.browser, original, {
+      filename: "Quarterly report.docx",
+    });
+    expect(created).toMatchObject({
+      mediaType: DOCX,
+      filename: "Quarterly report.docx",
+      pages: 2,
+      truncated: false,
+      width: null,
+      thumbnailUrl: null,
+    });
+
+    const row = await rowOf(created.id);
+    expect(row).toMatchObject({
+      mediaType: "application/pdf",
+      pageCount: 2,
+      originalByteSize: original.byteLength,
+      byteSize: created.size,
+    });
+    expect(row.originalKey).toMatch(
+      new RegExp(`^attachments/${alice.id}/[0-9a-f-]{36}$`),
+    );
+    const model = await storedBytes(row.storageKey);
+    expect(latin1Text(model).startsWith("%PDF-")).toBe(true);
+    expect(same(await storedBytes(row.originalKey), original)).toBe(true);
+    expect(await attachmentBytesUsed(alice.id)).toBe(
+      before + row.byteSize + original.byteLength,
+    );
+
+    const forModel = await loadAttachmentForModel({
+      attachmentId: created.id,
+      userId: alice.id,
+    });
+    expect(forModel?.mediaType).toBe("application/pdf");
+    expect(forModel?.filename).toBe("Quarterly report.docx");
+    expect(same(forModel?.data, model ?? new Uint8Array())).toBe(true);
+
+    // The download is the file the user attached.
+    const response = await get(alice.browser, created.id);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toBe(DOCX);
+    expect(response.headers.get("content-disposition")).toBe(
+      `attachment; filename="Quarterly report.docx"; filename*=UTF-8''Quarterly%20report.docx`,
+    );
+    expect(response.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(response.headers.get("content-security-policy")).toContain(
+      "sandbox",
+    );
+    const etag = response.headers.get("etag") ?? "";
+    expect(etag).not.toBe(`"${row.contentHash}"`);
+    expect(same(await bytesOf(response), original)).toBe(true);
+    const again = await get(alice.browser, created.id, {
+      headers: { "if-none-match": etag },
+    });
+    expect(again.status).toBe(304);
+    const stale = await get(alice.browser, created.id, {
+      headers: { "if-none-match": `"${row.contentHash}"` },
+    });
+    expect(stale.status).toBe(200);
+    await stale.arrayBuffer();
+  });
+
+  it("names a presentation by what it is, not what it claims", async () => {
+    const created = await uploadOk(alice.browser, fixture("deck.pptx"), {
+      filename: "report.docx",
+    });
+    expect(created).toMatchObject({
+      mediaType: PPTX,
+      filename: "report.pptx",
+      pages: 3,
+    });
+    expect((await rowOf(created.id)).mediaType).toBe("application/pdf");
+  });
+
+  it("reads a workbook into text and keeps the upload", async () => {
+    const original = fixture("sales.xlsx");
+    const created = await uploadOk(alice.browser, original, {
+      filename: "sales.xlsx",
+    });
+    expect(created).toMatchObject({
+      mediaType: XLSX,
+      filename: "sales.xlsx",
+      pages: null,
+      truncated: false,
+    });
+    const row = await rowOf(created.id);
+    expect(row).toMatchObject({
+      mediaType: "text/plain",
+      pageCount: null,
+      originalByteSize: original.byteLength,
+    });
+    const forModel = await loadAttachmentForModel({
+      attachmentId: created.id,
+      userId: alice.id,
+    });
+    expect(forModel?.mediaType).toBe("text/plain");
+    expect(new TextDecoder().decode(forModel?.data)).toBe(
+      'Excel workbook with 1 sheet.\n\nSheet 1 of 1: "data" (cells A1:D4)\nRegion,Q1,Q2,Date\nEMEA,120,141,2026-01-31\nAPAC,80,97,2026-02-28\n"Line\nbreak, comma",1.5,261,2026-03-31\n',
+    );
+    const response = await get(alice.browser, created.id);
+    expect(response.headers.get("content-type")).toBe(XLSX);
+    expect(same(await bytesOf(response), original)).toBe(true);
+  });
+
+  it("stores UTF-8 text as uploaded, and serves it only as a download", async () => {
+    const original = fixture("sales.csv");
+    const created = await uploadOk(alice.browser, original, {
+      filename: "sales.csv",
+      headers: { "content-type": "text/html" },
+    });
+    expect(created).toMatchObject({
+      mediaType: "text/csv",
+      filename: "sales.csv",
+      size: original.byteLength,
+      truncated: false,
+    });
+    const row = await rowOf(created.id);
+    expect(row).toMatchObject({
+      mediaType: "text/plain",
+      originalKey: null,
+      originalByteSize: null,
+    });
+    const forModel = await loadAttachmentForModel({
+      attachmentId: created.id,
+      userId: alice.id,
+    });
+    expect(same(forModel?.data, original)).toBe(true);
+    const response = await get(alice.browser, created.id);
+    expect(response.headers.get("content-type")).toBe(
+      "text/csv; charset=utf-8",
+    );
+    expect(response.headers.get("content-disposition")).toMatch(
+      /^attachment; /,
+    );
+    expect(response.headers.get("etag")).toBe(`"${row.contentHash}"`);
+    expect(same(await bytesOf(response), original)).toBe(true);
+  });
+
+  it("re-encodes Windows-1252 text to UTF-8 and keeps the upload", async () => {
+    const original = latin1("Name;Preis\nCafé;5 \u0080\n");
+    const created = await uploadOk(alice.browser, original, {
+      filename: "prices.txt",
+    });
+    expect(created.mediaType).toBe("text/plain");
+    const row = await rowOf(created.id);
+    expect(
+      new TextDecoder().decode(
+        (await storedBytes(row.storageKey)) ?? undefined,
+      ),
+    ).toBe("Name;Preis\nCafé;5 €\n");
+    expect(same(await storedBytes(row.originalKey), original)).toBe(true);
+    const response = await get(alice.browser, created.id);
+    expect(response.headers.get("content-type")).toBe("text/plain");
+    expect(same(await bytesOf(response), original)).toBe(true);
+  });
+
+  it("cuts a long text file and says so", async () => {
+    const original = new TextEncoder().encode(
+      Array.from({ length: 60_000 }, (_, index) => `row ${index}`).join("\n"),
+    );
+    const created = await uploadOk(alice.browser, original, {
+      filename: "log.md",
+    });
+    expect(created).toMatchObject({
+      mediaType: "text/markdown",
+      truncated: true,
+    });
+    const row = await rowOf(created.id);
+    expect(row.byteSize).toBeLessThanOrEqual(400 * 1024);
+    expect(row.originalByteSize).toBe(original.byteLength);
+    const text = new TextDecoder().decode(
+      (await storedBytes(row.storageKey)) ?? undefined,
+    );
+    expect(text).toMatch(/\[Cut: .* of 60000 are shown\.\]\n$/);
+  });
+
+  it("refuses files the converter must never see, and leaves nothing behind", async () => {
+    const rowsBefore = await rowCount(alice.id);
+    const cases = [
+      [
+        "password-protected.docx",
+        fixture("password-protected.docx"),
+        400,
+        "encrypted_file",
+      ],
+      ["legacy.doc", fixture("legacy.doc"), 415, "unsupported_type"],
+      ["legacy.docx", fixture("legacy.doc"), 415, "unsupported_type"],
+      [
+        "random.docx",
+        new Uint8Array(randomBytes(4096)),
+        415,
+        "unsupported_type",
+      ],
+      [
+        "binary.csv",
+        new Uint8Array([0, 1, 2, 3, 0, 0]),
+        415,
+        "unsupported_type",
+      ],
+    ] as const;
+    for (const [filename, body, status, code] of cases) {
+      const response = await upload(alice.browser, body, { filename });
+      expect([filename, response.status]).toEqual([filename, status]);
+      expect(await errorOf(response)).toBe(code);
+    }
+    expect(await rowCount(alice.id)).toBe(rowsBefore);
+  });
+
+  it("refuses a document built to exhaust the converter, before it is sent", async () => {
+    const calls: string[] = [];
+    const realFetch = globalThis.fetch;
+    const spy = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation((input, init) => {
+        calls.push(String(input instanceof Request ? input.url : input));
+        return realFetch(input, init);
+      });
+    try {
+      const rowsBefore = await rowCount(alice.id);
+      // More markup than the converter has memory for.
+      const huge = buildZip([
+        { name: "[Content_Types].xml", data: "<Types/>" },
+        {
+          name: "word/document.xml",
+          data: "<w:p/>".repeat(Math.ceil(MAX_CONVERSION_MARKUP_BYTES / 6) + 1),
+        },
+      ]);
+      const tooMuch = await upload(alice.browser, huge, {
+        filename: "huge.docx",
+      });
+      expect(tooMuch.status).toBe(422);
+      expect(await errorOf(tooMuch)).toBe("conversion_failed");
+
+      // An entry that holds more than its directory declares.
+      const lying = Buffer.from(
+        buildZip([
+          { name: "[Content_Types].xml", data: "<Types/>" },
+          { name: "word/document.xml", data: "<w:p/>".repeat(50_000) },
+        ]),
+      );
+      const at = lying.lastIndexOf(Buffer.from("word/document.xml")) - 46;
+      lying.writeUInt32LE(100, at + 24);
+      const dishonest = await upload(alice.browser, new Uint8Array(lying), {
+        filename: "lying.docx",
+      });
+      expect(dishonest.status).toBe(400);
+      expect(await errorOf(dishonest)).toBe("invalid_file");
+
+      expect(calls.filter((url) => url.includes("/forms/"))).toEqual([]);
+      expect(await rowCount(alice.id)).toBe(rowsBefore);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("refuses a PDF or a document over the page limit", async () => {
+    const tooLong = await upload(alice.browser, pdf("", 101));
+    expect(tooLong.status).toBe(413);
+    expect(await errorOf(tooLong)).toBe("too_many_pages");
+    const ok = await uploadOk(alice.browser, pdf("", 100));
+    expect(ok.pages).toBe(100);
+    const longDocument = await upload(alice.browser, docxWithPages(110), {
+      filename: "long.docx",
+    });
+    expect(longDocument.status).toBe(413);
+    expect(await errorOf(longDocument)).toBe("too_many_pages");
+  });
+
+  it("answers 503 when the converter is unreachable, and stores nothing", async () => {
+    const realFetch = globalThis.fetch;
+    const { env } = await import("@/env");
+    // A port that was free a moment ago: a real connection refused.
+    const closed = await freePort();
+    vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
+      const url = input instanceof Request ? input.url : String(input);
+      return realFetch(
+        url.startsWith(env.DOCUMENT_CONVERTER_URL)
+          ? url.replace(
+              env.DOCUMENT_CONVERTER_URL,
+              `http://127.0.0.1:${closed}`,
+            )
+          : input,
+        init,
+      );
+    });
+    try {
+      const rowsBefore = await rowCount(alice.id);
+      for (const [filename, body] of [
+        ["report.docx", fixture("report.docx")],
+        ["scan.pdf", pdf()],
+      ] as const) {
+        const response = await upload(alice.browser, body, { filename });
+        expect(response.status).toBe(503);
+        expect(await errorOf(response)).toBe("converter_unavailable");
+        expect(Number(response.headers.get("retry-after"))).toBeGreaterThan(0);
+      }
+      expect(await rowCount(alice.id)).toBe(rowsBefore);
+      // Files that need no converter still upload.
+      expect(
+        (
+          await upload(alice.browser, fixture("sales.csv"), {
+            filename: "sales.csv",
+          })
+        ).status,
+      ).toBe(201);
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
+  it("deletes the kept upload with its attachment", async () => {
+    const loose = await uploadOk(alice.browser, fixture("sales.xlsx"), {
+      filename: "a.xlsx",
+    });
+    const looseRow = await rowOf(loose.id);
+    expect((await remove(alice.browser, loose.id)).status).toBe(204);
+    expect(await storedBytes(looseRow.storageKey)).toBeNull();
+    expect(await storedBytes(looseRow.originalKey)).toBeNull();
+
+    const linked = await uploadOk(alice.browser, fixture("report.docx"), {
+      filename: "b.docx",
+    });
+    const linkedRow = await rowOf(linked.id);
+    const chatId = crypto.randomUUID();
+    await linkAttachmentsToMessage({
+      userId: alice.id,
+      chatId,
+      messageId: crypto.randomUUID(),
+      attachmentIds: [linked.id],
+    });
+    expect(await deleteChatAttachments({ chatId, userId: alice.id })).toBe(1);
+    expect(await storedBytes(linkedRow.storageKey)).toBeNull();
+    expect(await storedBytes(linkedRow.originalKey)).toBeNull();
+
+    const old = await uploadOk(alice.browser, fixture("sales.xlsx"), {
+      filename: "c.xlsx",
+    });
+    const oldRow = await rowOf(old.id);
+    await db
+      .update(attachment)
+      .set({ createdAt: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000) })
+      .where(eq(attachment.id, old.id));
+    await cleanupUnattachedAttachments();
+    expect(await storedBytes(oldRow.originalKey)).toBeNull();
   });
 });

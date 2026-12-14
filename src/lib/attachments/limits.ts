@@ -10,6 +10,85 @@ export const MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
 export const MAX_PDF_BYTES = 20 * 1024 * 1024;
 
 /**
+ * Most pages one PDF may have, whether uploaded or converted from Word or
+ * PowerPoint. Claude reads every page as text plus an image (roughly 3,000
+ * to 4,500 tokens a page), on every turn.
+ */
+export const MAX_PDF_PAGES = 100;
+
+/**
+ * Most text (UTF-8 bytes, about 100,000 tokens) the model reads from one
+ * spreadsheet or text file. A longer file is cut at a line and says so, to
+ * the model in the text and to the user on the upload.
+ */
+export const MAX_TEXT_BYTES = 400 * 1024;
+
+/**
+ * Longest the app waits for the document converter, waiting for a free slot
+ * included. The converter's own limit is 60 seconds (docker-compose.yml).
+ */
+export const CONVERSION_TIMEOUT_MS = 70_000;
+
+/** Converter requests in flight at once, per server process. */
+export const MAX_CONCURRENT_CONVERSIONS = 2;
+
+/**
+ * Most entries an Office file (a ZIP archive) may list. Real documents have
+ * tens to a few thousand; the cap refuses archives built to exhaust a reader.
+ */
+export const MAX_ARCHIVE_ENTRIES = 10_000;
+
+/**
+ * Most bytes an Office file's entries may declare unpacked, all together.
+ * XML packs about ten to one, so this leaves room for any real 20 MB file
+ * and refuses a "zip bomb" before a byte is inflated. A file that declares
+ * less than it holds is caught while it is read.
+ */
+export const MAX_ARCHIVE_UNPACKED_BYTES = 512 * 1024 * 1024;
+
+/**
+ * Most markup (the XML parts, unpacked) a Word or PowerPoint file may hold
+ * to be converted. The converter's memory grows with it, measured at about
+ * 110 MB per MB of markup, and it has 2 GB (docker-compose.yml); a file with
+ * more is refused before it is sent. Real documents are far below: 100 pages
+ * of dense tables is under 1 MB.
+ */
+export const MAX_CONVERSION_MARKUP_BYTES = 8 * 1024 * 1024;
+
+/**
+ * Longest the app spends reading one spreadsheet into text. The reader
+ * yields between chunks, so other requests keep running meanwhile.
+ */
+export const SPREADSHEET_READ_TIMEOUT_MS = 20_000;
+
+/**
+ * Most bytes the spreadsheet reader inflates of a workbook's small parts
+ * (the sheet list, its relationships, the styles), each.
+ */
+export const MAX_SPREADSHEET_PART_BYTES = 32 * 1024 * 1024;
+
+/**
+ * Shared strings (a workbook's table of distinct cell texts) the reader
+ * keeps: at most this many, of at most this many characters together. A
+ * cell that needs a string beyond them ends the text there, marked as cut.
+ */
+export const MAX_SHARED_STRINGS = 200_000;
+export const MAX_SHARED_STRING_CHARS = 4_000_000;
+
+/**
+ * PDF pages one conversation may carry in total. Claude accepts 600 per
+ * request, and every turn resends them all.
+ */
+export const MAX_CONVERSATION_PDF_PAGES = 500;
+
+/**
+ * Attachment bytes (as the model reads them) one conversation may carry in
+ * total. They are sent inline, base64, on every turn; Claude's request limit
+ * is 128 MB.
+ */
+export const MAX_CONVERSATION_ATTACHMENT_BYTES = 60 * 1024 * 1024;
+
+/**
  * Images are re-encoded to WebP no larger than this (Claude's per-image
  * limit is 5 MB).
  */
@@ -38,7 +117,3 @@ export const UNATTACHED_TTL_MS = 24 * 60 * 60 * 1000;
 
 /** Longest stored filename, in characters. */
 export const MAX_FILENAME_LENGTH = 200;
-
-/** Types a user may pick; for the file input's `accept` attribute. */
-export const ACCEPTED_UPLOAD_TYPES =
-  "image/jpeg,image/png,image/webp,image/gif,application/pdf";

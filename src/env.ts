@@ -82,6 +82,13 @@ export const env = createEnv({
     /** Address buckets as `<endpoint>/<bucket>` rather than a subdomain. */
     S3_FORCE_PATH_STYLE: z.stringbool().default(true),
 
+    /**
+     * The document converter (Gotenberg; `converter` in docker-compose.yml):
+     * turns Word and PowerPoint uploads into PDFs and counts PDF pages.
+     * Reachable only from the app, never from the internet.
+     */
+    DOCUMENT_CONVERTER_URL: z.url({ protocol: /^https?$/ }),
+
     /** Outgoing mail over SMTP (Mailpit locally, Resend in production). */
     SMTP_HOST: z.string().min(1),
     /** 465 means implicit TLS; any other port upgrades with STARTTLS. */

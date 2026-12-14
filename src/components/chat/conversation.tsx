@@ -203,7 +203,7 @@ export function NewChatWelcome({
             {name ? `What's on your mind, ${name}?` : "What's on your mind?"}
           </h1>
           <p className="text-sm text-pretty text-muted-foreground">
-            Ask anything, or attach images and PDFs to talk about them.
+            Ask anything, or attach files to talk about them.
           </p>
         </div>
         <PromptSuggestionItems>

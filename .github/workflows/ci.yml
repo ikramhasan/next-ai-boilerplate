@@ -26,6 +26,8 @@ env:
   S3_SECRET_ACCESS_KEY: rustfs-dev-secret-key
   S3_BUCKET: app-private
   S3_FORCE_PATH_STYLE: "true"
+  # The compose `converter` service (`pnpm services:up` starts it).
+  DOCUMENT_CONVERTER_URL: http://127.0.0.1:54334
   SMTP_HOST: 127.0.0.1
   SMTP_PORT: "54332"
   EMAIL_FROM: CI <no-reply@localhost>
@@ -92,7 +94,8 @@ jobs:
           node-version-file: .node-version
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      # e2e/auth.spec.ts signs up through Postgres, S3 and Mailpit.
+      # e2e/auth.spec.ts signs up through Postgres, S3 and Mailpit; the
+      # attachment tests convert documents with the converter.
       - run: pnpm services:up
       - run: pnpm db:setup
       - run: pnpm build
@@ -111,7 +114,7 @@ jobs:
         run: docker compose logs
 
   integration:
-    name: Integration tests (Postgres, S3, Mailpit)
+    name: Integration tests (Postgres, S3, Mailpit, converter)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:

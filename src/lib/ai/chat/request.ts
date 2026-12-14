@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { MAX_MESSAGE_CHARS, MAX_MESSAGE_PARTS } from "@/lib/ai/limits";
+import { isAttachableMediaType } from "@/lib/attachments/file-types";
 import { MAX_ATTACHMENTS_PER_MESSAGE } from "@/lib/attachments/limits";
 import { attachmentIdFromUrl } from "@/lib/attachments/url";
 
@@ -20,11 +21,11 @@ const textPart = z.object({
 
 const filePart = z.object({
   type: z.literal("file"),
-  mediaType: z
-    .string()
-    .regex(/^(image\/(png|jpeg|gif|webp)|application\/pdf)$/, {
-      message: "Only images and PDFs can be attached.",
-    }),
+  // The upload's type. Only a hint for display: the server reads the stored
+  // row's type, never this one.
+  mediaType: z.string().max(200).refine(isAttachableMediaType, {
+    message: "This type of file can't be attached.",
+  }),
   filename: z.string().max(255).optional(),
   url: z.string().refine((url) => attachmentIdFromUrl(url) !== null, {
     message: "Attachments must be uploaded first.",
@@ -144,6 +145,30 @@ export function attachmentIdsOf(message: UserMessageInput): string[] {
   for (const part of message.parts) {
     if (part.type === "file") {
       const id = attachmentIdFromUrl(part.url);
+      if (id) {
+        ids.push(id);
+      }
+    }
+  }
+  return ids;
+}
+
+/**
+ * The attachment ids every file part of a conversation references, once per
+ * reference: a file sent again in a later message is sent to the model
+ * twice. Reads stored messages, so it takes parts of any shape.
+ */
+export function attachmentIdsInHistory(
+  messages: readonly { parts: readonly unknown[] }[],
+): string[] {
+  const ids: string[] = [];
+  for (const { parts } of messages) {
+    for (const part of parts) {
+      const loose = part as { type?: unknown; url?: unknown } | null;
+      const id =
+        loose?.type === "file" && typeof loose.url === "string"
+          ? attachmentIdFromUrl(loose.url)
+          : null;
       if (id) {
         ids.push(id);
       }

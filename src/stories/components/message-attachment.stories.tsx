@@ -173,6 +173,111 @@ function FilesStory() {
   );
 }
 
+// What the composer accepts besides images and PDFs, as the app sends them:
+// the upload's media type and its real extension.
+function DocumentsStory() {
+  return (
+    <UserTurn
+      files={
+        <>
+          <MessageAttachmentFile
+            name="Board brief.docx"
+            type="application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+            size={2_413_002}
+            href="#"
+          />
+          <MessageAttachmentFile
+            name="Q3 review.pptx"
+            type="application/vnd.openxmlformats-officedocument.presentationml.presentation"
+            size={14_200_000}
+            href="#"
+          />
+          <MessageAttachmentFile
+            name="forecast.xlsx"
+            type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+            size={1_902_331}
+            href="#"
+          />
+          <MessageAttachmentFile
+            name="pipeline.csv"
+            type="text/csv"
+            size={84_210}
+            href="#"
+          />
+          <MessageAttachmentFile
+            name="export.tsv"
+            type="text/tab-separated-values"
+            size={12_400}
+            href="#"
+          />
+          <MessageAttachmentFile
+            name="README.md"
+            type="text/markdown"
+            size={3_204}
+            href="#"
+          />
+          <MessageAttachmentFile
+            name="meeting notes.txt"
+            type="text/plain"
+            href="#"
+          />
+        </>
+      }
+      text="Word, PowerPoint, Excel, CSV, TSV, Markdown and text (a reloaded chat knows no size)."
+    />
+  );
+}
+
+function DocumentsWorstCaseStory() {
+  return (
+    <div className="ms-auto w-full max-w-xs rounded-2xl border border-dashed border-border p-2">
+      <Message align="end">
+        <MessageContent>
+          <MessageAttachments>
+            <MessageAttachmentFiles>
+              <MessageAttachmentFile
+                name="Quarterly_business_review_FINAL_v12_approved_by_Aleksandra_Wiśniewska-Kowalczyk.pptx"
+                type="application/vnd.openxmlformats-officedocument.presentationml.presentation"
+                size={20_971_520}
+                href="#"
+              />
+              <MessageAttachmentFile
+                name="財務報告書_2026年度_第3四半期.xlsx"
+                type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                size={19_999_999}
+                href="#"
+              />
+              <MessageAttachmentFile
+                name="Sprawozdanie roczne — wersja ostateczna (poprawiona).docx"
+                type="application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                size={1_000}
+                href="#"
+              />
+              <MessageAttachmentFile
+                name="a.md"
+                type="text/markdown"
+                size={1}
+                href="#"
+              />
+              <MessageAttachmentFile
+                name="transactions-2019-2026-all-accounts-export.markdown"
+                type="text/markdown"
+                size={18_400_000}
+                href="#"
+              />
+              <MessageAttachmentFile
+                name="Q3 review.PPTX"
+                type="application/vnd.openxmlformats-officedocument.presentationml.presentation"
+                status="loading"
+              />
+            </MessageAttachmentFiles>
+          </MessageAttachments>
+        </MessageContent>
+      </Message>
+    </div>
+  );
+}
+
 function StatesStory() {
   const images: MessageAttachmentImageData[] = [
     { ...IMAGES[0], status: "loading" } as MessageAttachmentImageData,
@@ -342,6 +447,18 @@ export const stories: StoryFile = {
       name: "Files",
       description: "PDF, spreadsheet, markdown, JSON, archive, audio, unknown.",
       render: FilesStory,
+    },
+    {
+      name: "Documents",
+      description:
+        "Word, PowerPoint, Excel, CSV, TSV, Markdown and plain text, each with its own tile and label.",
+      render: DocumentsStory,
+    },
+    {
+      name: "Documents worst case",
+      description:
+        "Long Polish and Japanese names, a .markdown extension kept visible, a 1 B file and an upper-case extension, in a 320px column.",
+      render: DocumentsWorstCaseStory,
     },
     {
       name: "States",

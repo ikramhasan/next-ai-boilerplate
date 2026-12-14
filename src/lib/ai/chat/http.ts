@@ -19,6 +19,7 @@ export type ChatErrorCode =
   | "run-active"
   | "duplicate-message"
   | "attachment-unavailable"
+  | "attachments-too-large"
   | "rate-limited"
   | "spend-limit"
   | "out-of-credits"
@@ -34,6 +35,7 @@ const KIND: Record<ChatErrorCode, ChatErrorKind> = {
   "run-active": "generic",
   "duplicate-message": "generic",
   "attachment-unavailable": "generic",
+  "attachments-too-large": "context-length",
   "rate-limited": "rate-limited",
   "spend-limit": "spend-limit",
   "out-of-credits": "out-of-credits",
@@ -50,6 +52,7 @@ const STATUS: Record<ChatErrorCode, number> = {
   "run-active": 409,
   "duplicate-message": 409,
   "attachment-unavailable": 400,
+  "attachments-too-large": 413,
   "rate-limited": 429,
   "spend-limit": 429,
   "out-of-credits": 402,

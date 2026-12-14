@@ -4,7 +4,7 @@ import { and, eq, inArray, isNull } from "drizzle-orm";
 import { db } from "@/db/client";
 import { attachment } from "@/db/schema/attachment";
 import { MAX_ATTACHMENTS_PER_MESSAGE } from "@/lib/attachments/limits";
-import { deleteStoredObjects } from "@/lib/attachments/store";
+import { deleteStoredObjects, storedKeyColumns } from "@/lib/attachments/store";
 import {
   attachmentIdFromUrl as idFromUrl,
   isAttachmentId,
@@ -121,6 +121,56 @@ export async function verifyAttachmentsOwned({
   return rows.length === unique.size;
 }
 
+export type ConversationAttachmentTotals = {
+  /** Bytes the model reads (`byteSize`), every reference counted. */
+  bytes: number;
+  /** Pages of the PDFs among them (`pageCount`; null counts as 0). */
+  pages: number;
+};
+
+/**
+ * What a conversation's attachments add up to as the model reads them, for
+ * the per-request budget (`MAX_CONVERSATION_*` in `limits.ts`). Takes every
+ * reference in the history, repeats included (a file sent twice is sent to
+ * the model twice), and counts only ready rows owned by `userId`: anything
+ * else is never sent.
+ */
+export async function conversationAttachmentTotals({
+  attachmentIds,
+  userId,
+}: {
+  attachmentIds: readonly string[];
+  userId: string;
+}): Promise<ConversationAttachmentTotals> {
+  const ids = attachmentIds.filter(isAttachmentId);
+  if (ids.length === 0 || !isAttachmentId(userId)) {
+    return { bytes: 0, pages: 0 };
+  }
+  const rows = await db
+    .select({
+      id: attachment.id,
+      byteSize: attachment.byteSize,
+      pageCount: attachment.pageCount,
+    })
+    .from(attachment)
+    .where(
+      and(
+        inArray(attachment.id, [...new Set(ids)]),
+        eq(attachment.userId, userId),
+        eq(attachment.status, "ready"),
+      ),
+    );
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  let bytes = 0;
+  let pages = 0;
+  for (const id of ids) {
+    const row = byId.get(id);
+    bytes += row?.byteSize ?? 0;
+    pages += row?.pageCount ?? 0;
+  }
+  return { bytes, pages };
+}
+
 /**
  * Attach the user's still-unattached, ready attachments to a saved message.
  * Attachments that are already linked (to this or another message), not
@@ -182,10 +232,7 @@ export async function deleteChatAttachments({
   const rows = await db
     .delete(attachment)
     .where(and(eq(attachment.chatId, chatId), eq(attachment.userId, userId)))
-    .returning({
-      storageKey: attachment.storageKey,
-      thumbnailKey: attachment.thumbnailKey,
-    });
+    .returning(storedKeyColumns);
   await deleteStoredObjects(rows);
   return rows.length;
 }

@@ -11,8 +11,10 @@ import {
   FileSpreadsheetIcon,
   FileTextIcon,
   FileVideoIcon,
+  ImageIcon,
   ImageOffIcon,
   type LucideIcon,
+  PresentationIcon,
   TimerOffIcon,
 } from "lucide-react";
 import {
@@ -46,7 +48,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 //
 // Files (MessageAttachmentFile): a 40px pill-cornered chip like a composer
 // card but borderless on `default`: a 28px tinted type tile (PDF danger,
-// sheets success, code primary…), the name truncated in the middle so the
+// sheets success, slides warning, Word and code primary…; `fileKindOf`, which
+// the composer cards share), the name truncated in the middle so the
 // extension stays visible, and "PDF · 2.4 MB" under it. Loading shimmers the
 // name; failed and expired swap the detail line. With `href` the chip is a
 // link.
@@ -424,71 +427,74 @@ function PreviewNavButton({
   );
 }
 
+type FileKindTone = "default" | "primary" | "success" | "warning" | "danger";
+
 interface FileKind {
   label: string;
   icon: LucideIcon;
-  tone: string;
+  /** The tile's tint, as `AttachmentMedia`'s `tone`. */
+  tone: FileKindTone;
 }
 
+// Matched in order against "<media type> <extension>", so the specific rules
+// come first: every Office media type contains "officedocument" and "xml"
+// (the code rule), and the generic document rule matches "document".
 const fileKinds: Array<[RegExp, FileKind]> = [
+  [/^image\//, { label: "Image", icon: ImageIcon, tone: "primary" }],
+  [/pdf/, { label: "PDF", icon: FileTextIcon, tone: "danger" }],
   [
-    /pdf/,
-    {
-      label: "PDF",
-      icon: FileTextIcon,
-      tone: "bg-danger-soft text-danger-soft-foreground",
-    },
+    /wordprocessingml|msword|\bdocx?\b/,
+    { label: "Word", icon: FileTextIcon, tone: "primary" },
   ],
   [
-    /sheet|excel|csv|xls/,
-    {
-      label: "Spreadsheet",
-      icon: FileSpreadsheetIcon,
-      tone: "bg-success-soft text-success-soft-foreground",
-    },
+    /presentationml|powerpoint|\bpptx?\b/,
+    { label: "PowerPoint", icon: PresentationIcon, tone: "warning" },
+  ],
+  [
+    /spreadsheetml|ms-excel|\bxlsx?\b/,
+    { label: "Excel", icon: FileSpreadsheetIcon, tone: "success" },
+  ],
+  [/csv/, { label: "CSV", icon: FileSpreadsheetIcon, tone: "success" }],
+  [
+    /tab-separated|\btsv\b/,
+    { label: "TSV", icon: FileSpreadsheetIcon, tone: "success" },
+  ],
+  [
+    /presentation|\bodp\b/,
+    { label: "Presentation", icon: PresentationIcon, tone: "warning" },
+  ],
+  [
+    /sheet|excel|\bods\b/,
+    { label: "Spreadsheet", icon: FileSpreadsheetIcon, tone: "success" },
   ],
   [
     /zip|tar|gzip|rar|7z|compressed/,
-    {
-      label: "Archive",
-      icon: FileArchiveIcon,
-      tone: "bg-warning-soft text-warning-soft-foreground",
-    },
+    { label: "Archive", icon: FileArchiveIcon, tone: "warning" },
   ],
   [
     /json|javascript|typescript|x-python|html|xml|yaml|x-sh|css/,
-    {
-      label: "Code",
-      icon: FileCodeIcon,
-      tone: "bg-primary-soft text-primary-soft-foreground",
-    },
+    { label: "Code", icon: FileCodeIcon, tone: "primary" },
+  ],
+  [/audio/, { label: "Audio", icon: FileAudioIcon, tone: "primary" }],
+  [/video/, { label: "Video", icon: FileVideoIcon, tone: "primary" }],
+  [
+    /markdown|\bmd\b/,
+    { label: "Markdown", icon: FileTextIcon, tone: "primary" },
   ],
   [
-    /audio/,
-    {
-      label: "Audio",
-      icon: FileAudioIcon,
-      tone: "bg-primary-soft text-primary-soft-foreground",
-    },
+    /text\/plain|\btxt\b/,
+    { label: "Text", icon: FileTextIcon, tone: "primary" },
   ],
   [
-    /video/,
-    {
-      label: "Video",
-      icon: FileVideoIcon,
-      tone: "bg-primary-soft text-primary-soft-foreground",
-    },
-  ],
-  [
-    /word|document|text|rtf|markdown/,
-    {
-      label: "Document",
-      icon: FileTextIcon,
-      tone: "bg-primary-soft text-primary-soft-foreground",
-    },
+    /word|document|text|rtf/,
+    { label: "Document", icon: FileTextIcon, tone: "primary" },
   ],
 ];
 
+/**
+ * The icon, tint and short label for a file: by media type and extension,
+ * so a file the browser typed wrongly (or not at all) still lands right.
+ */
 function fileKindOf(type: string | undefined, name: string): FileKind {
   const extension = name.includes(".")
     ? name.slice(name.lastIndexOf(".") + 1).toLowerCase()
@@ -499,16 +505,24 @@ function fileKindOf(type: string | undefined, name: string): FileKind {
   return {
     label: extension ? extension.toUpperCase() : "File",
     icon: FileIcon,
-    // The chip is `default`, so the neutral tile sits on `surface`.
-    tone: "bg-surface text-muted-foreground",
+    tone: "default",
   };
 }
+
+// The chip is `default`, so the neutral tile sits on `surface`.
+const chipTileTones: Record<FileKindTone, string> = {
+  default: "bg-surface text-muted-foreground",
+  primary: "bg-primary-soft text-primary-soft-foreground",
+  success: "bg-success-soft text-success-soft-foreground",
+  warning: "bg-warning-soft text-warning-soft-foreground",
+  danger: "bg-danger-soft text-danger-soft-foreground",
+};
 
 // "Quarterly report final.pdf" → ["Quarterly report final", ".pdf"], so the
 // extension stays visible when the name truncates.
 function splitName(name: string) {
   const dot = name.lastIndexOf(".");
-  if (dot <= 0 || name.length - dot > 8) return [name, ""] as const;
+  if (dot <= 0 || name.length - dot > 9) return [name, ""] as const;
   return [name.slice(0, dot), name.slice(dot)] as const;
 }
 
@@ -562,8 +576,8 @@ function MessageAttachmentFile({
         className={cn(
           "flex size-8 shrink-0 items-center justify-center rounded-[10px] [&>svg]:size-4",
           status === "ready" || status === "loading"
-            ? kind.tone
-            : "bg-surface text-muted-foreground",
+            ? chipTileTones[kind.tone]
+            : chipTileTones.default,
         )}
       >
         <Icon />
@@ -648,6 +662,8 @@ function MessageAttachmentFiles({
 }
 
 export {
+  type FileKind,
+  fileKindOf,
   formatFileSize,
   MessageAttachmentFile,
   MessageAttachmentFiles,

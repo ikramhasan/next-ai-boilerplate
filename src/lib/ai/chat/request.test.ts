@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { MAX_MESSAGE_CHARS } from "@/lib/ai/limits";
 import { applyApprovals } from "./approvals";
 import {
+  attachmentIdsInHistory,
   attachmentIdsOf,
   chatRequestSchema,
   readApprovalAnswers,
@@ -45,6 +46,37 @@ describe("chatRequestSchema", () => {
   });
 });
 
+describe("attachmentIdsInHistory", () => {
+  const id = (index: number) =>
+    `0193c1d2-7e4f-7a00-8b00-${String(index).padStart(12, "0")}`;
+
+  it("lists every reference of every message, repeats included", () => {
+    expect(
+      attachmentIdsInHistory([
+        { parts: [{ type: "text", text: "Look" }, file(1), file(2)] },
+        { parts: [{ type: "reasoning", text: "…" }] },
+        { parts: [file(1)] },
+      ]),
+    ).toEqual([id(1), id(2), id(1)]);
+  });
+
+  it("skips anything that is not one of our attachment URLs", () => {
+    expect(
+      attachmentIdsInHistory([
+        {
+          parts: [
+            { type: "file", url: "https://example.com/a.pdf" },
+            { type: "file", url: `/api/attachments/${id(3)}?download=1` },
+            { type: "file" },
+            { type: "text", url: `/api/attachments/${id(4)}` },
+            null,
+          ],
+        },
+      ]),
+    ).toEqual([]);
+  });
+});
+
 describe("userMessageSchema", () => {
   const message = (parts: unknown[]) => ({ id: MESSAGE, role: "user", parts });
 
@@ -55,6 +87,40 @@ describe("userMessageSchema", () => {
     expect(attachmentIdsOf(parsed)).toEqual([
       "0193c1d2-7e4f-7a00-8b00-000000000001",
     ]);
+  });
+
+  it.each([
+    "image/png",
+    "image/webp",
+    "application/pdf",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "text/csv",
+    "text/tab-separated-values",
+    "text/plain",
+    "text/markdown",
+  ])("accepts an attachment of type %s", (mediaType) => {
+    expect(
+      userMessageSchema.safeParse(message([{ ...file(1), mediaType }])).success,
+    ).toBe(true);
+  });
+
+  it.each([
+    "text/html",
+    "image/svg+xml",
+    "application/msword",
+    "application/zip",
+    "application/octet-stream",
+    "",
+  ])("refuses an attachment of type %j", (mediaType) => {
+    const parsed = userMessageSchema.safeParse(
+      message([{ ...file(1), mediaType }]),
+    );
+    expect(parsed.success).toBe(false);
+    expect(parsed.error?.issues[0]?.message).toBe(
+      "This type of file can't be attached.",
+    );
   });
 
   it("refuses files that are not our attachments", () => {

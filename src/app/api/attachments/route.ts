@@ -27,17 +27,35 @@ import { withUser } from "@/lib/auth/route";
 /*
  * Upload one chat attachment: the raw file as the request body (see
  * `@/lib/attachments/http` for why not multipart), its name percent-encoded
- * in `X-Filename`. The type is decided from the bytes; images are
- * re-encoded, PDFs checked and stored as-is. Responses never echo input.
+ * in `X-Filename`. The type is decided from the bytes (the name only tells
+ * the text formats apart); images are re-encoded, PDFs checked and stored
+ * as-is, Word and PowerPoint converted to PDF, spreadsheets and text files
+ * stored as text (`@/lib/attachments/process`). Responses never echo input.
+ *
+ * `mediaType` in the response is the upload's type (what the message's file
+ * part carries); `pages` is the page count of the PDF the model reads, and
+ * `truncated` says a spreadsheet or text file was cut to size.
  */
 
 const statusFor: Record<AttachmentError["code"], number> = {
   empty_file: 400,
   invalid_file: 400,
   encrypted_pdf: 400,
+  encrypted_file: 400,
   unsupported_type: 415,
   too_large: 413,
   too_many_pixels: 413,
+  too_many_pages: 413,
+  conversion_failed: 422,
+  conversion_timeout: 422,
+  converter_busy: 503,
+  converter_unavailable: 503,
+};
+
+// Seconds a client should wait before retrying, for the codes worth a retry.
+const retryAfter: Partial<Record<AttachmentError["code"], string>> = {
+  converter_busy: "10",
+  converter_unavailable: "30",
 };
 
 /** The checks that need no body: an error response, or what to read. */
@@ -89,7 +107,12 @@ function rejection(error: unknown): Response {
       : json(400, { error: "invalid_body" });
   }
   if (error instanceof AttachmentError) {
-    return json(statusFor[error.code], { error: error.code });
+    const retry = retryAfter[error.code];
+    return json(
+      statusFor[error.code],
+      { error: error.code },
+      retry ? { "Retry-After": retry } : undefined,
+    );
   }
   if (error instanceof QuotaExceededError) {
     return json(413, { error: "quota_exceeded" });
@@ -108,7 +131,7 @@ export const POST = withUser(async (request, { user }) => {
   }
   try {
     const body = await readBody(request, checked.length);
-    const file = await processAttachment(body);
+    const file = await processAttachment(body, checked.rawFilename);
     const created = await createAttachment({
       userId: user.id,
       file,
@@ -122,6 +145,8 @@ export const POST = withUser(async (request, { user }) => {
         : null,
       mediaType: created.mediaType,
       size: created.size,
+      pages: created.pageCount,
+      truncated: created.truncated,
       width: created.width,
       height: created.height,
       filename: created.filename,

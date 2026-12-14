@@ -9,6 +9,7 @@ const valid: Record<string, string | undefined> = {
   S3_ACCESS_KEY_ID: "access",
   S3_SECRET_ACCESS_KEY: "secret",
   S3_BUCKET: "app-private",
+  DOCUMENT_CONVERTER_URL: "http://127.0.0.1:54334",
   SMTP_HOST: "127.0.0.1",
   SMTP_PORT: "54332",
   EMAIL_FROM: "App <no-reply@localhost>",

@@ -1,12 +1,7 @@
 "use client";
 
-import {
-  FileTextIcon,
-  PencilIcon,
-  RotateCcwIcon,
-  Trash2Icon,
-  XIcon,
-} from "lucide-react";
+import { cn } from "cn";
+import { PencilIcon, RotateCcwIcon, Trash2Icon, XIcon } from "lucide-react";
 import type { ReactNode, RefObject } from "react";
 import {
   Attachment,
@@ -22,7 +17,7 @@ import {
   ConnectionStatusAction,
 } from "@/components/ui/connection-status";
 import { ContextMeter } from "@/components/ui/context-meter";
-import { formatFileSize } from "@/components/ui/message-attachment";
+import { fileKindOf, formatFileSize } from "@/components/ui/message-attachment";
 import {
   PromptInput,
   PromptInputAttach,
@@ -48,14 +43,19 @@ import {
 } from "@/components/ui/prompt-input";
 import { Spinner } from "@/components/ui/spinner";
 import type { Effort, ModelId } from "@/lib/ai/models";
+import {
+  isConvertedUpload,
+  UPLOAD_ACCEPT,
+  uploadTypeLabel,
+} from "@/lib/attachments/file-types";
 import type { ConnectionState } from "@/lib/chat-ui/chat-session";
-import { ACCEPT_ATTRIBUTE } from "@/lib/chat-ui/uploads";
 import { ModelPicker } from "./model-picker";
-import type { DraftAttachment } from "./use-draft-attachments";
+import { type DraftAttachment, isInFlight } from "./use-draft-attachments";
 
 /*
- * The composer: PromptInput with attachment cards (progress, failure with
- * the reason and retry, removal), the queue of messages typed while an
+ * The composer: PromptInput with attachment cards (progress, then
+ * "Converting…" while the server works on a sent file, failure with the
+ * reason and retry, removal or cancel), the queue of messages typed while an
  * answer streams, the model and effort picker, the context meter, send and
  * stop, and the connection pill floating above it.
  *
@@ -107,6 +107,54 @@ export interface ComposerProps {
   footer?: ReactNode;
 }
 
+function plural(count: number, noun: string) {
+  return `${count} ${noun}${count === 1 ? "" : "s"}`;
+}
+
+/** The card's detail line, and its full text when the line may truncate. */
+function attachmentDetail(item: DraftAttachment): {
+  text: string;
+  title?: string;
+  tone?: "warning";
+} {
+  const file = {
+    name: item.name,
+    type: item.uploaded?.mediaType ?? item.mediaType,
+  };
+  switch (item.state) {
+    case "uploading":
+      return { text: `Uploading… ${Math.round(item.progress * 100)}%` };
+    case "processing":
+      return {
+        text: isConvertedUpload(file) ? "Converting…" : "Processing…",
+      };
+    case "error": {
+      const text = item.error ?? "Upload failed";
+      return { text, title: text };
+    }
+    default: {
+      const pages = item.uploaded?.pages;
+      // The size of the file the user picked (and gets back), not of what
+      // the model reads.
+      const facts = [
+        uploadTypeLabel(file),
+        pages ? plural(pages, "page") : null,
+        formatFileSize(item.size),
+      ]
+        .filter(Boolean)
+        .join(" · ");
+      if (item.uploaded?.truncated) {
+        return {
+          text: "Only the first part is read",
+          title: `${facts}. Too long to read in full: only the first part is read. You can still send it.`,
+          tone: "warning",
+        };
+      }
+      return { text: facts, title: facts };
+    }
+  }
+}
+
 function AttachmentCard({
   item,
   onRemove,
@@ -116,24 +164,22 @@ function AttachmentCard({
   onRemove: () => void;
   onRetry: () => void;
 }) {
-  let detail: string;
-  if (item.state === "uploading") {
-    detail = `Uploading… ${Math.round(item.progress * 100)}%`;
-  } else if (item.state === "error") {
-    detail = item.error ?? "Upload failed";
-  } else {
-    detail = `${item.mediaType === "application/pdf" ? "PDF" : "Image"} · ${formatFileSize(item.size)}`;
-  }
+  const detail = attachmentDetail(item);
+  const kind = fileKindOf(
+    item.uploaded?.mediaType ?? item.mediaType,
+    item.name,
+  );
+  const KindIcon = kind.icon;
   return (
     <Attachment
       size="sm"
       state={item.state}
-      className="max-w-60"
+      className="w-68 max-w-full"
       data-attachment={item.name}
     >
       <AttachmentMedia
         variant={item.previewUrl ? "image" : "icon"}
-        tone={item.state === "error" ? "danger" : "primary"}
+        tone={item.state === "error" ? "danger" : kind.tone}
       >
         {item.previewUrl ? (
           // The user's own file, from a local object URL.
@@ -142,18 +188,26 @@ function AttachmentCard({
             className="size-full bg-cover bg-center"
             style={{ backgroundImage: `url("${item.previewUrl}")` }}
           />
-        ) : (
-          <FileTextIcon />
-        )}
-        {item.state === "uploading" ? <Spinner size="sm" /> : null}
+        ) : null}
+        {!(item.previewUrl || isInFlight(item)) ? <KindIcon /> : null}
+        {/* Over a picture, or in place of the type icon. */}
+        {isInFlight(item) ? (
+          <Spinner size="sm" color={item.previewUrl ? undefined : "current"} />
+        ) : null}
       </AttachmentMedia>
       <AttachmentContent>
-        <AttachmentTitle>{item.name}</AttachmentTitle>
+        <AttachmentTitle title={item.name}>{item.name}</AttachmentTitle>
         <AttachmentDescription
-          title={item.state === "error" ? detail : undefined}
-          className="tabular-nums"
+          title={detail.title}
+          className={cn(
+            detail.tone === "warning" && "text-warning-soft-foreground",
+            // A reason says what to do next ("Save it as .docx first"): let
+            // it wrap instead of cutting it off where a phone has no tooltip.
+            item.state === "error" &&
+              "line-clamp-3 text-pretty whitespace-normal",
+          )}
         >
-          {detail}
+          {detail.text}
         </AttachmentDescription>
       </AttachmentContent>
       <AttachmentActions>
@@ -162,7 +216,12 @@ function AttachmentCard({
             <RotateCcwIcon />
           </AttachmentAction>
         ) : null}
-        <AttachmentAction aria-label={`Remove ${item.name}`} onClick={onRemove}>
+        <AttachmentAction
+          aria-label={
+            isInFlight(item) ? `Cancel ${item.name}` : `Remove ${item.name}`
+          }
+          onClick={onRemove}
+        >
           <XIcon />
         </AttachmentAction>
       </AttachmentActions>
@@ -254,7 +313,7 @@ export function Composer(props: ComposerProps) {
     disabled = false,
   } = props;
   const running = status === "submitted" || status === "streaming";
-  const uploading = attachments.some((item) => item.state === "uploading");
+  const uploading = attachments.some(isInFlight);
   const ready = attachments.some((item) => item.state === "done");
   const hasContent = value.trim().length > 0 || ready;
   const canSubmit = hasContent && !uploading && !disabled;
@@ -292,7 +351,7 @@ export function Composer(props: ComposerProps) {
         allowSubmitWhileRunning
         disabled={disabled}
         onFilesAdded={props.onAddFiles}
-        accept={ACCEPT_ATTRIBUTE}
+        accept={UPLOAD_ACCEPT}
         maxHeight="min(240px, 30dvh)"
       >
         {props.queue.length > 0 ? (
@@ -341,7 +400,7 @@ export function Composer(props: ComposerProps) {
           </PromptInputContent>
           <PromptInputToolbar>
             <PromptInputToolbarStart>
-              <PromptInputAttach tooltip="Attach images or PDFs" />
+              <PromptInputAttach tooltip="Attach images, documents or spreadsheets" />
               <ModelPicker
                 model={props.model}
                 effort={props.effort}

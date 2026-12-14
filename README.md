@@ -23,8 +23,10 @@ deployment, built strictly (zero warnings, typed end to end, tested).
   sorting and paging, each account's usage, runs, sessions and admin history
   with ban / unban / sign out / daily cap (password-confirmed, audited),
   usage across users, the audit log, and the sign-up and chat switches.
-- **Attachments:** validated uploads to S3 or R2, served privately, cleaned up
-  hourly.
+- **Attachments:** images, PDFs, Word, PowerPoint, Excel, CSV and text
+  files, identified from their bytes and turned once, at upload, into what
+  the model reads (Word and PowerPoint become PDFs in an isolated document
+  converter); stored in S3 or R2, served privately, cleaned up hourly.
 - **UI:** shadcn/ui on Base UI restyled as one design system, with a
   storyboard of every component and page.
 - **Production:** a Docker image, migrations as a one-shot job, a Compose
@@ -51,7 +53,7 @@ Requires Node.js 24.15+, pnpm (the version is pinned in `package.json`;
 ```bash
 pnpm install                  # also installs the git hooks
 cp .env.example .env.local    # then fill in the values it marks
-pnpm services:up              # Postgres, S3 (RustFS) and Mailpit in Docker
+pnpm services:up              # Postgres, S3, Mailpit, document converter
 pnpm db:setup                 # migrations + the durable workflow tables
 pnpm dev                      # http://localhost:3000
 ```

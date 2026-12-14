@@ -82,6 +82,47 @@ services:
       retries: 30
     restart: unless-stopped
 
+  # Document converter (Gotenberg: LibreOffice behind an HTTP API). The app
+  # sends it Word and PowerPoint uploads to turn into PDFs, and every PDF to
+  # count its pages (src/lib/attachments/converter.ts). It parses files from
+  # strangers, so it gets nothing: no secrets, no volumes, a read-only
+  # filesystem, no capabilities, and every route the app does not call is off.
+  converter:
+    image: gotenberg/gotenberg:9.13.1-libreoffice
+    command:
+      - gotenberg
+      - --api-timeout=60s
+      - --api-body-limit=25MB
+      - --api-disable-download-from
+      - --webhook-disable
+      - --pdf-disable-stages
+      - --libreoffice-auto-start
+      - --libreoffice-max-queue-size=8
+      - --libreoffice-deny-private-ips
+      - --libreoffice-deny-public-ips
+      - --log-level=error
+    ports:
+      - "127.0.0.1:54334:3000"
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /home/gotenberg
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    # Memory grows with the size of the document being converted; the app
+    # refuses files with more markup than this leaves room for
+    # (MAX_CONVERSION_MARKUP_BYTES), and the 60-second limit ends the rest.
+    mem_limit: 2g
+    pids_limit: 256
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:3000/health"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+      start_period: 5s
+    restart: unless-stopped
+
 volumes:
   postgres-data:
   s3-data:

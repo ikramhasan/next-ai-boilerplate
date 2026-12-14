@@ -3,7 +3,7 @@ import { and, inArray, isNull, lt } from "drizzle-orm";
 import { db } from "@/db/client";
 import { attachment } from "@/db/schema/attachment";
 import { UNATTACHED_TTL_MS } from "@/lib/attachments/limits";
-import { deleteStoredObjects } from "@/lib/attachments/store";
+import { deleteStoredObjects, storedKeyColumns } from "@/lib/attachments/store";
 
 /*
  * Scheduled maintenance. Nothing calls this from a request; the app's
@@ -40,10 +40,7 @@ export async function cleanupUnattachedAttachments({
       .where(
         and(inArray(attachment.id, candidates), isNull(attachment.messageId)),
       )
-      .returning({
-        storageKey: attachment.storageKey,
-        thumbnailKey: attachment.thumbnailKey,
-      });
+      .returning(storedKeyColumns);
     await deleteStoredObjects(rows);
     removed += rows.length;
     if (rows.length < CLEANUP_BATCH) {

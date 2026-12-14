@@ -29,6 +29,25 @@ const KNOWN_EXTENSIONS = new Set([
   "svg",
   "htm",
   "html",
+  "docx",
+  "pptx",
+  "xlsx",
+  "doc",
+  "ppt",
+  "xls",
+  "docm",
+  "pptm",
+  "xlsm",
+  "odt",
+  "odp",
+  "ods",
+  "rtf",
+  "csv",
+  "tsv",
+  "txt",
+  "text",
+  "md",
+  "markdown",
 ]);
 
 function stripExtension(name: string): string {
@@ -44,8 +63,9 @@ function stripExtension(name: string): string {
  * path segment, removes control and invisible characters (including bidi
  * overrides that disguise an extension), replaces Windows-reserved
  * characters, trims dots and spaces, caps the length, and makes the name
- * end in `extension` (the real type of the stored file, e.g. `pdf`), so a
- * downloaded PDF can never be saved as `.html`.
+ * end in `extension` (the upload's real type, e.g. `pdf`, `pptx`), so a
+ * downloaded PDF can never be saved as `.html`, and a presentation named
+ * `report.docx` is stored as `report.pptx`.
  */
 export function sanitizeFilename(raw: string, extension: string): string {
   const segment = raw.normalize("NFC").split(/[/\\]/).at(-1) ?? "";

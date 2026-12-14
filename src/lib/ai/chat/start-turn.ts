@@ -27,6 +27,11 @@ import {
 } from "@/lib/ai/models";
 import { ASK_USER_TOOL } from "@/lib/ai/tools/schemas";
 import {
+  MAX_CONVERSATION_ATTACHMENT_BYTES,
+  MAX_CONVERSATION_PDF_PAGES,
+} from "@/lib/attachments/limits";
+import {
+  conversationAttachmentTotals,
   linkAttachmentsToMessage,
   verifyAttachmentsOwned,
 } from "@/lib/attachments/model";
@@ -60,6 +65,7 @@ import type { ChatModelSpec } from "./model";
 import { applyQuestionAnswers, readQuestionAnswers } from "./questions";
 import {
   approvalMessageSchema,
+  attachmentIdsInHistory,
   attachmentIdsOf,
   type ChatRequest,
   chatRequestSchema,
@@ -276,6 +282,28 @@ async function plan(
     return planContinue(existing, body.message);
   }
   return planSubmit(user, existing, body.message);
+}
+
+/**
+ * Every turn sends the conversation's attachments again, inline. Refuse a
+ * turn whose history carries more PDF pages or bytes than one request to
+ * the model can hold, instead of letting the provider fail it. Admins too:
+ * it is the provider's limit, not a quota.
+ */
+async function checkAttachmentBudget(user: SessionUser, turn: TurnPlan) {
+  const totals = await conversationAttachmentTotals({
+    attachmentIds: attachmentIdsInHistory(turn.history),
+    userId: user.id,
+  });
+  if (
+    totals.pages > MAX_CONVERSATION_PDF_PAGES ||
+    totals.bytes > MAX_CONVERSATION_ATTACHMENT_BYTES
+  ) {
+    refuse(
+      "attachments-too-large",
+      "This chat holds more files than the model can read at once, so start a new chat or send fewer or smaller files.",
+    );
+  }
 }
 
 async function checkLimits(user: SessionUser): Promise<Response | null> {
@@ -638,6 +666,7 @@ async function startChatTurnOrRefuse(
     return limited;
   }
   const turn = await plan(user, body, existing);
+  await checkAttachmentBudget(user, turn);
   const assistantMessageId = turn.continueFrom
     ? turn.continueFrom.id
     : crypto.randomUUID();

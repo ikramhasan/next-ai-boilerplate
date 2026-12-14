@@ -29,8 +29,20 @@ import { user } from "./auth";
  *   tables did not exist when this table was added, and deleting a chat must
  *   also delete the stored objects, which a cascade cannot do (the chat code
  *   calls `deleteChatAttachments`).
- * - `byteSize` is the size of the stored file (after re-encoding images);
- *   the quota sums it. Thumbnails are small and not counted.
+ * - `storageKey`, `mediaType`, `byteSize` and `contentHash` describe the
+ *   object the model reads: a WebP image, a PDF (uploaded, or converted
+ *   from Word or PowerPoint), or UTF-8 text (a spreadsheet read into CSV, or
+ *   a text file decoded and cut to size). The model is sent exactly these
+ *   bytes on every turn; `contentHash` proves it.
+ * - `originalKey`/`originalByteSize` are the upload itself, kept when the
+ *   model reads something else (documents converted or read into text), so
+ *   the download gives back what the user attached. Both null otherwise:
+ *   images (re-encoding strips their metadata on purpose), PDFs and text
+ *   stored as uploaded, and every row from before the column existed.
+ * - The quota sums `byteSize` and `originalByteSize`. Thumbnails are small
+ *   and not counted.
+ * - `pageCount` is the pages of the PDF the model reads (null for images,
+ *   text, and older rows).
  */
 export const attachment = pgTable(
   "attachment",
@@ -39,9 +51,12 @@ export const attachment = pgTable(
     userId: uuid().notNull(),
     storageKey: text().notNull(),
     thumbnailKey: text(),
+    originalKey: text(),
     filename: text().notNull(),
     mediaType: text().notNull(),
     byteSize: bigint({ mode: "number" }).notNull(),
+    originalByteSize: bigint({ mode: "number" }),
+    pageCount: integer(),
     width: integer(),
     height: integer(),
     /** SHA-256 of the stored bytes, hex. Also the HTTP ETag. */
@@ -60,6 +75,7 @@ export const attachment = pgTable(
       foreignColumns: [user.id],
     }).onDelete("cascade"),
     unique("attachment_storage_key_key").on(table.storageKey),
+    unique("attachment_original_key_key").on(table.originalKey),
     index("attachment_user_id_created_at_idx").on(
       table.userId,
       table.createdAt,
@@ -75,6 +91,18 @@ export const attachment = pgTable(
       sql`${table.status} in ('pending', 'ready')`,
     ),
     check("attachment_byte_size_check", sql`${table.byteSize} > 0`),
+    check(
+      "attachment_original_check",
+      sql`(${table.originalKey} is null) = (${table.originalByteSize} is null)`,
+    ),
+    check(
+      "attachment_original_byte_size_check",
+      sql`${table.originalByteSize} is null or ${table.originalByteSize} > 0`,
+    ),
+    check(
+      "attachment_page_count_check",
+      sql`${table.pageCount} is null or ${table.pageCount} > 0`,
+    ),
     check(
       "attachment_message_has_chat_check",
       sql`${table.messageId} is null or ${table.chatId} is not null`,
