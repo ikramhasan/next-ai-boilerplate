@@ -23,11 +23,7 @@ import {
   ChatToolTrigger,
 } from "@/components/ui/chat-tool";
 import { CodeBlockContent, CodeBlockLine } from "@/components/ui/code-block";
-import {
-  Message,
-  MessageAvatar,
-  MessageContent,
-} from "@/components/ui/message";
+import { Message, MessageContent } from "@/components/ui/message";
 import { toast } from "@/components/ui/toast";
 import { useHighlightedCode } from "@/hooks/use-highlighted-code";
 
@@ -37,7 +33,6 @@ function AssistantTurn({ children }: { children: ReactNode }) {
   return (
     <div className="mx-auto w-full max-w-2xl">
       <Message>
-        <MessageAvatar>AI</MessageAvatar>
         <MessageContent>{children}</MessageContent>
       </Message>
     </div>

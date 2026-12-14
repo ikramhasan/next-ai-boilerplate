@@ -74,12 +74,15 @@ function MessageScrollerItem({
   scrollAnchor = false,
   ...props
 }: React.ComponentProps<typeof MessageScrollerPrimitive.Item>) {
+  // `content-visibility` clips painting at the padding box: 8px of padding
+  // (cancelled by the negative margin) leaves room for hover pills that hang
+  // outside the text column, like the reasoning trigger.
   return (
     <MessageScrollerPrimitive.Item
       data-slot="message-scroller-item"
       scrollAnchor={scrollAnchor}
       className={cn(
-        "min-w-0 shrink-0 [contain-intrinsic-size:auto_10rem] [content-visibility:auto]",
+        "-mx-2 min-w-0 shrink-0 px-2 [contain-intrinsic-size:auto_10rem] [content-visibility:auto]",
         className,
       )}
       {...props}

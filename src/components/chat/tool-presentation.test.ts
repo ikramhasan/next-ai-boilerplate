@@ -38,6 +38,40 @@ describe("tool presentation", () => {
     expect(time.detail?.({ state: "done", input, output })).toBe("10:30");
   });
 
+  it("names no place for the user's own time, and UTC when it fell back", () => {
+    const time = TOOL_PRESENTATION.getCurrentTime;
+    const at = {
+      iso: "2026-12-14T15:30:00.000Z",
+      local: "Monday, 14 December 2026 at 21:00",
+      utcOffset: "GMT+05:30",
+    };
+    expect(time.label({ state: "running", input: {}, output: undefined })).toBe(
+      "Checking the time",
+    );
+    expect(
+      time.label({
+        state: "done",
+        input: {},
+        output: { ...at, timeZone: "Asia/Kolkata", userTimeZone: true },
+      }),
+    ).toBe("Checked the time");
+    expect(
+      time.label({
+        state: "done",
+        input: {},
+        output: { ...at, timeZone: "UTC", userTimeZone: false },
+      }),
+    ).toBe("Checked the time in UTC");
+    // Newer ICU data says "at" between the date and the time.
+    expect(
+      time.detail?.({
+        state: "done",
+        input: {},
+        output: { ...at, timeZone: "Asia/Kolkata", userTimeZone: true },
+      }),
+    ).toBe("21:00");
+  });
+
   it("treats an unknown tool as background, without its payload", () => {
     expect(isBackgroundTool({ type: "dynamic-tool", toolName: "search" })).toBe(
       true,

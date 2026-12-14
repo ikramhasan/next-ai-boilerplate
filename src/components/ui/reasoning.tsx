@@ -2,6 +2,7 @@
 
 import type { Collapsible as CollapsiblePrimitive } from "@base-ui/react/collapsible";
 import { cn } from "cn";
+import { ChevronRightIcon } from "lucide-react";
 import {
   createContext,
   type Dispatch,
@@ -14,10 +15,7 @@ import {
   useRef,
   useState,
 } from "react";
-import {
-  CollapsibleIndicator,
-  CollapsibleTrigger,
-} from "@/components/ui/collapsible";
+import { CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Loader } from "@/components/ui/loader";
 import { TextShimmer } from "@/components/ui/text-shimmer";
 import {
@@ -367,14 +365,19 @@ function ReasoningDuration({
   );
 }
 
+// Points right while collapsed and turns up when open.
 function ReasoningIndicator({
   className,
   ...props
-}: React.ComponentProps<typeof CollapsibleIndicator>) {
+}: React.ComponentProps<typeof ChevronRightIcon>) {
   return (
-    <CollapsibleIndicator
+    <ChevronRightIcon
       data-slot="reasoning-indicator"
-      className={cn("ms-0 size-3.5", className)}
+      aria-hidden="true"
+      className={cn(
+        "pointer-events-none size-3.5 shrink-0 text-inherit transition duration-250 group-aria-expanded/collapsible-trigger:-rotate-90 motion-reduce:transition-none",
+        className,
+      )}
       {...props}
     />
   );
@@ -440,12 +443,10 @@ function ReasoningText({
   children,
   ...props
 }: React.ComponentProps<"div">) {
-  if (
-    children === undefined ||
-    children === null ||
-    children === false ||
-    children === ""
-  ) {
+  // Models end reasoning blocks with blank lines, which `pre-wrap` would
+  // draw as empty space before the next item. Trim for display only.
+  const text = typeof children === "string" ? children.trim() : children;
+  if (text === undefined || text === null || text === false || text === "") {
     return null;
   }
   return (
@@ -457,7 +458,7 @@ function ReasoningText({
       )}
       {...props}
     >
-      {children}
+      {text}
     </div>
   );
 }

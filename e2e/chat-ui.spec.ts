@@ -262,25 +262,32 @@ test("asking permission: the card shows what will happen, then approve", async (
   expect(problems).toEqual([]);
 });
 
-test("a background tool folds into the one thinking block", async ({
-  page,
-  baseURL,
-}) => {
-  const problems = watchConsole(page);
-  await signedIn(page, baseURL, "background-tool");
-  await startChat(page, "What time is it? mock:tool");
-  await answered(page);
-  const last = assistant(page).last();
-  await expect(last).toContainText("That is the current time there.");
-  // One block for the reasoning and the tool, no tool card, no raw output.
-  await expect(last.locator('[data-slot="activity"]')).toHaveCount(1);
-  await expect(last.locator('[data-slot="chat-tool"]')).toHaveCount(0);
-  await last.locator('[data-slot="reasoning-trigger"]').click();
-  await expect(last.locator('[data-slot="activity-tool"]')).toHaveText(
-    /Checked the time in Berlin/,
-  );
-  await expect(last).not.toContainText('"timeZone"');
-  expect(problems).toEqual([]);
+test.describe("in the user's time zone", () => {
+  // Not the machine's zone, so the answer proves the browser's zone reached
+  // the tool.
+  test.use({ timezoneId: "Asia/Tokyo" });
+
+  test("a background tool folds into the one thinking block", async ({
+    page,
+    baseURL,
+  }) => {
+    const problems = watchConsole(page);
+    await signedIn(page, baseURL, "background-tool");
+    await startChat(page, "What time is it? mock:tool");
+    await answered(page);
+    const last = assistant(page).last();
+    await expect(last).toContainText("where you are (Asia/Tokyo).");
+    // One block for the reasoning and the tool, no tool card, no raw output.
+    await expect(last.locator('[data-slot="activity"]')).toHaveCount(1);
+    await expect(last.locator('[data-slot="chat-tool"]')).toHaveCount(0);
+    await last.locator('[data-slot="reasoning-trigger"]').click();
+    // The user's own time: no place named.
+    const tool = last.locator('[data-slot="activity-tool"]');
+    await expect(tool).toHaveText(/Checked the time/);
+    await expect(tool).not.toContainText("Checked the time in");
+    await expect(last).not.toContainText('"timeZone"');
+    expect(problems).toEqual([]);
+  });
 });
 
 test("questions: answer one at a time, survive a reload, then show the answers", async ({
@@ -299,11 +306,13 @@ test("questions: answer one at a time, survive a reload, then show the answers",
   await page.reload();
   await expect(form).toBeVisible();
 
-  // Continue without an answer shows the error instead of moving on.
-  await form.getByRole("button", { name: "Continue" }).click();
+  // A single choice has no Continue: a pick moves on. Enter without an
+  // answer shows the error instead.
+  await expect(form.getByRole("button", { name: "Continue" })).toBeHidden();
+  const other = form.getByRole("textbox", { name: "Something else" });
+  await other.press("Enter");
   await expect(form).toContainText("Choose an answer or skip this question.");
   // Typing in "Something else" picks it; Enter moves on.
-  const other = form.getByRole("textbox", { name: "Something else" });
   await other.fill("Product managers");
   await expect(
     form.locator('input[type="radio"][value="other:"]'),

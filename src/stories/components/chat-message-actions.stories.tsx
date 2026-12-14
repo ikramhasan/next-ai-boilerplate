@@ -26,7 +26,6 @@ import {
 } from "@/components/ui/dropdown-menu";
 import {
   Message,
-  MessageAvatar,
   MessageContent,
   MessageFooter,
 } from "@/components/ui/message";
@@ -40,7 +39,6 @@ function AssistantMessage({
 }) {
   return (
     <Message className="max-w-xl">
-      <MessageAvatar>AI</MessageAvatar>
       <MessageContent>
         <p>{text}</p>
         <MessageFooter>

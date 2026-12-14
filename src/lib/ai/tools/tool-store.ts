@@ -24,6 +24,7 @@ export async function startToolCall(input: {
       userId: run.userId,
       chatId: run.chatId,
       messageId: run.assistantMessageId,
+      timeZone: run.timeZone,
     })
     .from(run)
     .where(eq(run.id, input.runId));
@@ -62,6 +63,7 @@ export async function startToolCall(input: {
     messageId: owner.messageId,
     runId: input.runId,
     toolCallId: input.toolCallId,
+    timeZone: owner.timeZone,
   };
 }
 

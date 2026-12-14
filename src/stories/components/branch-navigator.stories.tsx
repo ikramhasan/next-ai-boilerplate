@@ -9,7 +9,6 @@ import {
 } from "@/components/ui/chat-message-actions";
 import {
   Message,
-  MessageAvatar,
   MessageContent,
   MessageFooter,
 } from "@/components/ui/message";
@@ -26,7 +25,6 @@ function UsageStory() {
 
   return (
     <Message className="max-w-xl">
-      <MessageAvatar>AI</MessageAvatar>
       <MessageContent>
         <p>{text}</p>
         <MessageFooter>

@@ -16,7 +16,10 @@ export const currentTimeInput = z.object({
     .string()
     .min(1)
     .max(64)
-    .describe('An IANA time zone such as "Europe/Berlin" or "UTC".'),
+    .optional()
+    .describe(
+      'An IANA time zone such as "Europe/Berlin". Leave it out for the user\'s own time zone.',
+    ),
 });
 
 export const currentTimeOutput = z.object({
@@ -27,6 +30,12 @@ export const currentTimeOutput = z.object({
   local: z.string(),
   /** UTC offset of the zone at that instant, e.g. "GMT+01:00". */
   utcOffset: z.string(),
+  /**
+   * `timeZone` is the user's own (reported by their browser). False when
+   * another zone was asked for, or when the user's zone is unknown and the
+   * time is in UTC. Optional: calls made before it existed lack it.
+   */
+  userTimeZone: z.boolean().optional(),
 });
 
 export const sendNoteInput = z.object({

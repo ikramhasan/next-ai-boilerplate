@@ -1,4 +1,4 @@
-import { ChartColumnIcon, ShieldIcon } from "lucide-react";
+import { ShieldIcon } from "lucide-react";
 import { cookies } from "next/headers";
 import Link from "next/link";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
@@ -83,15 +83,9 @@ export async function SidebarCredits() {
  */
 function AdminMenuItems() {
   return (
-    <>
-      <DropdownMenuItem render={<Link href="/admin" />}>
-        <ShieldIcon />
-        Admin
-      </DropdownMenuItem>
-      <DropdownMenuItem render={<Link href="/admin/usage" />}>
-        <ChartColumnIcon />
-        Usage
-      </DropdownMenuItem>
-    </>
+    <DropdownMenuItem render={<Link href="/admin" />}>
+      <ShieldIcon />
+      Admin
+    </DropdownMenuItem>
   );
 }

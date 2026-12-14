@@ -228,9 +228,7 @@ function afterToolScript(prompt: MockPrompt): MockScript {
   }
   return base({
     reasoning: null,
-    chunks: chunkText(
-      `${timeReply(prompt.toolResult)} That is the current time there.`,
-    ),
+    chunks: chunkText(timeReply(prompt.toolResult)),
   });
 }
 
@@ -286,12 +284,15 @@ function answersReply(toolResult: string): string {
 /** The time tool's result in words, as Claude would put it. */
 function timeReply(toolResult: string): string {
   try {
-    const { local, timeZone } = JSON.parse(toolResult) as {
+    const { local, timeZone, userTimeZone } = JSON.parse(toolResult) as {
       local?: string;
       timeZone?: string;
+      userTimeZone?: boolean;
     };
     if (local && timeZone) {
-      return `It's ${local} in ${timeZone}.`;
+      return userTimeZone
+        ? `It's ${local} where you are (${timeZone}).`
+        : `It's ${local} in ${timeZone}. I don't know your time zone.`;
     }
   } catch {
     // Not JSON: fall through.
@@ -312,10 +313,10 @@ export function scriptFor(prompt: MockPrompt): MockScript {
     case "tool":
       return base({
         reasoning: "The user wants the time; I should call the tool.",
-        chunks: chunkText("Let me check the current time in Berlin."),
+        chunks: chunkText("Let me check the current time."),
         toolCall: {
           toolName: "getCurrentTime",
-          input: { timeZone: "Europe/Berlin" },
+          input: {},
         },
         finishReason: "tool-calls",
         rawFinishReason: "tool_use",

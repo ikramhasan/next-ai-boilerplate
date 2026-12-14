@@ -40,7 +40,6 @@ import {
 import { Marker, MarkerContent, MarkerIcon } from "@/components/ui/marker";
 import {
   Message,
-  MessageAvatar,
   MessageContent,
   MessageFooter,
 } from "@/components/ui/message";
@@ -150,7 +149,6 @@ function AssistantMessage({
 }) {
   return (
     <Message>
-      <MessageAvatar>AI</MessageAvatar>
       <MessageContent>
         {children}
         {actions ? <MessageActions /> : null}
@@ -496,7 +494,6 @@ const SEED: readonly Turn[] = [
 function StreamingReply({ turn }: { turn: Turn & { role: "assistant" } }) {
   return (
     <Message>
-      <MessageAvatar>AI</MessageAvatar>
       <MessageContent>
         {turn.text.length === 0 ? (
           <Trace>

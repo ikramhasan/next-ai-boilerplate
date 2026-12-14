@@ -82,17 +82,25 @@ function placeOf(timeZone: string | undefined): string | undefined {
   return city.replaceAll("_", " ");
 }
 
-/** "Monday, 14 December 2026, 09:30" -> "09:30". */
+/**
+ * "Monday, 14 December 2026, 09:30" -> "09:30". Newer ICU data joins the
+ * date and time with " at " instead of ", ".
+ */
 function clockOf(local: string | undefined): string | undefined {
-  return local?.split(", ").at(-1);
+  return local?.split(/, | at /).at(-1);
 }
 
 export const TOOL_PRESENTATION: Presentations = {
   getCurrentTime: {
     kind: "background",
     icon: ClockIcon,
-    label: ({ state, input }) => {
-      const place = placeOf(input?.timeZone);
+    label: ({ state, input, output }) => {
+      // No zone asked for: the user's own, said without a place, unless it
+      // was unknown and the tool fell back to UTC.
+      const zone =
+        input?.timeZone ??
+        (output?.userTimeZone === false ? output.timeZone : undefined);
+      const place = placeOf(zone);
       const where = place ? ` in ${place}` : "";
       if (state === "error") {
         return `Couldn't check the time${where}`;

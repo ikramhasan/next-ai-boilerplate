@@ -112,6 +112,10 @@ export function createChatTransport(bindings: TransportBindings) {
     prepareSendMessagesRequest: ({ id, messages, trigger, messageId }) => {
       const { model, effort } = bindings.selection();
       const body: ChatRequestBody = { id, trigger, model, effort };
+      const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      if (timeZone) {
+        body.timeZone = timeZone;
+      }
       if (trigger === "regenerate-message" && messageId) {
         body.messageId = messageId;
       }

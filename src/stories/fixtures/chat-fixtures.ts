@@ -208,7 +208,8 @@ export const TOOL_THREAD: ChatUIMessage[] = [
       { type: "step-start" },
       {
         type: "reasoning",
-        text: "I don't know the current time, so I should check it for Tokyo.",
+        // Claude ends reasoning blocks with blank lines; the UI trims them.
+        text: "I don't know the current time, so I should check it for Tokyo.\n\n",
         state: "done",
       },
       {

@@ -42,7 +42,6 @@ import { ContextMeter } from "@/components/ui/context-meter";
 import { Markdown } from "@/components/ui/markdown";
 import {
   Message,
-  MessageAvatar,
   MessageContent,
   MessageFooter,
 } from "@/components/ui/message";
@@ -166,7 +165,6 @@ function AssistantTurn() {
 
   return (
     <Message>
-      <MessageAvatar>AI</MessageAvatar>
       <MessageContent>
         <Reasoning duration="4s">
           <ReasoningTrigger />
@@ -265,7 +263,6 @@ function UserTurn({ children }: { children: string }) {
 function FailedTurn() {
   return (
     <Message>
-      <MessageAvatar>AI</MessageAvatar>
       <MessageContent>
         <p>Comparing the churn numbers with Q2, the biggest change is</p>
         <ChatNotice>

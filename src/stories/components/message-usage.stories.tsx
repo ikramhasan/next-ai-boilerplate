@@ -8,7 +8,6 @@ import {
 } from "@/components/ui/chat-message-actions";
 import {
   Message,
-  MessageAvatar,
   MessageContent,
   MessageFooter,
 } from "@/components/ui/message";
@@ -45,7 +44,6 @@ function Turn({
 }) {
   return (
     <Message className="max-w-xl">
-      <MessageAvatar>AI</MessageAvatar>
       <MessageContent>
         <p>{text}</p>
         <MessageFooter>
@@ -79,7 +77,6 @@ function OpenStory() {
   return (
     <div className="flex min-h-96 w-full items-end">
       <Message className="max-w-xl">
-        <MessageAvatar>AI</MessageAvatar>
         <MessageContent>
           <p>The popover opens above the footer, aligned to the trigger.</p>
           <MessageFooter>
@@ -227,7 +224,6 @@ function WorstCaseStory() {
       <Turn text="Sub-cent cost and a 3-token turn: “<$0.0001”." usage={TINY} />
       <div className="flex min-h-96 items-end">
         <Message className="max-w-xl">
-          <MessageAvatar>AI</MessageAvatar>
           <MessageContent>
             <p>Open, with the worst-case data.</p>
             <MessageFooter>

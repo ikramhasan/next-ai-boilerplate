@@ -97,6 +97,12 @@ export const chatRequestSchema = z.object({
   /** Defaults to the chat's last model (or the app default). */
   model: z.string().max(100).optional(),
   effort: z.string().max(20).optional(),
+  /**
+   * The browser's IANA time zone, for tools that need the user's local
+   * time. Not authority: checked on the server, and unknown or invalid
+   * zones are dropped.
+   */
+  timeZone: z.string().max(64).optional(),
 });
 
 export type ChatRequestBody = z.input<typeof chatRequestSchema>;

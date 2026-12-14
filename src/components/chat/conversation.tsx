@@ -368,7 +368,6 @@ export function ConversationSkeleton() {
       >
         <Skeleton className="ms-auto h-10 w-3/5 rounded-2xl" />
         <div className="flex gap-3">
-          <Skeleton className="size-8 shrink-0 rounded-full max-sm:hidden" />
           <div className="flex flex-1 flex-col gap-2.5 pt-1.5">
             <Skeleton className="h-4 w-11/12" />
             <Skeleton className="h-4 w-10/12" />
@@ -377,7 +376,6 @@ export function ConversationSkeleton() {
         </div>
         <Skeleton className="ms-auto h-10 w-2/5 rounded-2xl" />
         <div className="flex gap-3">
-          <Skeleton className="size-8 shrink-0 rounded-full max-sm:hidden" />
           <div className="flex flex-1 flex-col gap-2.5 pt-1.5">
             <Skeleton className="h-4 w-full" />
             <Skeleton className="h-4 w-9/12" />

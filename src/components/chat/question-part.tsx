@@ -1,7 +1,11 @@
 "use client";
 
-import { MessageCircleQuestionIcon } from "lucide-react";
-import type { FormEvent } from "react";
+import {
+  ArrowRightIcon,
+  MessageCircleQuestionIcon,
+  PencilIcon,
+} from "lucide-react";
+import { type FormEvent, useState } from "react";
 import {
   ChatTool,
   ChatToolStatusIcon,
@@ -18,6 +22,7 @@ import {
   QuestionnaireInput,
   QuestionnaireItem,
   QuestionnaireNext,
+  QuestionnairePrevious,
   QuestionnaireProgress,
   QuestionnaireSkip,
   QuestionnaireSubmit,
@@ -127,12 +132,39 @@ function rowChoice(element: Element): HTMLInputElement | null {
   );
 }
 
-/** Typing an answer picks "Something else"; Enter moves on, as on a choice. */
+/** Continue, or send on the last question (the buttons may be hidden). */
+function advance(form: HTMLFormElement | null | undefined) {
+  form
+    ?.querySelector<HTMLButtonElement>(
+      "[data-slot=questionnaire-next]:not([hidden]), [data-slot=questionnaire-submit]:not([hidden])",
+    )
+    ?.click();
+}
+
+/*
+ * Picking an option of a single-choice question moves on, like pressing
+ * Enter. The short pause shows the pick first, and lets the questionnaire
+ * record it before it checks the answer.
+ */
+const PICK_ADVANCE_MS = 150;
+
+function advanceAfterPick(input: HTMLInputElement) {
+  const item = input.closest("fieldset");
+  window.setTimeout(() => {
+    // Only from the question that is still showing (no double moves).
+    if (item && !item.hidden && input.checked) {
+      advance(input.form);
+    }
+  }, PICK_ADVANCE_MS);
+}
+
+/** Typing an answer picks "Something else"; Enter or the arrow moves on. */
 function OtherChoice({ question }: { question: AskUserQuestion }) {
+  const single = question.type === "single";
   return (
     <QuestionnaireChoice
       value={OTHER}
-      className="items-center"
+      indicator={<PencilIcon />}
       onChange={(event) => {
         if (event.currentTarget.checked) {
           event.currentTarget
@@ -141,35 +173,46 @@ function OtherChoice({ question }: { question: AskUserQuestion }) {
             ?.focus();
         }
       }}
+      className="py-1.5 *:data-[slot=questionnaire-choice-arrow]:hidden"
     >
-      <input
-        type="text"
-        data-slot="question-other"
-        name={otherFieldName(question)}
-        aria-label="Something else"
-        placeholder="Something else"
-        autoComplete="off"
-        maxLength={ASK_USER_LIMITS.answerChars}
-        // Above the choice's full-row input, so it takes the click.
-        className="relative z-20 -my-1 h-8 w-full min-w-0 rounded-field bg-fill px-2.5 text-base text-field-foreground no-highlight outline-none [transition:background-color_150ms_var(--ease-smooth),box-shadow_150ms_var(--ease-out)] placeholder:text-field-placeholder hover:not-focus:bg-fill-hover focus:focus-field-ring motion-reduce:transition-none sm:text-sm"
-        onInput={(event) => {
-          const choice = rowChoice(event.currentTarget);
-          if (choice && !choice.checked && event.currentTarget.value.trim()) {
-            choice.click();
-          }
-        }}
-        onKeyDown={(event) => {
-          if (event.key !== "Enter" || event.nativeEvent.isComposing) {
-            return;
-          }
-          event.preventDefault();
-          event.currentTarget.form
-            ?.querySelector<HTMLButtonElement>(
-              "[data-slot=questionnaire-next]:not([hidden]), [data-slot=questionnaire-submit]:not([hidden])",
-            )
-            ?.click();
-        }}
-      />
+      {/* Names the radio; the field has its own label. */}
+      <span className="sr-only">Something else</span>
+      <span className="flex min-w-0 items-center gap-2">
+        <input
+          type="text"
+          data-slot="question-other"
+          name={otherFieldName(question)}
+          aria-label="Something else"
+          placeholder="Something else"
+          autoComplete="off"
+          maxLength={ASK_USER_LIMITS.answerChars}
+          // Above the choice's full-row input, so it takes the click.
+          className="peer/other relative z-20 h-7 w-full min-w-0 bg-transparent text-base text-foreground no-highlight outline-none placeholder:text-muted-foreground sm:text-sm"
+          onInput={(event) => {
+            const choice = rowChoice(event.currentTarget);
+            if (choice && !choice.checked && event.currentTarget.value.trim()) {
+              choice.click();
+            }
+          }}
+          onKeyDown={(event) => {
+            if (event.key !== "Enter" || event.nativeEvent.isComposing) {
+              return;
+            }
+            event.preventDefault();
+            advance(event.currentTarget.form);
+          }}
+        />
+        {single ? (
+          <button
+            type="button"
+            aria-label="Use this answer"
+            className="relative z-20 -my-1 -me-1.5 flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground no-highlight outline-none [transition:background-color_150ms_var(--ease-smooth),color_150ms_var(--ease-smooth)] peer-placeholder-shown/other:invisible hover:bg-default hover:text-foreground focus-visible:focus-ring motion-reduce:transition-none [&>svg]:size-4"
+            onClick={(event) => advance(event.currentTarget.form)}
+          >
+            <ArrowRightIcon aria-hidden="true" />
+          </button>
+        ) : null}
+      </span>
     </QuestionnaireChoice>
   );
 }
@@ -197,7 +240,23 @@ function QuestionField({ question }: { question: AskUserQuestion }) {
       ) : (
         <QuestionnaireChoices>
           {(question.options ?? []).map((option) => (
-            <QuestionnaireChoice key={option.id} value={option.id}>
+            <QuestionnaireChoice
+              key={option.id}
+              value={option.id}
+              onClick={
+                question.type === "single"
+                  ? (event) => {
+                      const target = event.target;
+                      if (
+                        target instanceof HTMLInputElement &&
+                        target.type === "radio"
+                      ) {
+                        advanceAfterPick(target);
+                      }
+                    }
+                  : undefined
+              }
+            >
               <span className="min-w-0 wrap-break-word">{option.label}</span>
               {option.description ? (
                 <QuestionnaireChoiceDescription className="wrap-break-word">
@@ -223,6 +282,10 @@ function QuestionForm({
   disabled: boolean;
   onSubmit: (output: AskUserOutput) => void;
 }) {
+  const [active, setActive] = useState(questions[0]?.id);
+  // A pick moves a single-choice question on, so it needs no button.
+  const picksAdvance =
+    questions.find((question) => question.id === active)?.type === "single";
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!disabled) {
@@ -231,19 +294,29 @@ function QuestionForm({
   }
   return (
     <Questionnaire
-      className="max-w-xl"
+      className="max-w-120"
       aria-label="Questions from the assistant"
       data-slot="question-form"
+      onItemChange={setActive}
       onSubmit={submit}
     >
       {questions.map((question) => (
         <QuestionField key={question.id} question={question} />
       ))}
-      <QuestionnaireActions>
-        <QuestionnaireProgress />
+      <QuestionnaireActions className="min-h-10 py-1">
+        {questions.length > 1 ? <QuestionnaireProgress /> : null}
+        <QuestionnairePrevious disabled={disabled}>Back</QuestionnairePrevious>
         <QuestionnaireSkip disabled={disabled} />
-        <QuestionnaireNext disabled={disabled}>Continue</QuestionnaireNext>
-        <QuestionnaireSubmit disabled={disabled}>
+        <QuestionnaireNext
+          disabled={disabled}
+          className={picksAdvance ? "hidden" : undefined}
+        >
+          Continue
+        </QuestionnaireNext>
+        <QuestionnaireSubmit
+          disabled={disabled}
+          className={picksAdvance ? "hidden" : undefined}
+        >
           Send answers
         </QuestionnaireSubmit>
       </QuestionnaireActions>

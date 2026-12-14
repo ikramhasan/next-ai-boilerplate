@@ -22,7 +22,7 @@ import { sendNoteToSelfStep } from "./send-note";
 export const chatTools = {
   getCurrentTime: tool({
     description:
-      "Get the current date and time in an IANA time zone. Use it whenever the answer depends on today's date or the time.",
+      "Get the current date and time. Leave out timeZone for the user's own time zone (if userTimeZone in the result is false, their zone is unknown and the time is in UTC). Pass an IANA time zone for the time somewhere else. Use it whenever the answer depends on today's date or the time.",
     inputSchema: currentTimeInput,
     outputSchema: currentTimeOutput,
     execute: getCurrentTimeStep,

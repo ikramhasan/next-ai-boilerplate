@@ -233,6 +233,12 @@ export const run = pgTable(
      * lack of credits.
      */
     creditExempt: boolean().notNull().default(false),
+    /**
+     * The user's IANA time zone as their browser reported it when the turn
+     * started (null if unknown). Tools that need local time read it from
+     * here, so a replay after a crash sees the same zone.
+     */
+    timeZone: text(),
     ...timestamps(),
   },
   (table) => [

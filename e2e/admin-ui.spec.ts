@@ -79,12 +79,10 @@ test("only an admin's account menu links to the admin area", async ({
   await addCookies(adminContext, admin);
   const adminPage = await adminContext.newPage();
   await openAccountMenu(adminPage);
-  await adminPage.getByRole("menuitem", { name: "Usage" }).click();
-  await expect(adminPage).toHaveURL(/\/admin\/usage$/);
-  await expect(
-    adminPage.getByRole("heading", { level: 1, name: "Usage" }),
-  ).toBeVisible();
-  await openAccountMenu(adminPage);
+  // Usage is reached from the admin area's navigation, not this menu.
+  await expect(adminPage.getByRole("menuitem", { name: "Usage" })).toHaveCount(
+    0,
+  );
   await adminPage.getByRole("menuitem", { name: "Admin" }).click();
   await expect(adminPage).toHaveURL(/\/admin$/);
   await expect(

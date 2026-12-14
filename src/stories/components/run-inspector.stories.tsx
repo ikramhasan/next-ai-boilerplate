@@ -9,7 +9,6 @@ import {
 } from "@/components/ui/chat-message-actions";
 import {
   Message,
-  MessageAvatar,
   MessageContent,
   MessageFooter,
 } from "@/components/ui/message";
@@ -107,7 +106,6 @@ function Turn({ run, text }: { run: RunData; text: string }) {
   return (
     <div className="mx-auto w-full max-w-2xl">
       <Message>
-        <MessageAvatar>AI</MessageAvatar>
         <MessageContent>
           <p>{text}</p>
           <MessageFooter>

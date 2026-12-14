@@ -1,6 +1,7 @@
 import "server-only";
 import type { ModelCallStreamPart } from "@ai-sdk/workflow";
 import { and, eq, inArray } from "drizzle-orm";
+import { cookies } from "next/headers";
 import { getRun, type Run, resumeHook, start } from "workflow/api";
 import { HookConflictError } from "workflow/errors";
 import { db } from "@/db/client";
@@ -31,6 +32,8 @@ import {
 } from "@/lib/attachments/model";
 import { consumeRateLimit } from "@/lib/auth/rate-limit";
 import type { SessionUser } from "@/lib/auth/session";
+import { isTimeZone } from "@/lib/chat-ui/group-chats";
+import { TIME_ZONE_COOKIE } from "@/lib/chat-ui/preferences";
 import { getCreditBalance } from "@/lib/credits/balance";
 import { chatTurn } from "@/workflows/chat-turn";
 import { applyApprovals } from "./approvals";
@@ -450,6 +453,7 @@ async function recordTurn(input: {
   effort: Effort;
   /** The concurrency slot, given back now that the run row counts. */
   claimId: string;
+  timeZone: string | null;
 }): Promise<boolean> {
   const { plan: turn } = input;
   const now = new Date();
@@ -544,6 +548,7 @@ async function recordTurn(input: {
       effort: input.effort,
       messageUsageBase: turn.base as Record<string, unknown> | null,
       creditExempt: input.user.isAdmin,
+      timeZone: input.timeZone,
       startedAt: now,
     });
     await tx.delete(turnStart).where(eq(turnStart.id, input.claimId));
@@ -640,6 +645,7 @@ async function startChatTurnOrRefuse(
     assistantMessageId,
     selection,
   });
+  const timeZone = await userTimeZone(body);
 
   // Claimed only now, after every check that can refuse the turn, and held
   // until the run row exists: parallel requests cannot all pass the cap.
@@ -663,6 +669,7 @@ async function startChatTurnOrRefuse(
       modelId: selection.modelId,
       effort: selection.effort,
       claimId,
+      timeZone,
     });
     if (!recorded) {
       refuse("not-found", "Chat not found.");
@@ -706,6 +713,30 @@ async function turnInput(
         ? null
         : modelSpec(user.id, TITLE_MODEL_ID, "title"),
   };
+}
+
+/**
+ * The user's time zone: what the browser sent with the request, else the
+ * `tz` cookie (tabs opened before the request carried it), in its
+ * canonical spelling. Null when neither is a real zone.
+ */
+async function userTimeZone(body: ChatRequest): Promise<string | null> {
+  const cookie = (await cookies()).get(TIME_ZONE_COOKIE)?.value;
+  for (const zone of [body.timeZone, cookie && safeDecode(cookie)]) {
+    if (isTimeZone(zone)) {
+      return new Intl.DateTimeFormat("en", { timeZone: zone }).resolvedOptions()
+        .timeZone;
+    }
+  }
+  return null;
+}
+
+function safeDecode(value: string): string | undefined {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return undefined;
+  }
 }
 
 /** `recordTurn`, stopping the run when it could not be recorded. */

@@ -12,17 +12,12 @@ import {
   ChatNoticeIcon,
   ChatNoticeText,
 } from "@/components/ui/chat-notice";
-import {
-  Message,
-  MessageAvatar,
-  MessageContent,
-} from "@/components/ui/message";
+import { Message, MessageContent } from "@/components/ui/message";
 
 function UsageStory() {
   return (
     <div className="mx-auto w-full max-w-2xl">
       <Message>
-        <MessageAvatar>AI</MessageAvatar>
         <MessageContent>
           <p>
             Here are three ideas for the launch email. The first leans on the

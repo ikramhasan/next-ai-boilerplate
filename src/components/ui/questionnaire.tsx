@@ -2,24 +2,29 @@
 
 import { Questionnaire as QuestionnairePrimitive } from "@shadcn/react/questionnaire";
 import { cn } from "cn";
+import { ArrowRightIcon } from "lucide-react";
 import * as React from "react";
 import { type Button, buttonVariants } from "@/components/ui/button";
 
-// HeroUI Pro ApprovalCard: a `surface` card (24px radius, shadow-surface, 8px
-// padding) with a 16px semibold question, option rows (8px radius, 8px/6px
-// padding, `default` at 60% on hover) holding HeroUI's secondary radio or
-// checkbox, and a footer of step dots, a "2/3" count, and small Skip (ghost)
-// and Continue (primary) buttons. A new question fades in, rising 4px out of a
-// 2px blur over 200ms; the current dot stretches into a 20px pill.
+// A quiet question card: a `surface` card (16px radius, shadow-surface, 8px
+// padding); a 14px medium question over a muted description;
+// option rows (8px radius, `default` at 60% on hover and keyboard focus) led
+// by a letter badge (the choice's shortcut; filled when picked) with a muted
+// arrow on single-choice rows; and a footer of step dots, a "2/3" count, and
+// small Skip (ghost) and Continue (primary) buttons. A new question fades in,
+// rising 4px out of a 2px blur over 200ms; the current dot stretches into a
+// 20px pill. Letter shortcuts are on by default.
 function Questionnaire({
   className,
+  shortcuts = "letters",
   ...props
 }: React.ComponentProps<typeof QuestionnairePrimitive.Root>) {
   return (
     <QuestionnairePrimitive.Root
       data-slot="questionnaire"
+      shortcuts={shortcuts}
       className={cn(
-        "flex w-full min-w-0 flex-col gap-1 rounded-3xl bg-surface p-2 text-surface-foreground shadow-surface",
+        "flex w-full min-w-0 flex-col rounded-2xl bg-surface p-2 text-surface-foreground shadow-surface",
         className,
       )}
       {...props}
@@ -102,7 +107,7 @@ function QuestionnaireItem({
     <QuestionnairePrimitive.Item
       data-slot="questionnaire-item"
       className={cn(
-        "flex min-w-0 flex-col gap-1 rounded-2xl border-0 p-0 outline-none [transition:opacity_200ms_var(--ease-out-quint),translate_200ms_var(--ease-out-quint),filter_200ms_var(--ease-out-quint)] focus-visible:focus-ring starting:translate-y-1 starting:opacity-0 starting:blur-[2px] motion-reduce:[transition:opacity_120ms_linear] motion-reduce:starting:translate-y-0 motion-reduce:starting:blur-none",
+        "flex min-w-0 flex-col rounded-lg border-0 p-0 outline-none [transition:opacity_200ms_var(--ease-out-quint),translate_200ms_var(--ease-out-quint),filter_200ms_var(--ease-out-quint)] focus-visible:focus-ring starting:translate-y-1 starting:opacity-0 starting:blur-[2px] motion-reduce:[transition:opacity_120ms_linear] motion-reduce:starting:translate-y-0 motion-reduce:starting:blur-none",
         className,
       )}
       {...props}
@@ -118,7 +123,7 @@ function QuestionnaireTitle({
     <QuestionnairePrimitive.Title
       data-slot="questionnaire-title"
       className={cn(
-        "px-2 pt-2 pb-1 font-heading text-base font-semibold text-pretty text-foreground [&:not(:has(~[data-slot=questionnaire-description]))]:mb-1",
+        "px-2 pt-1.5 pb-2.5 text-sm font-medium text-pretty text-foreground [&:has(~[data-slot=questionnaire-description])]:pb-0.5",
         className,
       )}
       {...props}
@@ -134,7 +139,7 @@ function QuestionnaireDescription({
     <QuestionnairePrimitive.Description
       data-slot="questionnaire-description"
       className={cn(
-        "px-2 pb-1 text-sm text-pretty text-muted-foreground",
+        "px-2 pb-2.5 text-sm text-pretty text-muted-foreground",
         className,
       )}
       {...props}
@@ -161,13 +166,17 @@ function QuestionnaireChoices({
 function QuestionnaireChoice({
   children,
   className,
+  indicator,
   ...props
-}: React.ComponentProps<typeof QuestionnairePrimitive.Choice>) {
+}: React.ComponentProps<typeof QuestionnairePrimitive.Choice> & {
+  /** Replaces the letter in the badge (an icon for a free-text row). */
+  indicator?: React.ReactNode;
+}) {
   return (
     <QuestionnairePrimitive.Choice
       data-slot="questionnaire-choice"
       className={cn(
-        "group/questionnaire-choice relative flex cursor-pointer items-start gap-3 rounded-lg px-2 py-1.5 text-start text-sm no-highlight outline-none select-none hover:bg-default/60",
+        "group/questionnaire-choice relative flex cursor-pointer items-center gap-3 rounded-lg px-2 py-2 text-start text-sm no-highlight outline-none select-none [transition:background-color_150ms_var(--ease-smooth)] hover:bg-default/60 has-[[data-slot=questionnaire-choice-input]:focus-visible]:bg-default/60 motion-reduce:transition-none",
         "data-disabled:status-disabled",
         className,
       )}
@@ -180,36 +189,22 @@ function QuestionnaireChoice({
       <span
         aria-hidden="true"
         data-slot="questionnaire-choice-indicator"
-        className="pointer-events-none relative my-0.5 flex size-4 shrink-0 items-center justify-center overflow-hidden rounded-full bg-default [transition:background-color_200ms_var(--ease-out),scale_100ms_var(--ease-out)] group-active/questionnaire-choice:scale-95 group-data-invalid/questionnaire-choice:outline-1 group-data-invalid/questionnaire-choice:outline-danger group-data-invalid/questionnaire-choice:outline-solid group-data-[type=checkbox]/questionnaire-choice:rounded-md group-data-[type=radio]/questionnaire-choice:group-data-checked/questionnaire-choice:bg-primary peer-focus-visible:focus-ring motion-reduce:transition-none before:pointer-events-none before:absolute before:inset-0 before:hidden before:scale-70 before:rounded-md before:bg-primary before:opacity-0 before:[transition:scale_100ms_linear,opacity_200ms_linear] group-data-[type=checkbox]/questionnaire-choice:before:block group-data-checked/questionnaire-choice:before:scale-100 group-data-checked/questionnaire-choice:before:opacity-100 motion-reduce:before:transition-none"
+        className="pointer-events-none flex size-6 shrink-0 items-center justify-center rounded-md bg-default text-xs leading-none font-medium text-muted-foreground [transition:background-color_150ms_var(--ease-smooth),color_150ms_var(--ease-smooth)] group-data-checked/questionnaire-choice:bg-primary group-data-checked/questionnaire-choice:text-primary-foreground group-data-invalid/questionnaire-choice:outline-1 group-data-invalid/questionnaire-choice:outline-danger group-data-invalid/questionnaire-choice:outline-solid motion-reduce:transition-none [&>svg]:size-3.5"
       >
-        <span
-          data-slot="questionnaire-choice-indicator-dot"
-          className="size-full rounded-full bg-default [transition:scale_200ms_var(--ease-out),background-color_200ms_var(--ease-out)] group-data-[type=checkbox]/questionnaire-choice:hidden group-data-checked/questionnaire-choice:scale-[0.4286] group-data-checked/questionnaire-choice:bg-primary-foreground group-active/questionnaire-choice:group-data-checked/questionnaire-choice:scale-[0.5714] motion-reduce:transition-none"
-        />
-        <svg
-          data-slot="questionnaire-choice-indicator-check"
-          aria-hidden="true"
-          viewBox="0 0 17 18"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth={2.5}
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          strokeDasharray={22}
-          className="relative z-10 hidden size-2.5 text-primary-foreground [stroke-dashoffset:22] [transition:stroke-dashoffset_200ms_var(--ease-out)] group-data-[type=checkbox]/questionnaire-choice:block group-data-checked/questionnaire-choice:[stroke-dashoffset:0] group-data-checked/questionnaire-choice:[transition:stroke-dashoffset_150ms_linear_15ms] motion-reduce:transition-none"
-        >
-          <polyline points="1 9 7 14 15 4" />
-        </svg>
+        {indicator ?? (
+          <QuestionnairePrimitive.ChoiceShortcut data-slot="questionnaire-choice-shortcut" />
+        )}
       </span>
       <QuestionnairePrimitive.ChoiceLabel
         data-slot="questionnaire-choice-label"
-        className="flex min-w-0 flex-1 flex-col gap-1 leading-5 text-foreground"
+        className="flex min-w-0 flex-1 flex-col gap-0.5 leading-5 text-foreground"
       >
         {children}
       </QuestionnairePrimitive.ChoiceLabel>
-      <QuestionnairePrimitive.ChoiceShortcut
-        data-slot="questionnaire-choice-shortcut"
-        className="pointer-events-none ms-auto hidden h-5 min-w-5 shrink-0 items-center justify-center rounded-md bg-default px-1 font-sans text-xs leading-none font-medium text-muted-foreground group-data-[shortcut]/questionnaire-choice:inline-flex"
+      <ArrowRightIcon
+        aria-hidden="true"
+        data-slot="questionnaire-choice-arrow"
+        className="pointer-events-none size-4 shrink-0 text-muted-foreground/70 [transition:color_150ms_var(--ease-smooth)] group-hover/questionnaire-choice:text-foreground group-data-[type=checkbox]/questionnaire-choice:hidden motion-reduce:transition-none"
       />
     </QuestionnairePrimitive.Choice>
   );
@@ -236,7 +231,7 @@ function QuestionnaireInput({
   return (
     <div
       data-slot="questionnaire-input-wrapper"
-      className="group/questionnaire-input relative w-full min-w-0 px-2 pt-1"
+      className="group/questionnaire-input relative w-full min-w-0 px-2 pb-2"
     >
       <QuestionnairePrimitive.Input
         data-slot="questionnaire-input"

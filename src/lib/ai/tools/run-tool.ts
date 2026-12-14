@@ -11,6 +11,8 @@ export interface ToolContext {
   messageId: string;
   /** Stable across re-runs: key every side effect on it. */
   toolCallId: string;
+  /** The user's IANA time zone when the turn started, null if unknown. */
+  timeZone: string | null;
 }
 
 /**

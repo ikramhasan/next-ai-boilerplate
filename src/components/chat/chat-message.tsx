@@ -1,11 +1,6 @@
 "use client";
 
-import {
-  ArrowRightLeftIcon,
-  RefreshCwIcon,
-  SparklesIcon,
-  SquareIcon,
-} from "lucide-react";
+import { ArrowRightLeftIcon, RefreshCwIcon, SquareIcon } from "lucide-react";
 import Link from "next/link";
 import { type ReactNode, useState } from "react";
 import { BranchNavigator } from "@/components/ui/branch-navigator";
@@ -34,7 +29,6 @@ import { Loader } from "@/components/ui/loader";
 import { Markdown } from "@/components/ui/markdown";
 import {
   Message,
-  MessageAvatar,
   MessageContent,
   MessageFooter,
 } from "@/components/ui/message";
@@ -517,9 +511,6 @@ export function AssistantMessage(props: AssistantMessageProps) {
   const failed = (status === "failed" || status === "refused") && error;
   return (
     <Message data-role="assistant" data-status={status ?? "streaming"}>
-      <MessageAvatar className="max-sm:hidden" aria-hidden="true">
-        <SparklesIcon className="size-4" />
-      </MessageAvatar>
       <MessageContent>
         <AssistantParts
           message={message}
