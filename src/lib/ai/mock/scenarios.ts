@@ -10,6 +10,11 @@
  *   mock:tool            calls getCurrentTime, then answers with the result
  *   mock:approval        asks to run sendNoteToSelf (needs approval), then
  *                        confirms or acknowledges the denial
+ *   mock:permission      asks to go ahead with requestApproval (needs
+ *                        approval), then goes ahead or drops it
+ *   mock:question        asks two questions with askUser (a choice with
+ *                        "Other", and a typed answer), then repeats the
+ *                        answers back
  *   mock:slow            a slow stream (~20 s), for stop and reload tests
  *   mock:rate-limit      fails with 429 rate_limit_error, retry-after 30 s
  *   mock:overloaded      fails with 529 overloaded_error
@@ -30,6 +35,8 @@ export const MOCK_SCENARIOS = [
   "markdown",
   "tool",
   "approval",
+  "permission",
+  "question",
   "slow",
   "rate-limit",
   "overloaded",
@@ -90,8 +97,8 @@ export interface MockPrompt {
 }
 
 interface MockToolCall {
-  toolName: "getCurrentTime" | "sendNoteToSelf";
-  input: Record<string, string>;
+  toolName: "getCurrentTime" | "sendNoteToSelf" | "requestApproval" | "askUser";
+  input: Record<string, unknown>;
 }
 
 /** One scripted model call. */
@@ -194,7 +201,17 @@ function afterToolScript(prompt: MockPrompt): MockScript {
   if (prompt.denied) {
     return base({
       reasoning: null,
-      chunks: chunkText("Understood, I did not send the note."),
+      chunks: chunkText(
+        prompt.scenario === "permission"
+          ? "Understood, I won't rewrite it."
+          : "Understood, I did not send the note.",
+      ),
+    });
+  }
+  if (prompt.scenario === "permission") {
+    return base({
+      reasoning: null,
+      chunks: chunkText("Thanks. Here is the rewritten draft."),
     });
   }
   if (prompt.scenario === "approval") {
@@ -203,12 +220,83 @@ function afterToolScript(prompt: MockPrompt): MockScript {
       chunks: chunkText("Done. The note is on its way to your inbox."),
     });
   }
+  if (prompt.scenario === "question") {
+    return base({
+      reasoning: null,
+      chunks: chunkText(answersReply(prompt.toolResult)),
+    });
+  }
   return base({
     reasoning: null,
     chunks: chunkText(
-      `The tool answered: ${prompt.toolResult.slice(0, 200)}. That is the current time there.`,
+      `${timeReply(prompt.toolResult)} That is the current time there.`,
     ),
   });
+}
+
+/** The questions `mock:question` asks. */
+const MOCK_QUESTIONS = {
+  questions: [
+    {
+      id: "audience",
+      question: "Who is the page for?",
+      description: "I'll pitch the wording at them.",
+      type: "single",
+      options: [
+        { id: "developers", label: "Developers", description: "Code first" },
+        { id: "designers", label: "Designers" },
+        { id: "everyone", label: "Everyone" },
+      ],
+      allowOther: true,
+    },
+    {
+      id: "deadline",
+      question: "When do you need it?",
+      type: "text",
+    },
+  ],
+} as const;
+
+/** The mock's reply to the answers (the tool output, as JSON). */
+function answersReply(toolResult: string): string {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(toolResult);
+  } catch {
+    return "I could not read your answers.";
+  }
+  const answers =
+    (parsed as { answers?: unknown[] } | null)?.answers ?? ([] as unknown[]);
+  const lines = answers.map((raw) => {
+    const answer = raw as {
+      question?: string;
+      status?: string;
+      selected?: { label?: string }[];
+      text?: string;
+    };
+    const picked = [
+      ...(answer.selected ?? []).map((option) => option.label ?? ""),
+      ...(answer.text ? [answer.text] : []),
+    ].join(", ");
+    return `- ${answer.question ?? "?"} ${answer.status === "skipped" ? "(skipped)" : picked}`;
+  });
+  return `Thanks. Here is what you told me:\n\n${lines.join("\n")}`;
+}
+
+/** The time tool's result in words, as Claude would put it. */
+function timeReply(toolResult: string): string {
+  try {
+    const { local, timeZone } = JSON.parse(toolResult) as {
+      local?: string;
+      timeZone?: string;
+    };
+    if (local && timeZone) {
+      return `It's ${local} in ${timeZone}.`;
+    }
+  } catch {
+    // Not JSON: fall through.
+  }
+  return "I could not read the time.";
 }
 
 /** The script of one call, given what the prompt holds. */
@@ -243,6 +331,29 @@ export function scriptFor(prompt: MockPrompt): MockScript {
             body: "This is the note you asked me to send.",
           },
         },
+        finishReason: "tool-calls",
+        rawFinishReason: "tool_use",
+      });
+    case "permission":
+      return base({
+        reasoning: "Rewriting the whole draft replaces their text; ask first.",
+        chunks: chunkText("Before I start, I need your go-ahead."),
+        toolCall: {
+          toolName: "requestApproval",
+          input: {
+            action: "Rewrite all 12 sections of your draft",
+            details:
+              "Every section is replaced with a new version. Your current text stays in this chat, but the new draft will not keep its wording.",
+          },
+        },
+        finishReason: "tool-calls",
+        rawFinishReason: "tool_use",
+      });
+    case "question":
+      return base({
+        reasoning: "The request is ambiguous; I should ask before writing.",
+        chunks: chunkText("Two quick questions before I start."),
+        toolCall: { toolName: "askUser", input: MOCK_QUESTIONS },
         finishReason: "tool-calls",
         rawFinishReason: "tool_use",
       });

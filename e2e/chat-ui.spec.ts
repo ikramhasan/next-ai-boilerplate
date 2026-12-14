@@ -218,9 +218,12 @@ test("a tool that needs approval: approve, and decline", async ({
   await signedIn(page, baseURL, "approval");
   await startChat(page, "Remind me mock:approval");
   await answered(page);
+  await expect(
+    page.getByRole("region", { name: "Email you this note?" }),
+  ).toBeVisible();
   await page.getByRole("button", { name: "Send note" }).click();
   await expect(assistant(page).last()).toContainText(
-    "Sent a note to your email",
+    "Sent “Reminder from your chat” to",
     { timeout: 30_000 },
   );
   await answered(page);
@@ -228,10 +231,98 @@ test("a tool that needs approval: approve, and decline", async ({
   await startChat(page, "Remind me again mock:approval");
   await answered(page);
   await page.getByRole("button", { name: "Decline" }).click();
-  await expect(assistant(page).last()).toContainText(
-    "You declined to send the note",
-    { timeout: 30_000 },
+  const declined = assistant(page).last().getByRole("definition");
+  await expect(declined).toHaveText("Declined", { timeout: 30_000 });
+});
+
+test("asking permission: the card shows what will happen, then approve", async ({
+  page,
+  baseURL,
+}) => {
+  const problems = watchConsole(page);
+  await signedIn(page, baseURL, "permission");
+  await startChat(page, "Rewrite my draft mock:permission");
+  await answered(page);
+  const last = assistant(page).last();
+  const request = last.getByRole("region", {
+    name: "Rewrite all 12 sections of your draft",
+  });
+  await expect(request).toContainText("Every section is replaced");
+  await request.getByRole("button", { name: "Approve" }).click();
+  await expect(last).toContainText("Here is the rewritten draft.", {
+    timeout: 30_000,
+  });
+  // The request settles into the answer card.
+  await expect(request).toHaveCount(0);
+  await expect(last.getByRole("term")).toHaveText(
+    "Rewrite all 12 sections of your draft",
   );
+  await expect(last.getByRole("definition")).toHaveText("Approved");
+  await answered(page);
+  expect(problems).toEqual([]);
+});
+
+test("a background tool folds into the one thinking block", async ({
+  page,
+  baseURL,
+}) => {
+  const problems = watchConsole(page);
+  await signedIn(page, baseURL, "background-tool");
+  await startChat(page, "What time is it? mock:tool");
+  await answered(page);
+  const last = assistant(page).last();
+  await expect(last).toContainText("That is the current time there.");
+  // One block for the reasoning and the tool, no tool card, no raw output.
+  await expect(last.locator('[data-slot="activity"]')).toHaveCount(1);
+  await expect(last.locator('[data-slot="chat-tool"]')).toHaveCount(0);
+  await last.locator('[data-slot="reasoning-trigger"]').click();
+  await expect(last.locator('[data-slot="activity-tool"]')).toHaveText(
+    /Checked the time in Berlin/,
+  );
+  await expect(last).not.toContainText('"timeZone"');
+  expect(problems).toEqual([]);
+});
+
+test("questions: answer one at a time, survive a reload, then show the answers", async ({
+  page,
+  baseURL,
+}) => {
+  const problems = watchConsole(page);
+  await signedIn(page, baseURL, "questions");
+  await startChat(page, "Write me a landing page mock:question");
+  await answered(page);
+  const form = page.getByRole("form", { name: "Questions from the assistant" });
+  await expect(form).toBeVisible();
+  await expect(form).toContainText("Who is the page for?");
+
+  // Still waiting after a reload.
+  await page.reload();
+  await expect(form).toBeVisible();
+
+  // Continue without an answer shows the error instead of moving on.
+  await form.getByRole("button", { name: "Continue" }).click();
+  await expect(form).toContainText("Choose an answer or skip this question.");
+  // Typing in "Something else" picks it; Enter moves on.
+  const other = form.getByRole("textbox", { name: "Something else" });
+  await other.fill("Product managers");
+  await expect(
+    form.locator('input[type="radio"][value="other:"]'),
+  ).toBeChecked();
+  await other.press("Enter");
+  await expect(form).toContainText("When do you need it?");
+  // The last question is skipped, which sends the answers.
+  await form.getByRole("button", { name: "Skip" }).click();
+
+  const last = assistant(page).last();
+  await expect(last).toContainText("Who is the page for? Product managers", {
+    timeout: 30_000,
+  });
+  await expect(last).toContainText("When do you need it? (skipped)");
+  await expect(form).toHaveCount(0);
+  const answers = last.getByRole("definition");
+  await expect(answers).toHaveText(["Product managers", "Skipped"]);
+  await answered(page);
+  expect(problems).toEqual([]);
 });
 
 test("attachments: an image and a PDF are sent and shown; a wrong type is refused", async ({

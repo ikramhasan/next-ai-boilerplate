@@ -7,14 +7,23 @@ import type { ChatUIMessage } from "./types";
  * signatures are the stored ones. Pure.
  */
 
+/** A stored message with the user's answers applied. */
+export interface Applied {
+  message: ChatUIMessage;
+  /** Requests this answered. */
+  answered: number;
+  /** Requests still waiting for an answer. */
+  pending: number;
+}
+
 /**
- * The stored message with the answers applied, or null unless every
- * pending request is answered and every answer matches a request.
+ * The stored message with the answers applied, or null when an answer
+ * matches no approval request of the message.
  */
 export function applyApprovals(
   stored: ChatUIMessage,
   answers: readonly ApprovalAnswer[],
-): ChatUIMessage | null {
+): Applied | null {
   const byApproval = new Map(
     answers.map((answer) => [answer.approvalId, answer]),
   );
@@ -41,8 +50,8 @@ export function applyApprovals(
       },
     } as ChatUIMessage["parts"][number];
   });
-  if (answered === 0 || pending > 0 || answered !== answers.length) {
+  if (answered !== answers.length) {
     return null;
   }
-  return { ...stored, parts };
+  return { message: { ...stored, parts }, answered, pending };
 }

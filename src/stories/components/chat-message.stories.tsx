@@ -4,17 +4,24 @@ import { ReasoningTimesProvider } from "@/components/chat/message-parts";
 import type { StoryFile } from "@/components/storyboard/types";
 import type { RunData } from "@/components/ui/run-inspector";
 import type { ChatUIMessage } from "@/lib/ai/chat/types";
+import type { AskUserOutput } from "@/lib/ai/tools/schemas";
 import {
+  ANSWERED_QUESTION_THREAD,
   APPROVAL_THREAD,
   ATTACHMENT_THREAD,
   DECLINED_THREAD,
   errorThread,
   FALLBACK_THREAD,
+  PERMISSION_THREAD,
+  QUESTION_THREAD,
   SHORT_THREAD,
   STOPPED_THREAD,
   STREAMING_THREAD,
   THINKING_THREAD,
   TOOL_THREAD,
+  UNANSWERED_QUESTION_THREAD,
+  WORKING_THREAD,
+  WORST_CASE_QUESTION_THREAD,
 } from "@/stories/fixtures/chat-fixtures";
 
 const RUN: RunData = {
@@ -54,6 +61,7 @@ function Thread({
 }) {
   const [index, setIndex] = useState(0);
   const [approved, setApproved] = useState<boolean | null>(null);
+  const [answers, setAnswers] = useState<AskUserOutput | null>(null);
   return (
     <ReasoningTimesProvider times={TIMES}>
       <div className="mx-auto flex w-full max-w-3xl flex-col gap-6">
@@ -63,7 +71,7 @@ function Thread({
           ) : (
             <AssistantMessage
               key={message.id}
-              message={answered(message, approved)}
+              message={withAnswers(answered(message, approved), answers)}
               streaming={streaming && position === messages.length - 1}
               isLast={position === messages.length - 1}
               branch={
@@ -73,6 +81,7 @@ function Thread({
               }
               onRegenerate={() => undefined}
               onApproval={(_id, ok) => setApproved(ok)}
+              onAnswer={(_id, output) => setAnswers(output)}
               loadTrace={() => Promise.resolve(RUN)}
             />
           ),
@@ -93,7 +102,9 @@ function answered(
   return {
     ...message,
     parts: message.parts.map((part) =>
-      part.type === "tool-sendNoteToSelf" && part.state === "approval-requested"
+      (part.type === "tool-sendNoteToSelf" ||
+        part.type === "tool-requestApproval") &&
+      part.state === "approval-requested"
         ? {
             ...part,
             state: "approval-responded",
@@ -102,6 +113,25 @@ function answered(
         : part,
     ),
   };
+}
+
+/** Shows the answers card once the questions are answered. */
+function withAnswers(
+  message: ChatUIMessage,
+  answers: AskUserOutput | null,
+): ChatUIMessage {
+  if (answers === null) {
+    return message;
+  }
+  return {
+    ...message,
+    metadata: { ...message.metadata, status: "completed" },
+    parts: message.parts.map((part) =>
+      part.type === "tool-askUser" && part.state === "input-available"
+        ? { ...part, state: "output-available", output: answers }
+        : part,
+    ),
+  } as ChatUIMessage;
 }
 
 const ERRORS = [
@@ -140,13 +170,52 @@ export const stories: StoryFile = {
       name: "Streaming",
       render: () => <Thread messages={STREAMING_THREAD} streaming />,
     },
-    { name: "Tool call", render: () => <Thread messages={TOOL_THREAD} /> },
+    {
+      name: "Tool call",
+      description:
+        "A background tool folds into the thinking block with the reasoning around it. Open it to see the steps.",
+      render: () => <Thread messages={TOOL_THREAD} />,
+    },
+    {
+      name: "Working",
+      description:
+        "A background tool running: the block's label says what it is doing.",
+      render: () => <Thread messages={WORKING_THREAD} streaming />,
+    },
     {
       name: "Approval pending",
-      description: "Send note or Decline to see the card move on.",
+      description:
+        "Send note or Decline to see the request settle into the answer card.",
       render: () => <Thread messages={APPROVAL_THREAD} />,
     },
     { name: "Declined", render: () => <Thread messages={DECLINED_THREAD} /> },
+    {
+      name: "Asking permission",
+      description:
+        "requestApproval: the model says what it will do and waits. Approve or Decline to see the card move on.",
+      render: () => <Thread messages={PERMISSION_THREAD} />,
+    },
+    {
+      name: "Questions",
+      description:
+        "The model asks before it acts (askUser): one question at a time, with Skip, and a typed Other. Send the answers to see the answers card.",
+      render: () => <Thread messages={QUESTION_THREAD} />,
+    },
+    {
+      name: "Questions answered",
+      render: () => <Thread messages={ANSWERED_QUESTION_THREAD} />,
+    },
+    {
+      name: "Questions not answered",
+      description: "The user wrote a new message instead of answering.",
+      render: () => <Thread messages={UNANSWERED_QUESTION_THREAD} />,
+    },
+    {
+      name: "Questions, worst case",
+      description:
+        "Four questions, six long options, an unbreakable URL, emoji, RTL, CJK and Cyrillic text, one-letter labels.",
+      render: () => <Thread messages={WORST_CASE_QUESTION_THREAD} />,
+    },
     {
       name: "Attachments",
       render: () => <Thread messages={ATTACHMENT_THREAD} />,

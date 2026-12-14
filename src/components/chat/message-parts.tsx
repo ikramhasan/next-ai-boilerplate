@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, type ReactNode, use, useEffect, useState } from "react";
+import { createContext, type ReactNode, use } from "react";
 import {
   MessageAttachmentFile,
   MessageAttachmentFiles,
@@ -8,17 +8,10 @@ import {
   type MessageAttachmentImageData,
   MessageAttachments,
 } from "@/components/ui/message-attachment";
-import {
-  Reasoning,
-  ReasoningContent,
-  ReasoningText,
-  ReasoningTrigger,
-} from "@/components/ui/reasoning";
 import { attachmentIdFromUrl } from "@/lib/attachments/url";
-import { formatThinkingDuration } from "./thinking-duration";
 
 /*
- * Pieces of a message: reasoning with how long it took, and attachments.
+ * Pieces of a message: how long reasoning took, and attachments.
  */
 
 // --- Reasoning ----------------------------------------------------------------
@@ -52,67 +45,9 @@ export function ReasoningTimesProvider({
   );
 }
 
-function useReasoningDuration(key: string, streaming: boolean) {
-  const context = use(ReasoningTimesContext);
-  const times = context?.times;
-  const [duration, setDuration] = useState<string | undefined>(() => {
-    const entry = times?.get(key);
-    return entry?.end
-      ? formatThinkingDuration(entry.end - entry.start)
-      : undefined;
-  });
-
-  useEffect(() => {
-    if (!times) {
-      return;
-    }
-    const entry = times.get(key);
-    if (streaming) {
-      if (!entry && context?.measuring()) {
-        times.set(key, { start: Date.now() });
-      }
-      return;
-    }
-    if (entry && !entry.end) {
-      entry.end = Date.now();
-      setDuration(formatThinkingDuration(entry.end - entry.start));
-    }
-  }, [times, context, key, streaming]);
-
-  return duration;
-}
-
-export function ReasoningPart({
-  partKey,
-  recordedMs,
-  text,
-  streaming,
-  stopped,
-}: {
-  partKey: string;
-  /** The server's measurement, once the turn has ended. */
-  recordedMs?: number;
-  text: string;
-  streaming: boolean;
-  stopped: boolean;
-}) {
-  const measured = useReasoningDuration(partKey, streaming);
-  const duration =
-    recordedMs === undefined ? measured : formatThinkingDuration(recordedMs);
-  let status: "streaming" | "stopped" | "complete" = "complete";
-  if (streaming) {
-    status = "streaming";
-  } else if (stopped) {
-    status = "stopped";
-  }
-  return (
-    <Reasoning status={status} duration={duration}>
-      <ReasoningTrigger />
-      <ReasoningContent>
-        <ReasoningText>{text}</ReasoningText>
-      </ReasoningContent>
-    </Reasoning>
-  );
+/** The tab's reasoning timings (null outside a chat, as in some stories). */
+export function useReasoningTimes(): ReasoningTimes | null {
+  return use(ReasoningTimesContext);
 }
 
 // --- Attachments -------------------------------------------------------------

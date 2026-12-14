@@ -228,6 +228,7 @@ const STATUS_TONE: Record<
   stopped: "warning",
   running: "accent",
   "awaiting-approval": "accent",
+  "awaiting-input": "accent",
 };
 
 const STATUS_LABEL: Record<string, string> = {
@@ -237,6 +238,7 @@ const STATUS_LABEL: Record<string, string> = {
   stopped: "Stopped",
   running: "Running",
   "awaiting-approval": "Awaiting approval",
+  "awaiting-input": "Awaiting answers",
 };
 
 const ERROR_LABEL: Record<string, string> = {

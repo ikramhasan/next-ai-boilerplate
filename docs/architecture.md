@@ -26,7 +26,7 @@ crashes, and where each piece lives. Rules for changing it are in AGENTS.md
 
 ```
 user ─┬─ chat ─┬─ message (a tree: parent_id; branches are siblings)
-      │        └─ run (one workflow run = one assistant turn or approval continuation)
+      │        └─ run (one workflow run = one assistant turn, or the continuation after an approval or answers)
       │              ├─ model_call  (every provider call: started → completed | interrupted;
       │              │               kept with run_id null when the chat is deleted,
       │              │               and with user_id null when the account is)
@@ -55,7 +55,7 @@ output, step results, encrypted) in the `workflow` schema and its queue in
 
 1. **POST** `{ id, message, model, effort }`. Rate limit, per-user and
    global daily spend caps (`src/lib/ai/limits.ts`). The plan (submit,
-   regenerate, approval) is resolved against stored messages. Then a
+   regenerate, approval, answer) is resolved against stored messages. Then a
    concurrency slot is claimed (`claimTurnStart`: a `turn_start` row,
    checked and inserted under a per-user advisory lock), so parallel
    requests cannot all pass the cap before any of them has a run.
@@ -76,7 +76,13 @@ output, step results, encrypted) in the `workflow` schema and its queue in
    the full usage at the end (`completed`). Tool calls run as their own
    steps; side-effecting tools are idempotent on the tool call id and can
    require approval (the run then ends `awaiting-approval`, and the answer
-   starts a continuation run). A new chat's title is generated in parallel.
+   starts a continuation run). `askUser` has no `execute`: a call ends the
+   run `awaiting-input`, the browser shows the questions, and the answers
+   start a continuation run of the same message. The server reads only the
+   picked option ids, typed text or skips from the request, checks them
+   against the stored questions and builds the tool output itself
+   (`questions.ts`); a new message instead dismisses the questions. A new
+   chat's title is generated in parallel.
 5. **Finish** (`finalizeTurn`): totals from `model_call`, the run-end
    metadata (status, usage, context size, reasoning durations) is written to
    the stream, the stream is closed, read back through the same pipeline, and
@@ -402,9 +408,13 @@ add a key. "Inferred" means nothing in the code says so; it follows from it.
 **Tools**
 
 - Parallel tool calls, several pending approvals in one message, thinking
-  between tool calls, and whether the model calls `getCurrentTime` and
-  `sendNoteToSelf` as the system prompt intends (the mock makes exactly one
-  call per step).
+  between tool calls, and whether the model calls `getCurrentTime`,
+  `sendNoteToSelf` and `askUser` as the system prompt intends (the mock makes
+  exactly one call per step).
+- `askUser`: that Claude accepts the schema (`superRefine` rules are not in
+  the JSON schema: a call that breaks them comes back to the model as an
+  invalid-input error), asks only when it should, and continues correctly
+  from answered, skipped and dismissed outputs.
 
 **Models and prices**
 

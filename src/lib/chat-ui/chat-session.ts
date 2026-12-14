@@ -1,7 +1,7 @@
 import { Chat } from "@ai-sdk/react";
-import { lastAssistantMessageIsCompleteWithApprovalResponses } from "ai";
 import type { ChatUIMessage } from "@/lib/ai/chat/types";
 import type { Effort, ModelId } from "@/lib/ai/models";
+import { readyToContinue } from "./auto-send";
 import { createChatTransport } from "./transport";
 
 /*
@@ -101,8 +101,7 @@ export class ChatSession {
       messages: init.messages,
       transport,
       generateId: () => crypto.randomUUID(),
-      sendAutomaticallyWhen:
-        lastAssistantMessageIsCompleteWithApprovalResponses,
+      sendAutomaticallyWhen: readyToContinue,
       experimental_queue: true,
       onFinish: ({ message }) => {
         this.stopping = false;

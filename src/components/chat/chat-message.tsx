@@ -60,8 +60,17 @@ import {
   isFullUsage,
 } from "@/lib/ai/chat/types";
 import { isModelId, MODELS } from "@/lib/ai/models";
-import { type FilePartData, FileParts, ReasoningPart } from "./message-parts";
+import { ASK_USER_TOOL, type AskUserOutput } from "@/lib/ai/tools/schemas";
+import { ActivityBlock, type ActivityItem } from "./activity-block";
+import { ApprovalPart } from "./approval-part";
+import { type FilePartData, FileParts } from "./message-parts";
+import { QuestionPart } from "./question-part";
 import { ToolPart, type ToolPartData } from "./tool-part";
+import {
+  isBackgroundTool,
+  presentationOf,
+  toolNameOf,
+} from "./tool-presentation";
 
 /*
  * One message of the conversation, from a `ChatUIMessage`: every part in
@@ -98,6 +107,8 @@ export interface AssistantMessageProps {
   /** Answer again (a retry after an error is the same thing). */
   onRegenerate?: () => void;
   onApproval?: (approvalId: string, approved: boolean) => void;
+  /** Answer the message's `askUser` questions. */
+  onAnswer?: (toolCallId: string, output: AskUserOutput) => void;
   /** Loads the run inspector's data when it opens. */
   loadTrace?: () => Promise<RunData | null>;
   /** Approval buttons and retries wait while another request runs. */
@@ -141,25 +152,29 @@ function ThinkingIndicator() {
   );
 }
 
+/** Reasoning and background tools fold into the message's activity block. */
+function isActivity(part: Part): boolean {
+  return (
+    part.type === "reasoning" || (isToolPart(part) && isBackgroundTool(part))
+  );
+}
+
+/** A part shown in the message itself (text and foreground tools). */
 function AssistantPart({
   part,
-  partKey,
-  reasoningMs,
   animating,
-  streaming,
-  stopped,
   onApproval,
+  onAnswer,
+  waiting,
   busy,
 }: {
   part: Part;
-  partKey: string;
-  /** How long this reasoning part took, as the server recorded it. */
-  reasoningMs?: number | null;
   /** The text part the caret follows. */
   animating: boolean;
-  streaming: boolean;
-  stopped: boolean;
   onApproval?: AssistantMessageProps["onApproval"];
+  onAnswer?: AssistantMessageProps["onAnswer"];
+  /** The message waits for the user's answers or approval. */
+  waiting: boolean;
   busy?: boolean;
 }) {
   if (part.type === "text") {
@@ -172,66 +187,113 @@ function AssistantPart({
       </Markdown>
     ) : null;
   }
-  if (part.type === "reasoning") {
-    return part.text.trim() ? (
-      <ReasoningPart
-        partKey={partKey}
-        recordedMs={reasoningMs ?? undefined}
-        text={part.text}
-        streaming={streaming && part.state === "streaming"}
-        stopped={stopped}
+  if (isToolPart(part) && part.type === `tool-${ASK_USER_TOOL}`) {
+    return (
+      <QuestionPart
+        part={part}
+        waiting={waiting}
+        disabled={busy}
+        onAnswer={onAnswer}
       />
-    ) : null;
+    );
+  }
+  if (isToolPart(part) && presentationOf(toolNameOf(part)).approval) {
+    return (
+      <ApprovalPart
+        part={part}
+        waiting={waiting}
+        disabled={busy}
+        onApproval={onApproval}
+      />
+    );
   }
   if (isToolPart(part)) {
-    return <ToolPart part={part} onApproval={onApproval} disabled={busy} />;
+    return <ToolPart part={part} />;
   }
   // Files render together below; unknown parts render nothing.
   return null;
 }
 
+/**
+ * The answer's reasoning and background tool calls, in order, with the
+ * server's reasoning durations (recorded per reasoning part, in order).
+ */
+function activityOf(
+  message: ChatUIMessage,
+  streaming: boolean,
+): ActivityItem[] {
+  const recorded = message.metadata?.reasoningMs ?? [];
+  let reasoningIndex = 0;
+  const items: ActivityItem[] = [];
+  for (const [index, part] of message.parts.entries()) {
+    if (part.type === "reasoning") {
+      items.push({
+        kind: "reasoning",
+        key: `${message.id}:${index}`,
+        text: part.text,
+        streaming: streaming && part.state === "streaming",
+        recordedMs: recorded[reasoningIndex],
+      });
+      reasoningIndex++;
+    } else if (isToolPart(part) && isBackgroundTool(part)) {
+      items.push({ kind: "tool", key: part.toolCallId, part });
+    }
+  }
+  return items;
+}
+
 function AssistantParts({
   message,
   streaming,
+  isLast,
   onApproval,
+  onAnswer,
   busy,
 }: Pick<
   AssistantMessageProps,
-  "message" | "streaming" | "onApproval" | "busy"
+  "message" | "streaming" | "isLast" | "onApproval" | "onAnswer" | "busy"
 >) {
-  const stopped = message.metadata?.status === "stopped";
+  // Only the chat's latest turn can still be answered.
+  const status = message.metadata?.status;
+  const waiting =
+    isLast &&
+    !streaming &&
+    (status === "awaiting-input" || status === "awaiting-approval");
   const lastTextIndex = message.parts.findLastIndex(
     (part) => part.type === "text",
   );
   const files = message.parts.filter(
     (part): part is Part & FilePartData => part.type === "file",
   );
-  // The server records how long each reasoning part took, in part order.
-  const recorded = message.metadata?.reasoningMs ?? [];
-  const reasoningOrder = message.parts.map(
-    (_, index) =>
-      message.parts.slice(0, index).filter((p) => p.type === "reasoning")
-        .length,
+  const activity = activityOf(message, streaming);
+  const shown = activity.some(
+    (item) => item.kind === "tool" || item.text.trim().length > 0,
   );
+  // The model works in the block while its latest part is reasoning or a
+  // background tool.
+  const latest = message.parts.findLast((part) => part.type !== "step-start");
   return (
     <>
-      {message.parts.map((part, index) => (
-        <AssistantPart
-          key={isToolPart(part) ? part.toolCallId : `${message.id}:${index}`}
-          part={part}
-          partKey={`${message.id}:${index}`}
-          reasoningMs={
-            part.type === "reasoning"
-              ? recorded[reasoningOrder[index] ?? -1]
-              : undefined
-          }
-          animating={streaming && index === lastTextIndex}
-          streaming={streaming}
-          stopped={stopped}
-          onApproval={onApproval}
-          busy={busy}
+      {shown ? (
+        <ActivityBlock
+          items={activity}
+          active={streaming && latest !== undefined && isActivity(latest)}
+          stopped={message.metadata?.status === "stopped"}
         />
-      ))}
+      ) : null}
+      {message.parts.map((part, index) =>
+        isActivity(part) ? null : (
+          <AssistantPart
+            key={isToolPart(part) ? part.toolCallId : `${message.id}:${index}`}
+            part={part}
+            animating={streaming && index === lastTextIndex}
+            onApproval={onApproval}
+            onAnswer={onAnswer}
+            waiting={waiting}
+            busy={busy}
+          />
+        ),
+      )}
       {files.length > 0 ? <FileParts files={files} /> : null}
     </>
   );
@@ -410,7 +472,7 @@ function AssistantFooter({
   onRegenerate,
   loadTrace,
   busy,
-}: Omit<AssistantMessageProps, "onApproval">) {
+}: Omit<AssistantMessageProps, "onApproval" | "onAnswer">) {
   const text = textOf(message);
   return (
     <MessageFooter
@@ -462,7 +524,9 @@ export function AssistantMessage(props: AssistantMessageProps) {
         <AssistantParts
           message={message}
           streaming={streaming}
+          isLast={isLast}
           onApproval={props.onApproval}
+          onAnswer={props.onAnswer}
           busy={busy}
         />
         {streaming && !hasVisibleContent(message) ? (

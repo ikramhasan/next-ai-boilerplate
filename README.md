@@ -65,8 +65,8 @@ http://127.0.0.1:54333.
 **The mock model.** `.env.example` starts with `AI_MOCK=true`: answers come
 from a scripted mock shaped like Claude's stream, no key needed. Put a
 trigger in a message to see a state: `mock:markdown`, `mock:tool`,
-`mock:approval`, `mock:slow`, `mock:refusal`, `mock:rate-limit`, and more
-(the list is in AGENTS.md).
+`mock:approval`, `mock:permission`, `mock:question`, `mock:slow`,
+`mock:refusal`, `mock:rate-limit`, and more (the list is in AGENTS.md).
 
 **A real Claude key.** Set `ANTHROPIC_API_KEY` and `AI_MOCK=false` in
 `.env.local`, then restart `pnpm dev`. Optionally `APP_ANTHROPIC_BASE_URL` for a

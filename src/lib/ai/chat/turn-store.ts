@@ -2,7 +2,7 @@ import "server-only";
 import { and, eq, sql } from "drizzle-orm";
 import { db } from "@/db/client";
 import { chat, message, run, toolCall, traceEvent } from "@/db/schema/chat";
-import { APPROVAL_TOOLS } from "@/lib/ai/tools/schemas";
+import { APPROVAL_TOOLS, ASK_USER_TOOL } from "@/lib/ai/tools/schemas";
 import { publicError } from "./errors";
 import type { RunEnd } from "./metadata";
 import type { TurnOutcome } from "./turn-steps";
@@ -135,6 +135,9 @@ function toolPartsOf(saved: ChatUIMessage): LooseToolPart[] {
 
 function toolRowState(part: LooseToolPart, name: string) {
   const needsApproval = APPROVAL_TOOLS.has(name);
+  if (name === ASK_USER_TOOL && part.state === "input-available") {
+    return { status: "awaiting-input", approval: "not-required" } as const;
+  }
   switch (part.state) {
     case "approval-requested":
       return { status: "awaiting-approval", approval: "requested" } as const;
@@ -178,6 +181,8 @@ async function upsertToolRow(
   const { part } = row;
   const name = part.toolName ?? part.type.replace(/^tool-/, "");
   const state = toolRowState(part, name);
+  // Questions and answers are conversation content: never kept here.
+  const content = name !== ASK_USER_TOOL;
   await tx
     .insert(toolCall)
     .values({
@@ -186,9 +191,10 @@ async function upsertToolRow(
       userId: row.userId,
       toolCallId: part.toolCallId,
       toolName: name,
-      input: part.input ?? null,
-      output: part.output ?? null,
-      error: part.errorText ?? null,
+      input: content ? (part.input ?? null) : null,
+      output: content ? (part.output ?? null) : null,
+      // An invalid call's error can quote its input.
+      error: content ? (part.errorText ?? null) : null,
       status: state.status,
       approval: state.approval,
     })

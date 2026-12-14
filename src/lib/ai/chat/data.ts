@@ -477,8 +477,10 @@ const TOOL_STATUS: Record<ToolCallRow["status"], RunStepStatus> = {
   failed: "error",
   running: "running",
   "awaiting-approval": "running",
+  "awaiting-input": "running",
   "input-available": "error",
   denied: "error",
+  unanswered: "error",
 };
 
 function toolStep(call: ToolCallRow, origin: number): RunToolStep {
@@ -504,6 +506,10 @@ function toolStep(call: ToolCallRow, origin: number): RunToolStep {
     step.error = "Denied by the user.";
   } else if (call.status === "awaiting-approval") {
     step.error = "Waiting for approval.";
+  } else if (call.status === "awaiting-input") {
+    step.error = "Waiting for the user's answers.";
+  } else if (call.status === "unanswered") {
+    step.error = "Not answered: the user moved on.";
   } else if (call.status === "input-available") {
     step.error = "Not run.";
   }

@@ -35,7 +35,9 @@ export type ChatMessageStatus =
   | "stopped"
   | "failed"
   | "refused"
-  | "awaiting-approval";
+  | "awaiting-approval"
+  /** Waiting for the user's answers to an `askUser` call. */
+  | "awaiting-input";
 
 /**
  * Token and cost totals of an assistant message. Field for field what

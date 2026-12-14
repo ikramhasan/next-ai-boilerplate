@@ -77,6 +77,33 @@ describe("cleanHistory", () => {
     });
   });
 
+  it("sends questions the user moved on from as dismissed", async () => {
+    const question = {
+      type: "tool-askUser",
+      toolCallId: "q1",
+      state: "input-available",
+      input: {
+        questions: [{ id: "when", question: "When?", type: "text" }],
+      },
+    };
+    const messages: ChatUIMessage[] = [
+      assistant([question]),
+      { id: "u2", role: "user", parts: [{ type: "text", text: "Never mind" }] },
+    ];
+    expect(cleanHistory(messages)[0]?.parts[0]).toEqual({
+      ...question,
+      state: "output-available",
+      output: { status: "dismissed", answers: [] },
+    });
+    // Every tool call reaches the model with a result.
+    const model = await toModelHistory(messages);
+    expect(model.map((message) => message.role)).toEqual([
+      "assistant",
+      "tool",
+      "user",
+    ]);
+  });
+
   it("keeps the answers of the message an approval run continues", () => {
     const answered = assistant([
       {

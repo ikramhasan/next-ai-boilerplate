@@ -1,10 +1,10 @@
 import "server-only";
 import type { ModelCallStreamPart } from "@ai-sdk/workflow";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { getRun, type Run, resumeHook, start } from "workflow/api";
 import { HookConflictError } from "workflow/errors";
 import { db } from "@/db/client";
-import { chat, message, run, turnStart } from "@/db/schema/chat";
+import { chat, message, run, toolCall, turnStart } from "@/db/schema/chat";
 import { env } from "@/env";
 import {
   ACCOUNT_SUSPENDED_MESSAGE,
@@ -24,6 +24,7 @@ import {
   parseModelSelection,
   TITLE_MODEL_ID,
 } from "@/lib/ai/models";
+import { ASK_USER_TOOL } from "@/lib/ai/tools/schemas";
 import {
   linkAttachmentsToMessage,
   verifyAttachmentsOwned,
@@ -53,6 +54,7 @@ import {
 } from "./http";
 import { type UsageSums, usageBaseOf } from "./metadata";
 import type { ChatModelSpec } from "./model";
+import { applyQuestionAnswers, readQuestionAnswers } from "./questions";
 import {
   approvalMessageSchema,
   attachmentIdsOf,
@@ -78,14 +80,15 @@ type Chat = typeof chat.$inferSelect;
 
 /** What the turn is, resolved against the stored conversation. */
 interface TurnPlan {
-  trigger: "submit" | "regenerate" | "approval";
+  /** `approval` / `answer`: continues a message that waited for the user. */
+  trigger: "submit" | "regenerate" | "approval" | "answer";
   /** Parent of the assistant message (the user message it answers). */
   parentId: string | null;
   /** History for the model, ending with the user message or approvals. */
   history: ChatUIMessage[];
   /** New user message to insert (submit only). */
   userMessage: UserMessageInput | null;
-  /** Existing assistant message to continue (approval only). */
+  /** Existing assistant message to continue (approval and answer only). */
   continueFrom: ChatUIMessage | null;
   base: UsageSums | null;
   titleFrom: string | null;
@@ -166,29 +169,53 @@ function fullUsageOf(metadata: unknown) {
   return isFullUsage(usage) ? usage : undefined;
 }
 
-async function planApproval(existing: Chat, raw: unknown): Promise<TurnPlan> {
+/** Message states that wait for the user's answer. */
+const AWAITING = new Set(["awaiting-approval", "awaiting-input"]);
+
+/**
+ * Continue an assistant message that waits for the user: approval answers,
+ * answers to its questions, or both. Every request of the message must be
+ * answered; only the answers are taken from the client.
+ */
+async function planContinue(existing: Chat, raw: unknown): Promise<TurnPlan> {
   const parsed = approvalMessageSchema.safeParse(raw);
   if (!parsed.success) {
-    refuse("invalid-request", "Invalid approval.");
+    refuse("invalid-request", "Invalid answer.");
   }
   const target = await findMessage(existing.id, parsed.data.id);
   if (
     target?.role !== "assistant" ||
-    target.status !== "awaiting-approval" ||
+    !AWAITING.has(target.status) ||
     existing.selectedLeafId !== target.id
   ) {
-    refuse("not-found", "There is no approval waiting for an answer.");
+    refuse("not-found", "There is nothing waiting for an answer.");
   }
-  const continued = applyApprovals(
+  const approvals = applyApprovals(
     toUIMessage(target),
     readApprovalAnswers(parsed.data.parts),
   );
-  if (!continued) {
-    refuse("invalid-request", "Answer every approval request of the message.");
+  const questions = approvals
+    ? applyQuestionAnswers(
+        approvals.message,
+        readQuestionAnswers(parsed.data.parts),
+      )
+    : null;
+  if (!(approvals && questions)) {
+    refuse("invalid-request", "An answer does not fit what was asked.");
   }
+  if (
+    approvals.answered + questions.answered === 0 ||
+    approvals.pending + questions.pending > 0
+  ) {
+    refuse(
+      "invalid-request",
+      "Answer every question and approval request of the message.",
+    );
+  }
+  const continued = questions.message;
   const path = await messagePath(existing.id, target.parentId);
   return {
-    trigger: "approval",
+    trigger: questions.answered > 0 ? "answer" : "approval",
     parentId: target.parentId,
     history: [...path.map(toUIMessage), continued],
     userMessage: null,
@@ -243,7 +270,7 @@ async function plan(
     if (!existing) {
       refuse("not-found", "Chat not found.");
     }
-    return planApproval(existing, body.message);
+    return planContinue(existing, body.message);
   }
   return planSubmit(user, existing, body.message);
 }
@@ -377,6 +404,40 @@ async function startRun(
   }
 }
 
+type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+/**
+ * Mark the questions this turn answers as answered. Their `tool_call` rows
+ * keep no input or output: questions and answers are conversation content.
+ */
+async function answerQuestionRows(
+  tx: Transaction,
+  continued: ChatUIMessage,
+  now: Date,
+) {
+  const ids = continued.parts.flatMap((part) => {
+    const loose = part as { type: string; toolCallId?: string; state?: string };
+    return loose.type === `tool-${ASK_USER_TOOL}` &&
+      loose.state === "output-available" &&
+      typeof loose.toolCallId === "string"
+      ? [loose.toolCallId]
+      : [];
+  });
+  if (ids.length === 0) {
+    return;
+  }
+  await tx
+    .update(toolCall)
+    .set({ status: "succeeded", finishedAt: now, updatedAt: now })
+    .where(
+      and(
+        eq(toolCall.messageId, continued.id),
+        eq(toolCall.status, "awaiting-input"),
+        inArray(toolCall.toolCallId, ids),
+      ),
+    );
+}
+
 /** Save what the turn adds, now that the run exists. One transaction. */
 async function recordTurn(input: {
   user: SessionUser;
@@ -413,15 +474,31 @@ async function recordTurn(input: {
       return false;
     }
     if (turn.userMessage) {
-      // A new message instead of answering an approval request declines it
-      // (the history sends it to the model as denied).
+      // A new message instead of answering declines an approval request
+      // and dismisses questions (the history sends them to the model so).
       await tx
         .update(message)
         .set({ status: "completed", updatedAt: now })
         .where(
           and(
             eq(message.chatId, input.chatId),
-            eq(message.status, "awaiting-approval"),
+            inArray(message.status, ["awaiting-approval", "awaiting-input"]),
+          ),
+        );
+      await tx
+        .update(toolCall)
+        .set({ status: "unanswered", updatedAt: now })
+        .where(
+          and(
+            eq(toolCall.userId, input.user.id),
+            eq(toolCall.status, "awaiting-input"),
+            inArray(
+              toolCall.messageId,
+              tx
+                .select({ id: message.id })
+                .from(message)
+                .where(eq(message.chatId, input.chatId)),
+            ),
           ),
         );
       await tx.insert(message).values({
@@ -433,7 +510,13 @@ async function recordTurn(input: {
         status: "completed",
       });
     }
-    if (turn.trigger !== "approval") {
+    if (turn.continueFrom) {
+      await tx
+        .update(message)
+        .set({ status: "streaming", runId: input.runId, updatedAt: now })
+        .where(eq(message.id, input.assistantMessageId));
+      await answerQuestionRows(tx, turn.continueFrom, now);
+    } else {
       await tx.insert(message).values({
         id: input.assistantMessageId,
         chatId: input.chatId,
@@ -449,18 +532,13 @@ async function recordTurn(input: {
         status: "streaming",
         runId: input.runId,
       });
-    } else {
-      await tx
-        .update(message)
-        .set({ status: "streaming", runId: input.runId, updatedAt: now })
-        .where(eq(message.id, input.assistantMessageId));
     }
     await tx.insert(run).values({
       id: input.runId,
       chatId: input.chatId,
       userId: input.user.id,
       assistantMessageId: input.assistantMessageId,
-      userMessageId: turn.trigger === "approval" ? null : turn.parentId,
+      userMessageId: turn.continueFrom ? null : turn.parentId,
       trigger: turn.trigger,
       requestedModelId: input.modelId,
       effort: input.effort,
@@ -555,10 +633,9 @@ async function startChatTurnOrRefuse(
     return limited;
   }
   const turn = await plan(user, body, existing);
-  const assistantMessageId =
-    turn.trigger === "approval" && turn.continueFrom
-      ? turn.continueFrom.id
-      : crypto.randomUUID();
+  const assistantMessageId = turn.continueFrom
+    ? turn.continueFrom.id
+    : crypto.randomUUID();
   const input = await turnInput(user, body.id, turn, {
     assistantMessageId,
     selection,
@@ -617,7 +694,7 @@ async function turnInput(
     chatId,
     assistantMessageId,
     messages: await toModelHistory(turn.history, {
-      continuing: turn.trigger === "approval",
+      continuing: turn.continueFrom !== null,
     }),
     model: modelSpec(user.id, selection.modelId, "chat"),
     effort: selection.effort,

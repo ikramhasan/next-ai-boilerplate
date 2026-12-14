@@ -57,6 +57,13 @@
       "when": 1797263072406,
       "tag": "0007_signup-claims-and-keep-model-calls",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797270739364,
+      "tag": "0008_ask-user-statuses",
+      "breakpoints": true
     }
   ]
 }

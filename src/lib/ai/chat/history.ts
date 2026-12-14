@@ -1,6 +1,7 @@
 import { convertToModelMessages, type ModelMessage } from "ai";
 import { attachmentIdFromUrl } from "@/lib/attachments/url";
 import { attachmentRef } from "./attachment-ref";
+import { DISMISSED_OUTPUT, isPendingQuestion } from "./questions";
 import type { ChatUIMessage, ChatUIMessagePart } from "./types";
 
 /*
@@ -16,8 +17,9 @@ import type { ChatUIMessage, ChatUIMessagePart } from "./types";
  *   rejects unsigned thinking blocks;
  * - tool calls without a result (`input-streaming`, `input-available`, or an
  *   approval that was granted but never ran) are dropped;
- * - an approval request the user never answered becomes a denial, so every
- *   tool call in the history has a result;
+ * - an approval request the user never answered becomes a denial, and
+ *   questions (`askUser`) the user moved on from get a "dismissed" output,
+ *   so every tool call in the history has a result;
  * - empty text parts go, and an assistant message left with nothing to say
  *   is skipped.
  *
@@ -72,6 +74,9 @@ function cleanToolPart(
       };
     }
     default:
+      if (isPendingQuestion(part)) {
+        return { ...part, state: "output-available", output: DISMISSED_OUTPUT };
+      }
       // input-streaming / input-available: the call never got a result.
       return null;
   }

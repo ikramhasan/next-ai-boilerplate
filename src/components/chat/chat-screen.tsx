@@ -14,6 +14,7 @@ import type { RunData } from "@/components/ui/run-inspector";
 import { selectBranchAction } from "@/lib/ai/chat/actions";
 import { type ChatUIMessage, isFullUsage } from "@/lib/ai/chat/types";
 import { type Effort, MODELS, type ModelId } from "@/lib/ai/models";
+import { ASK_USER_TOOL } from "@/lib/ai/tools/schemas";
 import {
   type ChatSession,
   type ConnectionState,
@@ -235,10 +236,12 @@ function useOnlineStatus(session: ChatSession | null) {
 
 /**
  * When an answer ends: announce it, and pick up the server's final copy
- * (versions, title) once.
+ * (versions, title) once. A first message the server refused (out of
+ * credits, rate limited) never created the chat: there is nothing to read.
  */
 function useTurnEnd(
   status: string,
+  saved: boolean,
   reload: () => Promise<void>,
   onEnd: () => void,
 ) {
@@ -252,9 +255,11 @@ function useTurnEnd(
       if (next === "ready") {
         app.announce("The answer is complete.");
       }
-      // Now, and once more after the run's last save and the title.
-      reload();
-      setTimeout(reload, 2500);
+      if (saved) {
+        // Now, and once more after the run's last save and the title.
+        reload();
+        setTimeout(reload, 2500);
+      }
     }
   });
   useEffect(() => {
@@ -466,13 +471,14 @@ export function ChatScreen(props: ChatScreenProps) {
   const last = messages.at(-1);
   const streamingId = busy && last?.role === "assistant" ? last.id : null;
 
-  useChatUrl(chatId, savedOnServer(status, messages));
+  const saved = savedOnServer(status, messages);
+  useChatUrl(chatId, saved);
   const { copy, reload } = useServerCopy(props, chatId);
   useServerSync(session, copy.messages, copy.activeRunId);
   useViewedChat(chatId, props.unread);
   useFollowRemoteRun(session, listItem?.running ?? false, reload);
   useOnlineStatus(session);
-  useTurnEnd(status, reload, () => setStopping(false));
+  useTurnEnd(status, saved, reload, () => setStopping(false));
 
   const { branches, changeBranch } = useBranches(chatId, copy.branches, reload);
   function focusComposer() {
@@ -587,6 +593,15 @@ export function ChatScreen(props: ChatScreenProps) {
             onApproval={(id, approved) => {
               Promise.resolve(
                 session?.chat.addToolApprovalResponse({ id, approved }),
+              ).catch(() => undefined);
+            }}
+            onAnswer={(toolCallId, output) => {
+              Promise.resolve(
+                session?.chat.addToolOutput({
+                  tool: ASK_USER_TOOL,
+                  toolCallId,
+                  output,
+                }),
               ).catch(() => undefined);
             }}
             loadTrace={traceLoaderFor(props.showUsage)}

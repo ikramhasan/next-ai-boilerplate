@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { askUserInput, requestApprovalInput } from "@/lib/ai/tools/schemas";
 import { readMockPrompt } from "./mock-model";
 import {
   chunkText,
@@ -13,12 +14,67 @@ import {
   scriptFor,
 } from "./scenarios";
 
+const prompt = (overrides: Partial<Parameters<typeof scriptFor>[0]>) => ({
+  scenario: "default" as const,
+  afterTool: false,
+  denied: false,
+  messageCount: 1,
+  attachments: [],
+  toolResult: "",
+  ...overrides,
+});
+
 describe("mock scenarios", () => {
   it("finds every documented trigger", () => {
     for (const scenario of MOCK_SCENARIOS) {
       expect(detectScenario(`please MOCK:${scenario} now`)).toBe(scenario);
     }
     expect(detectScenario("hello")).toBe("default");
+  });
+
+  it("asks permission and follows the answer", () => {
+    const ask = scriptFor(prompt({ scenario: "permission" }));
+    expect(ask.toolCall?.toolName).toBe("requestApproval");
+    expect(requestApprovalInput.safeParse(ask.toolCall?.input).success).toBe(
+      true,
+    );
+    const done = scriptFor(prompt({ scenario: "permission", afterTool: true }));
+    expect(done.chunks.join("")).toContain("rewritten draft");
+    const declined = scriptFor(
+      prompt({ scenario: "permission", afterTool: true, denied: true }),
+    );
+    expect(declined.chunks.join("")).toContain("I won't rewrite it.");
+  });
+
+  it("asks valid questions and repeats the answers back", () => {
+    const ask = scriptFor(prompt({ scenario: "question" }));
+    expect(ask.toolCall?.toolName).toBe("askUser");
+    expect(askUserInput.safeParse(ask.toolCall?.input).success).toBe(true);
+    const reply = scriptFor(
+      prompt({
+        scenario: "question",
+        afterTool: true,
+        toolResult: JSON.stringify({
+          status: "answered",
+          answers: [
+            {
+              id: "audience",
+              question: "Who is the page for?",
+              status: "answered",
+              selected: [{ id: "designers", label: "Designers" }],
+            },
+            {
+              id: "deadline",
+              question: "When do you need it?",
+              status: "skipped",
+            },
+          ],
+        }),
+      }),
+    );
+    expect(reply.chunks.join("")).toBe(
+      "Thanks. Here is what you told me:\n\n- Who is the page for? Designers\n- When do you need it? (skipped)",
+    );
   });
 
   it("chunks text without losing a character", () => {

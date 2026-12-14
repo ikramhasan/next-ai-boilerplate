@@ -1,4 +1,5 @@
 import type { ChatUIMessage } from "@/lib/ai/chat/types";
+import type { AskUserInput, AskUserOutput } from "@/lib/ai/tools/schemas";
 import type { ChatListItem } from "@/lib/chat-ui/list-store";
 import { creditsToMicros } from "@/lib/credits/math";
 
@@ -202,27 +203,67 @@ export const ATTACHMENT_THREAD: ChatUIMessage[] = [
 
 export const TOOL_THREAD: ChatUIMessage[] = [
   user("What time is it in Tokyo?"),
-  assistant([
-    { type: "step-start" },
-    {
-      type: "tool-getCurrentTime",
-      toolCallId: "call-1",
-      state: "output-available",
-      input: { timeZone: "Asia/Tokyo" },
-      output: {
-        timeZone: "Asia/Tokyo",
-        iso: "2026-12-14T15:30:00.000Z",
-        local: "Tuesday, 15 December 2026, 00:30",
-        utcOffset: "GMT+09:00",
+  assistant(
+    [
+      { type: "step-start" },
+      {
+        type: "reasoning",
+        text: "I don't know the current time, so I should check it for Tokyo.",
+        state: "done",
       },
-    },
-    { type: "step-start" },
+      {
+        type: "tool-getCurrentTime",
+        toolCallId: "call-1",
+        state: "output-available",
+        input: { timeZone: "Asia/Tokyo" },
+        output: {
+          timeZone: "Asia/Tokyo",
+          iso: "2026-12-14T15:30:00.000Z",
+          local: "Tuesday, 15 December 2026, 00:30",
+          utcOffset: "GMT+09:00",
+        },
+      },
+      { type: "step-start" },
+      {
+        type: "reasoning",
+        text: "It is just after midnight there, early Tuesday.",
+        state: "done",
+      },
+      {
+        type: "text",
+        text: "It's **00:30** on Tuesday in Tokyo.",
+        state: "done",
+      },
+    ],
     {
-      type: "text",
-      text: "It's **00:30** on Tuesday in Tokyo.",
-      state: "done",
+      status: "completed",
+      runId: "run-1",
+      usage: USAGE,
+      reasoningMs: [1400, 600],
     },
-  ]),
+  ),
+];
+
+/** Mid-answer: thinking done, a background tool still running. */
+export const WORKING_THREAD: ChatUIMessage[] = [
+  user("What time is it in Tokyo?"),
+  assistant(
+    [
+      { type: "step-start" },
+      {
+        type: "reasoning",
+        text: "I don't know the current time, so I should check it for Tokyo.",
+        state: "done",
+      },
+      {
+        type: "tool-getCurrentTime",
+        toolCallId: "call-w",
+        state: "input-available",
+        input: { timeZone: "Asia/Tokyo" },
+      },
+    ],
+    { status: "streaming", runId: "run-w" },
+  ),
 ];
 
 export const APPROVAL_THREAD: ChatUIMessage[] = [
@@ -242,6 +283,219 @@ export const APPROVAL_THREAD: ChatUIMessage[] = [
       },
     ],
     { status: "awaiting-approval", runId: "run-2" },
+  ),
+];
+
+const LAUNCH_QUESTIONS: AskUserInput = {
+  questions: [
+    {
+      id: "audience",
+      question: "Who is the launch post for?",
+      description: "I'll pitch the wording at them.",
+      type: "single",
+      options: [
+        {
+          id: "developers",
+          label: "Developers",
+          description: "Code samples, no fluff",
+        },
+        { id: "designers", label: "Designers" },
+        { id: "everyone", label: "Everyone" },
+      ],
+      allowOther: true,
+    },
+    {
+      id: "channels",
+      question: "Where will it be posted?",
+      type: "multiple",
+      options: [
+        { id: "blog", label: "Blog" },
+        { id: "x", label: "X" },
+        { id: "linkedin", label: "LinkedIn" },
+      ],
+    },
+    { id: "date", question: "When does it go out?", type: "text" },
+  ],
+};
+
+function question(
+  input: AskUserInput,
+  state: "input-available" | "output-available",
+  output?: AskUserOutput,
+): ChatUIMessage["parts"][number] {
+  return (
+    state === "output-available"
+      ? { type: "tool-askUser", toolCallId: "call-q", state, input, output }
+      : { type: "tool-askUser", toolCallId: "call-q", state, input }
+  ) as ChatUIMessage["parts"][number];
+}
+
+export const QUESTION_THREAD: ChatUIMessage[] = [
+  user("Write the launch post for our new release."),
+  assistant(
+    [
+      { type: "step-start" },
+      { type: "text", text: "A few quick questions first.", state: "done" },
+      question(LAUNCH_QUESTIONS, "input-available"),
+    ],
+    { status: "awaiting-input", runId: "run-q" },
+  ),
+];
+
+export const ANSWERED_QUESTION_THREAD: ChatUIMessage[] = [
+  user("Write the launch post for our new release."),
+  assistant(
+    [
+      { type: "step-start" },
+      {
+        type: "reasoning",
+        text: "The audience and channels change the tone and length, so I should ask before writing.",
+        state: "done",
+      },
+      { type: "text", text: "A few quick questions first.", state: "done" },
+      question(LAUNCH_QUESTIONS, "output-available", {
+        status: "answered",
+        answers: [
+          {
+            id: "audience",
+            question: "Who is the launch post for?",
+            status: "answered",
+            selected: [{ id: "developers", label: "Developers" }],
+          },
+          {
+            id: "channels",
+            question: "Where will it be posted?",
+            status: "answered",
+            selected: [
+              { id: "blog", label: "Blog" },
+              { id: "linkedin", label: "LinkedIn" },
+            ],
+          },
+          { id: "date", question: "When does it go out?", status: "skipped" },
+        ],
+      }),
+      { type: "step-start" },
+      {
+        type: "reasoning",
+        text: "Developers on the blog and LinkedIn: lead with what changed, keep it short, add a code sample.",
+        state: "done",
+      },
+      {
+        type: "text",
+        text: "Got it: a developer-focused post for the blog and LinkedIn.",
+        state: "done",
+      },
+    ],
+    {
+      status: "completed",
+      runId: "run-q",
+      usage: USAGE,
+      reasoningMs: [800, 4200],
+    },
+  ),
+];
+
+export const UNANSWERED_QUESTION_THREAD: ChatUIMessage[] = [
+  user("Write the launch post for our new release."),
+  assistant([
+    { type: "step-start" },
+    { type: "text", text: "A few quick questions first.", state: "done" },
+    question(LAUNCH_QUESTIONS, "input-available"),
+  ]),
+  user("Never mind, just give me three headline ideas."),
+  assistant([
+    { type: "step-start" },
+    { type: "text", text: "Here are three headlines.", state: "done" },
+  ]),
+];
+
+/** Every limit at once: four questions, six long options, mixed scripts. */
+export const WORST_CASE_QUESTION_THREAD: ChatUIMessage[] = [
+  user("Plan the rollout."),
+  assistant(
+    [
+      { type: "step-start" },
+      question(
+        {
+          questions: [
+            {
+              id: "region",
+              question:
+                "Which regions should the first wave of the rollout reach, considering the support hours we can staff and the legal review that is still open for two of them?",
+              description:
+                "Pick every region where the team can answer tickets within a business day. Regions without a signed data-processing agreement have to wait for the second wave regardless of demand.",
+              type: "multiple",
+              options: [
+                {
+                  id: "eu",
+                  label:
+                    "European Union (all member states, including the ones with additional local requirements)",
+                  description:
+                    "Needs the updated DPA; Ireland and Germany already signed",
+                },
+                { id: "uk", label: "United Kingdom" },
+                { id: "jp", label: "日本 (Japan) — 東京と大阪のサポート" },
+                { id: "ar", label: "الشرق الأوسط وشمال أفريقيا" },
+                {
+                  id: "long",
+                  label:
+                    "https://status.example.com/regions/asia-pacific/singapore-and-sydney-datacenters",
+                },
+                { id: "emoji", label: "🌎 Everywhere else 🚀🚀🚀" },
+              ],
+              allowOther: true,
+            },
+            {
+              id: "a",
+              question: "Ready?",
+              type: "single",
+              options: [
+                { id: "y", label: "Y" },
+                { id: "n", label: "N" },
+              ],
+            },
+            { id: "b", question: "Notes", type: "text" },
+            {
+              id: "c",
+              question: "Риск-ревью уже проведено?",
+              type: "single",
+              options: [
+                { id: "da", label: "Да" },
+                { id: "net", label: "Нет" },
+              ],
+            },
+          ],
+        },
+        "input-available",
+      ),
+    ],
+    { status: "awaiting-input", runId: "run-w" },
+  ),
+];
+
+export const PERMISSION_THREAD: ChatUIMessage[] = [
+  user("Rewrite my draft so it reads better."),
+  assistant(
+    [
+      { type: "step-start" },
+      {
+        type: "text",
+        text: "Before I start, I need your go-ahead.",
+        state: "done",
+      },
+      {
+        type: "tool-requestApproval",
+        toolCallId: "call-p",
+        state: "approval-requested",
+        input: {
+          action: "Rewrite all 12 sections of your draft",
+          details:
+            "Every section is replaced with a new version. Your current text stays in this chat, but the new draft will not keep its wording.",
+        },
+        approval: { id: "approval-p" },
+      },
+    ],
+    { status: "awaiting-approval", runId: "run-p" },
   ),
 ];
 

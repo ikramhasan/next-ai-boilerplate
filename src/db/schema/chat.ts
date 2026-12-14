@@ -54,6 +54,7 @@ export const MESSAGE_STATUSES = [
   "failed",
   "refused",
   "awaiting-approval",
+  "awaiting-input",
 ] as const;
 export const RUN_STATUSES = [
   "running",
@@ -62,20 +63,28 @@ export const RUN_STATUSES = [
   "failed",
   "refused",
   "awaiting-approval",
+  "awaiting-input",
 ] as const;
 export const MODEL_CALL_STATUSES = [
   "started",
   "completed",
   "interrupted",
 ] as const;
-export const RUN_TRIGGERS = ["submit", "regenerate", "approval"] as const;
+export const RUN_TRIGGERS = [
+  "submit",
+  "regenerate",
+  "approval",
+  "answer",
+] as const;
 export const TOOL_CALL_STATUSES = [
   "input-available",
   "awaiting-approval",
+  "awaiting-input",
   "running",
   "succeeded",
   "failed",
   "denied",
+  "unanswered",
 ] as const;
 export const TOOL_APPROVAL_STATES = [
   "not-required",

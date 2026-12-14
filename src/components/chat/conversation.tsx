@@ -18,6 +18,7 @@ import {
 import type { RunData } from "@/components/ui/run-inspector";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { ChatUIMessage } from "@/lib/ai/chat/types";
+import type { AskUserOutput } from "@/lib/ai/tools/schemas";
 import type { RequestErrorInfo } from "@/lib/chat-ui/errors";
 import {
   AssistantMessage,
@@ -45,6 +46,8 @@ export interface ConversationProps {
   onBranchChange?: (messageId: string, index: number) => void;
   onRegenerate?: (messageId: string) => void;
   onApproval?: (approvalId: string, approved: boolean) => void;
+  /** Answer an `askUser` call. */
+  onAnswer?: (toolCallId: string, output: AskUserOutput) => void;
   loadTrace?: (messageId: string) => Promise<RunData | null>;
   /** A request the server refused (shown under the last message). */
   requestError?: RequestErrorInfo | null;
@@ -117,6 +120,7 @@ export function MessageList(props: ConversationProps) {
                         : undefined
                     }
                     onApproval={props.onApproval}
+                    onAnswer={props.onAnswer}
                     loadTrace={
                       props.loadTrace
                         ? () =>

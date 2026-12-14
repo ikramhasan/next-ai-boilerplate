@@ -1,0 +1,345 @@
+"use client";
+
+import { MessageCircleQuestionIcon } from "lucide-react";
+import type { FormEvent } from "react";
+import {
+  ChatTool,
+  ChatToolStatusIcon,
+  ChatToolTrigger,
+} from "@/components/ui/chat-tool";
+import {
+  Questionnaire,
+  QuestionnaireActions,
+  QuestionnaireChoice,
+  QuestionnaireChoiceDescription,
+  QuestionnaireChoices,
+  QuestionnaireDescription,
+  QuestionnaireError,
+  QuestionnaireInput,
+  QuestionnaireItem,
+  QuestionnaireNext,
+  QuestionnaireProgress,
+  QuestionnaireSkip,
+  QuestionnaireSubmit,
+  QuestionnaireTitle,
+} from "@/components/ui/questionnaire";
+import {
+  ASK_USER_LIMITS,
+  type AskUserAnswer,
+  type AskUserOutput,
+  type AskUserQuestion,
+  askUserInput,
+} from "@/lib/ai/tools/schemas";
+import { AnswerCard } from "./answer-card";
+import type { ToolPartData } from "./tool-part";
+
+/*
+ * An `askUser` call in an assistant message. While the message waits for
+ * the answers it is the questionnaire itself, one question at a time; once
+ * answered (or left behind for a new message) it becomes a plain card of
+ * each question with its answer.
+ *
+ * Questions come from the model: they are only ever rendered as text. The
+ * answers sent back are the picked option ids, typed text, or a skip; the
+ * server checks them against the stored questions and builds what the model
+ * reads (`src/lib/ai/chat/questions.ts`).
+ */
+
+function questionsOf(input: unknown): AskUserQuestion[] {
+  const parsed = askUserInput.safeParse(input);
+  return parsed.success ? parsed.data.questions : [];
+}
+
+/*
+ * "Something else" is a choice of its own with a text field inside, not a
+ * `QuestionnaireInput` beside the choices: an item that mixes the two loops
+ * forever in development (StrictMode) inside the primitive. Its value has a
+ * ":" so it can never equal an option id (ids are [A-Za-z0-9_-]).
+ */
+const OTHER = "other:";
+
+const otherFieldName = (question: AskUserQuestion) => `${question.id}:other`;
+
+/** The field holding a question's typed answer, if it counts. */
+function typedField(
+  question: AskUserQuestion,
+  own: HTMLInputElement[],
+  checked: HTMLInputElement[],
+  controls: HTMLInputElement[],
+): HTMLInputElement | undefined {
+  if (question.type === "text") {
+    return own.find((control) => control.type === "text");
+  }
+  // "Something else" counts only while it is picked.
+  if (!checked.some((control) => control.value === OTHER)) {
+    return;
+  }
+  return controls.find((control) => control.name === otherFieldName(question));
+}
+
+/** The form's answers, read from its controls (a skipped item has none). */
+function readAnswers(
+  form: HTMLFormElement,
+  questions: AskUserQuestion[],
+): AskUserOutput {
+  const controls = Array.from(form.elements).filter(
+    (element): element is HTMLInputElement =>
+      element instanceof HTMLInputElement && element.name !== "",
+  );
+  const answers = questions.map((question): AskUserAnswer => {
+    const own = controls.filter((control) => control.name === question.id);
+    const checked = own.filter(
+      (control) =>
+        (control.type === "radio" || control.type === "checkbox") &&
+        control.checked,
+    );
+    const options = new Map(
+      (question.options ?? []).map((option) => [option.id, option]),
+    );
+    const selected = checked.flatMap((control) => {
+      const option = options.get(control.value);
+      return option ? [{ id: option.id, label: option.label }] : [];
+    });
+    const text =
+      typedField(question, own, checked, controls)?.value.trim() ?? "";
+    const base = { id: question.id, question: question.question };
+    if (selected.length === 0 && text === "") {
+      return { ...base, status: "skipped" };
+    }
+    return {
+      ...base,
+      status: "answered",
+      ...(question.type === "text" ? {} : { selected }),
+      ...(text ? { text } : {}),
+    };
+  });
+  return { status: "answered", answers };
+}
+
+/** The choice input of the row an element sits in. */
+function rowChoice(element: Element): HTMLInputElement | null {
+  return (
+    element
+      .closest("[data-slot=questionnaire-choice]")
+      ?.querySelector<HTMLInputElement>(
+        "input[type=radio], input[type=checkbox]",
+      ) ?? null
+  );
+}
+
+/** Typing an answer picks "Something else"; Enter moves on, as on a choice. */
+function OtherChoice({ question }: { question: AskUserQuestion }) {
+  return (
+    <QuestionnaireChoice
+      value={OTHER}
+      className="items-center"
+      onChange={(event) => {
+        if (event.currentTarget.checked) {
+          event.currentTarget
+            .closest("[data-slot=questionnaire-choice]")
+            ?.querySelector<HTMLInputElement>("[data-slot=question-other]")
+            ?.focus();
+        }
+      }}
+    >
+      <input
+        type="text"
+        data-slot="question-other"
+        name={otherFieldName(question)}
+        aria-label="Something else"
+        placeholder="Something else"
+        autoComplete="off"
+        maxLength={ASK_USER_LIMITS.answerChars}
+        // Above the choice's full-row input, so it takes the click.
+        className="relative z-20 -my-1 h-8 w-full min-w-0 rounded-field bg-fill px-2.5 text-base text-field-foreground no-highlight outline-none [transition:background-color_150ms_var(--ease-smooth),box-shadow_150ms_var(--ease-out)] placeholder:text-field-placeholder hover:not-focus:bg-fill-hover focus:focus-field-ring motion-reduce:transition-none sm:text-sm"
+        onInput={(event) => {
+          const choice = rowChoice(event.currentTarget);
+          if (choice && !choice.checked && event.currentTarget.value.trim()) {
+            choice.click();
+          }
+        }}
+        onKeyDown={(event) => {
+          if (event.key !== "Enter" || event.nativeEvent.isComposing) {
+            return;
+          }
+          event.preventDefault();
+          event.currentTarget.form
+            ?.querySelector<HTMLButtonElement>(
+              "[data-slot=questionnaire-next]:not([hidden]), [data-slot=questionnaire-submit]:not([hidden])",
+            )
+            ?.click();
+        }}
+      />
+    </QuestionnaireChoice>
+  );
+}
+
+function QuestionField({ question }: { question: AskUserQuestion }) {
+  return (
+    <QuestionnaireItem
+      name={question.id}
+      multiple={question.type === "multiple"}
+    >
+      <QuestionnaireTitle className="wrap-break-word">
+        {question.question}
+      </QuestionnaireTitle>
+      {question.description ? (
+        <QuestionnaireDescription className="wrap-break-word">
+          {question.description}
+        </QuestionnaireDescription>
+      ) : null}
+      {question.type === "text" ? (
+        <QuestionnaireInput
+          maxLength={ASK_USER_LIMITS.answerChars}
+          placeholder="Type your answer"
+          autoComplete="off"
+        />
+      ) : (
+        <QuestionnaireChoices>
+          {(question.options ?? []).map((option) => (
+            <QuestionnaireChoice key={option.id} value={option.id}>
+              <span className="min-w-0 wrap-break-word">{option.label}</span>
+              {option.description ? (
+                <QuestionnaireChoiceDescription className="wrap-break-word">
+                  {option.description}
+                </QuestionnaireChoiceDescription>
+              ) : null}
+            </QuestionnaireChoice>
+          ))}
+          {question.allowOther ? <OtherChoice question={question} /> : null}
+        </QuestionnaireChoices>
+      )}
+      <QuestionnaireError />
+    </QuestionnaireItem>
+  );
+}
+
+function QuestionForm({
+  questions,
+  disabled,
+  onSubmit,
+}: {
+  questions: AskUserQuestion[];
+  disabled: boolean;
+  onSubmit: (output: AskUserOutput) => void;
+}) {
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!disabled) {
+      onSubmit(readAnswers(event.currentTarget, questions));
+    }
+  }
+  return (
+    <Questionnaire
+      className="max-w-xl"
+      aria-label="Questions from the assistant"
+      data-slot="question-form"
+      onSubmit={submit}
+    >
+      {questions.map((question) => (
+        <QuestionField key={question.id} question={question} />
+      ))}
+      <QuestionnaireActions>
+        <QuestionnaireProgress />
+        <QuestionnaireSkip disabled={disabled} />
+        <QuestionnaireNext disabled={disabled}>Continue</QuestionnaireNext>
+        <QuestionnaireSubmit disabled={disabled}>
+          Send answers
+        </QuestionnaireSubmit>
+      </QuestionnaireActions>
+    </Questionnaire>
+  );
+}
+
+function answerText(answer: AskUserAnswer | undefined): string | null {
+  if (!answer || answer.status === "skipped") {
+    return null;
+  }
+  return [
+    ...(answer.selected ?? []).map((option) => option.label),
+    ...(answer.text ? [answer.text] : []),
+  ].join(", ");
+}
+
+/** The settled questions with their answers ("Skipped", "Not answered"). */
+function QuestionList({
+  questions,
+  answers,
+}: {
+  questions: AskUserQuestion[];
+  answers: AskUserAnswer[] | null;
+}) {
+  return (
+    <AnswerCard
+      tool="askUser"
+      label={answers ? "Your answers" : "Questions not answered"}
+      items={questions.map((question) => {
+        const text = answers
+          ? answerText(answers.find((answer) => answer.id === question.id))
+          : null;
+        return {
+          key: question.id,
+          question: question.question,
+          answer: text ?? (answers ? "Skipped" : "Not answered"),
+          muted: text === null,
+        };
+      })}
+    />
+  );
+}
+
+function outputOf(part: ToolPartData): AskUserOutput | null {
+  const output = part.output as AskUserOutput | undefined;
+  return output && Array.isArray(output.answers) ? output : null;
+}
+
+export function QuestionPart({
+  part,
+  waiting,
+  disabled = false,
+  onAnswer,
+}: {
+  part: ToolPartData;
+  /** The message is waiting for these answers (the chat's latest turn). */
+  waiting: boolean;
+  /** No answers while another request is in flight. */
+  disabled?: boolean;
+  onAnswer?: (toolCallId: string, output: AskUserOutput) => void;
+}) {
+  const questions = questionsOf(part.input);
+
+  if (part.state === "input-streaming" || questions.length === 0) {
+    return (
+      <ChatTool
+        state="input-streaming"
+        data-tool="askUser"
+        className="max-w-xl"
+      >
+        <ChatToolTrigger>
+          <ChatToolStatusIcon>
+            <MessageCircleQuestionIcon />
+          </ChatToolStatusIcon>
+          <span className="min-w-0 truncate">Writing questions</span>
+        </ChatToolTrigger>
+      </ChatTool>
+    );
+  }
+
+  if (part.state === "input-available" && waiting && onAnswer) {
+    return (
+      <QuestionForm
+        questions={questions}
+        disabled={disabled}
+        onSubmit={(output) => onAnswer(part.toolCallId, output)}
+      />
+    );
+  }
+
+  const output = part.state === "output-available" ? outputOf(part) : null;
+  return (
+    <QuestionList
+      questions={questions}
+      answers={output?.status === "answered" ? output.answers : null}
+    />
+  );
+}

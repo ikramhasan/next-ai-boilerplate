@@ -31,6 +31,7 @@ import {
 } from "@/lib/ai/limits";
 import type { Effort } from "@/lib/ai/models";
 import { chatTools } from "@/lib/ai/tools/registry";
+import { ASK_USER_TOOL } from "@/lib/ai/tools/schemas";
 
 /*
  * One assistant turn, as a durable workflow (Workflow SDK, Postgres World).
@@ -93,13 +94,29 @@ function outcomeOf(settled: Settled, stopped: boolean): TurnOutcome {
     };
   }
   const lastStep = result.steps.at(-1);
+  // A question waits for the user like an approval does; when the model
+  // asked and wanted approval in the same step, both are answered at once.
+  const answered = new Set(
+    lastStep?.content.flatMap((part) =>
+      part.type === "tool-result" ? [part.toolCallId] : [],
+    ),
+  );
+  const awaitingInput = lastStep?.content.some(
+    (part) =>
+      part.type === "tool-call" &&
+      part.toolName === ASK_USER_TOOL &&
+      !answered.has(part.toolCallId),
+  );
   const awaitingApproval = lastStep?.content.some(
     (part) => part.type === "tool-approval-request",
   );
-  return {
-    status: awaitingApproval ? "awaiting-approval" : "completed",
-    finishReason: result.finishReason,
-  };
+  let status: TurnOutcome["status"] = "completed";
+  if (awaitingInput) {
+    status = "awaiting-input";
+  } else if (awaitingApproval) {
+    status = "awaiting-approval";
+  }
+  return { status, finishReason: result.finishReason };
 }
 
 export async function chatTurn(input: ChatTurnInput) {

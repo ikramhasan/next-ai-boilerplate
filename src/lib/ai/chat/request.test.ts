@@ -129,7 +129,9 @@ describe("approvals", () => {
     const continued = applyApprovals(stored, [
       { toolCallId: "t1", approvalId: "ap1", approved: true },
     ]);
-    expect(continued?.parts[1]).toEqual({
+    expect(continued?.answered).toBe(1);
+    expect(continued?.pending).toBe(0);
+    expect(continued?.message.parts[1]).toEqual({
       type: "tool-sendNoteToSelf",
       toolCallId: "t1",
       state: "approval-responded",
@@ -138,12 +140,17 @@ describe("approvals", () => {
     });
   });
 
-  it("refuses unknown or missing answers", () => {
+  it("refuses unknown answers and counts missing ones as pending", () => {
     expect(
       applyApprovals(stored, [
         { toolCallId: "t1", approvalId: "nope", approved: true },
       ]),
     ).toBeNull();
-    expect(applyApprovals(stored, [])).toBeNull();
+    // The caller refuses a continuation with nothing answered or anything
+    // still pending (`planContinue`).
+    expect(applyApprovals(stored, [])).toMatchObject({
+      answered: 0,
+      pending: 1,
+    });
   });
 });

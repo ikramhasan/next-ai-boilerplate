@@ -84,9 +84,12 @@ Read `docs/architecture.md` first. A turn is a Workflow SDK run (`src/workflows/
 ## Tools
 
 - Add a tool to `chatTools` in `src/lib/ai/tools/registry.ts`, with zod input and output schemas in `schemas.ts` and an `execute` that is a `"use step"` function calling `runTool(...)` (records `tool_call`). Follow `current-time.ts` (read-only) or `send-note.ts` (side effect).
+- Every tool has a presentation in `src/components/chat/tool-presentation.ts` (the type is keyed by tool name, so a tool without one does not compile): `background` tools (work the model does on its own) fold into the answer's single "Thought for …" block as one quiet line; `foreground` tools (the user takes part, approves or must see it: questions, approvals, side effects) stay in the message as a card. A tool says what it did in a sentence from its typed input and output: never show its raw input or output (JSON) to users.
 - Tool steps run at least once and maybe twice. A side effect must be idempotent on the tool call id (claim it in `tool_effect` first, like `send-note-effect.ts`).
 - Anything that changes the world (sends, pays, deletes, writes outside the app) sets `needsApproval: true` and is listed in `APPROVAL_TOOLS`.
+- `requestApproval` lets the model ask permission before significant work no tool gates (rewriting everything, long or costly work). It is consent the model chooses to ask for, not a security boundary: it never replaces `needsApproval` on a tool with a side effect.
 - Take the user from `ToolContext.userId` (the run's owner), never from the model's input.
+- `askUser` is the one tool without `execute`: the run ends `awaiting-input` and the user's answers continue the message (like an approval). Only the answers come from the client; `src/lib/ai/chat/questions.ts` checks them against the stored questions and builds the output the model reads. Questions and answers are conversation content: never store them in `tool_call` or show them to admins.
 
 ## Usage and cost
 
@@ -108,7 +111,7 @@ Users see credits only, never dollars, prices or token counts. 1 credit = $0.01 
 
 ## Testing the chat
 
-- `AI_MOCK=true` answers with a scripted mock (`src/lib/ai/mock/`) shaped like Claude. Put a trigger in a message: `mock:long`, `mock:markdown`, `mock:tool`, `mock:approval`, `mock:slow` (about 20 s, for stop and reload), `mock:rate-limit`, `mock:overloaded`, `mock:refusal`, `mock:context-length`, `mock:spend-limit`, `mock:network`, `mock:stream-error`, `mock:fallback`.
+- `AI_MOCK=true` answers with a scripted mock (`src/lib/ai/mock/`) shaped like Claude. Put a trigger in a message: `mock:long`, `mock:markdown`, `mock:tool`, `mock:approval`, `mock:permission`, `mock:question`, `mock:slow` (about 20 s, for stop and reload), `mock:rate-limit`, `mock:overloaded`, `mock:refusal`, `mock:context-length`, `mock:spend-limit`, `mock:network`, `mock:stream-error`, `mock:fallback`.
 - `pnpm test:integration` needs the compose services; `pnpm chat:crash-test` kills a production server mid-answer and checks recovery. A second server on the same database needs its own `PORT` and `WORKFLOW_POSTGRES_JOB_PREFIX` (see `playwright.config.ts`).
 - The mock has never been compared with real Claude: see "Never run against real Claude" in `docs/architecture.md` before relying on a provider detail.
 

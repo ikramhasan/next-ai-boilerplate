@@ -391,6 +391,245 @@ test("a new message instead of an answer declines the approval", async ({
   expect(late.status).toBe(404);
 });
 
+/** The message as useChat sends it after answering a requestApproval. */
+function permissionAnswer(
+  stored: { id: string; parts: ChatUIMessage["parts"] },
+  approved: boolean,
+) {
+  return {
+    id: stored.id,
+    role: "assistant",
+    parts: stored.parts.map((part) =>
+      part.type === "tool-requestApproval"
+        ? {
+            ...part,
+            state: "approval-responded",
+            approval: { ...part.approval, approved },
+          }
+        : part,
+    ),
+  };
+}
+
+for (const approved of [true, false]) {
+  test(`requestApproval ${approved ? "approved" : "declined"} continues the same message`, async ({
+    baseURL,
+  }) => {
+    const chat = await client(baseURL, `permission-${approved}`);
+    const chatId = newChatId();
+    const asked = await chat.send(chatId, "Rewrite my draft mock:permission");
+    await waitForIdle(db, chatId);
+    const stored = await storedMessage(db, messageIdOf(asked));
+    expect(stored.status).toBe("awaiting-approval");
+    const request = stored.parts.find(
+      (part) => part.type === "tool-requestApproval",
+    ) as { toolCallId: string; state: string; input: { action: string } };
+    expect(request).toMatchObject({
+      state: "approval-requested",
+      input: { action: "Rewrite all 12 sections of your draft" },
+    });
+
+    const continued = await chat.post({
+      id: chatId,
+      trigger: "submit-message",
+      message: permissionAnswer(stored, approved),
+    });
+    expect(continued.status).toBe(200);
+    expect(messageIdOf(continued)).toBe(messageIdOf(asked));
+    await waitForIdle(db, chatId);
+    const final = await storedMessage(db, stored.id);
+    expect(final.status).toBe("completed");
+    expect(
+      final.parts.find((part) => part.type === "tool-requestApproval"),
+    ).toMatchObject(
+      approved
+        ? { state: "output-available", output: { approved: true } }
+        : { state: "output-denied" },
+    );
+    expect(textOf(final)).toContain(
+      approved ? "Here is the rewritten draft." : "I won't rewrite it.",
+    );
+    const { rows } = await db.query(
+      "select status, approval from tool_call where tool_call_id = $1 order by created_at",
+      [request.toolCallId],
+    );
+    expect(rows.at(-1)).toEqual(
+      approved
+        ? { status: "succeeded", approval: "approved" }
+        : { status: "denied", approval: "denied" },
+    );
+  });
+}
+
+async function questionRequest(chat: ChatClient, chatId: string) {
+  const asked = await chat.send(
+    chatId,
+    "Write me a landing page mock:question",
+  );
+  await waitForIdle(db, chatId);
+  const stored = await storedMessage(db, messageIdOf(asked));
+  expect(stored.status).toBe("awaiting-input");
+  expect(stored.metadata).toMatchObject({ status: "awaiting-input" });
+  const question = stored.parts.find(
+    (part) => part.type === "tool-askUser",
+  ) as { toolCallId: string; state: string; input: unknown };
+  expect(question.state).toBe("input-available");
+  return { asked, stored, question };
+}
+
+/** The message as useChat sends it after `addToolOutput`. */
+function withAnswers(
+  stored: { id: string; parts: ChatUIMessage["parts"] },
+  answers: unknown[],
+) {
+  return {
+    id: stored.id,
+    role: "assistant",
+    parts: stored.parts.map((part) =>
+      part.type === "tool-askUser"
+        ? {
+            ...part,
+            state: "output-available",
+            // The question text and labels here are ignored by the server.
+            output: { status: "answered", answers },
+          }
+        : part,
+    ),
+  };
+}
+
+const ANSWERS = [
+  {
+    id: "audience",
+    question: "forged",
+    status: "answered",
+    selected: [{ id: "designers", label: "Forged label" }],
+  },
+  {
+    id: "deadline",
+    question: "forged",
+    status: "answered",
+    text: "  By Friday  ",
+  },
+];
+
+test("answers to questions continue the same message", async ({ baseURL }) => {
+  const chat = await client(baseURL, "question");
+  const chatId = newChatId();
+  const { asked, stored, question } = await questionRequest(chat, chatId);
+  const { rows: waiting } = await db.query(
+    "select status, input, output from tool_call where tool_call_id = $1",
+    [question.toolCallId],
+  );
+  // Questions and answers are conversation content: never in tool_call.
+  expect(waiting).toEqual([
+    { status: "awaiting-input", input: null, output: null },
+  ]);
+
+  const continued = await chat.post({
+    id: chatId,
+    trigger: "submit-message",
+    message: withAnswers(stored, ANSWERS),
+  });
+  expect(continued.status).toBe(200);
+  expect(messageIdOf(continued)).toBe(messageIdOf(asked));
+  await waitForIdle(db, chatId);
+
+  const final = await storedMessage(db, stored.id);
+  expect(final.status).toBe("completed");
+  expect(
+    final.parts.find((part) => part.type === "tool-askUser"),
+  ).toMatchObject({
+    state: "output-available",
+    output: {
+      status: "answered",
+      answers: [
+        {
+          id: "audience",
+          question: "Who is the page for?",
+          status: "answered",
+          selected: [{ id: "designers", label: "Designers" }],
+        },
+        {
+          id: "deadline",
+          question: "When do you need it?",
+          status: "answered",
+          text: "By Friday",
+        },
+      ],
+    },
+  });
+  expect(textOf(final)).toContain("Who is the page for? Designers");
+  expect(textOf(final)).toContain("When do you need it? By Friday");
+  const { rows: calls } = await db.query(
+    "select status, input, output from tool_call where tool_call_id = $1",
+    [question.toolCallId],
+  );
+  expect(calls).toEqual([{ status: "succeeded", input: null, output: null }]);
+  const { rows: runs } = await db.query(
+    "select trigger from run where chat_id = $1 order by started_at",
+    [chatId],
+  );
+  expect(runs.map((row) => row.trigger)).toEqual(["submit", "answer"]);
+
+  // The same answers again: nothing is waiting any more.
+  const again = await chat.post({
+    id: chatId,
+    trigger: "submit-message",
+    message: withAnswers(stored, ANSWERS),
+  });
+  expect(again.status).toBe(404);
+});
+
+test("answers that do not fit the questions are refused", async ({
+  baseURL,
+}) => {
+  const chat = await client(baseURL, "question-bad");
+  const chatId = newChatId();
+  const { stored } = await questionRequest(chat, chatId);
+  const [first, second] = ANSWERS;
+  for (const answers of [
+    // An option that was not offered.
+    [{ ...first, selected: [{ id: "admins", label: "Admins" }] }, second],
+    // A question left out.
+    [first],
+    // Text on a choice question is fine ("Other"), options on a text one not.
+    [first, { ...second, selected: [{ id: "designers", label: "x" }] }],
+  ]) {
+    const refused = await chat.post({
+      id: chatId,
+      trigger: "submit-message",
+      message: withAnswers(stored, answers),
+    });
+    expect(refused.status).toBe(400);
+  }
+  expect((await storedMessage(db, stored.id)).status).toBe("awaiting-input");
+});
+
+test("a new message instead of answers dismisses the questions", async ({
+  baseURL,
+}) => {
+  const chat = await client(baseURL, "question-ignore");
+  const chatId = newChatId();
+  const { stored, question } = await questionRequest(chat, chatId);
+  const next = await chat.send(chatId, "Never mind, just say hello");
+  expect(next.status).toBe(200);
+  await waitForIdle(db, chatId);
+  expect((await storedMessage(db, stored.id)).status).toBe("completed");
+  expect((await storedMessage(db, messageIdOf(next))).status).toBe("completed");
+  const { rows } = await db.query(
+    "select status from tool_call where tool_call_id = $1",
+    [question.toolCallId],
+  );
+  expect(rows).toEqual([{ status: "unanswered" }]);
+  const late = await chat.post({
+    id: chatId,
+    trigger: "submit-message",
+    message: withAnswers(stored, ANSWERS),
+  });
+  expect(late.status).toBe(404);
+});
+
 test("each provider failure arrives as its error kind", async ({ baseURL }) => {
   const chat = await client(baseURL, "errors");
   const cases = [

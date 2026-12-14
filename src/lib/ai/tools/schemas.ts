@@ -41,22 +41,181 @@ export const sendNoteOutput = z.object({
   sentAt: z.string(),
 });
 
+/*
+ * `requestApproval`: the model asks the user's permission before work no
+ * other tool gates (an irreversible change it is about to make in its
+ * answer, a long or costly piece of work). It runs only once approved and
+ * only says so; a decline reaches the model as a denial. It is consent, not
+ * a security gate: a tool with a side effect still sets `needsApproval`.
+ */
+
+export const requestApprovalInput = z.object({
+  action: z
+    .string()
+    .min(1)
+    .max(160)
+    .describe(
+      'What you will do, in a few words, e.g. "Rewrite all 12 sections".',
+    ),
+  details: z
+    .string()
+    .max(1000)
+    .optional()
+    .describe("What it changes, costs or cannot undo. Plain text."),
+});
+
+export const requestApprovalOutput = z.object({
+  approved: z.literal(true),
+});
+
+/*
+ * `askUser` has no `execute`: calling it ends the run with the message
+ * waiting for the user (`awaiting-input`). The user's answers come back in
+ * the next request and the server builds the tool's output from them and
+ * the stored questions (`src/lib/ai/chat/questions.ts`).
+ */
+
+/** Limits of one `askUser` call (shared by the schema, server and UI). */
+export const ASK_USER_LIMITS = {
+  questions: 4,
+  options: 6,
+  idChars: 40,
+  questionChars: 300,
+  descriptionChars: 500,
+  labelChars: 120,
+  optionDescriptionChars: 300,
+  /** A typed answer (a text question, or "Other" on a choice question). */
+  answerChars: 2000,
+} as const;
+
+const askUserId = z
+  .string()
+  .min(1)
+  .max(ASK_USER_LIMITS.idChars)
+  .regex(/^[A-Za-z0-9_-]+$/);
+
+const askUserOption = z.object({
+  id: askUserId.describe("Short id, unique within the question."),
+  label: z.string().min(1).max(ASK_USER_LIMITS.labelChars),
+  description: z
+    .string()
+    .max(ASK_USER_LIMITS.optionDescriptionChars)
+    .optional()
+    .describe("One short line under the label."),
+});
+
+const askUserQuestion = z.object({
+  id: askUserId.describe('Short id, unique within the call, e.g. "audience".'),
+  question: z.string().min(1).max(ASK_USER_LIMITS.questionChars),
+  description: z
+    .string()
+    .max(ASK_USER_LIMITS.descriptionChars)
+    .optional()
+    .describe("Context the user needs to answer."),
+  type: z
+    .enum(["single", "multiple", "text"])
+    .describe(
+      "single: pick one option. multiple: pick any number. text: a typed answer (no options).",
+    ),
+  options: z
+    .array(askUserOption)
+    .min(2)
+    .max(ASK_USER_LIMITS.options)
+    .optional()
+    .describe("Required for single and multiple, omitted for text."),
+  allowOther: z
+    .boolean()
+    .optional()
+    .describe("single and multiple: also offer a box for a typed answer."),
+});
+
+export const askUserInput = z
+  .object({
+    questions: z.array(askUserQuestion).min(1).max(ASK_USER_LIMITS.questions),
+  })
+  .superRefine((input, ctx) => {
+    const ids = new Set<string>();
+    for (const [index, question] of input.questions.entries()) {
+      if (ids.has(question.id)) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["questions", index, "id"],
+          message: "Question ids must be unique.",
+        });
+      }
+      ids.add(question.id);
+      const choice = question.type !== "text";
+      if (choice !== (question.options !== undefined)) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["questions", index, "options"],
+          message: "single and multiple need options; text has none.",
+        });
+      }
+      const optionIds = new Set(question.options?.map((option) => option.id));
+      if (optionIds.size !== (question.options?.length ?? 0)) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["questions", index, "options"],
+          message: "Option ids must be unique within a question.",
+        });
+      }
+    }
+  });
+
+/** One answer as the model reads it. Built by the server, never the client. */
+const askUserAnswer = z.object({
+  id: z.string(),
+  question: z.string(),
+  status: z.enum(["answered", "skipped"]),
+  /** The options picked (choice questions). */
+  selected: z.array(z.object({ id: z.string(), label: z.string() })).optional(),
+  /** A typed answer (text questions, or "Other"). */
+  text: z.string().optional(),
+});
+
+export const askUserOutput = z.object({
+  /** `dismissed`: the user wrote a new message instead of answering. */
+  status: z.enum(["answered", "dismissed"]),
+  answers: z.array(askUserAnswer),
+});
+
 export type CurrentTimeInput = z.infer<typeof currentTimeInput>;
 export type CurrentTimeOutput = z.infer<typeof currentTimeOutput>;
 export type SendNoteInput = z.infer<typeof sendNoteInput>;
 export type SendNoteOutput = z.infer<typeof sendNoteOutput>;
+export type RequestApprovalInput = z.infer<typeof requestApprovalInput>;
+export type RequestApprovalOutput = z.infer<typeof requestApprovalOutput>;
+export type AskUserInput = z.infer<typeof askUserInput>;
+export type AskUserQuestion = AskUserInput["questions"][number];
+export type AskUserOutput = z.infer<typeof askUserOutput>;
+export type AskUserAnswer = AskUserOutput["answers"][number];
 
 /** Tool names as the model and the UI see them (`tool-<name>` parts). */
-const TOOL_NAMES = ["getCurrentTime", "sendNoteToSelf"] as const;
+const TOOL_NAMES = [
+  "getCurrentTime",
+  "sendNoteToSelf",
+  "requestApproval",
+  "askUser",
+] as const;
 export type ChatToolName = (typeof TOOL_NAMES)[number];
+
+/** The tool that asks the user questions (no `execute`; see above). */
+export const ASK_USER_TOOL = "askUser" satisfies ChatToolName;
 
 /** Tools that run only after the user approves the call. */
 export const APPROVAL_TOOLS: ReadonlySet<string> = new Set<ChatToolName>([
   "sendNoteToSelf",
+  "requestApproval",
 ]);
 
 /** For the UI message type: each tool's input and output. */
 export type ChatToolSchemas = {
   getCurrentTime: { input: CurrentTimeInput; output: CurrentTimeOutput };
   sendNoteToSelf: { input: SendNoteInput; output: SendNoteOutput };
+  requestApproval: {
+    input: RequestApprovalInput;
+    output: RequestApprovalOutput;
+  };
+  askUser: { input: AskUserInput; output: AskUserOutput };
 };
