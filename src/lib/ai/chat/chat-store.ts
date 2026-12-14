@@ -2,6 +2,7 @@ import "server-only";
 import { and, eq, gte, inArray, lt, sql } from "drizzle-orm";
 import { db } from "@/db/client";
 import { chat, message, modelCall, run, turnStart } from "@/db/schema/chat";
+import { dailySpendCapFor } from "@/lib/admin/enforcement";
 import {
   isOverConcurrencyCap,
   isOverGlobalSpendCap,
@@ -125,15 +126,19 @@ async function spentTodayByEveryone(now = new Date()) {
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /**
- * Which daily spend cap a new turn would break, if any: the user's own,
- * then the global breaker (`src/lib/ai/limits.ts`).
+ * Which daily spend cap a new turn would break, if any: the user's own (an
+ * admin's override when set, see `user_limit`), then the global breaker
+ * (`src/lib/ai/limits.ts`).
  */
 export async function spendCapReached(
   userId: string,
   now = new Date(),
 ): Promise<{ scope: "user" | "global"; spentNanoUsd: number } | null> {
-  const mine = await spentToday(userId, now);
-  if (isOverSpendCap(mine)) {
+  const [mine, cap] = await Promise.all([
+    spentToday(userId, now),
+    dailySpendCapFor(userId),
+  ]);
+  if (isOverSpendCap(mine, cap)) {
     return { scope: "user", spentNanoUsd: mine };
   }
   const everyone = await spentTodayByEveryone(now);

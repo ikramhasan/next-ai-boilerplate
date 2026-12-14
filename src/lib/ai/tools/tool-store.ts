@@ -2,7 +2,7 @@ import "server-only";
 import { and, eq, sql } from "drizzle-orm";
 import { db } from "@/db/client";
 import { run, toolCall } from "@/db/schema/chat";
-import { waitForRun } from "@/lib/ai/chat/usage-store";
+import { waitForActiveRun } from "@/lib/ai/chat/usage-store";
 import type { ToolContext } from "./run-tool";
 import { APPROVAL_TOOLS, type ChatToolName } from "./schemas";
 
@@ -18,7 +18,7 @@ export async function startToolCall(input: {
   input: unknown;
   attempt: number;
 }): Promise<ToolContext> {
-  await waitForRun(input.runId);
+  await waitForActiveRun(input.runId);
   const [owner] = await db
     .select({
       userId: run.userId,

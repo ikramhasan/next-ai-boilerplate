@@ -53,7 +53,11 @@ import {
 } from "@/components/ui/run-inspector";
 import { Skeleton } from "@/components/ui/skeleton";
 import { TextShimmer } from "@/components/ui/text-shimmer";
-import type { ChatErrorInfo, ChatUIMessage } from "@/lib/ai/chat/types";
+import {
+  type ChatErrorInfo,
+  type ChatUIMessage,
+  isFullUsage,
+} from "@/lib/ai/chat/types";
 import { isModelId, MODELS } from "@/lib/ai/models";
 import { type FilePartData, FileParts, ReasoningPart } from "./message-parts";
 import { ToolPart, type ToolPartData } from "./tool-part";
@@ -239,13 +243,6 @@ const ERROR_LINK = buttonVariants({
 });
 
 function errorAction(kind: ChatErrorInfo["kind"]): ReactNode {
-  if (kind === "spend-limit") {
-    return (
-      <Link href="/usage" className={ERROR_LINK}>
-        View usage
-      </Link>
-    );
-  }
   if (kind === "context-length") {
     return (
       <Link href="/" className={ERROR_LINK}>
@@ -411,7 +408,7 @@ function AssistantFooter({
         {loadTrace && message.metadata?.runId ? (
           <RunDetails loadTrace={loadTrace} />
         ) : null}
-        {usage ? (
+        {isFullUsage(usage) ? (
           <MessageUsage
             usage={{
               ...usage,

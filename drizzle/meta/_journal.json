@@ -22,6 +22,27 @@
       "when": 1797216804651,
       "tag": "0002_turn_start_reservations",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1797243752537,
+      "tag": "0003_admin_system",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797245321609,
+      "tag": "0004_admin_indexes",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797248335210,
+      "tag": "0005_message_reference_indexes",
+      "breakpoints": true
     }
   ]
 }

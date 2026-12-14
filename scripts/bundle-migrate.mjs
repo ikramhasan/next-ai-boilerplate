@@ -1,5 +1,6 @@
 /*
- * Gather everything `scripts/db-migrate.mts` needs at runtime into one
+ * Gather everything `scripts/db-migrate.mts` (and the admin CLI,
+ * `scripts/admin.mts`, which needs only `pg`) needs at runtime into one
  * directory, for the Docker image's `migrate` target: the script, the
  * app's migrations, and only the files of `pg` and the Workflow SDK's
  * bootstrap (graphile-worker, its migrations) that they load. The same file
@@ -49,7 +50,13 @@ for (const file of [...files].sort()) {
     cpSync(from, to);
   }
 }
-for (const extra of ["package.json", "drizzle", "scripts/db-migrate.mts"]) {
+for (const extra of [
+  "package.json",
+  "drizzle",
+  "scripts/db-migrate.mts",
+  // The admin CLI (`node scripts/admin.mts grant <email>`): same needs.
+  "scripts/admin.mts",
+]) {
   cpSync(path.join(root, extra), path.join(out, extra), { recursive: true });
 }
 console.info(`[bundle-migrate] ${files.size} files -> ${out}`);

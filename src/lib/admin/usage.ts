@@ -1,0 +1,98 @@
+import "server-only";
+import { sql } from "drizzle-orm";
+import {
+  type UsageRange,
+  usageRangeWindow,
+} from "@/components/usage/usage-range";
+import { db } from "@/db/client";
+import {
+  getTodaySpend,
+  getUsageSummary,
+  type TodaySpend,
+  type UsageSummary,
+} from "@/lib/ai/chat/data";
+import { type AdminContext, assertAdmin } from "@/lib/auth/session";
+
+/*
+ * Usage across every user: the usage page's summary (the same code, scoped
+ * to everyone), today's spend against the global breaker, and who spent
+ * it. Account names and numbers only.
+ */
+
+/** @public How many users the usage breakdown lists. */
+export const ADMIN_USAGE_TOP_USERS = 50;
+
+export interface AdminUsageByUser {
+  userId: string;
+  name: string;
+  email: string;
+  costNanoUsd: number;
+  totalTokens: number;
+  modelCalls: number;
+  /** Calls with no known price (their tokens count, their cost does not). */
+  unpricedCalls: number;
+}
+
+export interface AdminUsage {
+  range: UsageRange;
+  summary: UsageSummary;
+  /** Everyone's spend today against `GLOBAL_DAILY_SPEND_CAP_NANO_USD`. */
+  today: TodaySpend;
+  /** The biggest spenders in the range, most expensive first. */
+  byUser: AdminUsageByUser[];
+}
+
+/** Top users by spend in `[from, to)` (every billed call, like the caps). */
+export async function topSpenders(
+  window: { from: Date; to: Date },
+  limit: number,
+): Promise<AdminUsageByUser[]> {
+  const result = await db.execute<{
+    user_id: string;
+    name: string;
+    email: string;
+    cost: string;
+    tokens: string;
+    calls: string;
+    unpriced: string;
+  }>(sql`
+    select s.user_id, u.name, u.email, s.cost, s.tokens, s.calls, s.unpriced
+    from (
+      select user_id,
+        coalesce(sum(cost_nano_usd), 0) as cost,
+        coalesce(sum(total_tokens), 0) as tokens,
+        count(*) as calls,
+        count(*) filter (where cost_nano_usd is null) as unpriced
+      from model_call
+      where created_at >= ${window.from} and created_at < ${window.to}
+      group by user_id
+      order by cost desc, tokens desc
+      limit ${limit}
+    ) s
+    join "user" u on u.id = s.user_id
+    order by s.cost desc, s.tokens desc`);
+  return result.rows.map((row) => ({
+    userId: row.user_id,
+    name: row.name,
+    email: row.email,
+    costNanoUsd: Number(row.cost),
+    totalTokens: Number(row.tokens),
+    modelCalls: Number(row.calls),
+    unpricedCalls: Number(row.unpriced),
+  }));
+}
+
+export async function getAdminUsage(
+  admin: AdminContext,
+  range: UsageRange,
+  now = new Date(),
+): Promise<AdminUsage> {
+  assertAdmin(admin);
+  const window = usageRangeWindow(range, now);
+  const [summary, today, byUser] = await Promise.all([
+    getUsageSummary({ allUsers: true }, window),
+    getTodaySpend({ allUsers: true }, now),
+    topSpenders(window, ADMIN_USAGE_TOP_USERS),
+  ]);
+  return { range, summary, today, byUser };
+}

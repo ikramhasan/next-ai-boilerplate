@@ -76,6 +76,7 @@ export async function reconnectToChat(
   return runStreamResponse(raw, decorationOf(row), {
     chatId: owned.id,
     startIndex,
+    viewer: { showUsage: user.isAdmin },
   });
 }
 

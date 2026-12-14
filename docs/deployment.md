@@ -237,6 +237,8 @@ keys with the backups' secrets: without them restored runs cannot be read.
   and error).
 - **Usage rows** (`model_call`, `run`, `trace_event`) are kept until the chat
   or user is deleted.
+- **Admin audit rows** (`admin_event`) are kept forever; the target's email
+  is copied into the row, so it outlives a deleted account.
 
 ## 9. Running more than one instance
 
@@ -329,6 +331,39 @@ calls. Individual calls match on `provider_request_id` (Anthropic's
 - **Logs:** stdout/stderr (`docker compose logs app`). Prefixes: `[chat]`,
   `[workflow]`, `[scheduler]`, `[auth]`, `[server]`, `[db]`.
 
+## 13. Admins
+
+Admin access is granted only from the command line, by someone who already
+has the database credentials. There is no sign-up, route or setting that
+makes an account an admin. The account must exist, have a verified email and
+no active ban; it gets admin power only once its owner has turned on
+two-step verification (Settings > Security).
+
+From a checkout (reads `DATABASE_URL` from the environment or `.env.local`):
+
+```bash
+pnpm admin:grant someone@example.com
+pnpm admin:list
+pnpm admin:revoke someone@example.com    # also signs them out everywhere
+```
+
+In production, with the `migrate` image (it carries the script and `pg`,
+and needs only `DATABASE_URL`):
+
+```bash
+docker run --rm --network <net> -e DATABASE_URL=... \
+  myapp-migrate:2026-12-14 node scripts/admin.mts grant someone@example.com
+# or, with the compose file:
+docker compose ... run --rm migrate node scripts/admin.mts list
+```
+
+Every grant and revoke is written to the `admin_event` audit log (actor
+`cli`), next to every change admins make in the app (`/admin/audit`).
+Admins cannot ban, limit or sign out another admin: revoke them here first.
+
+The admin area is `/admin`. To everyone else it is the app's ordinary "Page
+not found" page (served with status 200, as every streamed page is).
+
 ## Go-live checklist
 
 - [ ] DNS for `app.example.com` points at the tunnel; `https://app.example.com/api/health` answers `{"status":"ok"}`.
@@ -338,7 +373,8 @@ calls. Individual calls match on `provider_request_id` (Anthropic's
 - [ ] Real Turnstile keys; sign-up shows the widget and passes.
 - [ ] Sign up with a real address: the verification email arrives from your domain (Resend), the link opens the app.
 - [ ] Upload an image in a chat and reload: it is served (R2 works).
-- [ ] `AI_MOCK=false` and `ANTHROPIC_API_KEY` set; a chat answers; the usage page shows the call with a cost.
+- [ ] `AI_MOCK=false` and `ANTHROPIC_API_KEY` set; a chat answers; `/admin/usage` shows the call with a cost.
+- [ ] The first admin granted (`node scripts/admin.mts grant <email>` in the migrate image, section 13), with two-step verification on; `/admin` opens for them and is a "Page not found" for a normal account.
 - [ ] Work through "Never run against real Claude" in docs/architecture.md.
 - [ ] Anthropic console: monthly spend limit set; `GLOBAL_DAILY_SPEND_CAP_NANO_USD` reviewed.
 - [ ] `docker compose restart app` during an answer: the answer completes.

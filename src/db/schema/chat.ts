@@ -112,6 +112,10 @@ export const chat = pgTable(
       table.userId,
       table.lastMessageAt.desc(),
     ),
+    // For the two foreign keys below: deleting a message looks up the chats
+    // that point at it, and must not scan the table to do so.
+    index("chat_selected_leaf_id_idx").on(table.selectedLeafId),
+    index("chat_active_message_id_idx").on(table.activeMessageId),
     foreignKey({
       name: "chat_selected_leaf_id_fkey",
       columns: [table.selectedLeafId],
@@ -213,7 +217,19 @@ export const run = pgTable(
   },
   (table) => [
     index("run_chat_id_started_at_idx").on(table.chatId, table.startedAt),
+    // Deleting a message checks these references (set null / cascade); without
+    // an index each deleted message scans the whole table, which makes
+    // deleting a chat or an account slow once there are many runs.
+    index("run_assistant_message_id_idx").on(table.assistantMessageId),
+    index("run_user_message_id_idx").on(table.userMessageId),
     index("run_user_id_started_at_idx").on(table.userId, table.startedAt),
+    // Admin figures over time windows (active users, turns, failures):
+    // index-only scans.
+    index("run_started_at_user_id_status_idx").on(
+      table.startedAt,
+      table.userId,
+      table.status,
+    ),
     index("run_user_id_running_idx")
       .on(table.userId)
       .where(sql`${table.status} = 'running'`),
@@ -338,12 +354,22 @@ export const modelCall = pgTable(
   (table) => [
     unique("model_call_call_key_key").on(table.callKey),
     index("model_call_run_id_idx").on(table.runId),
-    index("model_call_user_id_created_at_idx").on(
+    // A user's spend since a time (the daily cap, the admin's user list):
+    // cost and tokens are in the index, so the sums are index-only scans.
+    index("model_call_user_id_created_at_cost_idx").on(
       table.userId,
       table.createdAt,
+      table.costNanoUsd,
+      table.totalTokens,
     ),
-    // The global daily spend breaker sums every user's calls since midnight.
-    index("model_call_created_at_idx").on(table.createdAt),
+    // Everyone's spend in a window (the global daily breaker, the admin
+    // overview and top spenders), index-only likewise.
+    index("model_call_created_at_user_id_cost_idx").on(
+      table.createdAt,
+      table.userId,
+      table.costNanoUsd,
+      table.totalTokens,
+    ),
     index("model_call_provider_response_id_idx").on(table.providerResponseId),
     check(
       "model_call_status_check",

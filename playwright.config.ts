@@ -14,7 +14,21 @@ export default defineConfig({
     baseURL: `http://localhost:${PORT}`,
     trace: "on-first-retry",
   },
-  projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
+  projects: [
+    {
+      name: "chromium",
+      use: { ...devices["Desktop Chrome"] },
+      testIgnore: /admin-switches\.spec\.ts/,
+    },
+    {
+      // Closing sign-ups or pausing chat changes the app for every test:
+      // these run alone, after all the others.
+      name: "app-switches",
+      use: { ...devices["Desktop Chrome"] },
+      testMatch: /admin-switches\.spec\.ts/,
+      dependencies: ["chromium"],
+    },
+  ],
   webServer: {
     // CI builds in an earlier step; locally, build first so tests never run
     // stale code. `db:migrate` applies pending migrations, the app's and

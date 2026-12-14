@@ -1,0 +1,58 @@
+import "server-only";
+import type { db } from "@/db/client";
+import { adminEvent } from "@/db/schema/admin";
+import { CLIENT_IP_HEADER } from "@/lib/auth/client-ip";
+import { type AdminContext, authRequestHeaders } from "@/lib/auth/session";
+
+/*
+ * The admin audit log (`admin_event`). Rows are only ever inserted, inside
+ * the transaction of the change they record; the app has no code that
+ * updates or deletes them. Details hold no secrets.
+ */
+
+export type AdminAction =
+  | "user.ban"
+  | "user.unban"
+  | "user.revoke_sessions"
+  | "user.spend_cap"
+  | "settings.signups_enabled"
+  | "settings.chat_enabled";
+
+type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+/** Where the request came from: our own client-IP header, the user agent. */
+export interface RequestOrigin {
+  ip: string | null;
+  userAgent: string | null;
+}
+
+/** Read before the transaction opens (headers are request data). */
+export async function requestOrigin(): Promise<RequestOrigin> {
+  const headers = await authRequestHeaders();
+  return {
+    ip: headers.get(CLIENT_IP_HEADER),
+    userAgent: headers.get("user-agent")?.slice(0, 512) ?? null,
+  };
+}
+
+export async function insertAdminEvent(
+  tx: Transaction,
+  event: {
+    admin: AdminContext;
+    origin: RequestOrigin;
+    action: AdminAction;
+    target?: { id: string; email: string } | null;
+    details?: Record<string, unknown>;
+  },
+): Promise<void> {
+  await tx.insert(adminEvent).values({
+    actorUserId: event.admin.user.id,
+    actorLabel: event.admin.user.email,
+    action: event.action,
+    targetUserId: event.target?.id ?? null,
+    targetEmail: event.target?.email ?? null,
+    details: event.details ?? null,
+    ip: event.origin.ip,
+    userAgent: event.origin.userAgent,
+  });
+}

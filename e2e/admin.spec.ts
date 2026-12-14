@@ -1,0 +1,310 @@
+import { type BrowserContext, expect, type Page, test } from "@playwright/test";
+import type { Client } from "pg";
+import {
+  type AdminSession,
+  ChatClient,
+  database,
+  grantAdmin,
+  type Session,
+  signIn,
+  signInAdmin,
+  signUp,
+  waitForIdle,
+} from "./chat-helpers.mts";
+
+/*
+ * The admin area against the production build: who gets in, what everyone
+ * else gets (a 404 like any unknown page, no usage anywhere), and a ban
+ * taking effect. The app switches are in admin-switches.spec.ts (they run
+ * alone: closing sign-ups or pausing chat would break other tests).
+ */
+
+test.setTimeout(120_000);
+
+let db: Client;
+
+test.beforeAll(async () => {
+  db = await database();
+});
+
+test.afterAll(async () => {
+  await db.end();
+});
+
+const ADMIN_PAGES = [
+  "/admin",
+  "/admin/users",
+  "/admin/usage",
+  "/admin/audit",
+  "/admin/settings",
+];
+
+/** Keys that only usage has, anywhere in a JSON text or a stream. */
+const USAGE_KEY =
+  /"(inputTokens|outputTokens|cacheReadTokens|cacheWriteTokens|reasoningTokens|totalTokens|cost|costNanoUsd|currency|modelCalls|toolCalls|interruptedCalls|durationMs|timeToFirstTokenMs)"/;
+
+async function addCookies(context: BrowserContext, session: Session) {
+  await context.addCookies(
+    session.cookie.split("; ").map((pair) => {
+      const index = pair.indexOf("=");
+      return {
+        name: pair.slice(0, index),
+        value: pair.slice(index + 1),
+        url: session.baseURL,
+      };
+    }),
+  );
+}
+
+function watchConsole(page: Page) {
+  const problems: string[] = [];
+  page.on("console", (message) => {
+    if (message.type() === "error" || message.type() === "warning") {
+      problems.push(message.text());
+    }
+  });
+  page.on("pageerror", (error) => problems.push(error.message));
+  return problems;
+}
+
+const notFound = (page: Page) =>
+  page.getByRole("heading", { name: "Page not found" });
+
+async function rawGet(session: Session, path: string) {
+  const response = await fetch(`${session.baseURL}${path}`, {
+    headers: { cookie: session.cookie },
+  });
+  return { status: response.status, body: await response.text() };
+}
+
+test("a normal user finds no admin area, no trace and no usage", async ({
+  page,
+  baseURL,
+}) => {
+  const session = await signIn(db, baseURL ?? "", "not-admin");
+  const chat = new ChatClient(session);
+  const chatId = crypto.randomUUID();
+
+  // The raw stream of a turn carries no usage, start to end.
+  const response = await fetch(`${session.baseURL}/api/chat`, {
+    method: "POST",
+    headers: {
+      cookie: session.cookie,
+      origin: session.baseURL,
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({
+      id: chatId,
+      trigger: "submit-message",
+      message: {
+        id: crypto.randomUUID(),
+        role: "user",
+        parts: [{ type: "text", text: "Hello, count nothing please" }],
+      },
+    }),
+  });
+  expect(response.status).toBe(200);
+  const stream = await response.text();
+  expect(stream).toContain('"type":"finish"');
+  expect(stream).not.toMatch(USAGE_KEY);
+  // The context meter's one number is there.
+  expect(stream).toContain('"contextTokens"');
+  await waitForIdle(db, chatId);
+
+  const { rows } = await db.query<{ id: string; run_id: string }>(
+    "select id, run_id from message where chat_id = $1 and role = 'assistant'",
+    [chatId],
+  );
+  const answer = rows[0];
+  expect(answer).toBeDefined();
+  // Stored in full (admins and the books need it)...
+  const stored = await db.query<{ metadata: { usage?: object } }>(
+    "select metadata from message where id = $1",
+    [answer?.id],
+  );
+  expect(JSON.stringify(stored.rows[0]?.metadata)).toMatch(USAGE_KEY);
+  // ...but every way of reading it back is redacted for its owner.
+  for (const path of [
+    `/api/chats/${chatId}`,
+    `/api/chat/${chatId}/runs/${answer?.run_id}/stream`,
+    `/api/chats`,
+  ]) {
+    const read = await rawGet(session, path);
+    expect(read.status, path).toBe(200);
+    expect(read.body, path).not.toMatch(USAGE_KEY);
+  }
+  const replay = await chat.reconnect(chatId, { runId: answer?.run_id });
+  expect(JSON.stringify(replay.chunks)).not.toMatch(USAGE_KEY);
+
+  // Every admin page is the app's 404; the APIs answer like missing routes.
+  const problems = watchConsole(page);
+  await addCookies(page.context(), session);
+  for (const path of [...ADMIN_PAGES, `/admin/users/${session.userId}`]) {
+    await page.goto(path);
+    await expect(notFound(page), path).toBeVisible();
+    await expect(page.locator("[data-testid^=admin-data]")).toHaveCount(0);
+  }
+  for (const path of [
+    "/api/admin/users",
+    `/api/chats/messages/${answer?.id}/trace`,
+  ]) {
+    const read = await rawGet(session, path);
+    expect(read, path).toEqual({
+      status: 404,
+      body: JSON.stringify({ error: "not_found" }),
+    });
+  }
+  expect((await rawGet(session, "/usage")).status).toBe(404);
+
+  // The chat page renders the answer with no usage or run details.
+  await page.goto(`/chat/${chatId}`);
+  await expect(
+    page.locator('[data-role="assistant"]').filter({ visible: true }),
+  ).toHaveCount(1);
+  await expect(page.locator('[data-slot="message-usage-trigger"]')).toHaveCount(
+    0,
+  );
+  await expect(page.locator('[data-slot="run-inspector-trigger"]')).toHaveCount(
+    0,
+  );
+  expect(await page.content()).not.toMatch(
+    /costNanoUsd|"totalTokens"|"modelCalls"/,
+  );
+  // Not-found pages log nothing.
+  expect(problems).toEqual([]);
+});
+
+test("an admin sees the admin area, usage and run details", async ({
+  page,
+  baseURL,
+}) => {
+  const admin: AdminSession = await signInAdmin(db, baseURL ?? "", "admin");
+  const chat = new ChatClient(admin);
+  const chatId = crypto.randomUUID();
+  const turn = await chat.send(chatId, "Hello admin");
+  expect(turn.finished).toBe(true);
+  expect(JSON.stringify(turn.chunks)).toMatch(USAGE_KEY);
+  await waitForIdle(db, chatId);
+
+  const problems = watchConsole(page);
+  await addCookies(page.context(), admin);
+  for (const path of [...ADMIN_PAGES, `/admin/users/${admin.userId}`]) {
+    await page.goto(path);
+    await expect(
+      page.locator("[data-testid^=admin-data]").first(),
+      path,
+    ).toBeVisible();
+    await expect(notFound(page)).toHaveCount(0);
+  }
+  const users = await rawGet(admin, "/api/admin/users?q=e2e-admin");
+  expect(users.status).toBe(200);
+  expect(JSON.parse(users.body).total).toBeGreaterThanOrEqual(1);
+
+  await page.goto(`/chat/${chatId}`);
+  await expect(
+    page
+      .locator('[data-slot="message-usage-trigger"]')
+      .filter({ visible: true }),
+  ).toHaveCount(1);
+  const runDetails = page
+    .locator('[data-slot="run-inspector-trigger"]')
+    .filter({ visible: true });
+  await expect(runDetails).toHaveCount(1);
+  const { rows } = await db.query<{ id: string }>(
+    "select id from message where chat_id = $1 and role = 'assistant'",
+    [chatId],
+  );
+  const trace = await rawGet(admin, `/api/chats/messages/${rows[0]?.id}/trace`);
+  expect(trace.status).toBe(200);
+  expect(problems).toEqual([]);
+});
+
+test("a granted admin without two-step verification is told to turn it on", async ({
+  page,
+  baseURL,
+}) => {
+  const session = await signIn(db, baseURL ?? "", "admin-no2fa");
+  await grantAdmin(session.email);
+  await addCookies(page.context(), session);
+  for (const path of ["/admin", "/admin/users"]) {
+    await page.goto(path);
+    await expect(
+      page.getByTestId("admin-needs-two-factor"),
+      path,
+    ).toBeVisible();
+    await expect(page.locator("[data-testid^=admin-data]")).toHaveCount(0);
+  }
+  expect((await rawGet(session, "/api/admin/users")).status).toBe(404);
+});
+
+test("a banned user is signed out, cannot sign back in, and their answer stops", async ({
+  browser,
+  baseURL,
+}) => {
+  const { email, password } = await signUp(db, baseURL ?? "", "banned");
+  const userContext = await browser.newContext();
+  const userPage = await userContext.newPage();
+  await userPage.goto("/sign-in");
+  await userPage.getByLabel("Email").fill(email);
+  await userPage.getByLabel("Password", { exact: true }).fill(password);
+  await expect(userPage.locator('[name="cf-turnstile-response"]')).toHaveValue(
+    /.+/,
+    { timeout: 20_000 },
+  );
+  await userPage.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(userPage).toHaveURL(/\/$/);
+  // A slow answer is being written when the ban lands.
+  await userPage
+    .getByRole("textbox", { name: "Message" })
+    .fill("Take your time mock:slow");
+  await userPage.getByRole("textbox", { name: "Message" }).press("Enter");
+  await expect(userPage).toHaveURL(/\/chat\/[0-9a-f-]{36}$/);
+  const chatId = userPage.url().split("/").at(-1) ?? "";
+  await expect
+    .poll(async () => {
+      const { rows } = await db.query<{ active_run_id: string | null }>(
+        "select active_run_id from chat where id = $1",
+        [chatId],
+      );
+      return rows[0]?.active_run_id ?? null;
+    })
+    .not.toBeNull();
+
+  // An admin bans them from the user's admin page.
+  const admin = await signInAdmin(db, baseURL ?? "", "banner");
+  const { rows } = await db.query<{ id: string }>(
+    'select id from "user" where email = $1',
+    [email],
+  );
+  const adminContext = await browser.newContext();
+  await addCookies(adminContext, admin);
+  const adminPage = await adminContext.newPage();
+  await adminPage.goto(`/admin/users/${rows[0]?.id}`);
+  await adminPage.getByLabel("Ban reason").fill("e2e");
+  await adminPage.getByRole("button", { name: "Ban" }).click();
+  await expect(adminPage.getByRole("status")).toHaveText("Done.");
+
+  // The running answer is stopped and saved.
+  await waitForIdle(db, chatId);
+  const run = await db.query<{ status: string }>(
+    "select status from run where chat_id = $1",
+    [chatId],
+  );
+  expect(run.rows[0]?.status).toBe("stopped");
+  // The user's next request finds them signed out.
+  await userPage.reload();
+  await expect(userPage).toHaveURL(/\/sign-in/);
+  // Signing in with the right password says the account is suspended.
+  await userPage.getByLabel("Email").fill(email);
+  await userPage.getByLabel("Password", { exact: true }).fill(password);
+  await expect(userPage.locator('[name="cf-turnstile-response"]')).toHaveValue(
+    /.+/,
+    { timeout: 20_000 },
+  );
+  await db.query("delete from rate_limit where key not like 'app:chat:%'");
+  await userPage.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(userPage.getByText(/This account is suspended/)).toBeVisible();
+  await expect(userPage).toHaveURL(/\/sign-in/);
+  await userContext.close();
+  await adminContext.close();
+});

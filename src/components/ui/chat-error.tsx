@@ -8,6 +8,7 @@ import {
   ClockIcon,
   CreditCardIcon,
   type LucideIcon,
+  PauseCircleIcon,
   RotateCcwIcon,
   ScrollTextIcon,
   ServerCrashIcon,
@@ -40,7 +41,7 @@ import { Spinner } from "@/components/ui/spinner";
 //
 // `kind` picks a preset (icon, tone, title, description, retry label) for
 // the cases the chat hits: rate-limited, overloaded, refused,
-// context-length, network, spend-limit, generic. Every part still takes
+// context-length, network, spend-limit, paused, generic. Every part still takes
 // children to override its preset.
 //
 // The retry button never changes size: its labels ("Try again", "Try again
@@ -72,6 +73,7 @@ type ChatErrorKind =
   | "context-length"
   | "network"
   | "spend-limit"
+  | "paused"
   | "generic";
 
 type ChatErrorTone = "danger" | "warning";
@@ -129,6 +131,14 @@ const chatErrorPresets: Record<ChatErrorKind, ChatErrorPreset> = {
     tone: "danger",
     title: "You've reached your spend limit",
     description: "Raise your limit or wait for it to reset to keep chatting.",
+    retryLabel: "Try again",
+  },
+  paused: {
+    icon: PauseCircleIcon,
+    tone: "warning",
+    title: "Chat is paused",
+    description:
+      "New messages are switched off for everyone for now. Try again later.",
     retryLabel: "Try again",
   },
   generic: {

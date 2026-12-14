@@ -1,0 +1,243 @@
+import "server-only";
+import { and, count, desc, eq, gt, sql } from "drizzle-orm";
+import { usageRangeWindow } from "@/components/usage/usage-range";
+import { db } from "@/db/client";
+import { adminEvent, admin as adminTable } from "@/db/schema/admin";
+import { authEvent, passkey, session } from "@/db/schema/auth";
+import { run } from "@/db/schema/chat";
+import {
+  getTodaySpend,
+  getUsageSummary,
+  type TodaySpend,
+  type UsageSummary,
+} from "@/lib/ai/chat/data";
+import type { ChatErrorKind } from "@/lib/ai/chat/types";
+import { DAILY_SPEND_CAP_NANO_USD } from "@/lib/ai/limits";
+import { type AdminContext, assertAdmin } from "@/lib/auth/session";
+import type { AdminEventRow } from "./events";
+import { toAdminEventRow } from "./events";
+import type { AdminUserDetailOptions } from "./filters";
+import { type AdminUserRow, userRowsByIds } from "./users";
+
+/*
+ * One account as an admin sees it: profile, status, sessions, limits,
+ * usage, recent runs (metadata only), and the audit trail about it. Never
+ * message text, tool inputs or outputs, attachments or chat titles.
+ */
+
+/** @public Rows per page of a user's runs and auth events. */
+export const ADMIN_DETAIL_PAGE_SIZE = 20;
+
+export interface AdminRunRow {
+  id: string;
+  startedAt: Date;
+  finishedAt: Date | null;
+  trigger: string;
+  requestedModel: string;
+  /** The model that answered the last call (differs after a fallback). */
+  servedModel: string | null;
+  effort: string;
+  status: string;
+  /** The user-facing error kind of a failed run; never the provider text. */
+  errorKind: ChatErrorKind | null;
+  finishReason: string | null;
+  totalTokens: number;
+  costNanoUsd: number;
+  unpricedCalls: number;
+  durationMs: number | null;
+  timeToFirstTokenMs: number | null;
+  /** Model calls (agent steps plus the title, re-runs included). */
+  modelCalls: number;
+  toolCalls: number;
+}
+
+export interface AdminAuthEventRow {
+  id: string;
+  type: string;
+  createdAt: Date;
+  ipAddress: string | null;
+  userAgent: string | null;
+  detail: Record<string, string | number | boolean | null> | null;
+}
+
+export interface Paged<T> {
+  rows: T[];
+  total: number;
+  page: number;
+  pageSize: number;
+  pageCount: number;
+}
+
+export interface AdminUserDetail {
+  /** The list row's fields; turns, tokens and spend are all-time. */
+  user: AdminUserRow;
+  adminGrantedAt: Date | null;
+  passkeys: number;
+  sessions: {
+    active: number;
+    /** The most recently used session. */
+    latest: {
+      ipAddress: string | null;
+      userAgent: string | null;
+      lastActiveAt: Date;
+    } | null;
+  };
+  /** The cap that applies to them today. */
+  effectiveCapNanoUsd: number;
+  defaultCapNanoUsd: number;
+  usage: UsageSummary;
+  today: TodaySpend;
+  runs: Paged<AdminRunRow>;
+  authEvents: Paged<AdminAuthEventRow>;
+  adminEvents: AdminEventRow[];
+}
+
+function paged<T>(
+  rows: T[],
+  total: number,
+  page: number,
+  pageSize: number,
+): Paged<T> {
+  return {
+    rows,
+    total,
+    page,
+    pageSize,
+    pageCount: Math.max(1, Math.ceil(total / pageSize)),
+  };
+}
+
+async function recentRuns(
+  userId: string,
+  page: number,
+): Promise<Paged<AdminRunRow>> {
+  const pageSize = ADMIN_DETAIL_PAGE_SIZE;
+  const [rows, [total]] = await Promise.all([
+    db
+      .select({
+        id: run.id,
+        startedAt: run.startedAt,
+        finishedAt: run.finishedAt,
+        trigger: run.trigger,
+        requestedModel: run.requestedModelId,
+        servedModel: sql<string | null>`(
+          select mc.served_model_id from model_call mc
+          where mc.run_id = "run"."id" and mc.purpose = 'chat'
+          order by mc.started_at desc limit 1)`,
+        effort: run.effort,
+        status: run.status,
+        errorKind: sql<ChatErrorKind | null>`${run.error} ->> 'kind'`,
+        finishReason: run.finishReason,
+        totalTokens: run.totalTokens,
+        costNanoUsd: run.costNanoUsd,
+        unpricedCalls: run.unpricedCalls,
+        durationMs: run.durationMs,
+        timeToFirstTokenMs: run.timeToFirstTokenMs,
+        modelCalls: run.modelCalls,
+        toolCalls: run.toolCalls,
+      })
+      .from(run)
+      .where(eq(run.userId, userId))
+      .orderBy(desc(run.startedAt), desc(run.id))
+      .limit(pageSize)
+      .offset((page - 1) * pageSize),
+    db.select({ total: count() }).from(run).where(eq(run.userId, userId)),
+  ]);
+  return paged(rows, total?.total ?? 0, page, pageSize);
+}
+
+async function authEvents(
+  userId: string,
+  page: number,
+): Promise<Paged<AdminAuthEventRow>> {
+  const pageSize = ADMIN_DETAIL_PAGE_SIZE;
+  const [rows, [total]] = await Promise.all([
+    db
+      .select({
+        id: authEvent.id,
+        type: authEvent.type,
+        createdAt: authEvent.createdAt,
+        ipAddress: authEvent.ipAddress,
+        userAgent: authEvent.userAgent,
+        detail: authEvent.detail,
+      })
+      .from(authEvent)
+      .where(eq(authEvent.userId, userId))
+      .orderBy(desc(authEvent.createdAt), desc(authEvent.id))
+      .limit(pageSize)
+      .offset((page - 1) * pageSize),
+    db
+      .select({ total: count() })
+      .from(authEvent)
+      .where(eq(authEvent.userId, userId)),
+  ]);
+  return paged(rows, total?.total ?? 0, page, pageSize);
+}
+
+async function sessionFacts(userId: string, now: Date) {
+  const live = and(eq(session.userId, userId), gt(session.expiresAt, now));
+  const [[active], [latest]] = await Promise.all([
+    db.select({ total: count() }).from(session).where(live),
+    db
+      .select({
+        ipAddress: session.ipAddress,
+        userAgent: session.userAgent,
+        lastActiveAt: session.updatedAt,
+      })
+      .from(session)
+      .where(live)
+      .orderBy(desc(session.updatedAt))
+      .limit(1),
+  ]);
+  return { active: active?.total ?? 0, latest: latest ?? null };
+}
+
+/** The account, or null when there is no such user (a 404). */
+export async function getAdminUser(
+  admin: AdminContext,
+  userId: string,
+  options: AdminUserDetailOptions,
+  now = new Date(),
+): Promise<AdminUserDetail | null> {
+  assertAdmin(admin);
+  if (!/^[0-9a-f-]{36}$/i.test(userId)) {
+    return null;
+  }
+  const id = userId.toLowerCase();
+  const [row] = await userRowsByIds([id], null, now);
+  if (!row) {
+    return null;
+  }
+  const [[granted], [keys], sessions, usage, today, runs, events, trail] =
+    await Promise.all([
+      db
+        .select({ grantedAt: adminTable.grantedAt })
+        .from(adminTable)
+        .where(eq(adminTable.userId, id)),
+      db.select({ total: count() }).from(passkey).where(eq(passkey.userId, id)),
+      sessionFacts(id, now),
+      getUsageSummary({ userId: id }, usageRangeWindow(options.range, now)),
+      getTodaySpend({ userId: id }, now),
+      recentRuns(id, options.runsPage),
+      authEvents(id, options.eventsPage),
+      db
+        .select()
+        .from(adminEvent)
+        .where(eq(adminEvent.targetUserId, id))
+        .orderBy(desc(adminEvent.createdAt))
+        .limit(50),
+    ]);
+  return {
+    user: row,
+    adminGrantedAt: granted?.grantedAt ?? null,
+    passkeys: keys?.total ?? 0,
+    sessions,
+    effectiveCapNanoUsd: row.customCapNanoUsd ?? DAILY_SPEND_CAP_NANO_USD,
+    defaultCapNanoUsd: DAILY_SPEND_CAP_NANO_USD,
+    usage,
+    today,
+    runs,
+    authEvents: events,
+    adminEvents: trail.map(toAdminEventRow),
+  };
+}

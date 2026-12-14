@@ -7,7 +7,11 @@ import {
   toUIChunkStream,
 } from "./stream";
 import fixture from "./stream-fixture.json";
-import type { ChatUIMessage } from "./types";
+import type {
+  ChatMessageMetadata,
+  ChatMessageUsage,
+  ChatUIMessage,
+} from "./types";
 
 /*
  * The stream pipeline's contract: every reader (the POST, any reconnect,
@@ -77,12 +81,17 @@ async function assembleChunks(
   return message;
 }
 
+/** The pipeline's own output: always the full usage (it is admin data). */
+type FullMetadata = Omit<ChatMessageMetadata, "usage"> & {
+  usage?: ChatMessageUsage;
+};
+
 function metadataChunks(chunks: UIMessageChunk[]) {
   return chunks
     .filter((chunk) => chunk.type === "message-metadata")
     .map(
       (chunk) =>
-        (chunk as { messageMetadata: ChatUIMessage["metadata"] })
+        (chunk as { messageMetadata: FullMetadata | undefined })
           .messageMetadata,
     );
 }

@@ -18,6 +18,8 @@ crashes, and where each piece lives. Rules for changing it are in AGENTS.md
 | Client           | `src/lib/chat-ui/transport.ts`, `chat-session.ts`, `src/components/chat/chat-screen.tsx` | `useChat` with a transport that reconnects (retrying through outages) and a per-tab session registry.                                                                      |
 | Worker           | `src/server-startup.ts`                                                                  | The Postgres World's queue worker, in the server process; delivers jobs to `/.well-known/workflow/v1/flow` over loopback.                                                  |
 | Request guard    | `src/request-guard/`                                                                     | Loaded by Node before the server: only the worker's own deliveries (loopback plus a per-process credential) reach the workflow routes; records each request's peer IP.     |
+| Usage visibility | `src/lib/ai/chat/usage-visibility.ts`                                                    | Strips usage from message metadata on its way to a viewer who is not an admin (page, chat JSON, every stream), one chunk out per chunk in. Storage is untouched.           |
+| Admin            | `src/lib/admin/`, `src/app/(admin)/admin/`, `scripts/admin.mts`                          | Bans, per-user caps, app switches, the admin's read-only views of accounts and usage. See "Admin" below and AGENTS.md.                                                     |
 
 ## Data model
 
@@ -28,7 +30,13 @@ user ─┬─ chat ─┬─ message (a tree: parent_id; branches are siblings)
       │              ├─ tool_call   (one per tool call id)
       │              └─ trace_event (telemetry, metadata only)
       ├─ tool_effect (idempotency record of a tool's side effect)
-      └─ attachment  (files in S3/R2; linked to a message once sent)
+      ├─ attachment  (files in S3/R2; linked to a message once sent)
+      ├─ admin       (a grant; written only by the CLI)
+      ├─ user_ban    (suspension; expires_at null = until lifted)
+      └─ user_limit  (own daily spend cap)
+
+admin_event  (audit log of admin changes and CLI grants; append-only)
+app_setting  (one row: signups_enabled, chat_enabled; missing = both on)
 ```
 
 The Workflow SDK keeps its own copy of each run (inputs, the streamed
@@ -86,6 +94,44 @@ output, step results, encrypted) in the `workflow` schema and its queue in
   dead attempt's model call is marked `interrupted` when the new attempt
   starts. A graceful stop (SIGTERM, a deploy) hands the job back at once
   instead of waiting for the stale window.
+
+## Admin
+
+Admin power (CLI grant + verified email + no ban + two-factor) is
+recomputed from Postgres on every request in `src/lib/auth/session.ts`;
+nothing else decides it, and nothing in `src/` writes the `admin` table.
+What admins change reaches the chat like this:
+
+- **Ban.** One transaction writes `user_ban`, deletes the user's sessions
+  and the `admin_event`; then each streaming turn is stopped through its
+  chat hook (as the stop button does). From then on: `getCurrentSession`
+  treats the user as signed out, `databaseHooks.session.create.before`
+  refuses every new session (password, passkey, second factor, Google, email
+  link) with `ACCOUNT_SUSPENDED` (only after the credentials checked out),
+  `startChatTurn` refuses, and a run the stop missed fails its next model or
+  tool step (`waitForActiveRun`). Saving the end of a turn uses plain
+  `waitForRun`, so the partial answer is still stored.
+- **Per-user cap.** `spendCapReached` uses `user_limit` instead of
+  `DAILY_SPEND_CAP_NANO_USD` when set (0 blocks spending).
+- **Switches.** `startChatTurn` refuses with `chat-paused` (kind `paused`,
+  503) for everyone, admins included; sign-up is refused in `/api/sign-up`,
+  in the security plugin (`/sign-up/email`, before the email is looked at)
+  and in `databaseHooks.user.create.before` (any other way of creating a
+  user). Read per request, no cache.
+- **Usage visibility.** Usage is admin data. The stored message and the
+  durable stream keep everything; the edge (`usage-visibility.ts`) gives a
+  viewer who is not an admin only the run status fields and
+  `usage.contextTokens` / `model` / `requestedModel` (the context meter and
+  the fallback notice).
+
+Admin figures are aggregated straight from `model_call` and `run` with
+covering indexes (migration 0004). Measured on a seeded database of 100k
+users, 560k turns and 2.5M model calls (1.7M of them in the last 30 days):
+the user list sorted by a user column 40 to 60 ms, by turns or last active
+about 250 ms, by spend 380 ms (all time) to 700 ms (30 days); the overview
+about 0.9 s; the usage page about 1.9 s (one scan of 1.7M wide rows). Past
+that volume, add a per-user daily usage rollup table (kept by a trigger on
+`model_call`) and read the admin figures from it.
 
 ## Known limits
 

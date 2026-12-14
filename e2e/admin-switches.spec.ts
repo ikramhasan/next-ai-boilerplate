@@ -1,0 +1,154 @@
+import { type BrowserContext, expect, type Page, test } from "@playwright/test";
+import type { Client } from "pg";
+import {
+  type AdminSession,
+  database,
+  type Session,
+  signIn,
+  signInAdmin,
+} from "./chat-helpers.mts";
+
+/*
+ * The app switches, end to end. They change the app for everyone, so this
+ * file runs alone, after every other test (its own Playwright project,
+ * see playwright.config.ts), one test at a time, and always switches back.
+ */
+
+test.describe.configure({ mode: "serial" });
+test.setTimeout(120_000);
+
+let db: Client;
+let admin: AdminSession;
+
+test.beforeAll(async ({ baseURL }) => {
+  db = await database();
+  admin = await signInAdmin(db, baseURL ?? "", "switches");
+});
+
+test.afterAll(async () => {
+  // Whatever happened, the app is open again.
+  await db.query(
+    "update app_setting set signups_enabled = true, chat_enabled = true",
+  );
+  await db.end();
+});
+
+async function addCookies(context: BrowserContext, session: Session) {
+  await context.addCookies(
+    session.cookie.split("; ").map((pair) => {
+      const index = pair.indexOf("=");
+      return {
+        name: pair.slice(0, index),
+        value: pair.slice(index + 1),
+        url: session.baseURL,
+      };
+    }),
+  );
+}
+
+async function flip(page: Page, button: string) {
+  await page.goto("/admin/settings");
+  await page.getByRole("button", { name: button }).click();
+  await expect(page.getByRole("status")).toHaveText("Done.");
+}
+
+test("closed sign-ups say so and refuse, then open again", async ({
+  browser,
+  baseURL,
+}) => {
+  const adminContext = await browser.newContext();
+  await addCookies(adminContext, admin);
+  const adminPage = await adminContext.newPage();
+  await flip(adminPage, "Close sign-ups");
+  try {
+    const visitor = await browser.newPage();
+    await visitor.goto("/sign-up");
+    await expect(visitor.getByTestId("signups-closed")).toBeVisible();
+    const form = new FormData();
+    form.set("name", "Too Late");
+    form.set(
+      "email",
+      `e2e-closed-${crypto.randomUUID().slice(0, 8)}@example.com`,
+    );
+    form.set("password", `e2e ${crypto.randomUUID()} pass`);
+    form.set("captcha", "XXXX.DUMMY.TOKEN.XXXX");
+    const response = await fetch(`${baseURL}/api/sign-up`, {
+      method: "POST",
+      body: form,
+      headers: { origin: baseURL ?? "" },
+    });
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({
+      error: "signups_closed",
+      message: expect.stringMatching(/Sign-ups are closed/),
+    });
+    await visitor.close();
+  } finally {
+    await flip(adminPage, "Open sign-ups");
+  }
+  const visitor = await browser.newPage();
+  await visitor.goto("/sign-up");
+  await expect(
+    visitor.getByRole("button", { name: /Create account/ }),
+  ).toBeVisible();
+  await expect(visitor.getByTestId("signups-closed")).toHaveCount(0);
+  await adminContext.close();
+});
+
+test("paused chat refuses new turns for everyone, then resumes", async ({
+  browser,
+  baseURL,
+}) => {
+  const user = await signIn(db, baseURL ?? "", "paused");
+  const adminContext = await browser.newContext();
+  await addCookies(adminContext, admin);
+  const adminPage = await adminContext.newPage();
+  await flip(adminPage, "Pause chat");
+  try {
+    const userContext = await browser.newContext();
+    await addCookies(userContext, user);
+    const page = await userContext.newPage();
+    await page.goto("/");
+    await page.getByRole("textbox", { name: "Message" }).fill("Anyone there?");
+    await page.getByRole("textbox", { name: "Message" }).press("Enter");
+    await expect(
+      page.locator('[data-slot="chat-error"]').filter({ visible: true }),
+    ).toHaveAttribute("data-kind", "paused");
+    await userContext.close();
+    // Admins too.
+    const response = await fetch(`${baseURL}/api/chat`, {
+      method: "POST",
+      headers: {
+        cookie: admin.cookie,
+        origin: baseURL ?? "",
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        id: crypto.randomUUID(),
+        trigger: "submit-message",
+        message: {
+          id: crypto.randomUUID(),
+          role: "user",
+          parts: [{ type: "text", text: "Me neither?" }],
+        },
+      }),
+    });
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({
+      error: { code: "chat-paused", kind: "paused" },
+    });
+  } finally {
+    await flip(adminPage, "Resume chat");
+  }
+  const { rows } = await db.query<{ action: string }>(
+    "select action from admin_event where actor_user_id = $1 order by created_at",
+    [admin.userId],
+  );
+  expect(rows.map((row) => row.action)).toEqual([
+    "settings.signups_enabled",
+    "settings.signups_enabled",
+    "settings.chat_enabled",
+    "settings.chat_enabled",
+  ]);
+  await adminContext.close();
+});

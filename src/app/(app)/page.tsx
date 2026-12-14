@@ -32,6 +32,7 @@ async function NewChat() {
       model={choice.model}
       effort={choice.effort}
       userName={user.name.trim().split(/\s+/)[0]}
+      showUsage={user.isAdmin}
     />
   );
 }

@@ -82,9 +82,16 @@ export const RUN_TIMEOUTS = {
 export const TITLE_MAX_OUTPUT_TOKENS = 400;
 export const TITLE_MAX_CHARS = 80;
 
-/** Today's spend against the cap. Pure, for tests. */
-export function isOverSpendCap(spentNanoUsd: number): boolean {
-  return spentNanoUsd >= DAILY_SPEND_CAP_NANO_USD;
+/**
+ * Today's spend against the user's cap: `DAILY_SPEND_CAP_NANO_USD`, or the
+ * override an admin set for them (`user_limit`; 0 means no spending).
+ * Pure, for tests.
+ */
+export function isOverSpendCap(
+  spentNanoUsd: number,
+  capNanoUsd: number = DAILY_SPEND_CAP_NANO_USD,
+): boolean {
+  return spentNanoUsd >= capNanoUsd;
 }
 
 /** Everyone's spend today against the global breaker. Pure, for tests. */

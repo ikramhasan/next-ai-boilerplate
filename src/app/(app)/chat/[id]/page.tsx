@@ -30,7 +30,7 @@ async function Conversation({
 }) {
   const { id } = await params;
   const user = await requireUser(`/chat/${id}`);
-  const loaded = await loadChat(user.id, id);
+  const loaded = await loadChat(user.id, id, { showUsage: user.isAdmin });
   if (!loaded) {
     notFound();
   }
@@ -45,6 +45,7 @@ async function Conversation({
       title={loaded.chat.title}
       unread={loaded.chat.unread}
       branches={branchesOf(loaded.messages)}
+      showUsage={user.isAdmin}
     />
   );
 }

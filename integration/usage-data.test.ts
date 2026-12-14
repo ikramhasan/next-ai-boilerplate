@@ -119,7 +119,7 @@ afterAll(async () => {
 
 describe("getTodaySpend", () => {
   it("counts only the user's calls since UTC midnight", async () => {
-    const today = await getTodaySpend(alice, NOW);
+    const today = await getTodaySpend({ userId: alice }, NOW);
     expect(today).toEqual({
       dayStart: new Date(Date.UTC(2026, 11, 14)),
       resetsAt: new Date(Date.UTC(2026, 11, 15)),
@@ -132,8 +132,8 @@ describe("getTodaySpend", () => {
 
   it("never includes another user's spend", async () => {
     const [ofBob, ofCarol] = await Promise.all([
-      getTodaySpend(bob, NOW),
-      getTodaySpend(carol, NOW),
+      getTodaySpend({ userId: bob }, NOW),
+      getTodaySpend({ userId: carol }, NOW),
     ]);
     expect(ofBob).toMatchObject({
       spentNanoUsd: 7_000_000_000,
@@ -156,9 +156,9 @@ describe("getUsageSummary isolation", () => {
 
   it("sums one user's calls by day and model, nobody else's", async () => {
     const [ofAlice, ofBob, ofCarol] = await Promise.all([
-      getUsageSummary(alice, range),
-      getUsageSummary(bob, range),
-      getUsageSummary(carol, range),
+      getUsageSummary({ userId: alice }, range),
+      getUsageSummary({ userId: bob }, range),
+      getUsageSummary({ userId: carol }, range),
     ]);
     expect(ofAlice.totals).toMatchObject({
       modelCalls: 4,

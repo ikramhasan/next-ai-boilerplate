@@ -35,7 +35,12 @@ export async function SidebarAccount() {
   const user = await requireUser();
   return (
     <UserMenuContainer
-      user={{ name: user.name, email: user.email, image: user.image }}
+      user={{
+        name: user.name,
+        email: user.email,
+        image: user.image,
+        isAdmin: user.isAdmin,
+      }}
     />
   );
 }

@@ -13,10 +13,13 @@ export function NewChatScreen({
   model,
   effort,
   userName,
+  showUsage,
 }: {
   model: ModelId;
   effort: Effort;
   userName?: string;
+  /** The viewer is an admin (see `ChatScreenProps`). */
+  showUsage: boolean;
 }) {
   const { newChatKey } = useChatApp();
   return (
@@ -31,6 +34,7 @@ export function NewChatScreen({
       unread={false}
       branches={NO_BRANCHES}
       userName={userName}
+      showUsage={showUsage}
     />
   );
 }

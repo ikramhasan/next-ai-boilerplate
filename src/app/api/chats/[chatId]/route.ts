@@ -11,7 +11,9 @@ import { branchesOf, type ChatSnapshot } from "@/lib/chat-ui/chat-snapshot";
 export const GET = withUser<RouteContext<"/api/chats/[chatId]">>(
   async (_request, { params, user }) => {
     const { chatId } = await params;
-    const loaded = await loadChat(user.id, chatId);
+    const loaded = await loadChat(user.id, chatId, {
+      showUsage: user.isAdmin,
+    });
     if (!loaded) {
       return Response.json(
         { error: "not_found" },

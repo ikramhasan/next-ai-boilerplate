@@ -22,12 +22,14 @@ import type {
 } from "@/components/ui/run-inspector";
 import { db } from "@/db/client";
 import { chat, message, modelCall, run, toolCall } from "@/db/schema/chat";
-import { DAILY_SPEND_CAP_NANO_USD, utcDayStart } from "@/lib/ai/limits";
+import { dailySpendCapFor } from "@/lib/admin/enforcement";
+import { GLOBAL_DAILY_SPEND_CAP_NANO_USD, utcDayStart } from "@/lib/ai/limits";
 import type { Effort, ModelId } from "@/lib/ai/models";
 import { deleteChatAttachments } from "@/lib/attachments/model";
 import { findOwnedChat, messagePath, toUIMessage } from "./chat-store";
 import { type ChatControl, chatHookToken } from "./control";
 import type { ChatErrorInfo, ChatMessageStatus, ChatUIMessage } from "./types";
+import { redactMessage, type UsageViewer } from "./usage-visibility";
 
 /*
  * The chat's data-access module for Server Components and server actions.
@@ -221,10 +223,15 @@ function childrenByParent(tree: TreeNode[]): Map<string | null, string[]> {
   return children;
 }
 
-/** The chat with its selected branch, or null (missing or not the user's). */
+/**
+ * The chat with its selected branch, or null (missing or not the user's).
+ * Message usage is included only when `viewer.showUsage` (admins; see
+ * `usage-visibility.ts`).
+ */
 export async function loadChat(
   userId: string,
   chatId: string,
+  viewer: UsageViewer,
 ): Promise<LoadedChat | null> {
   if (!isUuid(chatId)) {
     return null;
@@ -241,7 +248,7 @@ export async function loadChat(
   const messages = path.map((stored): LoadedMessage => {
     const siblingIds = children.get(stored.parentId) ?? [stored.id];
     return {
-      message: toUIMessage(stored),
+      message: redactMessage(toUIMessage(stored), viewer),
       parentId: stored.parentId,
       status: stored.status,
       createdAt: stored.createdAt,
@@ -674,41 +681,84 @@ function totalsOf(
   };
 }
 
+function addTotals(a: UsageTotals | undefined, b: UsageTotals): UsageTotals {
+  if (!a) {
+    return b;
+  }
+  return {
+    inputTokens: a.inputTokens + b.inputTokens,
+    inputNoCacheTokens: a.inputNoCacheTokens + b.inputNoCacheTokens,
+    cacheReadTokens: a.cacheReadTokens + b.cacheReadTokens,
+    cacheWriteTokens: a.cacheWriteTokens + b.cacheWriteTokens,
+    outputTokens: a.outputTokens + b.outputTokens,
+    reasoningTokens: a.reasoningTokens + b.reasoningTokens,
+    totalTokens: a.totalTokens + b.totalTokens,
+    costNanoUsd: a.costNanoUsd + b.costNanoUsd,
+    cost: (a.costNanoUsd + b.costNanoUsd) / NANO_USD_PER_USD,
+    modelCalls: a.modelCalls + b.modelCalls,
+    unpricedCalls: a.unpricedCalls + b.unpricedCalls,
+    interruptedCalls: a.interruptedCalls + b.interruptedCalls,
+  };
+}
+
 /**
- * The user's model usage in `[from, to)`: every billed call (answers,
- * re-run calls and titles), by UTC day and by the model that served it.
+ * Whose usage: one user's, or every user's together. Usage is admin-only
+ * (AGENTS.md, "Admin"): only `src/lib/admin/` calls these, after its admin
+ * check.
+ */
+export type UsageScope = { userId: string } | { allUsers: true };
+
+function scopeFilter(scope: UsageScope) {
+  return "userId" in scope ? eq(modelCall.userId, scope.userId) : undefined;
+}
+
+/**
+ * Model usage in `[from, to)` of one user or of everyone: every billed call
+ * (answers, re-run calls and titles), by UTC day and by the model that
+ * served it.
  */
 export async function getUsageSummary(
-  userId: string,
+  scope: UsageScope,
   range: { from: Date; to: Date },
 ): Promise<UsageSummary> {
   const where = and(
-    eq(modelCall.userId, userId),
+    scopeFilter(scope),
     gte(modelCall.createdAt, range.from),
     lt(modelCall.createdAt, range.to),
   );
-  const day = sql<string>`to_char(${modelCall.createdAt} at time zone 'UTC', 'YYYY-MM-DD')`;
-  const [totals, days, models] = await Promise.all([
-    db.select(sums).from(modelCall).where(where),
-    db
-      .select({ ...sums, day })
-      .from(modelCall)
-      .where(where)
-      .groupBy(day)
-      .orderBy(day),
-    db
-      .select({ ...sums, model: modelCall.servedModelId })
-      .from(modelCall)
-      .where(where)
-      .groupBy(modelCall.servedModelId)
-      .orderBy(desc(sums.costNanoUsd)),
-  ]);
+  // One scan, grouped by (day, model); the days, the models and the totals
+  // are sums of those groups (every figure is additive). For every user
+  // together this is millions of rows, so it is read once, and the day is
+  // formatted once per group, not per row.
+  const day = sql`(${modelCall.createdAt} at time zone 'UTC')::date`;
+  const groups = await db
+    .select({
+      ...sums,
+      day: sql<string>`to_char(${day}, 'YYYY-MM-DD')`,
+      model: modelCall.servedModelId,
+    })
+    .from(modelCall)
+    .where(where)
+    .groupBy(day, modelCall.servedModelId);
+  const byDay = new Map<string, UsageTotals>();
+  const byModel = new Map<string, UsageTotals>();
+  let totals = totalsOf(undefined);
+  for (const group of groups) {
+    const figures = totalsOf(group);
+    byDay.set(group.day, addTotals(byDay.get(group.day), figures));
+    byModel.set(group.model, addTotals(byModel.get(group.model), figures));
+    totals = addTotals(totals, figures);
+  }
   return {
     from: range.from,
     to: range.to,
-    totals: totalsOf(totals[0]),
-    byDay: days.map((row) => ({ ...totalsOf(row), day: row.day })),
-    byModel: models.map((row) => ({ ...totalsOf(row), model: row.model })),
+    totals,
+    byDay: [...byDay]
+      .map(([key, figures]) => ({ ...figures, day: key }))
+      .sort((a, b) => a.day.localeCompare(b.day)),
+    byModel: [...byModel]
+      .map(([key, figures]) => ({ ...figures, model: key }))
+      .sort((a, b) => b.costNanoUsd - a.costNanoUsd),
   };
 }
 
@@ -726,30 +776,34 @@ export interface TodaySpend {
 }
 
 /**
- * The user's spend in the current UTC day against the daily cap, counted
- * exactly like the check before each run (`spentToday`): every billed call
- * since UTC midnight.
+ * Spend in the current UTC day against the daily cap, counted exactly like
+ * the check before each run (`spentToday`): every billed call since UTC
+ * midnight. One user against their cap (an admin's override when set), or
+ * everyone against the global breaker.
  */
 export async function getTodaySpend(
-  userId: string,
+  scope: UsageScope,
   now = new Date(),
 ): Promise<TodaySpend> {
   const dayStart = utcDayStart(now);
-  const [row] = await db
-    .select({
-      costNanoUsd: sums.costNanoUsd,
-      modelCalls: sums.modelCalls,
-      unpricedCalls: sums.unpricedCalls,
-    })
-    .from(modelCall)
-    .where(
-      and(eq(modelCall.userId, userId), gte(modelCall.createdAt, dayStart)),
-    );
+  const [[row], capNanoUsd] = await Promise.all([
+    db
+      .select({
+        costNanoUsd: sums.costNanoUsd,
+        modelCalls: sums.modelCalls,
+        unpricedCalls: sums.unpricedCalls,
+      })
+      .from(modelCall)
+      .where(and(scopeFilter(scope), gte(modelCall.createdAt, dayStart))),
+    "userId" in scope
+      ? dailySpendCapFor(scope.userId)
+      : GLOBAL_DAILY_SPEND_CAP_NANO_USD,
+  ]);
   return {
     dayStart,
     resetsAt: new Date(dayStart.getTime() + 24 * 60 * 60 * 1000),
     spentNanoUsd: Number(row?.costNanoUsd ?? 0),
-    capNanoUsd: DAILY_SPEND_CAP_NANO_USD,
+    capNanoUsd,
     modelCalls: Number(row?.modelCalls ?? 0),
     unpricedCalls: Number(row?.unpricedCalls ?? 0),
   };

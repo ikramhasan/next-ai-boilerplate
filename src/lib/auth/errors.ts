@@ -31,6 +31,9 @@ const MESSAGES: Record<string, string> = {
   UNAUTHORIZED: "Your session has ended. Sign in again.",
   FAILED_TO_VERIFY_REGISTRATION: "That passkey could not be added.",
   PASSKEY_NOT_FOUND: "That passkey is not registered here.",
+  ACCOUNT_SUSPENDED:
+    "This account is suspended. Contact support if you think this is a mistake.",
+  SIGNUPS_CLOSED: "Sign-ups are closed right now. Try again later.",
 };
 
 const CAPTCHA_CODES = new Set(["VERIFICATION_FAILED", "MISSING_RESPONSE"]);

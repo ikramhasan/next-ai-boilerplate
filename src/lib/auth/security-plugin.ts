@@ -7,6 +7,10 @@ import {
   isAPIError,
 } from "better-auth/api";
 import { z } from "zod";
+import {
+  readAppSettings,
+  SIGNUPS_CLOSED_MESSAGE,
+} from "@/lib/admin/enforcement";
 import { type AuthEventType, recordAuthEvent } from "@/lib/auth/audit";
 import { notifyPasswordChanged } from "@/lib/auth/notices";
 import { consumeRateLimit, emailKey } from "@/lib/auth/rate-limit";
@@ -124,6 +128,22 @@ function checkInput(path: string, body: Body) {
     (typeof password !== "string" || password.length === 0)
   ) {
     reject("PASSWORD_REQUIRED", "Enter your password to delete your account.");
+  }
+}
+
+/**
+ * Closed sign-ups refuse `/sign-up/email` before anything looks at the
+ * email, so a new and a registered address get the same answer.
+ */
+async function enforceSignupsOpen(path: string) {
+  if (path !== "/sign-up/email") {
+    return;
+  }
+  if (!(await readAppSettings()).signupsEnabled) {
+    throw APIError.from("FORBIDDEN", {
+      code: "SIGNUPS_CLOSED",
+      message: SIGNUPS_CLOSED_MESSAGE,
+    });
   }
 }
 
@@ -292,6 +312,7 @@ export const appSecurity = () =>
             }
             const body = bodyOf(ctx);
             checkInput(ctx.path, body);
+            await enforceSignupsOpen(ctx.path);
             await enforceEmailLimit(ctx.path, body);
             await sessionChecks(
               ctx.path,

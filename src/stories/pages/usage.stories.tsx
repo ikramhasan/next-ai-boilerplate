@@ -22,7 +22,7 @@ function Page({ children }: { children: ReactNode }) {
 
 export const stories: StoryFile = {
   description:
-    "The usage page (/usage) in the app shell, with its header bar. Switch the viewport to Mobile for 390px (the header's button opens the sidebar).",
+    "The usage dashboard (now shown on admin pages) in the app shell, with its header bar. Switch the viewport to Mobile for 390px (the header's button opens the sidebar).",
   layout: "fullscreen",
   stories: [
     {

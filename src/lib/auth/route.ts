@@ -1,6 +1,10 @@
 import "server-only";
 import { env } from "@/env";
 import {
+  type AdminContext,
+  NotAdminError,
+  notFoundResponse,
+  requireAdminApi,
   requireApiUser,
   type SessionUser,
   UnauthorizedError,
@@ -60,6 +64,42 @@ export function withUser<Context>(
     } catch (error) {
       if (error instanceof UnauthorizedError) {
         return unauthorizedResponse();
+      }
+      console.error("[api] unhandled error", error);
+      return Response.json(
+        { error: "server_error" },
+        { status: 500, headers: { "Cache-Control": "no-store" } },
+      );
+    }
+  };
+}
+
+/**
+ * Wrap an admin route handler:
+ *
+ *   export const GET = withAdmin(async (request, { admin }) => { ... });
+ *
+ * Everyone who is not an admin (anonymous visitors included) gets a 404
+ * like an unknown route, before anything else is looked at; then
+ * cross-origin state-changing requests get a 403, and unexpected errors a
+ * generic 500.
+ */
+export function withAdmin<Context>(
+  handler: (
+    request: Request,
+    context: Context & { admin: AdminContext },
+  ) => Promise<Response>,
+) {
+  return async (request: Request, context: Context): Promise<Response> => {
+    try {
+      const admin = await requireAdminApi();
+      if (!(SAFE_METHODS.has(request.method) || isSameOriginRequest(request))) {
+        return forbiddenResponse();
+      }
+      return await handler(request, { ...context, admin });
+    } catch (error) {
+      if (error instanceof NotAdminError) {
+        return notFoundResponse();
       }
       console.error("[api] unhandled error", error);
       return Response.json(

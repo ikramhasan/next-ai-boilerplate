@@ -1,4 +1,7 @@
+import { execFile } from "node:child_process";
+import { createHmac } from "node:crypto";
 import { existsSync } from "node:fs";
+import { promisify } from "node:util";
 import { readUIMessageStream, type UIMessageChunk } from "ai";
 import { Client } from "pg";
 import type { ChatUIMessage } from "../src/lib/ai/chat/types";
@@ -107,6 +110,92 @@ export async function signIn(
     })
   ).json()) as { user: { id: string } };
   return { baseURL, cookie: jar.header(), userId: session.user.id, email };
+}
+
+/** RFC 6238 TOTP (SHA-1, 6 digits, 30 s) for a base32 secret. */
+function totp(secret: string, at = Date.now()): string {
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+  let bits = "";
+  for (const char of secret.replace(/=+$/, "").toUpperCase()) {
+    bits += alphabet.indexOf(char).toString(2).padStart(5, "0");
+  }
+  const bytes = new Uint8Array(Math.floor(bits.length / 8));
+  for (let index = 0; index < bytes.length; index++) {
+    bytes[index] = Number.parseInt(bits.slice(index * 8, index * 8 + 8), 2);
+  }
+  const counter = Buffer.alloc(8);
+  counter.writeBigUInt64BE(BigInt(Math.floor(at / 1000 / 30)));
+  const hmac = createHmac("sha1", bytes).update(counter).digest();
+  const offset = (hmac.at(-1) ?? 0) & 0xf;
+  const code = (hmac.readUInt32BE(offset) & 0x7fffffff) % 1_000_000;
+  return String(code).padStart(6, "0");
+}
+
+/** `pnpm admin:grant <email>`: the CLI, exactly as an operator runs it. */
+export async function grantAdmin(email: string): Promise<string> {
+  const { stdout } = await promisify(execFile)(process.execPath, [
+    "scripts/admin.mts",
+    "grant",
+    email,
+  ]);
+  return stdout;
+}
+
+export interface AdminSession extends Session {
+  password: string;
+  /** The account's TOTP secret (base32), for signing in again. */
+  totpSecret: string;
+}
+
+/**
+ * A full admin: a new confirmed user, signed in, two-step verification
+ * enrolled through the auth API, then granted by the CLI.
+ */
+export async function signInAdmin(
+  db: Client,
+  baseURL: string,
+  label = "admin",
+): Promise<AdminSession> {
+  const { email, password, jar } = await signUp(db, baseURL, label);
+  const post = async (path: string, body: unknown, extra = {}) => {
+    const response = await fetch(`${baseURL}/api/auth${path}`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        origin: baseURL,
+        cookie: jar.header(),
+        ...extra,
+      },
+      body: JSON.stringify(body),
+    });
+    jar.store(response);
+    if (!response.ok) {
+      throw new Error(`${path} ${response.status} ${await response.text()}`);
+    }
+    return response.json() as Promise<Record<string, unknown>>;
+  };
+  await post(
+    "/sign-in/email",
+    { email, password },
+    { "x-captcha-response": CAPTCHA },
+  );
+  const { totpURI } = await post("/two-factor/enable", { password });
+  const totpSecret = new URL(String(totpURI)).searchParams.get("secret") ?? "";
+  await post("/two-factor/verify-totp", { code: totp(totpSecret) });
+  await grantAdmin(email);
+  const session = (await (
+    await fetch(`${baseURL}/api/auth/get-session`, {
+      headers: { cookie: jar.header() },
+    })
+  ).json()) as { user: { id: string } };
+  return {
+    baseURL,
+    cookie: jar.header(),
+    userId: session.user.id,
+    email,
+    password,
+    totpSecret,
+  };
 }
 
 /** A new, confirmed user (not signed in); its email and password. */

@@ -5,6 +5,7 @@ import type { run } from "@/db/schema/chat";
 import type { UsageSums } from "./metadata";
 import { type StreamDecoration, toUIChunkStream } from "./stream";
 import type { ChatErrorKind } from "./types";
+import { redactChunks, type UsageViewer } from "./usage-visibility";
 
 /*
  * HTTP pieces shared by the chat routes.
@@ -21,6 +22,8 @@ export type ChatErrorCode =
   | "rate-limited"
   | "spend-limit"
   | "concurrency-limit"
+  | "chat-paused"
+  | "account-suspended"
   | "server-error";
 
 const KIND: Record<ChatErrorCode, ChatErrorKind> = {
@@ -33,6 +36,8 @@ const KIND: Record<ChatErrorCode, ChatErrorKind> = {
   "rate-limited": "rate-limited",
   "spend-limit": "spend-limit",
   "concurrency-limit": "rate-limited",
+  "chat-paused": "paused",
+  "account-suspended": "generic",
   "server-error": "generic",
 };
 
@@ -46,6 +51,8 @@ const STATUS: Record<ChatErrorCode, number> = {
   "rate-limited": 429,
   "spend-limit": 429,
   "concurrency-limit": 429,
+  "chat-paused": 503,
+  "account-suspended": 403,
   "server-error": 500,
 };
 
@@ -120,14 +127,23 @@ export function decorationOf(row: RunRow): StreamDecoration {
   };
 }
 
-/** A run's durable stream (read from index 0) as a UI message stream. */
+/**
+ * A run's durable stream (read from index 0) as a UI message stream, as
+ * `viewer` may see it (usage only for admins, `usage-visibility.ts`).
+ */
 export function runStreamResponse(
   raw: ReadableStream<ModelCallStreamPart>,
   decoration: StreamDecoration,
-  { chatId, startIndex = 0 }: { chatId: string; startIndex?: number },
+  {
+    chatId,
+    startIndex = 0,
+    viewer,
+  }: { chatId: string; startIndex?: number; viewer: UsageViewer },
 ): Response {
   return createUIMessageStreamResponse({
-    stream: toUIChunkStream(raw, decoration, startIndex),
+    stream: toUIChunkStream(raw, decoration, startIndex).pipeThrough(
+      redactChunks(viewer),
+    ),
     headers: {
       "x-workflow-run-id": decoration.runId,
       "x-chat-id": chatId,

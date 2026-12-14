@@ -38,12 +38,26 @@ Next.js 16 (App Router, Cache Components, React Compiler) · React 19 · TypeScr
 
 ## Sessions and authorization
 
-- Pages and layouts: `requireUser(returnTo)` from `src/lib/auth/session.ts` (redirects to sign-in). Optional session: `getCurrentUser()`.
+- Pages and layouts: `requireUser(returnTo)` from `src/lib/auth/session.ts` (redirects to sign-in). Optional session: `getCurrentUser()`. Admin pages, routes and actions: see "Admin".
 - Route handlers: wrap in `withUser(...)` from `src/lib/auth/route.ts` (401 for anonymous, 403 for cross-origin writes, generic 500). Server actions: `runAction(schema, input, fn)` from `src/lib/auth/action.ts`.
 - Never trust a user id from the client, a URL or the model. Every query on user-owned data filters by the session user's id; someone else's row must look exactly like a missing one (404).
 - Only `src/lib/auth/session.ts` calls `getAuth().api.getSession`. The proxy (`src/proxy.ts`) only redirects; it is not a security boundary.
 - The request guard (`src/request-guard/`, loaded with `node --import` by `pnpm dev`, `pnpm start` and the Docker image) is what closes the Workflow SDK's routes (`/.well-known/workflow/*`) to everything but the in-process worker; the server refuses to start without it. Keep the `--import` in any new way of starting the server, and never add a route or rewrite that forwards to those routes.
 - The client IP comes only from `src/lib/auth/client-ip.ts` (Cloudflare's header when `TRUST_CLOUDFLARE_PROXY=true`, else the TCP peer the guard records). Never read `X-Forwarded-For` or similar headers.
+
+## Admin
+
+Admin power is the most valuable thing in the app to an attacker; AI agents probing for exploits are the expected threat. Keep these exactly:
+
+- **Who is an admin** is a row in the `admin` table (`src/db/schema/admin.ts`). Only the CLI writes it: `pnpm admin:grant <email>`, `pnpm admin:revoke <email>`, `pnpm admin:list` (`scripts/admin.mts`; in production `node scripts/admin.mts ...` in the `migrate` image, docs/deployment.md). Never add a route, server action, tool, workflow, Better Auth field or plugin that inserts, updates or deletes it, and never put a role on `user` (`src/lib/admin/admin-writes.test.ts` fails the build if `src/` writes it). Never install Better Auth's `admin` plugin (it adds role and impersonation endpoints).
+- **Admin power** = valid session + `admin` row + verified email + no active ban + two-factor on. Only `src/lib/auth/session.ts` decides it, from Postgres, on every request (`SessionUser.isAdmin`, `adminNeedsTwoFactor`). Never take a role from the client, a cookie, a header or a token.
+- **Gates:** pages `requireAdmin(returnTo)` (anonymous → sign-in, everyone else → the ordinary 404; the layout uses the non-throwing `getAdminGate` and shows a grantee without 2FA only the "turn on two-step verification" notice); route handlers `withAdmin(...)` (404 for everyone else, then the same-origin check for writes); server actions `runAdminAction(schema, input, fn, { sudo })` (`src/lib/auth/action.ts`): 404 result, zod, per-admin rate limit, and for `sudo` a session confirmed with the password in the last 10 minutes, else `{ ok: false, code: "reauthenticate" }` (ask with `confirmPassword`, then retry). Every function in `src/lib/admin/` takes the `AdminContext` and calls `assertAdmin` (a context not issued by `session.ts` in this request's process fails, casts included).
+- **Admin pages are per request.** Keep the static shell of `src/app/(admin)/` empty: no `metadata` title, no navigation, nothing outside the gate's `<Suspense>`. Never `"use cache"` admin data.
+- **Mutations** (`src/lib/admin/mutations.ts`): lock the target row, refuse the acting admin and any account in the `admin` table (an admin is revoked by the CLI first), make the change and insert its `admin_event` row in one transaction. `admin_event` is append-only: no update or delete code paths.
+- **Privacy:** admins see accounts, usage numbers and run metadata of other users, never message text, tool inputs or outputs, attachments or chat titles. Do not build anything in `src/lib/admin/` that returns those.
+- **Usage is admin-only**, enforced on the server: message metadata leaves the server through `src/lib/ai/chat/usage-visibility.ts` (an allow-list: a non-admin gets `usage.contextTokens`, `usage.model`, `usage.requestedModel` and the run status fields, nothing else). Every stream response passes `viewer: { showUsage: user.isAdmin }` to `runStreamResponse`, every `loadChat` call passes the viewer. Stored messages and the durable stream keep the full usage. The trace route is `withAdmin`. `getUsageSummary` / `getTodaySpend` (`src/lib/ai/chat/data.ts`) are called only from `src/lib/admin/`.
+- **Bans** (`user_ban`, an expired one is no ban) are enforced in `getCurrentSession` (a banned user is signed out), `databaseHooks.session.create.before` (no new session by any method), `startChatTurn`, and `waitForActiveRun` (model and tool steps of a run in flight). App switches (`app_setting`) and the per-user cap (`user_limit`) are read per request from `src/lib/admin/enforcement.ts`; no long-lived cache.
+- Test data: `pnpm admin:seed` (dev database only) prints a seeded admin's password and TOTP secret.
 
 ## Database changes
 

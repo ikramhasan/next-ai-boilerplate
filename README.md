@@ -15,7 +15,11 @@ deployment, built strictly (zero warnings, typed end to end, tested).
   button and server crashes. Branches, regenerate, model and effort picker,
   reasoning, tools with approval, a run inspector, titles.
 - **Usage and cost:** every model call metered and priced (models.dev),
-  per-user and global daily spend caps, a usage page.
+  per-user and global daily spend caps. Usage, cost and run traces are
+  admin-only.
+- **Admin:** CLI-granted admins (two-step verification required) with an
+  admin area (`/admin`): users, bans, per-user spend caps, sign-up and chat
+  switches, usage across users, and an audit log.
 - **Attachments:** validated uploads to S3 or R2, served privately, cleaned up
   hourly.
 - **UI:** shadcn/ui on Base UI restyled as one design system, with a
@@ -93,7 +97,9 @@ the old `db:push` needs `pnpm db:baseline` once.
 | `pnpm db:studio`                             | Browse the database (Drizzle Studio).                                                                         |
 | `pnpm prices:sync`                           | Refresh the bundled models.dev price snapshot.                                                                |
 | `pnpm chat:crash-test [n]`                   | Kill a production server mid-answer `n` times and check each answer recovers (after `pnpm build`; not in CI). |
-| `pnpm usage:seed <email> [days \| --remove]` | Fill a user's usage page with sample data.                                                                    |
+| `pnpm usage:seed <email> [days \| --remove]` | Fill a user's usage with sample data (shown on their `/admin/users/<id>` page).                               |
+| `pnpm admin:grant <email>`                   | Make an existing, verified account an admin (`admin:revoke`, `admin:list`; docs/deployment.md section 13).    |
+| `pnpm admin:seed [--users N \| --remove]`    | Seed the dev database with users, activity, bans and an admin (prints its password and TOTP secret).          |
 | `pnpm ui:add <name>`                         | Add a shadcn/ui component (then restyle it).                                                                  |
 
 ## Quality gates

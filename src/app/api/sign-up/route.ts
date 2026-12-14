@@ -1,5 +1,9 @@
 import { z } from "zod";
 import { env } from "@/env";
+import {
+  readAppSettings,
+  SIGNUPS_CLOSED_MESSAGE,
+} from "@/lib/admin/enforcement";
 import { getAuth } from "@/lib/auth/auth";
 import { withPendingAvatar } from "@/lib/auth/avatar";
 import { withTrustedClientIp } from "@/lib/auth/client-ip";
@@ -120,6 +124,9 @@ async function toClientResponse(response: Response): Promise<Response> {
       { "Retry-After": response.headers.get("x-retry-after") ?? "60" },
     );
   }
+  if (code === "SIGNUPS_CLOSED") {
+    return signupsClosed();
+  }
   const actionable = ACTIONABLE_CODES[code];
   if (actionable) {
     return json(400, {
@@ -133,7 +140,19 @@ async function toClientResponse(response: Response): Promise<Response> {
   return serverError();
 }
 
+function signupsClosed() {
+  return json(403, {
+    error: "signups_closed",
+    message: SIGNUPS_CLOSED_MESSAGE,
+  });
+}
+
 async function signUp(request: Request): Promise<Response> {
+  // Before the body is read: a closed sign-up costs nothing to refuse.
+  // Better Auth refuses too (security-plugin.ts, the user-create hook).
+  if (!(await readAppSettings()).signupsEnabled) {
+    return signupsClosed();
+  }
   const form = await readMultipart(request, MAX_PHOTO_FORM_BYTES);
   if (form instanceof Response) {
     return form;

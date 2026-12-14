@@ -16,6 +16,7 @@ export type ChatErrorKind =
   | "context-length"
   | "network"
   | "spend-limit"
+  | "paused"
   | "generic";
 
 /** A turn's failure, safe to show. Raw provider errors never reach here. */
@@ -83,6 +84,25 @@ export interface ChatMessageUsage {
   contextTokens?: number;
 }
 
+/**
+ * What a viewer who is not an admin gets of a message's usage: only what
+ * the chat needs to work (the composer's context meter, the "answered by
+ * another model" notice). No tokens, cost, call counts or timings
+ * (`src/lib/ai/chat/usage-visibility.ts`).
+ */
+export interface ChatMessageVisibleUsage {
+  contextTokens?: number;
+  model?: string;
+  requestedModel?: string;
+}
+
+/** Whether `usage` is the full record (the viewer is an admin). */
+export function isFullUsage(
+  usage: ChatMessageUsage | ChatMessageVisibleUsage | undefined,
+): usage is ChatMessageUsage {
+  return usage !== undefined && "totalTokens" in usage;
+}
+
 /** `UIMessage.metadata` of every chat message. */
 export interface ChatMessageMetadata {
   /** The workflow run that wrote (or last continued) this message. */
@@ -94,7 +114,11 @@ export interface ChatMessageMetadata {
   status?: ChatMessageStatus;
   /** The last model call's finish reason ("stop", "tool-calls", "length", ...). */
   finishReason?: string;
-  usage?: ChatMessageUsage;
+  /**
+   * Stored and streamed in full; an admin viewer gets it all, everyone
+   * else only `ChatMessageVisibleUsage` (check with `isFullUsage`).
+   */
+  usage?: ChatMessageUsage | ChatMessageVisibleUsage;
   /**
    * How long each reasoning part took to stream, in milliseconds, in the
    * order of the message's reasoning parts (null: not known). Set when the

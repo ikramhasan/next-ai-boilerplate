@@ -130,10 +130,13 @@ describe("spendCapReached", () => {
 
 describe("interrupted calls in the usage summary", () => {
   it("counts them, and their known cost, alongside completed calls", async () => {
-    const summary = await getUsageSummary(modest, {
-      from: new Date(Date.UTC(2001, 1, 3)),
-      to: new Date(Date.UTC(2001, 1, 4)),
-    });
+    const summary = await getUsageSummary(
+      { userId: modest },
+      {
+        from: new Date(Date.UTC(2001, 1, 3)),
+        to: new Date(Date.UTC(2001, 1, 4)),
+      },
+    );
     expect(summary.totals.modelCalls).toBe(2);
     expect(summary.totals.interruptedCalls).toBe(1);
     expect(summary.totals.costNanoUsd).toBe(9 * USD + USD / 2);

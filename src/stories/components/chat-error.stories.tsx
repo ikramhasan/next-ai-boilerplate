@@ -67,6 +67,7 @@ const KINDS: ChatErrorKind[] = [
   "context-length",
   "network",
   "spend-limit",
+  "paused",
   "generic",
 ];
 

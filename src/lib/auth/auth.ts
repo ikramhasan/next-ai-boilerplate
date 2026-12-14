@@ -2,6 +2,7 @@ import "server-only";
 import { passkey } from "@better-auth/passkey";
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
+import { APIError } from "better-auth/api";
 import { nextCookies } from "better-auth/next-js";
 import {
   captcha,
@@ -14,6 +15,12 @@ import { siteConfig } from "@/config/site";
 import { db } from "@/db/client";
 import * as authSchema from "@/db/schema/auth";
 import { env } from "@/env";
+import {
+  ACCOUNT_SUSPENDED_MESSAGE,
+  isUserBanned,
+  readAppSettings,
+  SIGNUPS_CLOSED_MESSAGE,
+} from "@/lib/admin/enforcement";
 import { deleteAllUserAttachments } from "@/lib/attachments/store";
 import { recordAuthEvent } from "@/lib/auth/audit";
 import {
@@ -238,8 +245,36 @@ function createAuth() {
     },
 
     databaseHooks: {
+      // Every way of signing in (password, passkey, a second factor, Google,
+      // an email-verification sign-in) ends in creating a session, so this
+      // is the one place a banned account is refused. It runs only after
+      // the credentials checked out: a wrong password never learns that
+      // the account is suspended.
+      session: {
+        create: {
+          before: async (session) => {
+            if (await isUserBanned(session.userId)) {
+              throw APIError.from("FORBIDDEN", {
+                code: "ACCOUNT_SUSPENDED",
+                message: ACCOUNT_SUSPENDED_MESSAGE,
+              });
+            }
+          },
+        },
+      },
       user: {
         create: {
+          // Every way of creating an account (email sign-up, a first Google
+          // sign-in) ends here. `/sign-up/email` is refused earlier too
+          // (security-plugin.ts), the same way for every email.
+          before: async () => {
+            if (!(await readAppSettings()).signupsEnabled) {
+              throw APIError.from("FORBIDDEN", {
+                code: "SIGNUPS_CLOSED",
+                message: SIGNUPS_CLOSED_MESSAGE,
+              });
+            }
+          },
           after: async (user, context) => {
             const headers = context?.request?.headers ?? context?.headers;
             await recordAuthEvent({

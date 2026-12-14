@@ -301,9 +301,11 @@ test("each failure shows its error, with a retry where it helps", async ({
       .filter({ visible: true });
     await expect(error).toHaveAttribute("data-kind", kind);
     if (kind === "spend-limit") {
+      // Nothing to retry; usage is admin-only, so no link to it either.
       await expect(
-        error.getByRole("link", { name: "View usage" }),
-      ).toBeVisible();
+        error.getByRole("button", { name: /Try again/ }),
+      ).toHaveCount(0);
+      await expect(error.getByRole("link")).toHaveCount(0);
     } else {
       await expect(
         error.getByRole("button", { name: /Try again/ }),

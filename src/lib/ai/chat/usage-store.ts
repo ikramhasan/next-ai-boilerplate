@@ -2,6 +2,7 @@ import "server-only";
 import { and, asc, eq, lt, ne, sql } from "drizzle-orm";
 import { db } from "@/db/client";
 import { modelCall, run } from "@/db/schema/chat";
+import { isUserBanned } from "@/lib/admin/enforcement";
 import { calculateCost, type UsageInput } from "@/lib/ai/pricing/cost";
 import { getModelPrice } from "@/lib/ai/pricing/prices";
 import type { ChatModelSpec } from "./model";
@@ -147,6 +148,24 @@ export async function waitForRun(
   }
 }
 
+/**
+ * `waitForRun`, for a step about to spend or act (a model call, a tool):
+ * also fails when the run's owner has been banned since the run started,
+ * so a run in flight stops calling the model. (Banning stops the user's
+ * runs too; this covers a run the stop did not reach.) Saving the turn's
+ * end uses plain `waitForRun`, so the partial answer is still stored.
+ */
+export async function waitForActiveRun(
+  runId: string,
+  expected: Partial<RunOwnership> = {},
+): Promise<RunOwnership> {
+  const owner = await waitForRun(runId, expected);
+  if (await isUserBanned(owner.userId)) {
+    throw new Error(`Run ${runId} belongs to a suspended account.`);
+  }
+  return owner;
+}
+
 export interface CallIdentity {
   runId: string;
   stepId: string;
@@ -170,8 +189,9 @@ export async function startModelCall(input: {
   const { identity, spec } = input;
   const callKey = callKeyOf(identity);
   const startedAt = new Date(input.startedAt);
-  // The model is called only for a recorded run of the spec's user.
-  await waitForRun(identity.runId, { userId: spec.userId });
+  // The model is called only for a recorded run of the spec's user, while
+  // that account is not suspended.
+  await waitForActiveRun(identity.runId, { userId: spec.userId });
   await db
     .update(modelCall)
     .set({ status: "interrupted", finishedAt: startedAt })

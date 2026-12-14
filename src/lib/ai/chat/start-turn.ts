@@ -7,6 +7,12 @@ import { db } from "@/db/client";
 import { chat, message, run, turnStart } from "@/db/schema/chat";
 import { env } from "@/env";
 import {
+  ACCOUNT_SUSPENDED_MESSAGE,
+  CHAT_PAUSED_MESSAGE,
+  isUserBanned,
+  readAppSettings,
+} from "@/lib/admin/enforcement";
+import {
   GLOBAL_DAILY_SPEND_CAP_NANO_USD,
   MAX_REQUEST_BODY_BYTES,
   TURN_RATE_LIMIT,
@@ -55,7 +61,11 @@ import {
   type UserMessageInput,
   userMessageSchema,
 } from "./request";
-import type { ChatMessageMetadata, ChatUIMessage } from "./types";
+import {
+  type ChatMessageMetadata,
+  type ChatUIMessage,
+  isFullUsage,
+} from "./types";
 
 /*
  * `POST /api/chat`: validate, enforce limits, work out what the turn is
@@ -149,6 +159,12 @@ async function planSubmit(
   };
 }
 
+/** The stored (always full) usage of a message's metadata. */
+function fullUsageOf(metadata: unknown) {
+  const usage = (metadata as ChatMessageMetadata | null)?.usage;
+  return isFullUsage(usage) ? usage : undefined;
+}
+
 async function planApproval(existing: Chat, raw: unknown): Promise<TurnPlan> {
   const parsed = approvalMessageSchema.safeParse(raw);
   if (!parsed.success) {
@@ -176,7 +192,7 @@ async function planApproval(existing: Chat, raw: unknown): Promise<TurnPlan> {
     history: [...path.map(toUIMessage), continued],
     userMessage: null,
     continueFrom: continued,
-    base: usageBaseOf((target.metadata as ChatMessageMetadata | null)?.usage),
+    base: usageBaseOf(fullUsageOf(target.metadata)),
     titleFrom: null,
   };
 }
@@ -232,6 +248,15 @@ async function plan(
 }
 
 async function checkLimits(user: SessionUser): Promise<Response | null> {
+  // The session check already signs a banned account out; this closes the
+  // window between that check and a ban made a moment later.
+  if (await isUserBanned(user.id)) {
+    return chatErrorResponse("account-suspended", ACCOUNT_SUSPENDED_MESSAGE);
+  }
+  // Admins are paused too: the switch stops all new model spend.
+  if (!(await readAppSettings()).chatEnabled) {
+    return chatErrorResponse("chat-paused", CHAT_PAUSED_MESSAGE);
+  }
   const limit = await consumeRateLimit(`chat:turn:${user.id}`, TURN_RATE_LIMIT);
   if (!limit.allowed) {
     return chatErrorResponse(
@@ -647,6 +672,6 @@ async function respond(
       effort: selection.effort,
       base: turn.base,
     },
-    { chatId },
+    { chatId, viewer: { showUsage: user.isAdmin } },
   );
 }

@@ -8,12 +8,18 @@ import {
   scriptFor,
 } from "../src/lib/ai/mock/scenarios";
 import { formatCost } from "../src/lib/ai/pricing/format";
-import { ChatClient, database, signIn, waitForIdle } from "./chat-helpers.mts";
+import {
+  ChatClient,
+  database,
+  signInAdmin,
+  waitForIdle,
+} from "./chat-helpers.mts";
 
 /*
- * The usage page against the production build with the mock model: one
- * chat message makes two billed calls (the answer and the title), and
- * /usage shows exactly the mock's token counts and the recorded cost.
+ * The usage dashboard against the production build with the mock model:
+ * one chat message makes two billed calls (the answer and the title), and
+ * the user's admin page (usage is admin-only) shows exactly the mock's
+ * token counts and the recorded cost.
  */
 
 test.setTimeout(120_000);
@@ -33,7 +39,7 @@ test("usage shows the tokens and cost of a mock chat turn", async ({
   context,
   page,
 }) => {
-  const session = await signIn(db, baseURL ?? "", "usage");
+  const session = await signInAdmin(db, baseURL ?? "", "usage");
   const chat = new ChatClient(session);
   const chatId = crypto.randomUUID();
   const text = "Hello there, what can you do?";
@@ -81,7 +87,7 @@ test("usage shows the tokens and cost of a mock chat turn", async ({
       };
     }),
   );
-  await page.goto("/usage?range=7d");
+  await page.goto(`/admin/users/${session.userId}?range=7d`);
 
   // A widget by its exact title, counting only what is on screen: a hidden
   // copy of the dashboard (a streamed Suspense boundary waiting in React's

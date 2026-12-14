@@ -28,6 +28,9 @@ import { startChatTurn } from "@/lib/ai/chat/start-turn";
 import type { SessionUser } from "@/lib/auth/session";
 import { BASE, clearRateLimits, uniqueEmail } from "./auth-harness";
 
+/** The stored messages as they are (an admin's view, with usage). */
+const FULL = { showUsage: true };
+
 /*
  * The chat's data-access module and the ownership checks of the chat
  * routes, against the real database. Rows are seeded directly (no model
@@ -55,6 +58,8 @@ async function createUser(label: string): Promise<SessionUser> {
     emailVerified: true,
     twoFactorEnabled: false,
     createdAt: row.createdAt,
+    isAdmin: false,
+    adminNeedsTwoFactor: false,
   };
 }
 
@@ -314,7 +319,7 @@ describe("listChats", () => {
 
 describe("loadChat", () => {
   it("loads the selected branch with sibling positions", async () => {
-    const loaded = await loadChat(alice.id, main.chatId);
+    const loaded = await loadChat(alice.id, main.chatId, FULL);
     expect(loaded?.uiMessages.map((entry) => entry.id)).toEqual([
       main.user1,
       main.answer2,
@@ -330,9 +335,9 @@ describe("loadChat", () => {
   });
 
   it("is null for another user's chat and for garbage ids", async () => {
-    expect(await loadChat(bob.id, main.chatId)).toBeNull();
-    expect(await loadChat(alice.id, "not-a-uuid")).toBeNull();
-    expect(await loadChat(alice.id, id())).toBeNull();
+    expect(await loadChat(bob.id, main.chatId, FULL)).toBeNull();
+    expect(await loadChat(alice.id, "not-a-uuid", FULL)).toBeNull();
+    expect(await loadChat(alice.id, id(), FULL)).toBeNull();
   });
 });
 
@@ -364,7 +369,7 @@ describe("changes", () => {
 
   it("switches branches to the newest leaf under a sibling", async () => {
     expect(await selectBranch(alice.id, main.chatId, main.answer1)).toBe(true);
-    const loaded = await loadChat(alice.id, main.chatId);
+    const loaded = await loadChat(alice.id, main.chatId, FULL);
     expect(loaded?.uiMessages.at(-1)?.id).toBe(main.answer1);
     expect(loaded?.messages.at(-1)?.siblingIndex).toBe(0);
     // A message of another chat is not a branch of this one.
@@ -418,10 +423,13 @@ describe("run inspector", () => {
 
 describe("usage summary", () => {
   it("sums billed calls by day and by model", async () => {
-    const summary = await getUsageSummary(alice.id, {
-      from: new Date(Date.UTC(2026, 11, 13)),
-      to: new Date(Date.UTC(2026, 11, 15)),
-    });
+    const summary = await getUsageSummary(
+      { userId: alice.id },
+      {
+        from: new Date(Date.UTC(2026, 11, 13)),
+        to: new Date(Date.UTC(2026, 11, 15)),
+      },
+    );
     expect(summary.totals).toMatchObject({
       modelCalls: 3,
       unpricedCalls: 1,
@@ -439,10 +447,13 @@ describe("usage summary", () => {
       "claude-haiku-5-5",
       "claude-sonnet-5-5",
     ]);
-    const empty = await getUsageSummary(bob.id, {
-      from: new Date(Date.UTC(2026, 11, 13)),
-      to: new Date(Date.UTC(2026, 11, 15)),
-    });
+    const empty = await getUsageSummary(
+      { userId: bob.id },
+      {
+        from: new Date(Date.UTC(2026, 11, 13)),
+        to: new Date(Date.UTC(2026, 11, 15)),
+      },
+    );
     expect(empty.totals.modelCalls).toBe(0);
   });
 });
@@ -590,7 +601,7 @@ describe("routes refuse another user's chat like a missing one", () => {
 describe("deleteChat", () => {
   it("only deletes the owner's chat, and cascades through everything", async () => {
     expect(await deleteChat(bob.id, main.chatId)).toBe(false);
-    expect(await loadChat(alice.id, main.chatId)).not.toBeNull();
+    expect(await loadChat(alice.id, main.chatId, FULL)).not.toBeNull();
 
     expect(await deleteChat(alice.id, main.chatId)).toBe(true);
     for (const table of [message, run] as const) {

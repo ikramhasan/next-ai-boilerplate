@@ -12,7 +12,7 @@ import {
 import { AppHeader } from "@/components/app-shell/app-header";
 import type { RunData } from "@/components/ui/run-inspector";
 import { selectBranchAction } from "@/lib/ai/chat/actions";
-import type { ChatUIMessage } from "@/lib/ai/chat/types";
+import { type ChatUIMessage, isFullUsage } from "@/lib/ai/chat/types";
 import { type Effort, MODELS, type ModelId } from "@/lib/ai/models";
 import {
   type ChatSession,
@@ -67,6 +67,11 @@ export interface ChatScreenProps {
   /** Sibling versions of messages that have them. */
   branches: ChatSnapshot["branches"];
   userName?: string;
+  /**
+   * The viewer is an admin: offer the run inspector. (Usage figures come
+   * only to admins from the server; nothing to hide here.)
+   */
+  showUsage: boolean;
 }
 
 const PLACEHOLDER_ID = "00000000-0000-4000-8000-000000000000";
@@ -290,13 +295,16 @@ function contextOf(messages: readonly ChatUIMessage[], model: ModelId) {
   }
   // The context window holds what the latest model call read and wrote.
   // Summing the turn's calls would count a tool loop's history repeatedly.
-  // Messages from before `contextTokens` existed fall back to the input.
-  return {
-    used:
-      usage.contextTokens ??
-      usage.inputTokens + usage.cacheReadTokens + usage.cacheWriteTokens,
-    limit: MODELS[model].contextWindow,
-  };
+  // Messages from before `contextTokens` existed fall back to the input
+  // (only an admin's copy has it; everyone else gets `contextTokens` only).
+  let used = usage.contextTokens;
+  if (used === undefined && isFullUsage(usage)) {
+    used = usage.inputTokens + usage.cacheReadTokens + usage.cacheWriteTokens;
+  }
+  if (used === undefined) {
+    return undefined;
+  }
+  return { used, limit: MODELS[model].contextWindow };
 }
 
 async function loadTrace(messageId: string): Promise<RunData | null> {
@@ -304,6 +312,11 @@ async function loadTrace(messageId: string): Promise<RunData | null> {
     `/api/chats/messages/${encodeURIComponent(messageId)}/trace`,
   );
   return response.ok ? ((await response.json()) as RunData) : null;
+}
+
+/** The run inspector is for admins (the trace route answers them only). */
+function traceLoaderFor(showUsage: boolean) {
+  return showUsage ? loadTrace : undefined;
 }
 
 /** Versions of replies, switched on the server, then shown after a refresh. */
@@ -571,7 +584,7 @@ export function ChatScreen(props: ChatScreenProps) {
                 session?.chat.addToolApprovalResponse({ id, approved }),
               ).catch(() => undefined);
             }}
-            loadTrace={loadTrace}
+            loadTrace={traceLoaderFor(props.showUsage)}
             requestError={requestError}
             onRetryRequest={() => retryUnsent(session)}
           />

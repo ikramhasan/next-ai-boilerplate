@@ -2,13 +2,13 @@
 
 import {
   ArchiveIcon,
-  ChartColumnIcon,
   ChevronsUpDownIcon,
   KeyboardIcon,
   LogOutIcon,
   MonitorIcon,
   MoonIcon,
   SettingsIcon,
+  ShieldIcon,
   SunIcon,
 } from "lucide-react";
 import Link from "next/link";
@@ -40,8 +40,8 @@ import { isTheme } from "@/lib/theme";
 
 /*
  * The account menu at the foot of the sidebar: avatar and name, then
- * settings, usage, archived chats, keyboard shortcuts, the theme and sign
- * out. Signing out reloads the page fully, so nothing of the account stays
+ * settings, the admin area (admins only), archived chats, keyboard
+ * shortcuts, the theme and sign out. Signing out reloads the page fully, so nothing of the account stays
  * in the router's cache.
  */
 
@@ -49,6 +49,8 @@ export interface UserMenuUser {
   name: string;
   email: string;
   image: string | null;
+  /** From the server's admin check; only adds a link (pages check again). */
+  isAdmin?: boolean;
 }
 
 const THEMES = [
@@ -126,12 +128,14 @@ export function UserMenu({
               <SettingsIcon />
               Settings
             </DropdownMenuItem>
-            <DropdownMenuItem
-              render={<Link href="/usage" onNavigate={onNavigate} />}
-            >
-              <ChartColumnIcon />
-              Usage
-            </DropdownMenuItem>
+            {user.isAdmin ? (
+              <DropdownMenuItem
+                render={<Link href="/admin" onNavigate={onNavigate} />}
+              >
+                <ShieldIcon />
+                Admin
+              </DropdownMenuItem>
+            ) : null}
             <DropdownMenuItem onClick={onShowArchived}>
               <ArchiveIcon />
               Archived chats

@@ -1,0 +1,142 @@
+import { sql } from "drizzle-orm";
+import {
+  bigint,
+  boolean,
+  check,
+  index,
+  jsonb,
+  pgTable,
+  text,
+  uuid,
+} from "drizzle-orm/pg-core";
+// Relative, not `@/`: drizzle-kit loads schema files without tsconfig paths.
+import { primaryId, timestamptz } from "../columns";
+import { user } from "./auth";
+
+/*
+ * The admin system (`src/lib/admin/`, AGENTS.md "Admin").
+ *
+ * None of these tables is known to Better Auth (its adapter only gets the
+ * tables of `auth.ts`), so no Better Auth endpoint, plugin or field can read
+ * or write them.
+ *
+ * - `admin`: who holds admin power. Written ONLY by the CLI
+ *   (`scripts/admin.mts`); no route, action, tool or workflow touches it
+ *   (a test greps `src/` for writes). Being in it is not enough: the
+ *   predicate in `src/lib/auth/session.ts` also needs a verified email,
+ *   no active ban and two-factor on.
+ * - `admin_event`: the admin audit log. Append-only from the app.
+ * - `user_ban`, `user_limit`, `app_setting`: what admins change.
+ */
+
+/** A row here is an admin grant. CLI-only. */
+export const admin = pgTable("admin", {
+  userId: uuid()
+    .primaryKey()
+    .references(() => user.id, { onDelete: "cascade" }),
+  grantedAt: timestamptz().notNull().defaultNow(),
+  /** Who granted it, e.g. `cli:<os user>`. */
+  grantedBy: text().notNull(),
+});
+
+/**
+ * One row per admin action (and per CLI grant or revoke), written in the
+ * same transaction as the change. The target's email is copied so the
+ * trail outlives a deleted account.
+ */
+export const adminEvent = pgTable(
+  "admin_event",
+  {
+    id: primaryId(),
+    createdAt: timestamptz().notNull().defaultNow(),
+    /** The admin who acted; null for the CLI or a deleted account. */
+    actorUserId: uuid().references(() => user.id, { onDelete: "set null" }),
+    /** The admin's email at the time, or `cli`. */
+    actorLabel: text().notNull(),
+    /** e.g. `user.ban`, `settings.chat_enabled`, `admin.grant`. */
+    action: text().notNull(),
+    targetUserId: uuid().references(() => user.id, { onDelete: "set null" }),
+    targetEmail: text(),
+    /** Small non-secret context: the new value, the reason, counts. */
+    details: jsonb().$type<Record<string, unknown>>(),
+    ip: text(),
+    userAgent: text(),
+  },
+  (table) => [
+    index("admin_event_created_at_idx").on(table.createdAt),
+    index("admin_event_target_user_id_created_at_idx").on(
+      table.targetUserId,
+      table.createdAt,
+    ),
+    index("admin_event_actor_user_id_created_at_idx").on(
+      table.actorUserId,
+      table.createdAt,
+    ),
+    index("admin_event_action_created_at_idx").on(
+      table.action,
+      table.createdAt,
+    ),
+  ],
+);
+
+/**
+ * A suspended account. An expired ban (`expires_at` in the past) is not a
+ * ban: every check compares with the current time, so nothing has to clean
+ * it up. Unbanning deletes the row.
+ */
+export const userBan = pgTable(
+  "user_ban",
+  {
+    userId: uuid()
+      .primaryKey()
+      .references(() => user.id, { onDelete: "cascade" }),
+    /** Shown to admins only, never to the user. */
+    reason: text().notNull(),
+    bannedBy: uuid().references(() => user.id, { onDelete: "set null" }),
+    createdAt: timestamptz().notNull().defaultNow(),
+    /** Null: until lifted. */
+    expiresAt: timestamptz(),
+  },
+  (table) => [index("user_ban_expires_at_idx").on(table.expiresAt)],
+);
+
+/** Per-user overrides of the limits in `src/lib/ai/limits.ts`. */
+export const userLimit = pgTable(
+  "user_limit",
+  {
+    userId: uuid()
+      .primaryKey()
+      .references(() => user.id, { onDelete: "cascade" }),
+    /**
+     * Replaces `DAILY_SPEND_CAP_NANO_USD` for this user when set (0: the
+     * user cannot spend at all). Null: the default.
+     */
+    dailySpendCapNanoUsd: bigint({ mode: "number" }),
+    updatedBy: uuid().references(() => user.id, { onDelete: "set null" }),
+    updatedAt: timestamptz().notNull().defaultNow(),
+  },
+  (table) => [
+    check(
+      "user_limit_daily_spend_cap_check",
+      sql`${table.dailySpendCapNanoUsd} is null or ${table.dailySpendCapNanoUsd} >= 0`,
+    ),
+  ],
+);
+
+/**
+ * App-wide switches: one row (`id = true`). A missing row means every
+ * switch is at its default (on); the first change inserts it.
+ */
+export const appSetting = pgTable(
+  "app_setting",
+  {
+    id: boolean().primaryKey().default(true),
+    signupsEnabled: boolean().notNull().default(true),
+    chatEnabled: boolean().notNull().default(true),
+    updatedBy: uuid().references(() => user.id, { onDelete: "set null" }),
+    updatedAt: timestamptz().notNull().defaultNow(),
+  },
+  (table) => [check("app_setting_single_row_check", sql`${table.id}`)],
+);
+
+export type AdminEvent = typeof adminEvent.$inferSelect;

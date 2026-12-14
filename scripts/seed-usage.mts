@@ -1,7 +1,7 @@
 /*
- * Seed a few weeks of plausible model usage for one user, so the usage
- * page (/usage) has something to show. Development only: it refuses a
- * database that is not on this machine.
+ * Seed a few weeks of plausible model usage for one user, so their usage
+ * (on their admin page, /admin/users/<id>) has something to show.
+ * Development only: it refuses a database that is not on this machine.
  *
  *   pnpm usage:seed you@example.com [days]      (default 45 days)
  *   pnpm usage:seed you@example.com --remove    (delete what it seeded)

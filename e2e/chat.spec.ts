@@ -16,7 +16,7 @@ import {
   forEachTurn,
   plain,
   type StreamResult,
-  signIn,
+  signInAdmin,
   storedMessage,
   textOf,
   userMessage,
@@ -67,8 +67,13 @@ function prompt(overrides: Partial<MockPrompt>): MockPrompt {
   };
 }
 
+/**
+ * An admin's client: these tests compare what streams with what is stored,
+ * and only admins get the stored usage (a normal user's copy has none, see
+ * admin.spec.ts).
+ */
 async function client(baseURL: string | undefined, label: string) {
-  return new ChatClient(await signIn(db, baseURL ?? "", label));
+  return new ChatClient(await signInAdmin(db, baseURL ?? "", label));
 }
 
 test("a turn streams and is stored exactly as the client saw it", async ({
