@@ -4,6 +4,7 @@ import {
   formatDateTime,
   formatDelta,
   formatDuration,
+  formatMarkup,
   formatPercent,
   formatRelative,
   initialsOf,
@@ -116,5 +117,15 @@ describe("describeUserAgent", () => {
     ).toBe("Safari on iPhone");
     expect(describeUserAgent("curl/8.5.0")).toBe("curl");
     expect(describeUserAgent(null)).toBe("Unknown device");
+  });
+});
+
+describe("formatMarkup", () => {
+  it("shows basis points as a percentage", () => {
+    expect(formatMarkup(7500)).toBe("75%");
+    expect(formatMarkup(1250)).toBe("12.5%");
+    expect(formatMarkup(1)).toBe("0.01%");
+    expect(formatMarkup(0)).toBe("0%");
+    expect(formatMarkup(100_000)).toBe("1,000%");
   });
 });

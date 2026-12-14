@@ -193,6 +193,54 @@ describe("toUIChunkStream", () => {
     expect(message?.metadata?.reasoningMs).toEqual([1234]);
   });
 
+  it("carries credits live from each call and final from the run", async () => {
+    let call = 0;
+    const parts = raw.map((part) => {
+      const app = (part.providerMetadata as { app?: Record<string, unknown> })
+        ?.app;
+      if (part.type === "model-call-end" && app) {
+        call += 1;
+        return {
+          ...part,
+          providerMetadata: { app: { ...app, creditMicros: call * 100 } },
+        };
+      }
+      if (part.type === "custom" && app) {
+        return {
+          ...part,
+          providerMetadata: {
+            app: {
+              ...app,
+              usage: { ...(app.usage as object), creditMicros: 999 },
+            },
+          },
+        };
+      }
+      return part;
+    });
+    const metadata = metadataChunks(await collect(parts));
+    expect(metadata.map((entry) => entry?.usage?.creditMicros)).toEqual([
+      100, 300, 999,
+    ]);
+    const base = {
+      inputNoCacheTokens: 0,
+      cacheReadTokens: 0,
+      cacheWriteTokens: 0,
+      outputTokens: 0,
+      reasoningTokens: 0,
+      costNanoUsd: 0,
+      creditMicros: 50,
+      modelCalls: 1,
+      toolCalls: 0,
+    };
+    const continued = metadataChunks(await collect(parts, 0, { base }));
+    expect(continued.map((entry) => entry?.usage?.creditMicros)).toEqual([
+      150, 350, 1049,
+    ]);
+    // Same chunk count with or without credits.
+    expect((await collect(parts)).length).toBe((await collect(raw)).length);
+  });
+
   it("adds a continued message's earlier usage", async () => {
     const base = {
       inputNoCacheTokens: 5,

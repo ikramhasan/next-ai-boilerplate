@@ -61,6 +61,20 @@ describe("usage metadata", () => {
     );
   });
 
+  it("sums credits and carries them through a continuation's base", () => {
+    const sums = addUsage(
+      addUsage(emptyUsage(), call({ creditMicros: 1_000 })),
+      call({ creditMicros: 2_500 }),
+    );
+    expect(sums.creditMicros).toBe(3_500);
+    const usage = toMessageUsage(sums, {});
+    expect(usage.creditMicros).toBe(3_500);
+    expect(usageBaseOf(usage)?.creditMicros).toBe(3_500);
+    // A call that did not report credits adds nothing; none at all: absent.
+    expect(addUsage(sums, call()).creditMicros).toBe(3_500);
+    expect(toMessageUsage(emptyUsage(), {})).not.toHaveProperty("creditMicros");
+  });
+
   it("keeps the first turn's time to first token", () => {
     const sums = addUsage(
       addUsage(emptyUsage(), call({ timeToFirstTokenMs: 300 })),

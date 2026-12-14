@@ -6,14 +6,23 @@ import {
   ConversationList,
   type ConversationListActions,
 } from "@/components/app-shell/conversation-list";
+import { SidebarCreditMeter } from "@/components/app-shell/credit-meter-container";
 import { UserMenu } from "@/components/app-shell/user-menu";
 import { ChatAppProvider } from "@/components/chat/chat-app-provider";
 import type { ChatListItem } from "@/lib/chat-ui/list-store";
-import { FIXTURE_NOW, FIXTURE_ZONE, LIST_ITEMS } from "./chat-fixtures";
+import type { CreditMeterBalance } from "@/lib/credits/meter-state";
+import { FREE_PLAN } from "@/lib/credits/plan";
+import {
+  CREDIT_BALANCE,
+  FIXTURE_NOW,
+  FIXTURE_ZONE,
+  LIST_ITEMS,
+} from "./chat-fixtures";
 
 /*
  * The signed-in app frame for page stories: the real shell (sidebar, header,
- * dialogs) with the conversation list and account menu fed from fixtures.
+ * dialogs) with the conversation list, credit meter and account menu fed
+ * from fixtures.
  * Nothing here talks to the server.
  */
 
@@ -35,12 +44,18 @@ export function AppStoryFrame({
   items = LIST_ITEMS,
   activeId = null,
   user = STORY_USER,
+  balance = CREDIT_BALANCE,
+  unlimited = false,
   mock = false,
 }: {
   children: ReactNode;
   items?: readonly ChatListItem[];
   activeId?: string | null;
   user?: { name: string; email: string; image: string | null };
+  /** The credit meter's balance (micro-credits). */
+  balance?: CreditMeterBalance;
+  /** The meter as an admin sees it: metered, not limited. */
+  unlimited?: boolean;
   mock?: boolean;
 }) {
   return (
@@ -54,6 +69,13 @@ export function AppStoryFrame({
             timeZone={FIXTURE_ZONE}
             hasMore={false}
             actions={NOOP_ACTIONS}
+          />
+        }
+        credits={
+          <SidebarCreditMeter
+            plan={FREE_PLAN.name}
+            balance={balance}
+            unlimited={unlimited}
           />
         }
         account={

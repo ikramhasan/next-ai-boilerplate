@@ -19,6 +19,8 @@ export interface CallUsage {
   reasoningTokens: number;
   /** Null when the call's price was unknown. */
   costNanoUsd: number | null;
+  /** Micro-credits charged for the call (absent when not recorded). */
+  creditMicros?: number;
   timeToFirstTokenMs?: number;
   finishReason?: string;
 }
@@ -32,6 +34,11 @@ export interface UsageSums {
   reasoningTokens: number;
   /** Null as soon as one call had no price. */
   costNanoUsd: number | null;
+  /**
+   * Micro-credits charged (an unpriced call is charged at an estimate, so
+   * this stays a number). Absent until a call reported it.
+   */
+  creditMicros?: number;
   modelCalls: number;
   toolCalls: number;
   /** Of `modelCalls`, cut off before reporting usage (output unknown). */
@@ -100,6 +107,10 @@ export function addUsage(
     modelCalls: sums.modelCalls + (isCall(more) ? 1 : more.modelCalls),
     toolCalls: sums.toolCalls + (isCall(more) ? 0 : more.toolCalls),
   };
+  const credits = addOptional(sums.creditMicros, more.creditMicros);
+  if (credits !== undefined) {
+    next.creditMicros = credits;
+  }
   const interrupted =
     (sums.interruptedCalls ?? 0) +
     (isCall(more) ? 0 : (more.interruptedCalls ?? 0));
@@ -146,6 +157,9 @@ export function toMessageUsage(
     modelCalls: sums.modelCalls,
     toolCalls: sums.toolCalls,
   };
+  if (sums.creditMicros !== undefined) {
+    usage.creditMicros = sums.creditMicros;
+  }
   const model = models.servedModel ?? models.requestedModel;
   if (model) {
     usage.model = model;
@@ -196,6 +210,9 @@ export function usageBaseOf(
     modelCalls: usage.modelCalls,
     toolCalls: usage.toolCalls,
   };
+  if (usage.creditMicros !== undefined) {
+    base.creditMicros = usage.creditMicros;
+  }
   if (usage.interruptedCalls) {
     base.interruptedCalls = usage.interruptedCalls;
   }

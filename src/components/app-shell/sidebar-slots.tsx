@@ -7,7 +7,10 @@ import { requireUser } from "@/lib/auth/session";
 import { isTimeZone } from "@/lib/chat-ui/group-chats";
 import { toListItem } from "@/lib/chat-ui/list-store";
 import { TIME_ZONE_COOKIE } from "@/lib/chat-ui/preferences";
+import { getCreditBalance } from "@/lib/credits/balance";
+import { getUserPlan } from "@/lib/credits/plan";
 import { ConversationListContainer } from "./conversation-list-container";
+import { CreditMeterContainer } from "./credit-meter-container";
 import { UserMenuContainer } from "./user-menu-container";
 
 /*
@@ -44,6 +47,30 @@ export async function SidebarAccount() {
         image: user.image,
       }}
       adminItems={user.isAdmin ? <AdminMenuItems /> : null}
+    />
+  );
+}
+
+/**
+ * The credit meter above the account menu. Only the plan's name and
+ * micro-credit numbers cross to the client (never dollars or tokens); an
+ * admin is metered but not limited, and the meter says so.
+ */
+export async function SidebarCredits() {
+  const user = await requireUser();
+  const [balance, plan] = await Promise.all([
+    getCreditBalance(user.id),
+    getUserPlan(user.id),
+  ]);
+  return (
+    <CreditMeterContainer
+      plan={plan.name}
+      initial={{
+        grantedMicros: balance.grantedMicros,
+        usedMicros: balance.usedMicros,
+        remainingMicros: balance.remainingMicros,
+      }}
+      unlimited={user.isAdmin}
     />
   );
 }

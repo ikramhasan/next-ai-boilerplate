@@ -166,6 +166,7 @@ describe("other params", () => {
     ).toEqual({ range: "7d", runsPage: 2, eventsPage: 1 });
     expect(parseAdminRange({ range: "1y" })).toBe("30d");
     expect(parseAdminUserTab("runs")).toBe("runs");
+    expect(parseAdminUserTab("credits")).toBe("credits");
     expect(parseAdminUserTab(["security", "runs"])).toBe("security");
     expect(parseAdminUserTab("admin")).toBe("usage");
     expect(parseAdminUserTab(undefined)).toBe("usage");
@@ -248,5 +249,16 @@ describe("filters to URL params", () => {
     expect(
       adminEventFiltersToParams(parseAdminEventFilters({})).toString(),
     ).toBe("");
+    // The credit actions (underscores and dots) survive the round trip.
+    for (const action of [
+      "user.credit_adjust",
+      "settings.credit_markup",
+      "settings.signup_credits",
+    ]) {
+      const one = new URLSearchParams({ action });
+      expect(
+        adminEventFiltersToParams(parseAdminEventFilters(one)).toString(),
+      ).toBe(one.toString());
+    }
   });
 });

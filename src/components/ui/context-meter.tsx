@@ -23,7 +23,12 @@ import {
 // figures; the button's accessible name carries them too, for touch and
 // screen readers.
 //
+// Two modes: token figures (`used` and `limit`, for admins) or a whole
+// percentage only (`percent`, for everyone else: no token count anywhere in
+// the tooltip, the accessible name or the DOM).
+//
 //   <ContextMeter used={42180} limit={200000} />
+//   <ContextMeter percent={21} />
 
 type ContextMeterLevel = "normal" | "warning" | "danger";
 
@@ -82,37 +87,97 @@ function ContextMeterRing({
   );
 }
 
+type ContextMeterFigures =
+  | {
+      /** Tokens the conversation uses now. */
+      used: number;
+      /** The model's context window, in tokens. */
+      limit: number;
+      percent?: never;
+    }
+  | {
+      /** How full the window is, as a whole percentage (0-100). */
+      percent: number;
+      used?: never;
+      limit?: never;
+    };
+
+interface ContextMeterReading {
+  known: boolean;
+  ratio: number;
+  percent: string;
+  /** Second tooltip line (token figures), absent in percent mode. */
+  figures?: string;
+  /** Third tooltip line: what is left. */
+  left: string;
+  ariaLabel: string;
+}
+
+function readTokens(used: number, limit: number, label: string) {
+  const known = limit > 0;
+  const ratio = known ? Math.max(used, 0) / limit : 0;
+  const percent = known ? percentLabel(ratio) : "Unknown";
+  const remaining = Math.max(limit - used, 0);
+  const figures = known
+    ? `${formatTokenCount(used)} of ${formatTokenCount(limit)} tokens`
+    : `${formatTokenCount(used)} tokens`;
+  return {
+    known,
+    ratio,
+    percent,
+    figures,
+    left: !known
+      ? "Limit unknown"
+      : remaining === 0
+        ? "The window is full"
+        : `${formatCompactTokenCount(remaining)} left`,
+    ariaLabel: known
+      ? `${label}: ${percent} used, ${figures}`
+      : `${label}: ${figures} used, limit unknown`,
+  } satisfies ContextMeterReading;
+}
+
+function readPercent(value: number, label: string) {
+  const whole = Number.isFinite(value)
+    ? Math.min(Math.max(Math.round(value), 0), 100)
+    : 0;
+  const percent = `${whole}%`;
+  return {
+    known: true,
+    ratio: whole / 100,
+    percent,
+    left: whole >= 100 ? "The window is full" : `${100 - whole}% left`,
+    ariaLabel: `${label}: ${percent} used`,
+  } satisfies ContextMeterReading;
+}
+
 function ContextMeter({
   used,
   limit,
+  percent: percentValue,
   warnAt = 0.8,
   dangerAt = 0.95,
   label = "Context",
   details,
   className,
   ...props
-}: Omit<ComponentProps<typeof Button>, "children"> & {
-  /** Tokens the conversation uses now. */
-  used: number;
-  /** The model's context window, in tokens. */
-  limit: number;
-  /** Ratio where the warning state starts. */
-  warnAt?: number;
-  /** Ratio where the danger state starts. */
-  dangerAt?: number;
-  /** First word of the tooltip and accessible name. */
-  label?: string;
-  /** Extra tooltip content under the figures (a hint, a model name). */
-  details?: ReactNode;
-}) {
-  const known = limit > 0;
-  const ratio = known ? Math.max(used, 0) / limit : 0;
+}: Omit<ComponentProps<typeof Button>, "children"> &
+  ContextMeterFigures & {
+    /** Ratio where the warning state starts. */
+    warnAt?: number;
+    /** Ratio where the danger state starts. */
+    dangerAt?: number;
+    /** First word of the tooltip and accessible name. */
+    label?: string;
+    /** Extra tooltip content under the figures (a hint, a model name). */
+    details?: ReactNode;
+  }) {
+  const reading: ContextMeterReading =
+    percentValue === undefined
+      ? readTokens(used, limit, label)
+      : readPercent(percentValue, label);
+  const { known, ratio, percent } = reading;
   const level: ContextMeterLevel = levelFor(ratio, warnAt, dangerAt);
-  const percent = known ? percentLabel(ratio) : "Unknown";
-  const left = Math.max(limit - used, 0);
-  const figures = known
-    ? `${formatTokenCount(used)} of ${formatTokenCount(limit)} tokens`
-    : `${formatTokenCount(used)} tokens`;
 
   return (
     <Tooltip>
@@ -123,11 +188,7 @@ function ContextMeter({
             data-level={level}
             variant="ghost"
             size="icon-sm"
-            aria-label={
-              known
-                ? `${label}: ${percent} used, ${figures}`
-                : `${label}: ${figures} used, limit unknown`
-            }
+            aria-label={reading.ariaLabel}
             className={cn(
               "gap-1.5 text-muted-foreground tabular-nums hover:text-foreground data-[level=danger]:w-auto data-[level=danger]:px-2 data-[level=danger]:text-danger data-[level=warning]:w-auto data-[level=warning]:px-2 data-[level=warning]:text-warning",
               className,
@@ -147,13 +208,13 @@ function ContextMeter({
         <span className="font-medium text-foreground">
           {known ? `${label} · ${percent} used` : label}
         </span>
-        <span className="text-muted-foreground tabular-nums">{figures}</span>
+        {reading.figures ? (
+          <span className="text-muted-foreground tabular-nums">
+            {reading.figures}
+          </span>
+        ) : null}
         <span className="text-muted-foreground tabular-nums">
-          {!known
-            ? "Limit unknown"
-            : left === 0
-              ? "The window is full"
-              : `${formatCompactTokenCount(left)} left`}
+          {reading.left}
         </span>
         {details ? (
           <span className="pt-1 text-muted-foreground">{details}</span>

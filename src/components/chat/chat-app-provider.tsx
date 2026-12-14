@@ -20,6 +20,7 @@ import {
   toListItem,
 } from "@/lib/chat-ui/list-store";
 import { rememberTimeZone } from "@/lib/chat-ui/preferences";
+import { CreditBalanceStore } from "@/lib/credits/balance-store";
 
 /*
  * The signed-in app's client state, shared by the sidebar and the chat:
@@ -34,12 +35,18 @@ import { rememberTimeZone } from "@/lib/chat-ui/preferences";
  *   3 s while some chat is running (to see it finish), every 30 s otherwise
  *   (to see runs started on other devices).
  *
+ * It also keeps the credit balance current (`credits`, shown by the
+ * sidebar's credit meter): refetched when a turn ends here or in another
+ * tab, once more a few seconds later (a new chat's title is charged just
+ * after its answer), and when the tab becomes visible. Never polled.
+ *
  * Created per mount (never module state), so a server render never shares
  * it between users.
  */
 
 type Broadcast =
   | { type: "list-changed" }
+  | { type: "credits-changed" }
   | { type: "run-started"; chatId: string };
 
 interface ChatAppValue {
@@ -61,6 +68,8 @@ interface ChatAppValue {
   markRead(chatId: string): void;
   /** Polite screen reader announcement. */
   announce(text: string): void;
+  /** The credit balance every copy of the credit meter shows. */
+  credits: CreditBalanceStore;
 }
 
 const ChatAppContext = createContext<ChatAppValue | null>(null);
@@ -75,6 +84,8 @@ export function useChatApp(): ChatAppValue {
 
 const PAGE_SIZE = 30;
 const TITLE_RETRIES_MS = [1200, 3000, 6000, 10_000];
+/** The title call is charged just after the answer: refetch once more. */
+const CREDITS_SETTLE_MS = 3000;
 
 async function fetchPage(
   params: Record<string, string>,
@@ -99,6 +110,7 @@ interface Machinery {
   onTurnEnd: {
     current: (session: ChatSession, message: ChatUIMessage) => void;
   };
+  credits: CreditBalanceStore;
 }
 
 function createMachinery(): Machinery {
@@ -111,6 +123,7 @@ function createMachinery(): Machinery {
     archived: new ChatListStore(true),
     viewed: { current: null },
     onTurnEnd,
+    credits: new CreditBalanceStore(),
   };
 }
 
@@ -123,7 +136,7 @@ export function ChatAppProvider({
 }) {
   const router = useRouter();
   const [machinery] = useState(createMachinery);
-  const { registry, list, archived, viewed } = machinery;
+  const { registry, list, archived, viewed, credits } = machinery;
   const [newChatKey, setNewChatKey] = useState(0);
   const [announcement, setAnnouncement] = useState("");
   const [channel, setChannel] = useState<BroadcastChannel | null>(null);
@@ -200,6 +213,12 @@ export function ChatAppProvider({
     channel?.postMessage(event);
   }
 
+  /** A turn ended somewhere: what it used is charged by now. */
+  function creditsChanged() {
+    credits.refresh();
+    setTimeout(() => credits.refresh(), CREDITS_SETTLE_MS);
+  }
+
   const turnEnded = useEffectEvent(
     (session: ChatSession, _message: ChatUIMessage) => {
       list.clearOverride(session.id, ["running"]);
@@ -224,6 +243,10 @@ export function ChatAppProvider({
       };
       settle(10);
       broadcast({ type: "list-changed" });
+      // Every way a turn ends (completed, stopped, failed, out of credits)
+      // has charged what it used.
+      creditsChanged();
+      broadcast({ type: "credits-changed" });
       // A new chat's title is written just after its first answer.
       if (list.find(session.id)?.title === null) {
         for (const delay of TITLE_RETRIES_MS) {
@@ -241,6 +264,10 @@ export function ChatAppProvider({
     turnEnded(session, message);
 
   const onBroadcast = useEffectEvent((event: Broadcast) => {
+    if (event.type === "credits-changed") {
+      creditsChanged();
+      return;
+    }
     refreshList();
     if (event.type === "run-started") {
       list.override(event.chatId, { running: true });
@@ -265,6 +292,7 @@ export function ChatAppProvider({
       return;
     }
     refreshList();
+    credits.refresh();
     const current = viewed.current;
     if (current) {
       const session = registry.get(current);
@@ -318,6 +346,7 @@ export function ChatAppProvider({
       setAnnouncement("");
       setTimeout(() => setAnnouncement(text), 50);
     },
+    credits,
   };
 
   return (

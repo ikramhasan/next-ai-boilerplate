@@ -38,6 +38,7 @@ import {
   MessageContent,
   MessageFooter,
 } from "@/components/ui/message";
+import { MessageCredits } from "@/components/ui/message-credits";
 import {
   MessageUsage,
   MessageUsageContent,
@@ -265,7 +266,10 @@ export function TurnError({
   busy?: boolean;
 }) {
   const canRetry =
-    retryable && onRetry !== undefined && error.kind !== "spend-limit";
+    retryable &&
+    onRetry !== undefined &&
+    error.kind !== "spend-limit" &&
+    error.kind !== "out-of-credits";
   return (
     <ChatError kind={error.kind} data-kind={error.kind}>
       <ChatErrorHeader>
@@ -367,6 +371,37 @@ function RunDetails({
   );
 }
 
+/**
+ * An admin's usage popover (tokens, cost, credits), or for everyone else
+ * the answer's credits alone (the server sent nothing more).
+ */
+function FooterUsage({
+  usage,
+}: {
+  usage: NonNullable<ChatUIMessage["metadata"]>["usage"];
+}) {
+  if (isFullUsage(usage)) {
+    return (
+      <MessageUsage
+        usage={{
+          ...usage,
+          model: usage.model ? modelName(usage.model) : undefined,
+          requestedModel: usage.requestedModel
+            ? modelName(usage.requestedModel)
+            : undefined,
+        }}
+      >
+        <MessageUsageTrigger />
+        <MessageUsageContent />
+      </MessageUsage>
+    );
+  }
+  if (usage?.creditMicros === undefined) {
+    return null;
+  }
+  return <MessageCredits micros={usage.creditMicros} />;
+}
+
 function AssistantFooter({
   message,
   streaming,
@@ -377,7 +412,6 @@ function AssistantFooter({
   busy,
 }: Omit<AssistantMessageProps, "onApproval">) {
   const text = textOf(message);
-  const usage = message.metadata?.usage;
   return (
     <MessageFooter
       // Reserved while streaming so nothing moves when the actions appear.
@@ -408,20 +442,7 @@ function AssistantFooter({
         {loadTrace && message.metadata?.runId ? (
           <RunDetails loadTrace={loadTrace} />
         ) : null}
-        {isFullUsage(usage) ? (
-          <MessageUsage
-            usage={{
-              ...usage,
-              model: usage.model ? modelName(usage.model) : undefined,
-              requestedModel: usage.requestedModel
-                ? modelName(usage.requestedModel)
-                : undefined,
-            }}
-          >
-            <MessageUsageTrigger />
-            <MessageUsageContent />
-          </MessageUsage>
-        ) : null}
+        <FooterUsage usage={message.metadata?.usage} />
       </ChatMessageActions>
     </MessageFooter>
   );

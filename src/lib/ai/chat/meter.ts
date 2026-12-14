@@ -1,4 +1,5 @@
 import { getStepMetadata, getWorkflowMetadata } from "workflow";
+import type { StoppedOutput } from "@/lib/credits/math";
 import type { ChatModelSpec } from "./model";
 import type { ModelFinishPart } from "./model-types";
 import type { CallTiming } from "./usage-store";
@@ -50,17 +51,22 @@ export async function meterCompletion(input: {
   responseId: string | undefined;
   requestId: string | undefined;
   timing: CallTiming;
-}): Promise<{ costNanoUsd: number | null }> {
+}): Promise<{ costNanoUsd: number | null; creditMicros: number }> {
   "use step";
   const { completeModelCall } = await import("./usage-store");
   return completeModelCall(input);
 }
 
-/** Cut off before usage arrived (stop, stream error). */
+/**
+ * Cut off before usage arrived (stop, stream error). `output`: what was
+ * streamed until then (characters, streaming time, the call's cap), charged
+ * as estimated output tokens.
+ */
 export async function meterInterruption(input: {
   callKey: string;
   requestId: string | undefined;
   timing: CallTiming;
+  output: StoppedOutput;
 }): Promise<void> {
   "use step";
   const { interruptModelCall } = await import("./usage-store");

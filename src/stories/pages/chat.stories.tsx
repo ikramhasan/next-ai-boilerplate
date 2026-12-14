@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { AppHeader } from "@/components/app-shell/app-header";
 import { ChatPageSkeleton } from "@/components/chat/chat-page-skeleton";
-import { Composer } from "@/components/chat/composer";
+import { Composer, type ComposerContext } from "@/components/chat/composer";
 import {
   CONTENT_WIDTH,
   MessageList,
@@ -11,12 +11,15 @@ import {
 import { ReasoningTimesProvider } from "@/components/chat/message-parts";
 import type { StoryFile } from "@/components/storyboard/types";
 import type { ChatUIMessage } from "@/lib/ai/chat/types";
+import { redactMessage } from "@/lib/ai/chat/usage-visibility";
 import type { Effort, ModelId } from "@/lib/ai/models";
 import type { ConnectionState } from "@/lib/chat-ui/chat-session";
+import type { CreditMeterBalance } from "@/lib/credits/meter-state";
 import { AppStoryFrame } from "@/stories/fixtures/app-story-frame";
 import {
   APPROVAL_THREAD,
   ATTACHMENT_THREAD,
+  CREDIT_BALANCE,
   errorThread,
   LIST_ITEMS,
   longThread,
@@ -36,6 +39,20 @@ const RATE_LIMITED = errorThread(
   "Claude is receiving too many requests right now.",
   30,
 );
+const OUT_OF_CREDITS = errorThread(
+  "out-of-credits",
+  "You've used all of your plan's credits, so new answers can't be written.",
+);
+const LOW_BALANCE: CreditMeterBalance = {
+  grantedMicros: 500_000_000,
+  usedMicros: 452_400_000,
+  remainingMicros: 47_600_000,
+};
+const NO_BALANCE: CreditMeterBalance = {
+  grantedMicros: 500_000_000,
+  usedMicros: 503_120_000,
+  remainingMicros: -3_120_000,
+};
 const STREAM_TEXT =
   "A vector database stores **embeddings**: lists of numbers that place similar things near each other. To answer a query it embeds the question the same way, then finds the stored vectors closest to it with an approximate nearest-neighbour index such as HNSW.\n\n1. Embed the documents.\n2. Index the vectors.\n3. Embed the query and search.";
 
@@ -77,20 +94,43 @@ function useSimulatedStream(
   ];
 }
 
+/** What the composer's context meter gets: token figures for admins only. */
+function contextFor(
+  hasMessages: boolean,
+  admin: boolean,
+): ComposerContext | undefined {
+  if (!hasMessages) {
+    return undefined;
+  }
+  return admin ? { used: 20_116, limit: 1_000_000 } : { percent: 2 };
+}
+
 function ChatPage({
   title,
   messages: initial = [],
   streaming = false,
   connection = { status: "connected" },
   mock = true,
+  admin = false,
+  balance = CREDIT_BALANCE,
 }: {
   title?: string;
   messages?: ChatUIMessage[];
   streaming?: boolean;
   connection?: ConnectionState;
   mock?: boolean;
+  /**
+   * An admin sees the usage popover, token figures and an unlimited meter;
+   * everyone else gets what the server's redaction leaves (credits, a
+   * context percentage).
+   */
+  admin?: boolean;
+  balance?: CreditMeterBalance;
 }) {
-  const messages = useSimulatedStream(initial, streaming);
+  const visible = initial.map((message) =>
+    redactMessage(message, { showUsage: admin }),
+  );
+  const messages = useSimulatedStream(visible, streaming);
   const [draft, setDraft] = useState("");
   const [selection, setSelection] = useState<{
     model: ModelId;
@@ -98,7 +138,11 @@ function ChatPage({
   }>({ model: "claude-opus-5-5", effort: "medium" });
   const last = messages.at(-1);
   return (
-    <AppStoryFrame activeId={title ? (LIST_ITEMS[3]?.id ?? null) : null}>
+    <AppStoryFrame
+      activeId={title ? (LIST_ITEMS[3]?.id ?? null) : null}
+      balance={balance}
+      unlimited={admin}
+    >
       <ReasoningTimesProvider times={TIMES}>
         <div className="flex h-dvh min-h-0 flex-col">
           <AppHeader title={title ?? null} onNewChat={() => undefined} />
@@ -134,11 +178,7 @@ function ChatPage({
               model={selection.model}
               effort={selection.effort}
               onModelChange={setSelection}
-              context={
-                messages.length > 0
-                  ? { used: 20_116, limit: 1_000_000 }
-                  : undefined
-              }
+              context={contextFor(messages.length > 0, admin)}
               connection={connection}
               footer="AI can make mistakes. Check important information."
             />
@@ -157,8 +197,44 @@ export const stories: StoryFile = {
     { name: "New chat", render: () => <ChatPage /> },
     {
       name: "Conversation",
+      description:
+        "As a user sees it: credits under the answer, the context as a percentage, the credit meter above the account menu.",
       render: () => (
         <ChatPage title="Quarterly report summary" messages={SHORT_THREAD} />
+      ),
+    },
+    {
+      name: "Conversation (admin)",
+      description:
+        "As an admin sees it: the usage popover, token figures in the context meter, and a meter that is metered but not limited.",
+      render: () => (
+        <ChatPage
+          title="Quarterly report summary"
+          messages={SHORT_THREAD}
+          admin
+        />
+      ),
+    },
+    {
+      name: "Running low",
+      render: () => (
+        <ChatPage
+          title="Quarterly report summary"
+          messages={SHORT_THREAD}
+          balance={LOW_BALANCE}
+        />
+      ),
+    },
+    {
+      name: "Out of credits",
+      description:
+        "The turn was refused: the error and the meter's exhausted state say the same thing.",
+      render: () => (
+        <ChatPage
+          title="Typography"
+          messages={OUT_OF_CREDITS}
+          balance={NO_BALANCE}
+        />
       ),
     },
     {

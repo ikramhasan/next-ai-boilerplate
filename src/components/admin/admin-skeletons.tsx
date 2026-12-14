@@ -252,7 +252,7 @@ export function AdminUserSkeleton() {
           ))}
         </div>
       </Widget>
-      <Line className="h-10 w-full rounded-2xl sm:w-[28rem]" />
+      <Line className="h-10 w-full rounded-2xl sm:w-[34rem]" />
       <BlockWidget bodyClassName="flex flex-col gap-3">
         <Line className="h-60 w-full rounded-lg" />
       </BlockWidget>
@@ -271,7 +271,7 @@ export function AdminAuditSkeleton() {
 export function AdminSettingsSkeleton() {
   return (
     <PageFrame wide={false}>
-      {[2, 6, 2].map((rows, block) => (
+      {[2, 2, 6, 2].map((rows, block) => (
         // biome-ignore lint/suspicious/noArrayIndexKey: static placeholders.
         <div key={block} className="flex flex-col gap-3">
           <Line className="h-5 w-32" />

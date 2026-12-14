@@ -24,7 +24,7 @@ import { parseRequestError, type RequestErrorInfo } from "@/lib/chat-ui/errors";
 import { rememberModelChoice } from "@/lib/chat-ui/preferences";
 import type { UploadedAttachment } from "@/lib/chat-ui/uploads";
 import { newListItem, useChatApp } from "./chat-app-provider";
-import { Composer, type QueuedPrompt } from "./composer";
+import { Composer, type ComposerContext, type QueuedPrompt } from "./composer";
 import {
   CONTENT_WIDTH,
   FileDropArea,
@@ -285,7 +285,10 @@ function queueOf(messages: readonly ChatUIMessage[]): QueuedPrompt[] {
   }));
 }
 
-function contextOf(messages: readonly ChatUIMessage[], model: ModelId) {
+function contextOf(
+  messages: readonly ChatUIMessage[],
+  model: ModelId,
+): ComposerContext | undefined {
   const last = messages.findLast(
     (message) => message.role === "assistant" && message.metadata?.usage,
   );
@@ -293,17 +296,19 @@ function contextOf(messages: readonly ChatUIMessage[], model: ModelId) {
   if (!usage) {
     return undefined;
   }
+  // Everyone but an admin gets a percentage only (computed on the server
+  // against the answering model's window), never token counts.
+  if (!isFullUsage(usage)) {
+    return usage.contextPercent === undefined
+      ? undefined
+      : { percent: usage.contextPercent };
+  }
   // The context window holds what the latest model call read and wrote.
   // Summing the turn's calls would count a tool loop's history repeatedly.
-  // Messages from before `contextTokens` existed fall back to the input
-  // (only an admin's copy has it; everyone else gets `contextTokens` only).
-  let used = usage.contextTokens;
-  if (used === undefined && isFullUsage(usage)) {
-    used = usage.inputTokens + usage.cacheReadTokens + usage.cacheWriteTokens;
-  }
-  if (used === undefined) {
-    return undefined;
-  }
+  // Messages from before `contextTokens` existed fall back to the input.
+  const used =
+    usage.contextTokens ??
+    usage.inputTokens + usage.cacheReadTokens + usage.cacheWriteTokens;
   return { used, limit: MODELS[model].contextWindow };
 }
 

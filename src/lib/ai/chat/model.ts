@@ -1,4 +1,6 @@
 import type { CompatibleLanguageModel } from "@ai-sdk/workflow";
+import { MAX_OUTPUT_TOKENS } from "@/lib/ai/limits";
+import { countOutputChars, type OutputChars } from "@/lib/credits/math";
 import { resolveAttachments } from "./attachment-loader";
 import { ATTACHMENT_REF_PATTERN } from "./attachment-ref";
 import { isAbortError, toPortableError } from "./errors";
@@ -7,6 +9,7 @@ import type {
   ModelStreamPart,
   ModelStreamResult,
 } from "./model-types";
+import { withRetries } from "./write-retry";
 
 /*
  * The model handed to WorkflowAgent.
@@ -25,8 +28,10 @@ import type {
  *   request is sent, gets the input-side usage when the response starts,
  *   and the full usage when the provider reports it. A call cut off before
  *   that (the stop button, a stream error) is recorded as `interrupted`
- *   with what was known, because Anthropic bills it all the same. This
- *   includes calls whose output the runtime later discards.
+ *   with what was known, because Anthropic bills it all the same, and its
+ *   streamed characters and streaming time are passed on so its output is
+ *   charged in credits (estimated). This includes calls whose output the
+ *   runtime later discards.
  * - times each reasoning block, so a reloaded answer can still say how long
  *   it thought.
  *
@@ -94,6 +99,7 @@ class ChatLanguageModel implements CompatibleLanguageModel {
 
   async doStream(options: ModelCallOptions): Promise<ModelStreamResult> {
     const startedAt = Date.now();
+    const maxOutputTokens = options.maxOutputTokens ?? MAX_OUTPUT_TOKENS;
     const prompt = await resolveAttachments(options.prompt, this.spec.userId);
     const call = { ...options, prompt };
     const meter = await import("./meter");
@@ -111,7 +117,13 @@ class ChatLanguageModel implements CompatibleLanguageModel {
         reasoningMs: [],
       };
       await (isAbortError(error) || options.abortSignal?.aborted
-        ? meter.meterInterruption({ callKey, requestId: undefined, timing })
+        ? meter.meterInterruption({
+            callKey,
+            requestId: undefined,
+            timing,
+            // No response started: no output to estimate.
+            output: { ascii: 0, other: 0, streamedMs: 0, maxOutputTokens },
+          })
         : meter.meterRefusal(callKey)
       ).catch((meterError: unknown) => {
         console.error("[chat] could not record a model call", meterError);
@@ -128,6 +140,7 @@ class ChatLanguageModel implements CompatibleLanguageModel {
         spec: this.spec,
         startedAt,
         requestId,
+        maxOutputTokens,
       }),
     };
   }
@@ -152,6 +165,8 @@ interface MeterContext {
   spec: ChatModelSpec;
   startedAt: number;
   requestId: string | undefined;
+  /** The call's `max_tokens` (caps a stopped call's output estimate). */
+  maxOutputTokens: number;
 }
 
 function logMeterError(error: unknown) {
@@ -172,6 +187,13 @@ class CallMeter {
   private readonly reasoningMs: number[] = [];
   private responseStart: Promise<void> = Promise.resolve();
   private ended = false;
+  /**
+   * Characters of output streamed so far (text, reasoning, tool input), and
+   * when the response started (`message_start`): what an interrupted call
+   * is charged on, since the provider never reports its output usage.
+   */
+  private readonly outputChars: OutputChars = { ascii: 0, other: 0 };
+  private responseStartedAt: number | undefined;
 
   constructor(private readonly context: MeterContext) {}
 
@@ -204,7 +226,7 @@ class CallMeter {
         return part;
       case "custom":
         return part.kind === MESSAGE_START_KIND
-          ? this.onResponseStart(part)
+          ? this.onResponseStart(part, now)
           : part;
       case "reasoning-start":
         // Until it ends, the slot holds the start time.
@@ -221,6 +243,11 @@ class CallMeter {
       }
       case "finish":
         return this.onFinish(part, now);
+      case "text-delta":
+      case "reasoning-delta":
+      case "tool-input-delta":
+        countOutputChars(part.delta, this.outputChars);
+        break;
       default:
         break;
     }
@@ -240,7 +267,11 @@ class CallMeter {
    * completion or interruption waits for it. The part itself is dropped:
    * only the meter reads it.
    */
-  private onResponseStart(part: Extract<ModelStreamPart, { type: "custom" }>) {
+  private onResponseStart(
+    part: Extract<ModelStreamPart, { type: "custom" }>,
+    now: number,
+  ) {
+    this.responseStartedAt ??= now;
     const anthropic = part.providerMetadata?.anthropic as
       | { id?: unknown; model?: unknown; usage?: unknown }
       | undefined;
@@ -269,14 +300,17 @@ class CallMeter {
     this.ended = true;
     await this.responseStart;
     const { meterCompletion } = await import("./meter");
-    const recorded = await meterCompletion({
-      callKey: this.context.callKey,
-      finish: part,
-      servedModelId: this.served,
-      responseId: this.responseId,
-      requestId: this.context.requestId,
-      timing: this.timing(finishedAt),
-    }).catch((error: unknown) => {
+    const recorded = await withRetries(() =>
+      meterCompletion({
+        callKey: this.context.callKey,
+        finish: part,
+        servedModelId: this.served,
+        responseId: this.responseId,
+        requestId: this.context.requestId,
+        timing: this.timing(finishedAt),
+      }),
+    ).catch((error: unknown) => {
+      // Still failing: the row keeps its input-side charge only.
       logMeterError(error);
       return null;
     });
@@ -289,6 +323,7 @@ class CallMeter {
         app: {
           servedModelId: this.served,
           costNanoUsd: recorded?.costNanoUsd ?? null,
+          creditMicros: recorded?.creditMicros ?? null,
           latencyMs: finishedAt - this.context.startedAt,
           ...(this.firstOutputAt === undefined
             ? {}
@@ -306,12 +341,21 @@ class CallMeter {
       return;
     }
     this.ended = true;
+    const cutAt = Date.now();
+    // Streaming time runs from the response's start; without one, from the
+    // first output; with neither, nothing streamed.
+    const streamStart = this.responseStartedAt ?? this.firstOutputAt;
     await this.responseStart;
     const { meterInterruption } = await import("./meter");
     await meterInterruption({
       callKey: this.context.callKey,
       requestId: this.context.requestId,
-      timing: this.timing(Date.now()),
+      timing: this.timing(cutAt),
+      output: {
+        ...this.outputChars,
+        streamedMs: streamStart === undefined ? 0 : cutAt - streamStart,
+        maxOutputTokens: this.context.maxOutputTokens,
+      },
     }).catch(logMeterError);
   }
 }

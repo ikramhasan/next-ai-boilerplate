@@ -30,6 +30,7 @@ import {
 } from "@/lib/attachments/model";
 import { consumeRateLimit } from "@/lib/auth/rate-limit";
 import type { SessionUser } from "@/lib/auth/session";
+import { getCreditBalance } from "@/lib/credits/balance";
 import { chatTurn } from "@/workflows/chat-turn";
 import { applyApprovals } from "./approvals";
 import {
@@ -265,6 +266,12 @@ async function checkLimits(user: SessionUser): Promise<Response | null> {
       limit.retryAfter,
     );
   }
+  // Admins are metered but never blocked for credits (`user.isAdmin` is
+  // `session.ts`'s decision; the run row keeps it as `credit_exempt`).
+  // Checking also issues the sign-up grant on an account's first turn.
+  if (!user.isAdmin && (await getCreditBalance(user.id)).remainingMicros <= 0) {
+    return chatErrorResponse("out-of-credits", OUT_OF_CREDITS_MESSAGE);
+  }
   const capped = await spendCapReached(user.id);
   if (capped?.scope === "user") {
     return chatErrorResponse(
@@ -281,6 +288,9 @@ async function checkLimits(user: SessionUser): Promise<Response | null> {
   }
   return null;
 }
+
+const OUT_OF_CREDITS_MESSAGE =
+  "You've used all of your plan's credits, so new answers can't be written.";
 
 const NANO_USD_PER_USD = 1_000_000_000;
 let globalCapLoggedAt = 0;
@@ -455,6 +465,7 @@ async function recordTurn(input: {
       requestedModelId: input.modelId,
       effort: input.effort,
       messageUsageBase: turn.base as Record<string, unknown> | null,
+      creditExempt: input.user.isAdmin,
       startedAt: now,
     });
     await tx.delete(turnStart).where(eq(turnStart.id, input.claimId));

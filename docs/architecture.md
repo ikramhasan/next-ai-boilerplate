@@ -20,15 +20,19 @@ crashes, and where each piece lives. Rules for changing it are in AGENTS.md
 | Request guard    | `src/request-guard/`                                                                     | Loaded by Node before the server: only the worker's own deliveries (loopback plus a per-process credential) reach the workflow routes; records each request's peer IP.     |
 | Usage visibility | `src/lib/ai/chat/usage-visibility.ts`                                                    | Strips usage from message metadata on its way to a viewer who is not an admin (page, chat JSON, every stream), one chunk out per chunk in. Storage is untouched.           |
 | Admin            | `src/lib/admin/`, `src/app/(admin)/admin/`, `scripts/admin.mts`                          | Bans, per-user caps, app switches, the admin's read-only views of accounts and usage. See "Admin" below and AGENTS.md.                                                     |
+| Credits          | `src/lib/credits/`, `usage-store.ts`                                                     | Each `model_call` is charged in credits (cost plus markup); a user's balance is grants minus charges, recomputed per read. See "Credits" below.                            |
 
 ## Data model
 
 ```
 user ─┬─ chat ─┬─ message (a tree: parent_id; branches are siblings)
       │        └─ run (one workflow run = one assistant turn or approval continuation)
-      │              ├─ model_call  (every provider call: started → completed | interrupted)
+      │              ├─ model_call  (every provider call: started → completed | interrupted;
+      │              │               kept with run_id null when the chat is deleted,
+      │              │               and with user_id null when the account is)
       │              ├─ tool_call   (one per tool call id)
       │              └─ trace_event (telemetry, metadata only)
+      ├─ credit_grant (credits in: one `signup`, any `admin`; append-only)
       ├─ tool_effect (idempotency record of a tool's side effect)
       ├─ attachment  (files in S3/R2; linked to a message once sent)
       ├─ admin       (a grant; written only by the CLI)
@@ -36,7 +40,10 @@ user ─┬─ chat ─┬─ message (a tree: parent_id; branches are siblings)
       └─ user_limit  (own daily spend cap)
 
 admin_event  (audit log of admin changes and CLI grants; append-only)
-app_setting  (one row: signups_enabled, chat_enabled; missing = both on)
+signup_credit_claim (HMAC of each email that had sign-up credits; outlives
+              the account; no reference to user)
+app_setting  (one row: signups_enabled, chat_enabled, credit markup, sign-up
+              credits; missing = on, defaults from limits.ts)
 ```
 
 The Workflow SDK keeps its own copy of each run (inputs, the streamed
@@ -129,11 +136,27 @@ What admins change reaches the chat like this:
   in the security plugin (`/sign-up/email`, before the email is looked at)
   and in `databaseHooks.user.create.before` (any other way of creating a
   user). Read per request, no cache.
+- **Credits.** The markup and the sign-up amount are `app_setting` columns
+  (null: the default), changed under the settings row lock with their
+  audit row. A markup change reaches only calls started afterwards
+  (`startModelCall` freezes it on the row); a sign-up change only grants
+  issued afterwards (accounts that already have one keep it; older
+  accounts that never read a balance get the new amount). An adjustment
+  is one `admin` row in `credit_grant` plus its `user.credit_adjust` event,
+  under the target's row lock; it may leave the balance below zero, which
+  stops new turns. Admin accounts are refused as targets (they are never
+  blocked for credits anyway). The user page shows granted / used /
+  remaining from `readCreditBalance` (never issuing anything), whether the
+  sign-up grant exists yet, and the grants with author and reason; runs
+  show `run.credit_micros`; usage summaries show credits charged, margin
+  and the estimated cost basis (`estimated_cost_nano_usd`) next to cost.
 - **Usage visibility.** Usage is admin data. The stored message and the
   durable stream keep everything; the edge (`usage-visibility.ts`) gives a
-  viewer who is not an admin only the run status fields and
-  `usage.contextTokens` / `model` / `requestedModel` (the context meter and
-  the fallback notice).
+  viewer who is not an admin only the run status fields,
+  `usage.creditMicros` (the answer's credits), `usage.contextPercent` (a
+  whole percentage of the answering model's window, computed there from
+  `contextTokens`, which never leaves) and `model` / `requestedModel` (the
+  fallback notice).
 
 **The admin area is hidden.** `src/proxy.ts` asks `canEnterAdminArea`
 (`session.ts`: the same lookup and predicate as `getCurrentSession`) for
@@ -187,6 +210,100 @@ about 0.9 s; the usage page about 1.9 s (one scan of 1.7M wide rows). Past
 that volume, add a per-user daily usage rollup table (kept by a trigger on
 `model_call`) and read the admin figures from it.
 
+## Credits
+
+Users see credits, never dollars (1 credit = $0.01 of marked-up price,
+stored as integer micro-credits). The ledger is two tables: `credit_grant`
+(in) and `model_call.credit_micros` (out); the balance is their difference,
+recomputed on each read (`src/lib/credits/balance.ts`).
+
+- **Sign-up grant.** Issued by the first balance read of an account
+  (`getCreditBalance`, which `startChatTurn` calls), with the amount
+  configured then. No auth hook, so every sign-up method and every account
+  that predates credits gets it. Once per mailbox, not per account: the
+  same transaction claims the email in `signup_credit_claim` (key: an
+  HMAC-SHA256 under `BETTER_AUTH_SECRET` of the address trimmed,
+  lower-cased and without a `+tag`, `src/lib/credits/signup-claim.ts`;
+  the address itself is not stored), which has no reference to `user` and
+  so survives deleting the account. The first account of a mailbox gets
+  the amount; a later one (re-created after deletion, a `+tag` variant)
+  gets a `signup` row of 0 whose note says why, which the admin credits tab
+  shows. The user row is locked for the check, so concurrent reads issue
+  one row (the partial unique index on `(user_id) where kind = 'signup'`
+  backs that up); two accounts of one mailbox race on the claim's primary
+  key, and the second waits for the first's commit and gets 0. Rotating
+  `BETTER_AUTH_SECRET` forgets every claim. Only `+tag` is folded: other
+  aliases (Gmail's dots, a domain's catch-all) are separate mailboxes.
+- **Charge.** `startModelCall` freezes the markup in force on the row. Each
+  write of a call's cost (`recordResponseStart`, `completeModelCall`,
+  `interruptModelCall`) writes `credit_micros` in the same UPDATE, computed
+  from the row (`chargeMicros`), so a replay or repeat charges the same.
+  `cost_nano_usd` stays what the provider reported; what is estimated goes
+  to `estimated_cost_nano_usd`: the whole basis of an unpriced call (priced
+  at the requested model, else the dearest offered model), or the output of
+  a stopped call at the served model's output rate, in
+  `estimated_output_tokens`. That estimate
+  (`estimateStoppedOutputTokens`, `src/lib/credits/math.ts`) is the larger
+  of the characters `CallMeter` saw streamed (text, reasoning and tool
+  input; ASCII at 3.5 characters a token, every other code point a token)
+  and the streaming time (from `message_start`, else the first output, to
+  the cut, at `ESTIMATED_OUTPUT_TOKENS_PER_SECOND`, 60: thinking is
+  requested `display: "summarized"`, so Anthropic bills thinking tokens
+  that never stream), capped at the call's `max_tokens`. Tune the rate
+  against the Anthropic console. A completion write that fails is retried
+  twice (100 ms, then 400 ms) before it is logged and given up, which
+  leaves the call its input-side charge.
+- **Enforcement.** `startChatTurn` refuses a non-admin at or below zero
+  (`out-of-credits`, 402). Before each answer's model call,
+  `waitForActiveRun(..., { needsCredits: true })` re-checks: a run whose
+  owner ran out stops there with a `FatalError` whose message carries the
+  `out-of-credits` kind (the model step never retries it), so the turn ends
+  `failed` with that kind and the answer so far is saved. Tool steps are
+  not blocked: they cost nothing, and the next model call stops the run.
+- **Overdraft.** Both checks only ask for a balance above zero, not for
+  enough to pay the next call, so the balance can go below zero: each of
+  the user's running turns (up to `MAX_CONCURRENT_RUNS_PER_USER`) may
+  complete the model call it started after the balance is gone, plus the
+  title call (charged, never blocked). One call is not small: on a long
+  context with a large output it can cost more than a whole sign-up grant.
+  A negative balance stops new turns and further model calls until credits
+  are added.
+- **Admins** are metered but never blocked: `startChatTurn` skips the check
+  for `user.isAdmin` and records the decision as `run.credit_exempt`.
+- **Deleting a chat** keeps its `model_call` rows (`run_id` set null), so
+  neither the credits used nor today's spend go back.
+- **Deleting an account** keeps its `model_call` rows too (`user_id` set
+  null): they hold usage, cost and timing, no message content, and are
+  kept indefinitely like the rest of the spend record, so the global daily
+  breaker and the admin usage totals still count a deleted account's spend
+  (cycling accounts cannot reset them). The admin views group them as one
+  "Deleted accounts" row. Its `credit_grant` rows go with it; its email's
+  sign-up claim stays.
+
+**What a user sees.** Credits only, never dollars, prices or token counts
+(figures through `formatCredits`, fixed en-US):
+
+- **Per answer.** `metadata.usage.creditMicros` travels like the cost: live
+  from each model call's finish part (`providerMetadata.app.creditMicros`),
+  final from the run's `chat` calls (`sumRunCalls(runId, "chat")`; the
+  title's charge counts toward the balance, not the message), and added to
+  an approval continuation's base. A user sees it as a quiet figure in the
+  answer's action row (`MessageCredits`); an admin sees it in the usage
+  popover next to the cost.
+- **Context.** A user's composer meter shows a percentage only
+  (`usage.contextPercent`); admins keep the token figures.
+- **Balance.** The sidebar's credit meter (`SidebarCredits` in
+  `sidebar-slots.tsx`, its own `<Suspense>`): the plan's name
+  (`src/lib/credits/plan.ts`, one hard-coded "Free" plan until there is a
+  plan lookup) and micro-credit numbers. It warns from 80% used, says "Out
+  of credits" at zero (the `out-of-credits` error says the same), and an
+  admin's says "Not limited". One client store per app
+  (`ChatAppProvider`'s `credits`, `src/lib/credits/balance-store.ts`) feeds
+  every copy of the meter (sidebar, phone sheet) and refetches
+  `GET /api/credits` when a turn ends here or in another tab (then once
+  more 3 s later for the title's charge) and when the tab regains focus; it
+  never polls.
+
 ## Known limits
 
 - An interrupted model call is re-run from its start: the user sees the
@@ -200,7 +317,16 @@ that volume, add a per-user daily usage rollup table (kept by a trigger on
   error. The SDK then logs a `Serialization failed` warning for its
   telemetry report of that failure; the turn itself is saved correctly.
 - Interrupted calls have unknown output usage, so the app's spend figures can
-  be below Anthropic's (docs/deployment.md, section 11).
+  be below Anthropic's (docs/deployment.md, section 11). Credits charge a
+  stopped call's output by an estimate (characters or streaming time,
+  whichever is larger), but a call that died with its process (crash,
+  `kill -9`: marked by the re-run or at the run's end) lost its meter and is
+  charged only its input side; so is a call whose completion write still
+  failed after its retries.
+- Calls recorded before credits existed have `credit_micros = 0`: they are
+  not charged retroactively. A run started by older code keeps going after
+  a deploy with `credit_exempt = false`, so an admin's run in flight at that
+  moment can be stopped for credits once.
 - A run started by the old code continues on the new code after a deploy.
   Changing the order or names of a turn's steps, the system prompt or the
   tool list while runs are in flight can break their replay.

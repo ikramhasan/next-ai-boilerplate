@@ -1,4 +1,4 @@
-import { eq, inArray } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { afterAll, describe, expect, it } from "vitest";
 import { closeDb, db } from "@/db/client";
 import { user } from "@/db/schema/auth";
@@ -8,7 +8,7 @@ import {
   MAX_CONCURRENT_RUNS_PER_USER,
   TURN_START_TTL_MS,
 } from "@/lib/ai/limits";
-import { uniqueEmail } from "./auth-harness";
+import { deleteUsersAndCalls, uniqueEmail } from "./auth-harness";
 
 /*
  * The concurrency cap's check-and-claim (`claimTurnStart`): parallel starts
@@ -55,7 +55,7 @@ async function seedRunningRun(userId: string) {
 }
 
 afterAll(async () => {
-  await db.delete(user).where(inArray(user.id, userIds));
+  await deleteUsersAndCalls(userIds);
   await closeDb();
 });
 

@@ -1,10 +1,25 @@
 import "server-only";
 import { and, asc, eq, lt, ne, sql } from "drizzle-orm";
+import { FatalError } from "workflow";
 import { db } from "@/db/client";
 import { modelCall, run } from "@/db/schema/chat";
-import { isUserBanned } from "@/lib/admin/enforcement";
-import { calculateCost, type UsageInput } from "@/lib/ai/pricing/cost";
+import { isUserBanned, readAppSettings } from "@/lib/admin/enforcement";
+import { DEFAULT_CREDIT_MARKUP_BPS } from "@/lib/ai/limits";
+import { MODEL_IDS, TITLE_MODEL_ID } from "@/lib/ai/models";
+import {
+  type AppliedPrice,
+  type CostBreakdown,
+  calculateCost,
+  type UsageInput,
+} from "@/lib/ai/pricing/cost";
 import { getModelPrice } from "@/lib/ai/pricing/prices";
+import { getCreditBalance } from "@/lib/credits/balance";
+import {
+  chargeMicros,
+  estimateStoppedOutputTokens,
+  type StoppedOutput,
+} from "@/lib/credits/math";
+import { portableErrorMessage } from "./errors";
 import type { ChatModelSpec } from "./model";
 import type { ModelFinishPart } from "./model-types";
 
@@ -72,13 +87,116 @@ function toPartialUsageInput(raw: unknown): UsageInput {
   };
 }
 
-/** Token and cost columns of a call, priced with the served model's price. */
-async function priceColumns(servedModelId: string, usage: UsageInput) {
+/** `calculateCost` with a model's current price, or null when unpriced. */
+async function costAt(
+  modelId: string,
+  usage: UsageInput,
+): Promise<CostBreakdown | null> {
+  const price = await getModelPrice(modelId);
+  return calculateCost({ modelId, usage, price }).cost;
+}
+
+/** The same usage, priced at standard speed (for a missing fast price). */
+function atStandardSpeed(usage: UsageInput): UsageInput {
+  const raw =
+    typeof usage.raw === "object" && usage.raw !== null ? usage.raw : {};
+  return { ...usage, raw: { ...raw, speed: "standard" } };
+}
+
+/**
+ * What an unpriced call (the served model has no price) is charged on, so
+ * it is never free: the requested model's price when known, else the
+ * dearest of the models the app offers (the price book has no list of its
+ * own). A fast-mode call whose fast price is unknown falls back to standard
+ * rates last. Null only when no model has a price at all (no database rows
+ * and no snapshot).
+ */
+async function fallbackCost(
+  requestedModelId: string,
+  servedModelId: string,
+  usage: UsageInput,
+): Promise<CostBreakdown | null> {
+  if (requestedModelId !== servedModelId) {
+    const requested = await costAt(requestedModelId, usage);
+    if (requested) {
+      return requested;
+    }
+  }
+  for (const candidate of [usage, atStandardSpeed(usage)]) {
+    const costs = await Promise.all(
+      [...new Set([...MODEL_IDS, TITLE_MODEL_ID])].map((id) =>
+        costAt(id, candidate),
+      ),
+    );
+    const dearest = costs
+      .filter((cost): cost is CostBreakdown => cost !== null)
+      .sort((a, b) => b.total - a.total)[0];
+    if (dearest) {
+      return dearest;
+    }
+  }
+  console.error(
+    `[credits] no price for ${servedModelId} or any fallback; the call is charged nothing`,
+  );
+  return null;
+}
+
+/** What a call row's charge is computed from. */
+interface ChargeBasis {
+  costNanoUsd: number | null;
+  estimatedCostNanoUsd: number | null;
+  /** The markup frozen on the row (null: started before credits). */
+  markupBps: number | null;
+}
+
+/** The credit columns for a charge basis. */
+function creditColumns(basis: ChargeBasis) {
+  return {
+    estimatedCostNanoUsd: basis.estimatedCostNanoUsd,
+    creditMicros: chargeMicros(
+      (basis.costNanoUsd ?? 0) + (basis.estimatedCostNanoUsd ?? 0),
+      basis.markupBps ?? DEFAULT_CREDIT_MARKUP_BPS,
+    ),
+  };
+}
+
+/** The frozen facts of a call row its charge depends on. */
+async function chargeFacts(callKey: string) {
+  const [row] = await db
+    .select({
+      requestedModelId: modelCall.requestedModelId,
+      markupBps: modelCall.creditMarkupBps,
+    })
+    .from(modelCall)
+    .where(eq(modelCall.callKey, callKey));
+  return row ?? null;
+}
+
+/**
+ * Token, cost and credit columns of a call, priced with the served model's
+ * price (or, when it has none, charged on `fallbackCost`).
+ */
+async function priceColumns(
+  servedModelId: string,
+  usage: UsageInput,
+  facts: { requestedModelId: string; markupBps: number | null },
+) {
   const price = await getModelPrice(servedModelId);
   const priced = calculateCost({ modelId: servedModelId, usage, price });
   const { tokens, cost } = priced;
+  const fallback = cost
+    ? null
+    : await fallbackCost(facts.requestedModelId, servedModelId, usage);
+  const credits = creditColumns({
+    costNanoUsd: cost?.total ?? null,
+    estimatedCostNanoUsd: fallback?.total ?? null,
+    markupBps: facts.markupBps,
+  });
   return {
+    creditMicros: credits.creditMicros,
     columns: {
+      ...credits,
+      estimatedOutputTokens: null,
       inputTokens: tokens.input,
       inputNoCacheTokens: tokens.inputNoCache,
       cacheReadTokens: tokens.cacheRead,
@@ -99,6 +217,18 @@ async function priceColumns(servedModelId: string, usage: UsageInput) {
     },
     costNanoUsd: cost?.total ?? null,
   };
+}
+
+/** Whether the run's owner may not start another model call for it. */
+async function outOfCredits(runId: string, userId: string): Promise<boolean> {
+  const [row] = await db
+    .select({ exempt: run.creditExempt })
+    .from(run)
+    .where(eq(run.id, runId));
+  if (row?.exempt) {
+    return false;
+  }
+  return (await getCreditBalance(userId)).remainingMicros <= 0;
 }
 
 export interface RunOwnership {
@@ -154,14 +284,31 @@ export async function waitForRun(
  * so a run in flight stops calling the model. (Banning stops the user's
  * runs too; this covers a run the stop did not reach.) Saving the turn's
  * end uses plain `waitForRun`, so the partial answer is still stored.
+ *
+ * With `needsCredits` (an answer's model call) it also fails when the
+ * owner has no credits left and the run is not exempt (an admin's), so a
+ * run in flight stops before its next model call: overdraft is bounded by
+ * the call already running. That failure is a `FatalError` (never retried)
+ * carrying the `out-of-credits` kind, so the turn ends with that error and
+ * keeps its partial answer. Tool steps and the title call are not blocked:
+ * a tool costs no credits, and the title is charged but always allowed.
  */
 export async function waitForActiveRun(
   runId: string,
   expected: Partial<RunOwnership> = {},
+  { needsCredits = false }: { needsCredits?: boolean } = {},
 ): Promise<RunOwnership> {
   const owner = await waitForRun(runId, expected);
   if (await isUserBanned(owner.userId)) {
     throw new Error(`Run ${runId} belongs to a suspended account.`);
+  }
+  if (needsCredits && (await outOfCredits(runId, owner.userId))) {
+    throw new FatalError(
+      portableErrorMessage(
+        "out-of-credits",
+        `Run ${runId}: the account has no credits left.`,
+      ),
+    );
   }
   return owner;
 }
@@ -190,8 +337,15 @@ export async function startModelCall(input: {
   const callKey = callKeyOf(identity);
   const startedAt = new Date(input.startedAt);
   // The model is called only for a recorded run of the spec's user, while
-  // that account is not suspended.
-  await waitForActiveRun(identity.runId, { userId: spec.userId });
+  // that account is not suspended and (for an answer) has credits left.
+  await waitForActiveRun(
+    identity.runId,
+    { userId: spec.userId },
+    { needsCredits: spec.purpose === "chat" },
+  );
+  // The markup in force now is frozen on the row: a later change of the
+  // setting never reprices this call.
+  const { creditMarkupBps } = await readAppSettings();
   await db
     .update(modelCall)
     .set({ status: "interrupted", finishedAt: startedAt })
@@ -215,10 +369,12 @@ export async function startModelCall(input: {
       status: "started",
       requestedModelId: spec.modelId,
       servedModelId: spec.modelId,
+      creditMarkupBps,
       startedAt,
     })
     // The AI SDK retries a refused request inside the same step execution:
-    // same key, a fresh start. A completed row is never reopened.
+    // same key, a fresh start (the first markup stays). A completed row is
+    // never reopened.
     .onConflictDoUpdate({
       target: modelCall.callKey,
       set: { startedAt },
@@ -238,9 +394,14 @@ export async function recordResponseStart(input: {
   responseId: string | undefined;
   rawUsage: unknown;
 }): Promise<void> {
+  const facts = await chargeFacts(input.callKey);
+  if (!facts) {
+    return;
+  }
   const { columns } = await priceColumns(
     input.servedModelId,
     toPartialUsageInput(input.rawUsage),
+    facts,
   );
   await db
     .update(modelCall)
@@ -284,10 +445,15 @@ export async function completeModelCall(input: {
   responseId: string | undefined;
   requestId: string | undefined;
   timing: CallTiming;
-}): Promise<{ costNanoUsd: number | null }> {
-  const { columns, costNanoUsd } = await priceColumns(
+}): Promise<{ costNanoUsd: number | null; creditMicros: number }> {
+  const facts = await chargeFacts(input.callKey);
+  if (!facts) {
+    throw new Error(`Model call ${input.callKey} has no row.`);
+  }
+  const { columns, costNanoUsd, creditMicros } = await priceColumns(
     input.servedModelId,
     toUsageInput(input.finish.usage),
+    facts,
   );
   const values = {
     ...columns,
@@ -305,7 +471,64 @@ export async function completeModelCall(input: {
     .update(modelCall)
     .set(values)
     .where(eq(modelCall.callKey, input.callKey));
-  return { costNanoUsd };
+  return { costNanoUsd, creditMicros };
+}
+
+/**
+ * The estimated part of an interrupted call's charge basis: its output,
+ * `outputTokens` estimated tokens at the served model's output rate (the
+ * row's tier, speed and region), or, when the served model has no price,
+ * the whole call (known input plus the estimate) at `fallbackCost`.
+ */
+async function interruptedEstimate(
+  row: {
+    servedModelId: string;
+    requestedModelId: string;
+    costNanoUsd: number | null;
+    inputNoCacheTokens: number;
+    cacheReadTokens: number;
+    cacheWriteTokens: number;
+    cacheWrite5mTokens: number;
+    cacheWrite1hTokens: number;
+    price: Record<string, unknown> | null;
+  },
+  outputTokens: number,
+): Promise<number | null> {
+  const applied = row.price as Partial<AppliedPrice> | null;
+  const usage: UsageInput = {
+    inputTokenDetails: {
+      noCacheTokens: row.inputNoCacheTokens,
+      cacheReadTokens: row.cacheReadTokens,
+      cacheWriteTokens: row.cacheWriteTokens,
+    },
+    outputTokens,
+    raw: {
+      cache_creation: {
+        ephemeral_5m_input_tokens: row.cacheWrite5mTokens,
+        ephemeral_1h_input_tokens: row.cacheWrite1hTokens,
+      },
+      ...(applied?.speed ? { speed: applied.speed } : {}),
+      ...(applied?.inferenceGeo ? { inference_geo: applied.inferenceGeo } : {}),
+    },
+  };
+  if (row.costNanoUsd !== null) {
+    const served = await costAt(row.servedModelId, usage);
+    if (served) {
+      return served.output;
+    }
+    const fallback = await fallbackCost(
+      row.requestedModelId,
+      row.servedModelId,
+      usage,
+    );
+    return fallback?.output ?? null;
+  }
+  const fallback = await fallbackCost(
+    row.requestedModelId,
+    row.servedModelId,
+    usage,
+  );
+  return fallback?.total ?? null;
 }
 
 /**
@@ -313,18 +536,56 @@ export async function completeModelCall(input: {
  * keeps what `recordResponseStart` knew and becomes `interrupted`. The run
  * may have ended first and marked it already (`interruptLeftoverCalls`);
  * the timing recorded here is still the better one.
+ *
+ * Anthropic bills the output generated until the cut, which the provider
+ * never reported: `output` (the characters the meter saw and how long the
+ * response streamed) is charged as estimated output tokens
+ * (`estimateStoppedOutputTokens`), so stopping every answer near its end
+ * does not make it cost only its input. Recomputed from the row plus these
+ * facts each time, so a repeat charges the same.
  */
 export async function interruptModelCall(input: {
   callKey: string;
   requestId: string | undefined;
   timing: CallTiming;
+  output: StoppedOutput;
 }): Promise<void> {
+  const [row] = await db
+    .select({
+      status: modelCall.status,
+      servedModelId: modelCall.servedModelId,
+      requestedModelId: modelCall.requestedModelId,
+      markupBps: modelCall.creditMarkupBps,
+      costNanoUsd: modelCall.costNanoUsd,
+      inputNoCacheTokens: modelCall.inputNoCacheTokens,
+      cacheReadTokens: modelCall.cacheReadTokens,
+      cacheWriteTokens: modelCall.cacheWriteTokens,
+      cacheWrite5mTokens: modelCall.cacheWrite5mTokens,
+      cacheWrite1hTokens: modelCall.cacheWrite1hTokens,
+      price: modelCall.price,
+    })
+    .from(modelCall)
+    .where(eq(modelCall.callKey, input.callKey));
+  if (!row || row.status === "completed") {
+    return;
+  }
+  const estimatedOutputTokens = estimateStoppedOutputTokens(input.output);
+  const estimatedCostNanoUsd = await interruptedEstimate(
+    row,
+    estimatedOutputTokens,
+  );
   await db
     .update(modelCall)
     .set({
       ...timingColumns(input.timing),
       status: "interrupted",
       providerRequestId: input.requestId ?? null,
+      estimatedOutputTokens,
+      ...creditColumns({
+        costNanoUsd: row.costNanoUsd,
+        estimatedCostNanoUsd,
+        markupBps: row.markupBps,
+      }),
     })
     .where(
       and(
@@ -346,6 +607,9 @@ export async function abandonModelCall(callKey: string): Promise<void> {
 /**
  * When a run ends nothing of it is still calling the model, so a chat call
  * still `started` lost its process (and was not re-run): `interrupted`.
+ * Such a call (like one `startModelCall` marks for a re-run) died with the
+ * meter that counted its output, so it keeps only what
+ * `recordResponseStart` charged: its streamed output goes uncharged.
  */
 export async function interruptLeftoverCalls(runId: string): Promise<void> {
   await db
@@ -392,6 +656,8 @@ export interface RunTotals {
   reasoningTokens: number;
   totalTokens: number;
   costNanoUsd: number;
+  /** Micro-credits charged for the calls (`model_call.credit_micros`). */
+  creditMicros: number;
   modelCalls: number;
   unpricedCalls: number;
   /** Calls cut off before reporting usage (their output is unknown). */
@@ -423,6 +689,7 @@ export async function sumRunCalls(
       reasoningTokens: sql<string>`coalesce(sum(${modelCall.reasoningTokens}), 0)`,
       totalTokens: sql<string>`coalesce(sum(${modelCall.totalTokens}), 0)`,
       costNanoUsd: sql<string>`coalesce(sum(${modelCall.costNanoUsd}), 0)`,
+      creditMicros: sql<string>`coalesce(sum(${modelCall.creditMicros}), 0)`,
       modelCalls: sql<string>`count(*)`,
       unpricedCalls: sql<string>`count(*) filter (where ${modelCall.costNanoUsd} is null)`,
       interruptedCalls: sql<string>`count(*) filter (where ${modelCall.status} = 'interrupted')`,
@@ -449,6 +716,7 @@ export async function sumRunCalls(
     reasoningTokens: Number(totals?.reasoningTokens ?? 0),
     totalTokens: Number(totals?.totalTokens ?? 0),
     costNanoUsd: Number(totals?.costNanoUsd ?? 0),
+    creditMicros: Number(totals?.creditMicros ?? 0),
     modelCalls: Number(totals?.modelCalls ?? 0),
     unpricedCalls: Number(totals?.unpricedCalls ?? 0),
     interruptedCalls: Number(totals?.interruptedCalls ?? 0),
@@ -525,6 +793,7 @@ export async function refreshRunTotals(runId: string): Promise<RunTotals> {
       reasoningTokens: totals.reasoningTokens,
       totalTokens: totals.totalTokens,
       costNanoUsd: totals.costNanoUsd,
+      creditMicros: totals.creditMicros,
       modelCalls: totals.modelCalls,
       unpricedCalls: totals.unpricedCalls,
     })

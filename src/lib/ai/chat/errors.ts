@@ -31,6 +31,8 @@ const MESSAGES: Record<ChatErrorKind, string> = {
     "This conversation is too long for the model. Start a new chat or remove attachments.",
   network: "The connection to Claude was lost before the answer finished.",
   "spend-limit": "The usage limit has been reached.",
+  "out-of-credits":
+    "Your credits ran out, so this answer stopped here. What it wrote so far is kept.",
   paused: "Chat is paused right now. Try again later.",
   generic: "Something went wrong while answering. Try again.",
 };
@@ -263,13 +265,25 @@ export function toPortableError(error: unknown): unknown {
     return error;
   }
   const mapped = mapChatError(error);
-  const retry =
-    mapped.retryAfter === undefined ? "" : ` retry-after=${mapped.retryAfter}`;
   const portable = new Error(
-    `[chat-error kind=${mapped.kind}${retry}] ${mapped.detail}`,
+    portableErrorMessage(mapped.kind, mapped.detail, mapped.retryAfter),
   );
   portable.name = "ChatModelError";
   return portable;
+}
+
+/**
+ * The message of a portable error: `mapChatError` reads `kind` back from
+ * it wherever the error ends up (an app check that fails a model step, e.g.
+ * `out-of-credits`, throws an error with this message).
+ */
+export function portableErrorMessage(
+  kind: ChatErrorKind,
+  detail: string,
+  retryAfter?: number,
+): string {
+  const retry = retryAfter === undefined ? "" : ` retry-after=${retryAfter}`;
+  return `[chat-error kind=${kind}${retry}] ${detail}`;
 }
 
 /** The error a refusal (finish reason `content-filter`) is reported as. */

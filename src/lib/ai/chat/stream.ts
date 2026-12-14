@@ -99,6 +99,7 @@ function callUsageOf(part: ModelCallEnd, servedModel?: string): CallUsage {
     outputTokens: usage.outputTokens ?? 0,
     reasoningTokens: usage.outputTokenDetails?.reasoningTokens ?? 0,
     costNanoUsd: numberOr(app.costNanoUsd, null),
+    creditMicros: numberOr(app.creditMicros, undefined),
     timeToFirstTokenMs: numberOr(app.timeToFirstTokenMs, undefined),
     finishReason: part.finishReason,
   };

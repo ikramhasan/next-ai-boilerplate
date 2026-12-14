@@ -7,12 +7,21 @@
  *   pnpm usage:seed you@example.com --remove    (delete what it seeded)
  *
  * The user must exist (sign up first). Rows go into one chat titled
- * "Seeded usage", so deleting that chat (or `--remove`) removes them all;
- * running it again replaces the previous seed. Costs use approximate list
- * prices, and about 1 call in 40 is left unpriced, like a model the price
- * catalogue does not know. Runs on plain Node (type stripping).
+ * "Seeded usage"; `--remove` removes them all (deleting the chat alone
+ * keeps its model calls, the credit ledger); running it again replaces the
+ * previous seed. Costs use approximate list prices, and about 1 call in 40
+ * is left unpriced, like a model the price catalogue does not know (its
+ * cost is then estimated, as the app does). Every call is charged credits
+ * with `chargeMicros` at the markup in force, and the user gets their
+ * sign-up credits if they have none yet. Runs on plain Node (type
+ * stripping).
  */
 import { database } from "../e2e/chat-helpers.mts";
+import {
+  chargeMicros,
+  DEFAULT_CREDIT_MARKUP_BPS,
+  DEFAULT_SIGNUP_CREDIT_MICROS,
+} from "./credit-math.mts";
 
 const SEED_TITLE = "Seeded usage";
 const USD = 1_000_000_000;
@@ -58,6 +67,11 @@ if (!userId) {
   process.exit(1);
 }
 
+// Model calls outlive their chat (the credit ledger): remove them first.
+await db.query(
+  "delete from model_call where user_id = $1 and call_key like 'seed:wrun_seed_%'",
+  [userId],
+);
 await db.query("delete from chat where user_id = $1 and title = $2", [
   userId,
   SEED_TITLE,
@@ -67,6 +81,24 @@ if (remove) {
   await db.end();
   process.exit(0);
 }
+
+// Credits as the app would charge them now.
+const settings = await db.query<{
+  markup: number | null;
+  signup: string | null;
+}>(
+  "select credit_markup_bps as markup, signup_credit_micros as signup from app_setting where id",
+);
+const markupBps = settings.rows[0]?.markup ?? DEFAULT_CREDIT_MARKUP_BPS;
+const signupMicros = Number(
+  settings.rows[0]?.signup ?? DEFAULT_SIGNUP_CREDIT_MICROS,
+);
+await db.query(
+  `insert into credit_grant (user_id, kind, amount_micros)
+   values ($1, 'signup', $2)
+   on conflict (user_id) where kind = 'signup' do nothing`,
+  [userId, signupMicros],
+);
 
 // Deterministic per run, so a re-seed looks the same.
 let state = 20_261_214;
@@ -115,6 +147,7 @@ const today = new Date();
 today.setUTCHours(0, 0, 0, 0);
 let calls = 0;
 let total = 0;
+let charged = 0;
 for (let back = days - 1; back >= 0; back--) {
   const weekend = [0, 6].includes(
     new Date(today.getTime() - back * 86_400_000).getUTCDay(),
@@ -143,16 +176,20 @@ for (let back = days - 1; back >= 0; back--) {
     const unpriced = random() < 0.025;
     const nano = (tokens: number, usdPerMillion: number) =>
       Math.round((tokens * usdPerMillion * USD) / 1_000_000);
-    const parts = unpriced
-      ? null
-      : [
-          nano(noCache, price.input),
-          nano(cacheRead, price.input * 0.1),
-          nano(cacheWrite, price.input * 1.25),
-          nano(output, price.output),
-        ];
-    const cost = parts ? parts.reduce((sum, part) => sum + part, 0) : null;
+    const priced = [
+      nano(noCache, price.input),
+      nano(cacheRead, price.input * 0.1),
+      nano(cacheWrite, price.input * 1.25),
+      nano(output, price.output),
+    ];
+    const basis = priced.reduce((sum, part) => sum + part, 0);
+    const parts = unpriced ? null : priced;
+    const cost = unpriced ? null : basis;
+    // An unpriced call is charged at an estimated price, as the app does.
+    const estimated = unpriced ? basis : null;
+    const credits = chargeMicros(basis, markupBps);
     total += cost ?? 0;
+    charged += credits;
     calls++;
     await db.query(
       `insert into model_call (
@@ -163,10 +200,12 @@ for (let back = days - 1; back >= 0; back--) {
          reasoning_tokens, total_tokens,
          cost_input_no_cache_nano_usd, cost_cache_read_nano_usd,
          cost_cache_write_nano_usd, cost_output_nano_usd, cost_nano_usd,
-         unpriced_reason, latency_ms, started_at, finished_at, created_at)
+         unpriced_reason, latency_ms, started_at, finished_at, created_at,
+         credit_markup_bps, estimated_cost_nano_usd, credit_micros)
        values ($1, $2, $3, $4, 1, $5, true, $6, $6, 'stop',
                $7, $8, $9, $10, $10, $11, $12, $13,
-               $14, $15, $16, $17, $18, $19, $20, $21, $21, $21)`,
+               $14, $15, $16, $17, $18, $19, $20, $21, $21, $21,
+               $22, $23, $24)`,
       [
         runId,
         userId,
@@ -189,12 +228,32 @@ for (let back = days - 1; back >= 0; back--) {
         unpriced ? "seed: unknown price" : null,
         between(800, 40_000),
         at,
+        markupBps,
+        estimated,
+        credits,
       ],
     );
   }
 }
+// Run totals from its calls, as the app computes them.
+await db.query(
+  `update run set
+     cost_nano_usd = s.cost, credit_micros = s.credits,
+     unpriced_calls = s.unpriced, model_calls = s.calls
+   from (
+     select coalesce(sum(cost_nano_usd), 0) cost,
+       coalesce(sum(credit_micros), 0) credits,
+       count(*) filter (where cost_nano_usd is null) unpriced,
+       count(*) calls
+     from model_call where run_id = $1
+   ) s
+   where id = $1`,
+  [runId],
+);
 await db.end();
 console.info(
   `Seeded ${calls} model calls over ${days} days for ${email} ` +
-    `($${(total / USD).toFixed(2)} priced). Open /usage.`,
+    `($${(total / USD).toFixed(2)} priced, ` +
+    `${Math.round(charged / 1_000_000).toLocaleString("en-US")} credits charged). ` +
+    "Open their page under /admin/users.",
 );

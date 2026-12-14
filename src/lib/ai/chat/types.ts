@@ -16,6 +16,7 @@ export type ChatErrorKind =
   | "context-length"
   | "network"
   | "spend-limit"
+  | "out-of-credits"
   | "paused"
   | "generic";
 
@@ -64,6 +65,11 @@ export interface ChatMessageUsage {
   currency: "USD";
   /** Exact cost in nano-dollars (null as `cost`). */
   costNanoUsd: number | null;
+  /**
+   * Credits charged for the answer, in micro-credits (the answer's calls,
+   * not the title's, like `cost`). Older messages lack it.
+   */
+  creditMicros?: number;
   /** Wall time of the turn; set when it ends. */
   durationMs?: number;
   /** From the start of the turn to the first streamed token. */
@@ -85,13 +91,20 @@ export interface ChatMessageUsage {
 }
 
 /**
- * What a viewer who is not an admin gets of a message's usage: only what
- * the chat needs to work (the composer's context meter, the "answered by
- * another model" notice). No tokens, cost, call counts or timings
+ * What a viewer who is not an admin gets of a message's usage: the credits
+ * the answer used, and only what the chat needs to work (the composer's
+ * context meter as a percentage, the "answered by another model" notice).
+ * No tokens, cost, call counts or timings
  * (`src/lib/ai/chat/usage-visibility.ts`).
  */
 export interface ChatMessageVisibleUsage {
-  contextTokens?: number;
+  /** Credits charged for the answer, in micro-credits. */
+  creditMicros?: number;
+  /**
+   * How full the answering model's context window is after the turn, as a
+   * whole percentage (1-99 while not full, 100 when full, 0 when empty).
+   */
+  contextPercent?: number;
   model?: string;
   requestedModel?: string;
 }

@@ -38,6 +38,7 @@ import type {
 } from "@/lib/admin/user-detail";
 import { isModelId, MODELS } from "@/lib/ai/models";
 import { formatCost, formatTokens } from "@/lib/ai/pricing/format";
+import { formatCredits } from "@/lib/credits/format";
 import {
   describeUserAgent,
   formatDate,
@@ -245,6 +246,7 @@ const ERROR_LABEL: Record<string, string> = {
   "context-length": "Context too long",
   network: "Network",
   "spend-limit": "Spend limit",
+  "out-of-credits": "Out of credits",
   paused: "Chat paused",
   generic: "Error",
 };
@@ -278,8 +280,8 @@ export function AdminRunsTable({
         <EmptyHeader>
           <EmptyTitle>No runs yet</EmptyTitle>
           <EmptyDescription>
-            Every answer they ask for (a turn) shows here with its model, cost
-            and outcome.
+            Every answer they ask for (a turn) shows here with its model, cost,
+            credits charged and outcome.
           </EmptyDescription>
         </EmptyHeader>
       </Empty>
@@ -304,6 +306,7 @@ export function AdminRunsTable({
               <TableHead>Status</TableHead>
               <TableHead className={NUMERIC}>Tokens</TableHead>
               <TableHead className={NUMERIC}>Cost</TableHead>
+              <TableHead className={NUMERIC}>Credits</TableHead>
               <TableHead className={NUMERIC}>Duration</TableHead>
               <TableHead className={NUMERIC}>First token</TableHead>
               <TableHead className={NUMERIC}>Steps</TableHead>
@@ -367,6 +370,11 @@ export function AdminRunsTable({
                         +{run.unpricedCalls} unpriced
                       </span>
                     ) : null}
+                  </TableCell>
+                  <TableCell className={NUMERIC}>
+                    <span title="What the user was charged">
+                      {formatCredits(run.creditMicros)}
+                    </span>
                   </TableCell>
                   <TableCell className={NUMERIC}>
                     {formatDuration(run.durationMs)}

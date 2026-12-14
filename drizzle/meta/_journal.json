@@ -43,6 +43,20 @@
       "when": 1797248335210,
       "tag": "0005_message_reference_indexes",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797259426989,
+      "tag": "0006_credits",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797263072406,
+      "tag": "0007_signup-claims-and-keep-model-calls",
+      "breakpoints": true
     }
   ]
 }

@@ -9,13 +9,14 @@ import {
 } from "@/lib/admin/filters";
 
 /*
- * The sections of an account's page. The server renders all four; the
+ * The sections of an account's page. The server renders all of them; the
  * open one is kept in `?tab=` with the History API (shareable, no reload,
  * no refetch), so a link to "their runs" opens on the runs.
  */
 
 const LABELS: Record<AdminUserTab, string> = {
   usage: "Usage",
+  credits: "Credits",
   runs: "Runs",
   security: "Security",
   activity: "Admin activity",

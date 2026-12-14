@@ -1,5 +1,6 @@
 import type { ChatUIMessage } from "@/lib/ai/chat/types";
 import type { ChatListItem } from "@/lib/chat-ui/list-store";
+import { creditsToMicros } from "@/lib/credits/math";
 
 /*
  * Fixture data for the chat stories: conversations in the list, and
@@ -86,6 +87,9 @@ const USAGE = {
   cost: 0.0187,
   currency: "USD" as const,
   costNanoUsd: 18_700_000,
+  // $0.0187 at a 75% markup, rounded up: 3.28 credits.
+  creditMicros: 3_272_500,
+  contextTokens: 20_116,
   durationMs: 6_400,
   timeToFirstTokenMs: 820,
   modelCalls: 1,
@@ -330,3 +334,10 @@ export const THINKING_THREAD: ChatUIMessage[] = [
   user("Plan a three-day trip to Lisbon."),
   assistant([], { runId: "run-7", status: "streaming" }),
 ];
+
+/** The sidebar credit meter's balance in the app frame: a typical month. */
+export const CREDIT_BALANCE = {
+  grantedMicros: creditsToMicros(500),
+  usedMicros: creditsToMicros(320),
+  remainingMicros: creditsToMicros(180),
+};

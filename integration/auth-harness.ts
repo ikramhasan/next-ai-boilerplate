@@ -1,7 +1,8 @@
 import { createHmac } from "node:crypto";
-import { like, sql } from "drizzle-orm";
+import { inArray, like, sql } from "drizzle-orm";
 import { db } from "@/db/client";
 import { user } from "@/db/schema/auth";
+import { modelCall } from "@/db/schema/chat";
 import { env } from "@/env";
 
 /*
@@ -220,7 +221,24 @@ export async function clearRateLimits() {
 }
 
 export async function deleteTestUsers() {
+  // Model calls outlive their user (user_id set null); remove the test's.
+  await db.execute(
+    sql`delete from model_call where user_id in (select id from "user" where email like ${`%@${EMAIL_DOMAIN}`})`,
+  );
   await db.delete(user).where(like(user.email, `%@${EMAIL_DOMAIN}`));
+}
+
+/**
+ * Delete test users and their model calls (which a user's deletion keeps,
+ * with `user_id` null, and which would otherwise pile up in the shared
+ * database's spend figures).
+ */
+export async function deleteUsersAndCalls(ids: string[]) {
+  if (ids.length === 0) {
+    return;
+  }
+  await db.delete(modelCall).where(inArray(modelCall.userId, ids));
+  await db.delete(user).where(inArray(user.id, ids));
 }
 
 /** RFC 6238 TOTP (SHA-1, 6 digits, 30 s) for a base32 secret. */

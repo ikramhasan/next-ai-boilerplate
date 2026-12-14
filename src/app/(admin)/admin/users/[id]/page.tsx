@@ -4,6 +4,7 @@ import { AdminEventList } from "@/components/admin/admin-event";
 import { AdminPage } from "@/components/admin/admin-page";
 import { AdminUserSkeleton } from "@/components/admin/admin-skeletons";
 import { AdminUserActions } from "@/components/admin/admin-user-actions";
+import { AdminUserCreditsPanel } from "@/components/admin/admin-user-credits";
 import {
   AdminRunsTable,
   AdminUserProfile,
@@ -19,10 +20,14 @@ import {
 import { Widget, WidgetContent } from "@/components/ui/widget";
 import { UsageDashboard } from "@/components/usage/usage-dashboard";
 import { parseAdminUserDetail, parseAdminUserTab } from "@/lib/admin/filters";
+import { getAppSettings } from "@/lib/admin/settings";
 import { getAdminUser } from "@/lib/admin/user-detail";
 import { requireAdmin } from "@/lib/auth/session";
 
-/** One account (`getAdminUser`): who, its usage, runs, security, and actions. */
+/**
+ * One account (`getAdminUser`): who, its usage, credits, runs, security,
+ * and actions.
+ */
 export default function AdminUserPage(props: PageProps<"/admin/users/[id]">) {
   // Per request: the admin check and the data stream in behind <Suspense>.
   return (
@@ -41,7 +46,10 @@ async function AdminUserPageContent({
   const query = await searchParams;
   const options = parseAdminUserDetail(query);
   const now = new Date();
-  const detail = await getAdminUser(admin, id, options, now);
+  const [detail, settings] = await Promise.all([
+    getAdminUser(admin, id, options, now),
+    getAppSettings(admin),
+  ]);
   if (!detail) {
     notFound();
   }
@@ -90,6 +98,26 @@ async function AdminUserPageContent({
               today={detail.today}
             />
           ),
+          credits: (
+            <AdminUserCreditsPanel
+              credits={detail.credits}
+              target={{
+                id: user.id,
+                name: user.name,
+                email: user.email,
+                admin: user.admin,
+              }}
+              signupCreditMicros={settings.signupCreditMicros}
+              adminEmail={admin.user.email}
+              disabledReason={
+                disabledReason &&
+                (user.admin
+                  ? "Admins' credits can't be changed here (they are never stopped for credits)."
+                  : disabledReason)
+              }
+              now={now}
+            />
+          ),
           runs: <AdminRunsTable runs={detail.runs} now={now} />,
           security: (
             <AdminUserSecurity
@@ -106,8 +134,8 @@ async function AdminUserPageContent({
                     <EmptyHeader>
                       <EmptyTitle>No admin actions</EmptyTitle>
                       <EmptyDescription>
-                        Bans, sign-outs and cap changes on this account will
-                        show here.
+                        Bans, sign-outs, cap and credit changes on this account
+                        will show here.
                       </EmptyDescription>
                     </EmptyHeader>
                   </Empty>

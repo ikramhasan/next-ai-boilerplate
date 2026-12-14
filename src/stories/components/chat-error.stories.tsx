@@ -57,7 +57,6 @@ const SECONDARY: Partial<Record<ChatErrorKind, string>> = {
   overloaded: "Use another model",
   refused: "Edit message",
   "context-length": "New chat",
-  "spend-limit": "Raise limit",
 };
 
 const KINDS: ChatErrorKind[] = [
@@ -67,6 +66,7 @@ const KINDS: ChatErrorKind[] = [
   "context-length",
   "network",
   "spend-limit",
+  "out-of-credits",
   "paused",
   "generic",
 ];
@@ -83,16 +83,14 @@ function KindsStory() {
               <ChatErrorDescription />
             </ChatErrorHeader>
             <ChatErrorActions>
-              {kind === "spend-limit" || kind === "context-length" ? null : (
+              {kind === "spend-limit" ||
+              kind === "context-length" ||
+              kind === "out-of-credits" ? null : (
                 <ChatErrorRetry retryAfter={kind === "rate-limited" ? 30 : 0} />
               )}
               {SECONDARY[kind] ? (
                 <ChatErrorAction
-                  variant={
-                    kind === "spend-limit" || kind === "context-length"
-                      ? "tertiary"
-                      : "ghost"
-                  }
+                  variant={kind === "context-length" ? "tertiary" : "ghost"}
                 >
                   {SECONDARY[kind]}
                 </ChatErrorAction>

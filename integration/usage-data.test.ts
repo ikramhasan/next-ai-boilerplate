@@ -1,11 +1,10 @@
-import { inArray } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { closeDb, db } from "@/db/client";
 import { user } from "@/db/schema/auth";
 import { chat, message, modelCall, run } from "@/db/schema/chat";
 import { getTodaySpend, getUsageSummary } from "@/lib/ai/chat/data";
 import { DAILY_SPEND_CAP_NANO_USD } from "@/lib/ai/limits";
-import { uniqueEmail } from "./auth-harness";
+import { deleteUsersAndCalls, uniqueEmail } from "./auth-harness";
 
 /*
  * The usage page's queries against the real database: today's spend
@@ -113,7 +112,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  await db.delete(user).where(inArray(user.id, userIds));
+  await deleteUsersAndCalls(userIds);
   await closeDb();
 });
 

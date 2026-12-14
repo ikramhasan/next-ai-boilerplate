@@ -100,6 +100,8 @@ export const storyManifest = [
   { slug: "message-attachment", title: "Message Attachment", group: "AI" },
   { slug: "connection-status", title: "Connection Status", group: "AI" },
   { slug: "context-meter", title: "Context Meter", group: "AI" },
+  { slug: "credit-meter", title: "Credit Meter", group: "AI" },
+  { slug: "message-credits", title: "Message Credits", group: "AI" },
   { slug: "run-inspector", title: "Run Inspector", group: "AI" },
   { slug: "chat-message", title: "Chat Message", group: "AI" },
   { slug: "chat-composer", title: "Chat Composer", group: "AI" },

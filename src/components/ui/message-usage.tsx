@@ -10,6 +10,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
+import { formatCredits } from "@/lib/credits/format";
 
 // Message usage: a quiet footer action that opens a popover with the turn's
 // numbers. It sits beside the copy and regenerate actions as a 32px ghost
@@ -20,7 +21,8 @@ import {
 // groups of label / value rows: 12px muted labels, right-aligned tabular
 // values, a 1px separator between groups, and the total in medium weight.
 // Rows without data are left out; zeros stay, dimmed. Unknown cost reads
-// "Price unavailable" and drops out of the summary.
+// "Price unavailable" and drops out of the summary. Credits (what the user
+// was charged, `creditMicros`) sit under the cost in the same group.
 //
 // Composition:
 //   <MessageUsage usage={usage}>
@@ -51,6 +53,8 @@ interface MessageUsageData {
   cost?: number | null;
   /** ISO 4217 code. Defaults to USD. */
   currency?: string;
+  /** Credits charged to the user, in micro-credits. */
+  creditMicros?: number;
   /** Wall time of the whole turn, in milliseconds. */
   durationMs?: number;
   /** Time to the first streamed token, in milliseconds. */
@@ -389,14 +393,23 @@ function MessageUsageDetails({ className, ...props }: ComponentProps<"div">) {
           {tokenRow("Total", totalTokensOf(usage), { emphasis: true })}
         </MessageUsageGroup>
       ) : null}
-      {usage.cost !== undefined ? (
+      {usage.cost !== undefined || usage.creditMicros !== undefined ? (
         <MessageUsageGroup aria-label="Cost">
-          <MessageUsageRow
-            label="Cost"
-            value={cost ?? "Price unavailable"}
-            muted={cost === undefined || usage.cost === 0}
-            emphasis={cost !== undefined}
-          />
+          {usage.cost !== undefined ? (
+            <MessageUsageRow
+              label="Cost"
+              value={cost ?? "Price unavailable"}
+              muted={cost === undefined || usage.cost === 0}
+              emphasis={cost !== undefined}
+            />
+          ) : null}
+          {usage.creditMicros !== undefined ? (
+            <MessageUsageRow
+              label="Credits charged"
+              value={formatCredits(usage.creditMicros)}
+              muted={usage.creditMicros === 0}
+            />
+          ) : null}
         </MessageUsageGroup>
       ) : null}
       {hasTiming ? (

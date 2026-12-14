@@ -6,23 +6,31 @@ import {
   WidgetHeader,
   WidgetTitle,
 } from "@/components/ui/widget";
-import type { UsageTotals } from "@/lib/ai/chat/data";
+import type { UsageCredits, UsageTotals } from "@/lib/ai/chat/data";
 import { formatCost, formatTokens } from "@/lib/ai/pricing/format";
+import { formatCredits } from "@/lib/credits/format";
 import { formatCount, formatShare } from "./usage-format";
 import { InterruptedNote } from "./usage-interrupted-note";
 import { cacheShare } from "./usage-series";
 import { UnpricedNote } from "./usage-unpriced-note";
 
+/** Nano-dollars per micro-credit (1 credit = $0.01). */
+const NANO_USD_PER_MICRO_CREDIT = 10;
+
 /**
  * The range's headline: what it cost (the page's one hero figure), then
- * total tokens, model calls and the share of input served from cache.
+ * total tokens, model calls and the share of input served from cache, and
+ * (when given) what it was charged in credits against what it cost.
  */
 export function UsageSummary({
   totals,
+  credits,
   rangeLabel,
   className,
 }: {
   totals: UsageTotals;
+  /** Credits charged and the estimated cost basis, for the margin. */
+  credits?: UsageCredits;
   /** e.g. "Last 30 days". */
   rangeLabel: string;
   className?: string;
@@ -66,10 +74,55 @@ export function UsageSummary({
             value={formatShare(share)}
             detail={`${formatTokens(totals.cacheReadTokens)} of ${formatTokens(totals.inputTokens)}`}
           />
+          {credits ? <CreditFigures totals={totals} credits={credits} /> : null}
         </dl>
       </WidgetContent>
     </Widget>
   );
+}
+
+/**
+ * Charged against cost: the credits charged (and their dollar value), the
+ * margin over everything they were charged for (the provider's cost plus
+ * the estimated part), and that estimated part (unpriced calls at a
+ * fallback price, stopped calls' estimated output; not in "Cost").
+ */
+function CreditFigures({
+  totals,
+  credits,
+}: {
+  totals: UsageTotals;
+  credits: UsageCredits;
+}) {
+  const chargedNanoUsd = credits.creditMicros * NANO_USD_PER_MICRO_CREDIT;
+  const basis = totals.costNanoUsd + credits.estimatedCostNanoUsd;
+  const margin = chargedNanoUsd - basis;
+  return (
+    <>
+      <Figure
+        label="Credits charged"
+        value={formatCredits(credits.creditMicros)}
+        detail={formatCost(chargedNanoUsd)}
+      />
+      <Figure
+        label="Margin"
+        value={formatCost(margin)}
+        detail={marginDetail(margin, basis)}
+      />
+      <Figure
+        label="Estimated cost"
+        value={formatCost(credits.estimatedCostNanoUsd)}
+        detail="Not in cost"
+      />
+    </>
+  );
+}
+
+function marginDetail(margin: number, basis: number): string {
+  if (margin < 0) {
+    return "Charged less than cost";
+  }
+  return basis > 0 ? `${formatShare(margin / basis)} on cost` : "No cost";
 }
 
 function Figure({

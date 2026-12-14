@@ -208,6 +208,10 @@ later ones find nothing to do. It needs only the two database URLs. Migrations m
 deploy: the old container keeps running while the new one's migrations
 apply. To change the schema, see AGENTS.md ("Database changes").
 
+The rollout that introduces credits: model calls completed by the old
+containers during the deploy are recorded with `credit_micros = 0` (the old
+code does not charge), so they are not charged to anyone.
+
 **Connections.** Each app container holds up to: 10 (the app's pool) +
 `WORKFLOW_POSTGRES_MAX_POOL_SIZE` (22) + 1 to 2 dedicated LISTEN connections,
 so about 35. The migration job uses 2 briefly. Postgres' default
@@ -235,8 +239,15 @@ keys with the backups' secrets: without them restored runs cannot be read.
 - **Unattached uploads** are deleted after a day by the hourly scheduled task
   (`src/lib/scheduler/tasks.ts`, `scheduled_task` table shows its last run
   and error).
-- **Usage rows** (`model_call`, `run`, `trace_event`) are kept until the chat
-  or user is deleted.
+- **Usage rows.** `run` and `trace_event` are kept until the chat or user is
+  deleted. `model_call` (usage, cost and credits charged per provider call;
+  no message content) is kept indefinitely: deleting a chat sets its
+  `run_id` null and deleting an account its `user_id`, so the spend caps,
+  the admin totals and the credit ledger keep counting them.
+- **Sign-up credit claims** (`signup_credit_claim`, an HMAC of each email
+  that had sign-up credits, never the address) are kept forever, so a
+  deleted and re-created account gets no second grant. Rotating
+  `BETTER_AUTH_SECRET` forgets them.
 - **Admin audit rows** (`admin_event`) are kept forever; the target's email
   is copied into the row, so it outlives a deleted account.
 

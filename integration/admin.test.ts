@@ -549,7 +549,15 @@ async function seedSpend(userId: string, costNanoUsd: number, at: Date) {
     chatId,
     role: "assistant",
     parts: [{ type: "text", text: "secret answer text" }],
-    metadata: { usage: { totalTokens: 10, costNanoUsd, contextTokens: 7 } },
+    metadata: {
+      usage: {
+        totalTokens: 10,
+        costNanoUsd,
+        contextTokens: 7,
+        creditMicros: 3,
+        model: "claude-opus-5-5",
+      },
+    },
     status: "completed",
   });
   await db.insert(run).values({
@@ -1099,12 +1107,12 @@ describe("usage stays with admins", () => {
     const loaded = await loadChat(normal.id, seeded.chatId, {
       showUsage: false,
     });
-    expect(loaded?.uiMessages[0]?.metadata).toEqual({
-      usage: { contextTokens: 7 },
-    });
-    expect(loaded?.messages[0]?.message.metadata).toEqual({
-      usage: { contextTokens: 7 },
-    });
+    // Credits and the context as a percentage; no tokens or cost.
+    const visible = {
+      usage: { creditMicros: 3, contextPercent: 1, model: "claude-opus-5-5" },
+    };
+    expect(loaded?.uiMessages[0]?.metadata).toEqual(visible);
+    expect(loaded?.messages[0]?.message.metadata).toEqual(visible);
     expect(loaded?.uiMessages[0]?.parts).toEqual([
       { type: "text", text: "secret answer text" },
     ]);
@@ -1122,8 +1130,8 @@ describe("usage stays with admins", () => {
         params: Promise.resolve({ chatId: seeded.chatId }),
       })
     ).text();
-    expect(json).not.toMatch(/costNanoUsd|totalTokens/);
-    expect(json).toContain('"contextTokens":7');
+    expect(json).not.toMatch(/costNanoUsd|totalTokens|contextTokens/);
+    expect(json).toContain('"contextPercent":1');
   });
 
   it("never returns another user's content to an admin", async () => {

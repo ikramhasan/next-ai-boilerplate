@@ -1,6 +1,8 @@
 /*
  * Seed the admin area with plausible data: users with varied sign-up
- * dates, activity, spend, bans and custom caps, plus one admin account
+ * dates, activity, spend (charged in credits with the markup in force),
+ * sign-up credits and a few admin credit adjustments, bans and custom
+ * caps, plus one admin account
  * with two-step verification whose password and TOTP secret it prints.
  * Development databases only: it refuses NODE_ENV=production and any
  * database that is not on this machine.
@@ -17,6 +19,11 @@
 import { existsSync } from "node:fs";
 import { hashPassword, symmetricEncrypt } from "better-auth/crypto";
 import { database } from "../e2e/chat-helpers.mts";
+import {
+  chargeMicros,
+  DEFAULT_CREDIT_MARKUP_BPS,
+  DEFAULT_SIGNUP_CREDIT_MICROS,
+} from "./credit-math.mts";
 
 const DOMAIN = "seed.example.com";
 const ADMIN_EMAIL = `admin@${DOMAIN}`;
@@ -56,6 +63,11 @@ const db = await database();
 const pattern = `%@${DOMAIN}`;
 // Audit rows outlive their users (set null); remove the seeded ones too.
 await db.query("delete from admin_event where target_email like $1", [pattern]);
+// So are model calls (user_id set null); remove the seeded ones first.
+await db.query(
+  'delete from model_call where user_id in (select id from "user" where email like $1)',
+  [pattern],
+);
 await db.query('delete from "user" where email like $1', [pattern]);
 if (remove) {
   console.info(`Removed every @${DOMAIN} account and what it owned.`);
@@ -65,6 +77,18 @@ if (remove) {
 
 const started = Date.now();
 console.info(`Seeding ${userCount} users…`);
+
+// Credits as the app would charge and grant them now.
+const settings = await db.query<{
+  markup: number | null;
+  signup: string | null;
+}>(
+  "select credit_markup_bps as markup, signup_credit_micros as signup from app_setting where id",
+);
+const markupBps = settings.rows[0]?.markup ?? DEFAULT_CREDIT_MARKUP_BPS;
+const signupMicros = Number(
+  settings.rows[0]?.signup ?? DEFAULT_SIGNUP_CREDIT_MICROS,
+);
 
 // Users: sign-ups spread over 180 days, more of them recently.
 await db.query(
@@ -105,8 +129,16 @@ await db.query(
   [pattern],
 );
 
+// Everyone got their sign-up credits when they joined.
+await db.query(
+  `insert into credit_grant (user_id, kind, amount_micros, created_at)
+   select id, 'signup', $2, created_at from "user" where email like $1`,
+  [pattern, signupMicros],
+);
+
 // Activity: 70% of users have one chat with up to ~30 turns since joining,
-// each turn one or two billed model calls (a few unpriced).
+// each turn one or two billed model calls (a few unpriced, charged at an
+// estimated price as the app does).
 await db.query(
   `insert into chat (id, user_id, title, model_id, effort, created_at, last_message_at)
    select gen_random_uuid(), id, 'Seeded', 'claude-opus-5-5', 'medium', created_at, created_at
@@ -148,33 +180,64 @@ await db.query(
   `insert into model_call (run_id, user_id, call_key, step_id, attempt, purpose,
      status, kept, requested_model_id, served_model_id, input_tokens,
      input_no_cache_tokens, cache_read_tokens, cache_write_tokens, output_tokens,
-     reasoning_tokens, total_tokens, cost_nano_usd, started_at, finished_at, created_at)
+     reasoning_tokens, total_tokens, cost_nano_usd, estimated_cost_nano_usd,
+     credit_markup_bps, credit_micros, started_at, finished_at, created_at)
    select r.id, r.user_id, r.id || ':step_' || s || ':1', 'step_' || s, 1,
      case when s = 2 then 'title' else 'chat' end,
      'completed', true, r.requested_model_id, r.requested_model_id,
      t.input, t.input / 4, t.input / 2, t.input - t.input / 4 - t.input / 2,
      t.output, t.output / 3, t.input + t.output,
-     case when random() < 0.02 then null
-       else (t.input * 3 + t.output * 15)::bigint * 1000 end,
+     case when t.unpriced then null else t.basis end,
+     case when t.unpriced then t.basis end,
+     $2::int,
+     -- chargeMicros in SQL: ceil(basis * (10000 + bps) / 10000 / 10),
+     -- checked against the real function below.
+     (t.basis * (10000 + $2::int) + 99999) / 100000,
      r.started_at, r.finished_at, r.started_at + s * interval '1 second'
    from run r
    cross join lateral generate_series(1, r.model_calls) s
    cross join lateral (
-     select (800 + floor(random() * 30000))::int as input,
-            (100 + floor(random() * 3000))::int as output
+     select i as input, o as output,
+       (i * 3 + o * 15)::bigint * 1000 as basis,
+       random() < 0.02 as unpriced
+     -- Refers to s so it is drawn again for every call.
+     from (select (800 + floor(random() * 30000))::int as i,
+                  (100 + floor(random() * 3000))::int as o
+           where s is not null) x
    ) t
    where r.user_id in (select id from "user" where email like $1)`,
+  [pattern, markupBps],
+);
+// The SQL above must charge exactly what the app charges.
+const sample = await db.query<{
+  basis: string;
+  bps: number;
+  credits: string;
+}>(
+  `select coalesce(cost_nano_usd, estimated_cost_nano_usd) basis,
+     credit_markup_bps bps, credit_micros credits
+   from model_call m join "user" u on u.id = m.user_id
+   where u.email like $1 limit 1000`,
   [pattern],
 );
+for (const row of sample.rows) {
+  if (chargeMicros(Number(row.basis), row.bps) !== Number(row.credits)) {
+    throw new Error(
+      `Seeded credits disagree with chargeMicros: ${JSON.stringify(row)}`,
+    );
+  }
+}
 // Run totals from their calls, as the app computes them.
 await db.query(
   `update run r set
      input_tokens = s.input, output_tokens = s.output, total_tokens = s.total,
-     cost_nano_usd = s.cost, unpriced_calls = s.unpriced
+     cost_nano_usd = s.cost, unpriced_calls = s.unpriced,
+     credit_micros = s.credits
    from (
      select run_id, sum(input_tokens) input, sum(output_tokens) output,
        sum(total_tokens) total, coalesce(sum(cost_nano_usd), 0) cost,
-       count(*) filter (where cost_nano_usd is null) unpriced
+       count(*) filter (where cost_nano_usd is null) unpriced,
+       coalesce(sum(credit_micros), 0) credits
      from model_call where user_id in (select id from "user" where email like $1)
      group by run_id
    ) s
@@ -254,6 +317,35 @@ await db.query(
    select $1, $2, 'user.ban', b.user_id, u.email,
      jsonb_build_object('reason', b.reason, 'expiresAt', b.expires_at, 'sessionsRevoked', 0), b.created_at
    from user_ban b join "user" u on u.id = b.user_id where u.email like $3`,
+  [adminId, ADMIN_EMAIL, pattern],
+);
+// Credit adjustments by the admin (some removals), each with its audit row,
+// as `adjustUserCredits` writes them.
+await db.query(
+  `with picked as (
+     select u.id, u.email,
+       (array[250, 1000, 5000, -100, -2000])[1 + floor(random() * 5)::int]::bigint * 1000000 as amount,
+       (array['Refund for the outage on Dec 12', 'Beta cohort welcome credits',
+              'Enterprise pilot', 'Clawback: granted twice by mistake',
+              'Goodwill after a support ticket'])[1 + floor(random() * 5)::int] as note,
+       greatest(u.created_at + interval '1 minute',
+         now() - random() * 30 * interval '1 day') as at
+     from "user" u where u.email like $3 and u.id <> $1 and random() < 0.04
+   ), granted as (
+     insert into credit_grant (user_id, kind, amount_micros, note, created_by, created_at)
+     select id, 'admin', amount, note, $1, at from picked
+     returning id, user_id, amount_micros, note, created_at
+   )
+   insert into admin_event (actor_user_id, actor_label, action, target_user_id, target_email, details, created_at)
+   select $1, $2, 'user.credit_adjust', g.user_id, p.email,
+     jsonb_build_object('grantId', g.id, 'amountMicros', g.amount_micros, 'reason', g.note,
+       -- The CTE's own row is not visible to this statement: add it.
+       'remainingMicros',
+         (select coalesce(sum(amount_micros), 0) from credit_grant where user_id = g.user_id and created_at <= g.created_at)
+         + g.amount_micros
+         - (select coalesce(sum(credit_micros), 0) from model_call where user_id = g.user_id and created_at <= g.created_at)),
+     g.created_at
+   from granted g join picked p on p.id = g.user_id`,
   [adminId, ADMIN_EMAIL, pattern],
 );
 

@@ -1,13 +1,16 @@
 import type { UIMessageChunk } from "ai";
+import { isModelId, MODELS } from "@/lib/ai/models";
 import type {
   ChatErrorInfo,
   ChatMessageMetadata,
   ChatMessageVisibleUsage,
   ChatUIMessage,
 } from "./types";
+import { isFullUsage } from "./types";
 
 /*
- * Usage (tokens, cost, model-call counts, timings) is for admins only.
+ * Usage (tokens, cost, model-call counts, timings) is for admins only;
+ * everyone else sees credits, never dollars or tokens.
  * Messages are stored and streamed with their full metadata; what leaves
  * the server for a viewer who is not an admin goes through here, at the
  * edge: the chat page and the chat JSON route (`redactMessages`), and every
@@ -22,16 +25,51 @@ import type {
 /** Who is looking: an admin sees everything, everyone else the minimum. */
 export type UsageViewer = { showUsage: boolean };
 
+/**
+ * `tokens` as a whole percentage of `window`: 0 when empty, at least 1 when
+ * anything is in it, at most 99 until it is full, so the figure never reads
+ * "empty" or "full" when it is not.
+ */
+export function contextPercentOf(tokens: number, window: number): number {
+  if (!(tokens > 0 && window > 0)) {
+    return 0;
+  }
+  if (tokens >= window) {
+    return 100;
+  }
+  return Math.min(99, Math.max(1, Math.round((tokens / window) * 100)));
+}
+
+/** The context window of the model that answered (else the one picked). */
+function contextWindowOf(...candidates: unknown[]): number | undefined {
+  const id = candidates.find(isModelId);
+  return id ? MODELS[id].contextWindow : undefined;
+}
+
 function visibleUsage(
-  usage: ChatMessageMetadata["usage"],
+  metadata: ChatMessageMetadata,
 ): ChatMessageVisibleUsage | undefined {
+  const { usage } = metadata;
   if (!usage) {
     return undefined;
   }
   const visible: ChatMessageVisibleUsage = {};
-  // The composer's context meter: how full the context window is.
-  if (typeof usage.contextTokens === "number") {
-    visible.contextTokens = usage.contextTokens;
+  // What the answer cost the user, in credits (never dollars or tokens).
+  if (typeof usage.creditMicros === "number") {
+    visible.creditMicros = usage.creditMicros;
+  }
+  // The composer's context meter: how full the context window is, as a
+  // percentage only (no token counts leave for this viewer).
+  const contextTokens = isFullUsage(usage) ? usage.contextTokens : undefined;
+  if (typeof contextTokens === "number") {
+    const window = contextWindowOf(
+      usage.model,
+      usage.requestedModel,
+      metadata.requestedModel,
+    );
+    if (window !== undefined) {
+      visible.contextPercent = contextPercentOf(contextTokens, window);
+    }
   }
   // The "answered by another model" notice.
   if (typeof usage.model === "string") {
@@ -79,7 +117,7 @@ export function redactMetadata(
   if (metadata.error) {
     visible.error = visibleError(metadata.error);
   }
-  const usage = visibleUsage(metadata.usage);
+  const usage = visibleUsage(metadata);
   if (usage) {
     visible.usage = usage;
   }

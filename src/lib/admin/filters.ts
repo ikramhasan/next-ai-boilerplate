@@ -270,6 +270,7 @@ export function parseAdminUserDetail(
 /** The sections of one user's page, `?tab=` (UI state only). */
 export const ADMIN_USER_TABS = [
   "usage",
+  "credits",
   "runs",
   "security",
   "activity",

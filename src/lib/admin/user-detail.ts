@@ -1,10 +1,12 @@
 import "server-only";
 import { and, count, desc, eq, gt, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { usageRangeWindow } from "@/components/usage/usage-range";
 import { db } from "@/db/client";
 import { adminEvent, admin as adminTable } from "@/db/schema/admin";
-import { authEvent, passkey, session } from "@/db/schema/auth";
+import { authEvent, passkey, session, user } from "@/db/schema/auth";
 import { run } from "@/db/schema/chat";
+import { creditGrant } from "@/db/schema/credit";
 import {
   getTodaySpend,
   getUsageSummary,
@@ -14,6 +16,7 @@ import {
 import type { ChatErrorKind } from "@/lib/ai/chat/types";
 import { DAILY_SPEND_CAP_NANO_USD } from "@/lib/ai/limits";
 import { type AdminContext, assertAdmin } from "@/lib/auth/session";
+import { type CreditBalance, readCreditBalance } from "@/lib/credits/balance";
 import type { AdminEventRow } from "./events";
 import { toAdminEventRow } from "./events";
 import type { AdminUserDetailOptions } from "./filters";
@@ -44,6 +47,8 @@ export interface AdminRunRow {
   totalTokens: number;
   costNanoUsd: number;
   unpricedCalls: number;
+  /** Micro-credits the user was charged for it. */
+  creditMicros: number;
   durationMs: number | null;
   timeToFirstTokenMs: number | null;
   /** Model calls (agent steps plus the title, re-runs included). */
@@ -72,6 +77,32 @@ export interface AdminSessionRow {
 
 /** @public How many live sessions the detail lists (most recent first). */
 export const ADMIN_DETAIL_SESSIONS = 20;
+
+/** One row of `credit_grant` (the sign-up grant or an admin's change). */
+export interface AdminCreditGrantRow {
+  id: string;
+  kind: "signup" | "admin";
+  /** Signed micro-credits. */
+  amountMicros: number;
+  /** The admin's reason; null for the sign-up grant. */
+  note: string | null;
+  createdAt: Date;
+  /** The admin's current email; null for the sign-up grant or a deleted admin. */
+  createdByEmail: string | null;
+}
+
+/** @public How many grants the detail lists (newest first). */
+export const ADMIN_DETAIL_GRANTS = 100;
+
+export interface AdminUserCredits {
+  /** As recorded: reading it never issues the sign-up grant. */
+  balance: CreditBalance;
+  /** False until the account's first balance read since credits exist. */
+  signupGrantIssued: boolean;
+  /** Newest first (`ADMIN_DETAIL_GRANTS`). */
+  grants: AdminCreditGrantRow[];
+  grantsTotal: number;
+}
 
 export interface Paged<T> {
   rows: T[];
@@ -105,6 +136,7 @@ export interface AdminUserDetail {
   runs: Paged<AdminRunRow>;
   authEvents: Paged<AdminAuthEventRow>;
   adminEvents: AdminEventRow[];
+  credits: AdminUserCredits;
 }
 
 function paged<T>(
@@ -146,6 +178,7 @@ async function recentRuns(
         totalTokens: run.totalTokens,
         costNanoUsd: run.costNanoUsd,
         unpricedCalls: run.unpricedCalls,
+        creditMicros: run.creditMicros,
         durationMs: run.durationMs,
         timeToFirstTokenMs: run.timeToFirstTokenMs,
         modelCalls: run.modelCalls,
@@ -187,6 +220,42 @@ async function authEvents(
       .where(eq(authEvent.userId, userId)),
   ]);
   return paged(rows, total?.total ?? 0, page, pageSize);
+}
+
+/** The admin who made a grant (a second reference to `user`). */
+const grantedBy = alias(user, "granted_by");
+
+async function creditFacts(userId: string): Promise<AdminUserCredits> {
+  const [balance, grants, [totals]] = await Promise.all([
+    readCreditBalance(userId),
+    db
+      .select({
+        id: creditGrant.id,
+        kind: creditGrant.kind,
+        amountMicros: creditGrant.amountMicros,
+        note: creditGrant.note,
+        createdAt: creditGrant.createdAt,
+        createdByEmail: grantedBy.email,
+      })
+      .from(creditGrant)
+      .leftJoin(grantedBy, eq(grantedBy.id, creditGrant.createdBy))
+      .where(eq(creditGrant.userId, userId))
+      .orderBy(desc(creditGrant.createdAt), desc(creditGrant.id))
+      .limit(ADMIN_DETAIL_GRANTS),
+    db
+      .select({
+        total: count(),
+        signup: sql<boolean>`bool_or(${creditGrant.kind} = 'signup')`,
+      })
+      .from(creditGrant)
+      .where(eq(creditGrant.userId, userId)),
+  ]);
+  return {
+    balance,
+    signupGrantIssued: totals?.signup === true,
+    grants,
+    grantsTotal: totals?.total ?? 0,
+  };
 }
 
 async function sessionFacts(userId: string, now: Date) {
@@ -236,25 +305,35 @@ export async function getAdminUser(
   if (!row) {
     return null;
   }
-  const [[granted], [keys], sessions, usage, today, runs, events, trail] =
-    await Promise.all([
-      db
-        .select({ grantedAt: adminTable.grantedAt })
-        .from(adminTable)
-        .where(eq(adminTable.userId, id)),
-      db.select({ total: count() }).from(passkey).where(eq(passkey.userId, id)),
-      sessionFacts(id, now),
-      getUsageSummary({ userId: id }, usageRangeWindow(options.range, now)),
-      getTodaySpend({ userId: id }, now),
-      recentRuns(id, options.runsPage),
-      authEvents(id, options.eventsPage),
-      db
-        .select()
-        .from(adminEvent)
-        .where(eq(adminEvent.targetUserId, id))
-        .orderBy(desc(adminEvent.createdAt))
-        .limit(50),
-    ]);
+  const [
+    [granted],
+    [keys],
+    sessions,
+    usage,
+    today,
+    runs,
+    events,
+    trail,
+    credits,
+  ] = await Promise.all([
+    db
+      .select({ grantedAt: adminTable.grantedAt })
+      .from(adminTable)
+      .where(eq(adminTable.userId, id)),
+    db.select({ total: count() }).from(passkey).where(eq(passkey.userId, id)),
+    sessionFacts(id, now),
+    getUsageSummary({ userId: id }, usageRangeWindow(options.range, now)),
+    getTodaySpend({ userId: id }, now),
+    recentRuns(id, options.runsPage),
+    authEvents(id, options.eventsPage),
+    db
+      .select()
+      .from(adminEvent)
+      .where(eq(adminEvent.targetUserId, id))
+      .orderBy(desc(adminEvent.createdAt))
+      .limit(50),
+    creditFacts(id),
+  ]);
   return {
     user: row,
     adminGrantedAt: granted?.grantedAt ?? null,
@@ -267,5 +346,6 @@ export async function getAdminUser(
     runs,
     authEvents: events,
     adminEvents: trail.map(toAdminEventRow),
+    credits,
   };
 }

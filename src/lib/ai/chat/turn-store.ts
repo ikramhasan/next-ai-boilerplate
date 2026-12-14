@@ -76,6 +76,7 @@ export async function buildRunEnd(
       outputTokens: totals.outputTokens,
       reasoningTokens: totals.reasoningTokens,
       costNanoUsd: totals.unpricedCalls > 0 ? null : totals.costNanoUsd,
+      creditMicros: totals.creditMicros,
       modelCalls: totals.modelCalls,
       toolCalls: Number(tools?.count ?? 0),
       durationMs: Math.max(0, finishedAt - startedAt),

@@ -99,10 +99,13 @@ function ShellDialogs({
 
 export function AppShell({
   list,
+  credits,
   account,
   children,
 }: {
   list: ReactNode;
+  /** The credit meter, above the account menu. */
+  credits?: ReactNode;
   account: ReactNode;
   children: ReactNode;
 }) {
@@ -144,6 +147,7 @@ export function AppShell({
       >
         <AppSidebar
           list={list}
+          credits={credits}
           account={account}
           onNewChat={app.startNewChat}
           onSearch={() => setSearch(true)}

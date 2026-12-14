@@ -233,3 +233,8 @@ export function describeUserAgent(agent: string | null | undefined): string {
   const product = agent.split(/[\s/]/)[0] ?? agent;
   return product.length > 32 ? `${product.slice(0, 31)}…` : product;
 }
+
+/** A markup in basis points as a percentage: 7500 → `75%`, 1250 → `12.5%`. */
+export function formatMarkup(bps: number): string {
+  return `${(bps / 100).toLocaleString(LOCALE, { maximumFractionDigits: 2 })}%`;
+}

@@ -2,6 +2,7 @@ import type { UIMessageChunk } from "ai";
 import { describe, expect, it } from "vitest";
 import type { ChatMessageMetadata, ChatUIMessage } from "./types";
 import {
+  contextPercentOf,
   redactChunk,
   redactChunks,
   redactMessage,
@@ -33,13 +34,14 @@ const full: ChatMessageMetadata = {
     totalTokens: 100,
     cost: 0.01,
     costNanoUsd: 10_000_000,
+    creditMicros: 1_750_000,
     currency: "USD",
     durationMs: 900,
     timeToFirstTokenMs: 300,
     modelCalls: 2,
     interruptedCalls: 1,
     toolCalls: 1,
-    contextTokens: 75,
+    contextTokens: 420_000,
   },
 };
 
@@ -73,6 +75,7 @@ const USAGE_KEYS = [
   "modelCalls",
   "interruptedCalls",
   "toolCalls",
+  "contextTokens",
   "detail",
 ];
 
@@ -87,7 +90,8 @@ describe("redactMetadata", () => {
       reasoningMs: [1200, null],
       error: { kind: "overloaded", message: "Busy.", retryAfter: 5 },
       usage: {
-        contextTokens: 75,
+        creditMicros: 1_750_000,
+        contextPercent: 42,
         model: "claude-sonnet-5-5",
         requestedModel: "claude-opus-5-5",
       },
@@ -117,12 +121,52 @@ describe("redactMetadata", () => {
         status: "streaming",
         usage: {
           ...full.usage,
+          creditMicros: undefined,
           contextTokens: undefined,
           model: undefined,
           requestedModel: undefined,
         } as ChatMessageMetadata["usage"],
       }),
     ).toEqual({ status: "streaming" });
+  });
+});
+
+describe("contextPercentOf", () => {
+  it("is a whole percentage that never reads empty or full when it is not", () => {
+    expect(contextPercentOf(0, 1000)).toBe(0);
+    expect(contextPercentOf(1, 1000)).toBe(1);
+    expect(contextPercentOf(424, 1000)).toBe(42);
+    expect(contextPercentOf(999, 1000)).toBe(99);
+    expect(contextPercentOf(1000, 1000)).toBe(100);
+    expect(contextPercentOf(5000, 1000)).toBe(100);
+    expect(contextPercentOf(10, 0)).toBe(0);
+  });
+});
+
+describe("redactMetadata context", () => {
+  it("uses the answering model's window, else the one picked", () => {
+    const usage = { ...full.usage, contextTokens: 250_000 };
+    expect(
+      redactMetadata({ ...full, usage } as ChatMessageMetadata).usage,
+    ).toMatchObject({ contextPercent: 25 });
+    const unknownServed = {
+      ...full,
+      usage: { ...usage, model: "claude-unknown-1", requestedModel: undefined },
+    } as ChatMessageMetadata;
+    expect(redactMetadata(unknownServed).usage).toMatchObject({
+      contextPercent: 25,
+    });
+  });
+
+  it("leaves the percentage out when no model is known", () => {
+    const metadata = {
+      usage: {
+        ...full.usage,
+        model: "claude-unknown-1",
+        requestedModel: undefined,
+      },
+    } as ChatMessageMetadata;
+    expect(redactMetadata(metadata).usage).not.toHaveProperty("contextPercent");
   });
 });
 

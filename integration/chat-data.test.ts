@@ -1,4 +1,4 @@
-import { eq, inArray } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { closeDb, db } from "@/db/client";
 import { user } from "@/db/schema/auth";
@@ -26,7 +26,12 @@ import {
 import { reconnectToChat, stopChat } from "@/lib/ai/chat/reconnect";
 import { startChatTurn } from "@/lib/ai/chat/start-turn";
 import type { SessionUser } from "@/lib/auth/session";
-import { BASE, clearRateLimits, uniqueEmail } from "./auth-harness";
+import {
+  BASE,
+  clearRateLimits,
+  deleteUsersAndCalls,
+  uniqueEmail,
+} from "./auth-harness";
 
 /** The stored messages as they are (an admin's view, with usage). */
 const FULL = { showUsage: true };
@@ -268,7 +273,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  await db.delete(user).where(inArray(user.id, [alice.id, bob.id]));
+  await deleteUsersAndCalls([alice.id, bob.id]);
   await closeDb();
 });
 

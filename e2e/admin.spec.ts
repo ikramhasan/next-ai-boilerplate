@@ -107,8 +107,11 @@ test("a normal user finds no admin area, no trace and no usage", async ({
   const stream = await response.text();
   expect(stream).toContain('"type":"finish"');
   expect(stream).not.toMatch(USAGE_KEY);
-  // The context meter's one number is there.
-  expect(stream).toContain('"contextTokens"');
+  // The context meter's percentage and the answer's credits are there,
+  // the token count is not.
+  expect(stream).toContain('"contextPercent"');
+  expect(stream).toContain('"creditMicros"');
+  expect(stream).not.toContain('"contextTokens"');
   await waitForIdle(db, chatId);
 
   const { rows } = await db.query<{ id: string; run_id: string }>(

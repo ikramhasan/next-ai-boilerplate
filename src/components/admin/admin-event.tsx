@@ -2,9 +2,12 @@ import { cn } from "cn";
 import {
   BanIcon,
   CircleCheckIcon,
+  CoinsIcon,
   GaugeIcon,
+  GiftIcon,
   LogOutIcon,
   MessageSquareIcon,
+  PercentIcon,
   ScrollTextIcon,
   ShieldMinusIcon,
   ShieldPlusIcon,
@@ -13,12 +16,14 @@ import {
 import type { Route } from "next";
 import Link from "next/link";
 import { formatCost } from "@/lib/ai/pricing/format";
-import { formatDateTime, formatRelative } from "./admin-format";
+import { formatCredits } from "@/lib/credits/format";
+import { formatDateTime, formatMarkup, formatRelative } from "./admin-format";
 
 /*
  * One audit log entry in words: who did what to whom, and the details
- * that matter for it (a ban's reason and end, a cap's before → after, a
- * switch's new state). Details are read defensively: the log is
+ * that matter for it (a ban's reason and end, a cap's or a credit
+ * setting's before → after, a switch's new state, a credit change's
+ * reason). Details are read defensively: the log is
  * append-only and older rows may lack a field.
  */
 
@@ -50,6 +55,11 @@ const ADMIN_ACTIONS: Record<string, ActionInfo> = {
     tone: "warning",
   },
   "user.spend_cap": { label: "Spend cap", icon: GaugeIcon, tone: "default" },
+  "user.credit_adjust": {
+    label: "Credits",
+    icon: CoinsIcon,
+    tone: "default",
+  },
   "settings.signups_enabled": {
     label: "Sign-ups",
     icon: UserPlusIcon,
@@ -58,6 +68,16 @@ const ADMIN_ACTIONS: Record<string, ActionInfo> = {
   "settings.chat_enabled": {
     label: "Chat",
     icon: MessageSquareIcon,
+    tone: "accent",
+  },
+  "settings.credit_markup": {
+    label: "Markup",
+    icon: PercentIcon,
+    tone: "accent",
+  },
+  "settings.signup_credits": {
+    label: "Sign-up credits",
+    icon: GiftIcon,
     tone: "accent",
   },
   "admin.grant": {
@@ -130,6 +150,16 @@ function capLabel(value: unknown): string {
   return cap === null ? "default" : `${formatCost(cap)}/day`;
 }
 
+function markupLabel(value: unknown): string {
+  const bps = number(value);
+  return bps === null ? "default" : formatMarkup(bps);
+}
+
+function signupLabel(value: unknown): string {
+  const micros = number(value);
+  return micros === null ? "default" : `${formatCredits(micros)} credits`;
+}
+
 function plural(count: number, one: string, many: string) {
   return `${count.toLocaleString("en-US")} ${count === 1 ? one : many}`;
 }
@@ -163,6 +193,47 @@ function EventTarget({
   );
 }
 
+function CreditEventSentence({
+  action,
+  details,
+  target,
+}: {
+  action: string;
+  details: Record<string, unknown>;
+  target: React.ReactNode;
+}) {
+  if (action === "settings.credit_markup") {
+    const bps = number(details.bps);
+    return bps === null ? (
+      <>reset the credit markup to the default</>
+    ) : (
+      <>set the credit markup to {formatMarkup(bps)}</>
+    );
+  }
+  if (action === "settings.signup_credits") {
+    const micros = number(details.micros);
+    return micros === null ? (
+      <>reset the sign-up credits to the default</>
+    ) : (
+      <>set the sign-up credits to {formatCredits(micros)}</>
+    );
+  }
+  const amount = number(details.amountMicros);
+  if (amount === null) {
+    return <>adjusted the credits of {target}</>;
+  }
+  const credits = `${formatCredits(Math.abs(amount))} credits`;
+  return amount < 0 ? (
+    <>
+      removed {credits} from {target}
+    </>
+  ) : (
+    <>
+      added {credits} for {target}
+    </>
+  );
+}
+
 /** The event as a sentence fragment after the actor: "banned x@y.com". */
 export function AdminEventSentence({
   event,
@@ -186,6 +257,16 @@ export function AdminEventSentence({
         <>reset the daily spend cap of {target}</>
       ) : (
         <>set the daily spend cap of {target}</>
+      );
+    case "user.credit_adjust":
+    case "settings.credit_markup":
+    case "settings.signup_credits":
+      return (
+        <CreditEventSentence
+          action={event.action}
+          details={details}
+          target={target}
+        />
       );
     case "settings.signups_enabled":
       return <>{details.enabled === false ? "closed" : "opened"} sign-ups</>;
@@ -238,6 +319,34 @@ const FACTS: Record<string, (details: Record<string, unknown>) => string[]> = {
   "user.spend_cap": (details) => [
     `${capLabel(details.previousCapNanoUsd)} → ${capLabel(details.capNanoUsd)}`,
   ],
+  "user.credit_adjust": (details) => {
+    const reason = text(details.reason);
+    const remaining = number(details.remainingMicros);
+    return [
+      reason ? `Reason: ${reason}` : null,
+      remaining === null ? null : `${formatCredits(remaining)} left after`,
+    ].filter((fact): fact is string => fact !== null);
+  },
+  "settings.credit_markup": (details) => {
+    // In force before and after (the default as it was then), else the
+    // stored setting.
+    const before = number(details.previousInForceBps);
+    const after = number(details.inForceBps);
+    return [
+      before !== null && after !== null
+        ? `${formatMarkup(before)} → ${formatMarkup(after)}`
+        : `${markupLabel(details.previousBps)} → ${markupLabel(details.bps)}`,
+    ];
+  },
+  "settings.signup_credits": (details) => {
+    const before = number(details.previousInForceMicros);
+    const after = number(details.inForceMicros);
+    return [
+      before !== null && after !== null
+        ? `${formatCredits(before)} → ${formatCredits(after)} credits`
+        : `${signupLabel(details.previousMicros)} → ${signupLabel(details.micros)}`,
+    ];
+  },
   "settings.signups_enabled": (details) =>
     switchFacts("Open", "Closed", details),
   "settings.chat_enabled": (details) =>

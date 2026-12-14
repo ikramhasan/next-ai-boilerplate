@@ -21,6 +21,7 @@ export type ChatErrorCode =
   | "attachment-unavailable"
   | "rate-limited"
   | "spend-limit"
+  | "out-of-credits"
   | "concurrency-limit"
   | "chat-paused"
   | "account-suspended"
@@ -35,6 +36,7 @@ const KIND: Record<ChatErrorCode, ChatErrorKind> = {
   "attachment-unavailable": "generic",
   "rate-limited": "rate-limited",
   "spend-limit": "spend-limit",
+  "out-of-credits": "out-of-credits",
   "concurrency-limit": "rate-limited",
   "chat-paused": "paused",
   "account-suspended": "generic",
@@ -50,6 +52,7 @@ const STATUS: Record<ChatErrorCode, number> = {
   "attachment-unavailable": 400,
   "rate-limited": 429,
   "spend-limit": 429,
+  "out-of-credits": 402,
   "concurrency-limit": 429,
   "chat-paused": 503,
   "account-suspended": 403,

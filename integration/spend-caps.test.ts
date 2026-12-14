@@ -1,4 +1,3 @@
-import { inArray } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { closeDb, db } from "@/db/client";
 import { user } from "@/db/schema/auth";
@@ -9,7 +8,7 @@ import {
   DAILY_SPEND_CAP_NANO_USD,
   GLOBAL_DAILY_SPEND_CAP_NANO_USD,
 } from "@/lib/ai/limits";
-import { uniqueEmail } from "./auth-harness";
+import { deleteUsersAndCalls, uniqueEmail } from "./auth-harness";
 
 /*
  * The daily spend caps checked before every run: the user's own, then the
@@ -101,7 +100,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  await db.delete(user).where(inArray(user.id, userIds));
+  await deleteUsersAndCalls(userIds);
   await closeDb();
 });
 

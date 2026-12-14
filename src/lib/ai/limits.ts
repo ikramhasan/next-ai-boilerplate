@@ -78,6 +78,65 @@ export const RUN_TIMEOUTS = {
   chunkMs: 2 * 60 * 1000,
 } as const;
 
+/*
+ * Credits (`src/lib/credits/`). Users see only credits, never dollars.
+ * 1 credit = $0.01 of marked-up price, stored as integer micro-credits
+ * (1 credit = 1,000,000 micro-credits), so one micro-credit is 10 nano-USD.
+ */
+
+/** What one credit is worth, in nano-USD of marked-up price ($0.01). */
+export const CREDIT_VALUE_NANO_USD = USD / 100;
+
+/** Micro-credits per credit: credits are stored as integers of these. */
+export const MICRO_CREDITS_PER_CREDIT = 1_000_000;
+
+/**
+ * Markup on the provider's cost, in basis points (7500 = 75%), unless an
+ * admin set another one (`app_setting.credit_markup_bps`).
+ */
+export const DEFAULT_CREDIT_MARKUP_BPS = 7500;
+
+/** The highest markup an admin may set (1000%). */
+export const MAX_CREDIT_MARKUP_BPS = 100_000;
+
+/**
+ * Credits every account gets once, unless an admin set another amount
+ * (`app_setting.signup_credit_micros`).
+ */
+export const DEFAULT_SIGNUP_CREDIT_MICROS = 500 * MICRO_CREDITS_PER_CREDIT;
+
+/** The largest sign-up grant an admin may set, in whole credits ($1,000). */
+export const MAX_SIGNUP_CREDITS = 100_000;
+
+/**
+ * The largest single adjustment of one user's credits an admin may make,
+ * either way, in whole credits ($10,000).
+ */
+export const MAX_CREDIT_ADJUSTMENT_CREDITS = 1_000_000;
+
+/*
+ * The output of a call cut off before the provider reported usage (the stop
+ * button, a stream error) is estimated (`estimateStoppedOutputTokens` in
+ * `src/lib/credits/math.ts`) as the larger of a character estimate and a
+ * time estimate, capped at the call's `max_tokens`. The time estimate
+ * exists because thinking is requested `display: "summarized"`: Anthropic
+ * bills every thinking token while only a summary streams, so the
+ * characters seen undercount.
+ */
+
+/** ASCII characters per output token in the character estimate (each
+ * non-ASCII code point counts as a whole token). */
+export const ESTIMATED_CHARS_PER_OUTPUT_TOKEN = 3.5;
+
+/**
+ * Output tokens per second in the time estimate, applied from the
+ * response's start to the cut. A conservative guess at the models' output
+ * speed: tune it per project against the Anthropic console (output tokens
+ * of finished calls over their streaming time). Too low undercharges a
+ * stopped answer; too high overcharges it.
+ */
+export const ESTIMATED_OUTPUT_TOKENS_PER_SECOND = 60;
+
 /** Title generation (one cheap call after the first exchange). */
 export const TITLE_MAX_OUTPUT_TOKENS = 400;
 export const TITLE_MAX_CHARS = 80;

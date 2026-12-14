@@ -4,6 +4,7 @@ import {
   isAbortError,
   mapChatError,
   parseRetryAfter,
+  portableErrorMessage,
   publicError,
   refusalError,
   STOP_REASON,
@@ -112,6 +113,25 @@ describe("toPortableError", () => {
       kind: "rate-limited",
       retryAfter: 30,
     });
+  });
+
+  it("carries an app check's kind out of a failed model step", () => {
+    // `waitForActiveRun` fails a model call for lack of credits like this;
+    // the runtime wraps it, and only name and message survive.
+    const failed = {
+      name: "FatalError",
+      message: portableErrorMessage("out-of-credits", "Run wrun_1: none left"),
+    };
+    expect(mapChatError({ message: "step failed", cause: failed })).toEqual({
+      kind: "out-of-credits",
+      message:
+        "Your credits ran out, so this answer stopped here. What it wrote so far is kept.",
+      detail: "Run wrun_1: none left",
+    });
+    // Anthropic's own billing errors stay `spend-limit`.
+    expect(mapChatError(apiError(402, "billing_error", "Billing")).kind).toBe(
+      "spend-limit",
+    );
   });
 
   it("leaves aborts alone", () => {

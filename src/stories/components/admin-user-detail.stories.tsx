@@ -1,4 +1,5 @@
 import { AdminEventList } from "@/components/admin/admin-event";
+import { AdminUserCreditsPanel } from "@/components/admin/admin-user-credits";
 import {
   AdminRunsTable,
   AdminUserProfile,
@@ -7,11 +8,17 @@ import {
 import { AdminUserTabs } from "@/components/admin/admin-user-tabs";
 import type { StoryFile } from "@/components/storyboard/types";
 import { Widget, WidgetContent } from "@/components/ui/widget";
+import type { AdminUserCredits } from "@/lib/admin/user-detail";
 import {
   ADMIN_NOW,
+  adminOnlyCredits,
+  demoCredits,
   demoEvents,
   demoRows,
   detailFor,
+  fakeUserCreditsHandlers,
+  noGrantCredits,
+  worstCredits,
   worstEvents,
   worstRows,
 } from "@/stories/admin-fixtures";
@@ -33,13 +40,60 @@ const worst = detailFor(at(worstRows, 0), {
 });
 const worstBanned = detailFor(at(worstRows, 1));
 
+/** 1000% markup on the first run, nothing charged on the last. */
+function hugeCredits(
+  run: { costNanoUsd: number; creditMicros: number },
+  index: number,
+): number {
+  if (index === 0) {
+    return run.costNanoUsd * 10_000 * 1.1;
+  }
+  return index === 5 ? 0 : run.creditMicros * 10_000;
+}
+
 function Frame({ children }: { children: React.ReactNode }) {
   return <div className="flex w-full max-w-5xl flex-col gap-4">{children}</div>;
 }
 
+const WORST_TARGET = {
+  id: at(worstRows, 0).id,
+  name: at(worstRows, 0).name,
+  email: at(worstRows, 0).email,
+  admin: false,
+};
+
+function Credits({
+  credits,
+  target = {
+    id: at(demoRows, 0).id,
+    name: "Ada Lovelace",
+    email: "ada@example.com",
+    admin: false,
+  },
+  disabledReason = null,
+}: {
+  credits: AdminUserCredits;
+  target?: { id: string; name: string; email: string; admin: boolean };
+  disabledReason?: string | null;
+}) {
+  return (
+    <Frame>
+      <AdminUserCreditsPanel
+        credits={credits}
+        target={target}
+        signupCreditMicros={500_000_000}
+        adminEmail="grace@navy.example"
+        disabledReason={disabledReason}
+        now={ADMIN_NOW}
+        handlers={fakeUserCreditsHandlers(credits.balance.remainingMicros)}
+      />
+    </Frame>
+  );
+}
+
 export const stories: StoryFile = {
   description:
-    "The parts of one account's admin page: who and what state (with the ban), its runs (metadata only, never message text), its devices and sign-in events, and the admin actions about it. Times are fixed for the stories.",
+    "The parts of one account's admin page: who and what state (with the ban), its credits (balance, grants, the adjustment: password `admin`), its runs (metadata only, never message text), its devices and sign-in events, and the admin actions about it. Times are fixed for the stories.",
   layout: "padded",
   stories: [
     {
@@ -76,6 +130,27 @@ export const stories: StoryFile = {
       ),
     },
     {
+      name: "Runs, huge amounts",
+      render: () => (
+        <Frame>
+          <AdminRunsTable
+            runs={{
+              ...demo.runs,
+              rows: demo.runs.rows.map((run, index) => ({
+                ...run,
+                totalTokens: run.totalTokens * 1000,
+                costNanoUsd: run.costNanoUsd * 10_000,
+                // 1000% markup on the first; 0 credits (an admin's run
+                // before credits existed) on the last.
+                creditMicros: hugeCredits(run, index),
+              })),
+            }}
+            now={ADMIN_NOW}
+          />
+        </Frame>
+      ),
+    },
+    {
       name: "No runs",
       render: () => (
         <Frame>
@@ -108,6 +183,44 @@ export const stories: StoryFile = {
       ),
     },
     {
+      name: "Credits",
+      render: () => <Credits credits={demoCredits} />,
+    },
+    {
+      name: "Credits, worst case",
+      render: () => <Credits credits={worstCredits} target={WORST_TARGET} />,
+    },
+    {
+      name: "Credits, sign-up credits not given yet",
+      render: () => <Credits credits={noGrantCredits} />,
+    },
+    {
+      name: "Credits, added before first use",
+      render: () => <Credits credits={adminOnlyCredits} />,
+    },
+    {
+      name: "Credits, an admin's account",
+      render: () => (
+        <Credits
+          credits={{
+            ...demoCredits,
+            balance: {
+              grantedMicros: 500_000_000,
+              usedMicros: 812_340_000,
+              remainingMicros: -312_340_000,
+            },
+          }}
+          target={{
+            id: at(demoRows, 1).id,
+            name: "Grace Hopper",
+            email: "grace@navy.example",
+            admin: true,
+          }}
+          disabledReason="Admins' credits can't be changed here (they are never stopped for credits)."
+        />
+      ),
+    },
+    {
       name: "Admin activity",
       render: () => (
         <Frame>
@@ -131,6 +244,7 @@ export const stories: StoryFile = {
             counts={{ runs: 46, activity: 2 }}
             panels={{
               usage: <p className="text-sm">Usage dashboard</p>,
+              credits: <p className="text-sm">Credits</p>,
               runs: <AdminRunsTable runs={demo.runs} now={ADMIN_NOW} />,
               security: (
                 <AdminUserSecurity

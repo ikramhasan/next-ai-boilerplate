@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { AdminAuditLog } from "@/components/admin/admin-audit-log";
+import { AdminCreditSettings } from "@/components/admin/admin-credit-settings";
 import { AdminNeedsTwoFactor } from "@/components/admin/admin-needs-two-factor";
 import { AdminOverviewView } from "@/components/admin/admin-overview";
 import { AdminPage, AdminSection } from "@/components/admin/admin-page";
@@ -14,6 +15,7 @@ import {
 } from "@/components/admin/admin-skeletons";
 import { AdminSwitches } from "@/components/admin/admin-switches";
 import { AdminUserActions } from "@/components/admin/admin-user-actions";
+import { AdminUserCreditsPanel } from "@/components/admin/admin-user-credits";
 import {
   AdminRunsTable,
   AdminUserProfile,
@@ -36,7 +38,11 @@ import {
   demoRows,
   detailFor,
   emptyOverview,
+  fakeCreditSettingsHandlers,
+  fakeUserCreditsHandlers,
   listOf,
+  withCredits,
+  worstCredits,
   worstOverview,
   worstRows,
 } from "@/stories/admin-fixtures";
@@ -133,7 +139,10 @@ function Usage() {
         title="Usage"
         description="What everyone together spent on the model."
       >
-        <UsageDashboard {...typicalMonth} />
+        <UsageDashboard
+          {...typicalMonth}
+          summary={withCredits(typicalMonth.summary)}
+        />
         <AdminSection id="usage-users" title="By user" className="pt-2">
           <AdminUsersTable
             list={listOf(demoRows, { total: 868, pageCount: 35 })}
@@ -149,12 +158,18 @@ function Usage() {
   );
 }
 
-function User({ worst = false }: { worst?: boolean }) {
+function User({
+  worst = false,
+  tab = "usage",
+}: {
+  worst?: boolean;
+  tab?: "usage" | "credits";
+}) {
   const user = (worst ? worstRows[1] : demoRows[2]) ?? demoRows[0];
   if (!user) {
     return null;
   }
-  const detail = detailFor(user);
+  const detail = detailFor(user, worst ? { credits: worstCredits } : undefined);
   return (
     <Shell href="/admin/users">
       <AdminPage
@@ -177,13 +192,36 @@ function User({ worst = false }: { worst?: boolean }) {
       >
         <AdminUserProfile detail={detail} now={ADMIN_NOW} />
         <AdminUserTabs
-          initial="usage"
+          initial={tab}
           counts={{
             runs: detail.runs.total,
             activity: detail.adminEvents.length,
           }}
           panels={{
-            usage: <UsageDashboard {...typicalMonth} />,
+            usage: (
+              <UsageDashboard
+                {...typicalMonth}
+                summary={withCredits(typicalMonth.summary)}
+              />
+            ),
+            credits: (
+              <AdminUserCreditsPanel
+                credits={detail.credits}
+                target={{
+                  id: user.id,
+                  name: user.name,
+                  email: user.email,
+                  admin: user.admin,
+                }}
+                signupCreditMicros={500_000_000}
+                adminEmail={ADMIN.email}
+                disabledReason={null}
+                now={ADMIN_NOW}
+                handlers={fakeUserCreditsHandlers(
+                  detail.credits.balance.remainingMicros,
+                )}
+              />
+            ),
             runs: <AdminRunsTable runs={detail.runs} now={ADMIN_NOW} />,
             security: (
               <AdminUserSecurity
@@ -239,6 +277,15 @@ function Settings() {
             updatedAt={ADMIN_NOW}
           />
         </AdminSection>
+        <AdminSection id="credits" title="Credits">
+          <AdminCreditSettings
+            markupBps={10_000}
+            markupBpsSetting={10_000}
+            signupCreditMicros={500_000_000}
+            signupCreditMicrosSetting={null}
+            handlers={fakeCreditSettingsHandlers()}
+          />
+        </AdminSection>
         <AdminSection id="limits" title="Limits">
           <AdminLimits />
         </AdminSection>
@@ -278,6 +325,11 @@ export const stories: StoryFile = {
     { name: "Usage", render: Usage },
     { name: "User", render: () => <User /> },
     { name: "User, worst case", render: () => <User worst /> },
+    { name: "User credits", render: () => <User tab="credits" /> },
+    {
+      name: "User credits, worst case",
+      render: () => <User worst tab="credits" />,
+    },
     { name: "Audit log", render: Audit },
     { name: "Settings", render: Settings },
     { name: "Needs two-step verification", render: AdminNeedsTwoFactor },

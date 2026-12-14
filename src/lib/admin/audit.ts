@@ -15,8 +15,11 @@ export type AdminAction =
   | "user.unban"
   | "user.revoke_sessions"
   | "user.spend_cap"
+  | "user.credit_adjust"
   | "settings.signups_enabled"
-  | "settings.chat_enabled";
+  | "settings.chat_enabled"
+  | "settings.credit_markup"
+  | "settings.signup_credits";
 
 type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 

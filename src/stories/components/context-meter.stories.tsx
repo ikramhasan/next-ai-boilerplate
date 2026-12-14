@@ -64,6 +64,30 @@ function GrowingStory() {
   );
 }
 
+// What a user (not an admin) gets: a whole percentage, no token figures in
+// the tooltip, the accessible name or the DOM.
+function PercentOnlyStory() {
+  const cases: [string, number][] = [
+    ["Under 1% (rounded up to 1)", 1],
+    ["A third", 34],
+    ["Warning (82%)", 82],
+    ["Danger (97%)", 97],
+    ["Full", 100],
+  ];
+  return (
+    <div className="flex flex-col gap-3">
+      {cases.map(([label, percent]) => (
+        <div key={label} className="flex items-center gap-3">
+          <Toolbar>
+            <ContextMeter percent={percent} />
+          </Toolbar>
+          <span className="text-xs text-muted-foreground">{label}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function WorstCaseStory() {
   return (
     <div className="flex flex-col gap-3">
@@ -100,7 +124,7 @@ function WorstCaseStory() {
 
 export const stories: StoryFile = {
   description:
-    "A tiny ring for the composer toolbar showing how much of the context window the conversation fills. Hover or focus for exact figures. From 80% it turns warning and shows the percentage; from 95% danger.",
+    "A tiny ring for the composer toolbar showing how much of the context window the conversation fills. Hover or focus for exact figures (admins) or the percentage only (everyone else). From 80% it turns warning and shows the percentage; from 95% danger.",
   layout: "padded",
   stories: [
     { name: "Usage", render: UsageStory },
@@ -108,6 +132,12 @@ export const stories: StoryFile = {
       name: "States",
       description: "Empty, a sliver, half, warning, danger, full.",
       render: StatesStory,
+    },
+    {
+      name: "Percent only",
+      description:
+        "The mode everyone but an admin gets: a percentage computed on the server, no token counts anywhere.",
+      render: PercentOnlyStory,
     },
     {
       name: "Growing",

@@ -6,6 +6,7 @@ import {
   BanIcon,
   CircleAlertIcon,
   ClockIcon,
+  CoinsIcon,
   CreditCardIcon,
   type LucideIcon,
   PauseCircleIcon,
@@ -41,8 +42,10 @@ import { Spinner } from "@/components/ui/spinner";
 //
 // `kind` picks a preset (icon, tone, title, description, retry label) for
 // the cases the chat hits: rate-limited, overloaded, refused,
-// context-length, network, spend-limit, paused, generic. Every part still takes
-// children to override its preset.
+// context-length, network, spend-limit, out-of-credits, paused, generic.
+// Every part still takes children to override its preset. `out-of-credits`
+// says what the sidebar's credit meter says when it is exhausted ("Out of
+// credits", danger, the coin icon).
 //
 // The retry button never changes size: its labels ("Try again", "Try again
 // in 12s", "Retrying") are stacked in one grid cell and the widest sets the
@@ -73,6 +76,7 @@ type ChatErrorKind =
   | "context-length"
   | "network"
   | "spend-limit"
+  | "out-of-credits"
   | "paused"
   | "generic";
 
@@ -129,8 +133,17 @@ const chatErrorPresets: Record<ChatErrorKind, ChatErrorPreset> = {
   "spend-limit": {
     icon: CreditCardIcon,
     tone: "danger",
-    title: "You've reached your spend limit",
-    description: "Raise your limit or wait for it to reset to keep chatting.",
+    title: "You've reached today's limit",
+    description:
+      "The daily limit resets at 00:00 UTC. You can keep chatting then.",
+    retryLabel: "Try again",
+  },
+  "out-of-credits": {
+    icon: CoinsIcon,
+    tone: "danger",
+    title: "You're out of credits",
+    description:
+      "You've used all of your plan's credits, so new answers can't be written.",
     retryLabel: "Try again",
   },
   paused: {

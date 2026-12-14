@@ -27,7 +27,10 @@ import { user } from "./auth";
  *               ├─ tool_call  (one per tool call id in the run)
  *               └─ trace_event (the run's telemetry, metadata only)
  *
- * Deleting a user or a chat cascades through every table here. The workflow
+ * Deleting a user or a chat cascades through every table here except
+ * `model_call` (the credit ledger and the spend caps' record), which keeps
+ * its rows with `run_id` (and, for a deleted user, `user_id`) null. The
+ * workflow
  * runtime keeps its own copy of a run (inputs, the stream) in the `workflow`
  * schema; that copy expires through WORKFLOW_POSTGRES_*_RETENTION_DAYS.
  *
@@ -213,6 +216,14 @@ export const run = pgTable(
     modelCalls: integer().notNull().default(0),
     unpricedCalls: integer().notNull().default(0),
     toolCalls: integer().notNull().default(0),
+    /** Sum of the calls' `credit_micros` (what the user was charged). */
+    creditMicros: bigint({ mode: "number" }).notNull().default(0),
+    /**
+     * The owner was an admin when the turn started (`SessionUser.isAdmin`,
+     * decided by `session.ts`): the run is metered but never stopped for
+     * lack of credits.
+     */
+    creditExempt: boolean().notNull().default(false),
     ...timestamps(),
   },
   (table) => [
@@ -286,15 +297,22 @@ export const turnStart = pgTable(
  * A model step that the runtime re-ran produces a second row; the call
  * whose output the run kept is flagged `kept` by the step's `onStepEnd`.
  * Both were billed, so run totals count both.
+ *
+ * The rows are the credit ledger's debits (`credit_micros`), so they
+ * outlive their chat: deleting a chat (and its runs) sets `run_id` null and
+ * keeps the row, its cost and its credits. Deleting the user keeps them
+ * too, with `user_id` null: the global daily breaker and the admin totals
+ * still count a deleted account's spend (cycling accounts must not reset
+ * it). The rows hold no message content, only usage, cost and timing.
  */
 export const modelCall = pgTable(
   "model_call",
   {
     id: primaryId(),
-    runId: text()
-      .notNull()
-      .references(() => run.id, { onDelete: "cascade" }),
-    userId: ownerId(),
+    /** Null once the run's chat was deleted (`call_key` still names it). */
+    runId: text().references(() => run.id, { onDelete: "set null" }),
+    /** Null once the account was deleted. */
+    userId: uuid().references(() => user.id, { onDelete: "set null" }),
     /** `<runId>:<stepId>:<attempt>`: one row per step execution. */
     callKey: text().notNull(),
     stepId: text().notNull(),
@@ -331,7 +349,32 @@ export const modelCall = pgTable(
     costCacheReadNanoUsd: nanoUsd(),
     costCacheWriteNanoUsd: nanoUsd(),
     costOutputNanoUsd: nanoUsd(),
+    /** The provider-reported cost; what the admin figures and caps use. */
     costNanoUsd: nanoUsd(),
+    /**
+     * Credits (`src/lib/credits/`). The markup in force when the call
+     * started, frozen (null: started by code older than credits, charged at
+     * `DEFAULT_CREDIT_MARKUP_BPS`).
+     */
+    creditMarkupBps: integer(),
+    /**
+     * Output tokens of an interrupted call, estimated from the characters
+     * it streamed and how long it streamed (`estimateStoppedOutputTokens`);
+     * null otherwise.
+     */
+    estimatedOutputTokens: bigint({ mode: "number" }),
+    /**
+     * The part of the charge basis that is an estimate, not provider
+     * reported: the estimated output of an interrupted call, or, when the
+     * served model had no price, the whole basis priced at a fallback model.
+     */
+    estimatedCostNanoUsd: nanoUsd(),
+    /**
+     * Micro-credits charged: `(cost_nano_usd + estimated_cost_nano_usd)`
+     * with the frozen markup, rounded up. Written in the same statement as
+     * the cost columns, recomputed from the row every time.
+     */
+    creditMicros: bigint({ mode: "number" }).notNull().default(0),
     /** The exact `AppliedPrice` used. */
     price: jsonb().$type<Record<string, unknown>>(),
     unpricedReason: text(),
@@ -369,6 +412,12 @@ export const modelCall = pgTable(
       table.userId,
       table.costNanoUsd,
       table.totalTokens,
+    ),
+    // A user's credits used (the balance on every turn and model call):
+    // index-only.
+    index("model_call_user_id_credit_micros_idx").on(
+      table.userId,
+      table.creditMicros,
     ),
     index("model_call_provider_response_id_idx").on(table.providerResponseId),
     check(

@@ -70,6 +70,10 @@ export interface QueuedPrompt {
   files: number;
 }
 
+export type ComposerContext =
+  | { used: number; limit: number }
+  | { percent: number };
+
 export interface ComposerProps {
   value: string;
   onValueChange: (value: string) => void;
@@ -89,7 +93,11 @@ export interface ComposerProps {
   model: ModelId;
   effort: Effort;
   onModelChange: (next: { model: ModelId; effort: Effort }) => void;
-  context?: { used: number; limit: number };
+  /**
+   * How full the context window is: token figures for an admin, a whole
+   * percentage for everyone else (`ContextMeter`'s two modes).
+   */
+  context?: ComposerContext;
   connection: ConnectionState;
   onReconnect?: () => void;
   /** The composer's root, for focusing its field from outside. */
@@ -341,12 +349,7 @@ export function Composer(props: ComposerProps) {
               />
             </PromptInputToolbarStart>
             <PromptInputToolbarEnd>
-              {props.context ? (
-                <ContextMeter
-                  used={props.context.used}
-                  limit={props.context.limit}
-                />
-              ) : null}
+              {props.context ? <ContextMeter {...props.context} /> : null}
               <PromptInputSend
                 aria-label={sendLabel(running, hasContent, stopping)}
                 // While running the button stops (or queues what's typed);

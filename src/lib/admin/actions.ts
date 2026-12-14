@@ -1,6 +1,12 @@
 "use server";
 
 import { z } from "zod";
+import {
+  MAX_CREDIT_ADJUSTMENT_CREDITS,
+  MAX_CREDIT_MARKUP_BPS,
+  MAX_SIGNUP_CREDITS,
+  MICRO_CREDITS_PER_CREDIT,
+} from "@/lib/ai/limits";
 import { type ActionResult, runAdminAction } from "@/lib/auth/action";
 import * as mutations from "./mutations";
 
@@ -132,6 +138,110 @@ export async function setChatEnabled(
       mutations.setAppSwitch(admin, {
         name: "chatEnabled",
         enabled: data.enabled,
+      }),
+    { sudo: true },
+  );
+}
+
+/** Percent with at most two decimals: basis points are whole numbers. */
+const percent = z
+  .number("Enter a percentage.")
+  .finite()
+  .min(0, "The markup cannot be negative.")
+  .max(MAX_CREDIT_MARKUP_BPS / 100, "Use at most 1000%.")
+  .refine(
+    (value) => Math.abs(value * 100 - Math.round(value * 100)) < 1e-6,
+    "Use at most two decimals.",
+  );
+
+const markupSchema = z.object({
+  /** Percent on top of provider cost (75 = 75%); null restores the default. */
+  markupPercent: percent.nullable(),
+});
+
+/** Set or reset the credit markup on provider cost (sudo). */
+export async function setCreditMarkup(
+  input: unknown,
+): Promise<ActionResult<{ bps: number | null; inForceBps: number }>> {
+  return runAdminAction(
+    markupSchema,
+    input,
+    (data, admin) =>
+      mutations.setCreditMarkup(admin, {
+        bps:
+          data.markupPercent === null
+            ? null
+            : Math.round(data.markupPercent * 100),
+      }),
+    { sudo: true },
+  );
+}
+
+const signupCreditsSchema = z.object({
+  /** Whole credits for each new account; null restores the default. */
+  credits: z
+    .number("Enter a number of credits.")
+    .int("Use whole credits.")
+    .min(0, "The grant cannot be negative.")
+    .max(
+      MAX_SIGNUP_CREDITS,
+      `Use at most ${MAX_SIGNUP_CREDITS.toLocaleString("en-US")} credits.`,
+    )
+    .nullable(),
+});
+
+/** Set or reset the credits every new account gets (sudo). */
+export async function setSignupCredits(
+  input: unknown,
+): Promise<ActionResult<{ micros: number | null; inForceMicros: number }>> {
+  return runAdminAction(
+    signupCreditsSchema,
+    input,
+    (data, admin) =>
+      mutations.setSignupCredits(admin, {
+        micros:
+          data.credits === null
+            ? null
+            : data.credits * MICRO_CREDITS_PER_CREDIT,
+      }),
+    { sudo: true },
+  );
+}
+
+const adjustCreditsSchema = z.object({
+  userId: z.uuid("Unknown user."),
+  /** Whole credits: positive adds, negative removes. */
+  credits: z
+    .number("Enter a number of credits.")
+    .int("Use whole credits.")
+    .refine((value) => value !== 0, "Enter a number other than 0.")
+    .refine(
+      (value) => Math.abs(value) <= MAX_CREDIT_ADJUSTMENT_CREDITS,
+      `Use at most ${MAX_CREDIT_ADJUSTMENT_CREDITS.toLocaleString("en-US")} credits at a time.`,
+    ),
+  reason: z
+    .string()
+    .trim()
+    .min(1, "Give a reason (only admins see it).")
+    .max(500, "Use 500 characters or fewer."),
+});
+
+/** Add or remove one user's credits (sudo). */
+export async function adjustUserCredits(input: unknown): Promise<
+  ActionResult<{
+    grantId: string;
+    amountMicros: number;
+    remainingMicros: number;
+  }>
+> {
+  return runAdminAction(
+    adjustCreditsSchema,
+    input,
+    (data, admin) =>
+      mutations.adjustUserCredits(admin, {
+        userId: data.userId,
+        amountMicros: data.credits * MICRO_CREDITS_PER_CREDIT,
+        reason: data.reason,
       }),
     { sudo: true },
   );

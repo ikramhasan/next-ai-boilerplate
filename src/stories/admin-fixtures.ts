@@ -1,4 +1,6 @@
+import type { AdminCreditSettingsHandlers } from "@/components/admin/admin-credit-settings";
 import type { AdminEventView } from "@/components/admin/admin-event";
+import type { AdminUserCreditsHandlers } from "@/components/admin/admin-user-credits";
 import type { AdminUserListData } from "@/components/admin/admin-users-table";
 import type { AdminEventActor } from "@/lib/admin/events";
 import {
@@ -6,9 +8,19 @@ import {
   parseAdminUserFilters,
 } from "@/lib/admin/filters";
 import type { AdminOverview } from "@/lib/admin/overview";
-import type { AdminUserDetail } from "@/lib/admin/user-detail";
+import type {
+  AdminUserCredits,
+  AdminUserDetail,
+} from "@/lib/admin/user-detail";
 import type { AdminUserRow } from "@/lib/admin/users";
-import { DAILY_SPEND_CAP_NANO_USD } from "@/lib/ai/limits";
+import type { UsageSummary } from "@/lib/ai/chat/data";
+import {
+  DAILY_SPEND_CAP_NANO_USD,
+  DEFAULT_CREDIT_MARKUP_BPS,
+  MICRO_CREDITS_PER_CREDIT,
+} from "@/lib/ai/limits";
+import type { ActionResult } from "@/lib/auth/action";
+import { chargeMicros } from "@/lib/credits/math";
 import { typicalMonth } from "@/stories/usage-fixtures";
 
 /*
@@ -26,6 +38,11 @@ const AVATAR =
 export const ADMIN_NOW = new Date("2026-12-14T12:00:00Z");
 const DAY = 24 * 60 * 60 * 1000;
 const USD = 1_000_000_000;
+
+/** Whole or fractional credits as micro-credits. */
+function credits(n: number): number {
+  return Math.round(n * MICRO_CREDITS_PER_CREDIT);
+}
 
 function ago(ms: number): Date {
   return new Date(ADMIN_NOW.getTime() - ms);
@@ -234,15 +251,27 @@ export const demoOverview: AdminOverview = {
     last30dNanoUsd: Math.round(1_904.2 * USD),
   },
   series: series(30, 1),
-  topSpenders: demoRows.slice(0, 5).map((entry, index) => ({
-    userId: entry.id,
-    name: entry.name,
-    email: entry.email,
-    costNanoUsd: Math.round((48 - index * 9) * USD),
-    totalTokens: 14_000_000 - index * 2_000_000,
-    modelCalls: 900 - index * 120,
-    unpricedCalls: 0,
-  })),
+  topSpenders: [
+    ...demoRows.slice(0, 4).map((entry, index) => ({
+      userId: entry.id,
+      name: entry.name,
+      email: entry.email,
+      costNanoUsd: Math.round((48 - index * 9) * USD),
+      totalTokens: 14_000_000 - index * 2_000_000,
+      modelCalls: 900 - index * 120,
+      unpricedCalls: 0,
+    })),
+    // Calls of deleted accounts: kept, counted together, no link.
+    {
+      userId: null,
+      name: null,
+      email: null,
+      costNanoUsd: Math.round(9.5 * USD),
+      totalTokens: 3_100_000,
+      modelCalls: 240,
+      unpricedCalls: 0,
+    },
+  ],
 };
 
 export const worstOverview: AdminOverview = {
@@ -351,6 +380,41 @@ export const demoEvents: AdminEventView[] = [
     details: { previousCapNanoUsd: null, capNanoUsd: 25 * USD },
   }),
   event({
+    createdAt: ago(3 * 60 * 60 * 1000),
+    action: "user.credit_adjust",
+    targetEmail: "ada@example.com",
+    targetUserId: demoRows[0]?.id ?? null,
+    details: {
+      amountMicros: credits(250),
+      reason: "Refund for the outage on Dec 12",
+      remainingMicros: credits(437.52),
+    },
+  }),
+  event({
+    createdAt: ago(5 * 60 * 60 * 1000),
+    action: "settings.credit_markup",
+    targetEmail: null,
+    targetUserId: null,
+    details: {
+      previousBps: null,
+      bps: 10_000,
+      previousInForceBps: 7500,
+      inForceBps: 10_000,
+    },
+  }),
+  event({
+    createdAt: ago(6 * 60 * 60 * 1000),
+    action: "settings.signup_credits",
+    targetEmail: null,
+    targetUserId: null,
+    details: {
+      previousMicros: null,
+      micros: credits(1000),
+      previousInForceMicros: credits(500),
+      inForceMicros: credits(1000),
+    },
+  }),
+  event({
     createdAt: ago(DAY),
     action: "settings.chat_enabled",
     targetEmail: null,
@@ -404,6 +468,30 @@ export const worstEvents: AdminEventView[] = [
     details: { previousCapNanoUsd: 100_000 * USD, capNanoUsd: 0 },
   }),
   event({ action: "user.unban", details: { wasBanned: false } }),
+  event({
+    action: "user.credit_adjust",
+    targetEmail:
+      "bartholomew.fitzgerald@northwind-industries-holdings.example.com",
+    details: {
+      amountMicros: -credits(1_000_000),
+      reason:
+        "Clawback: credits granted twice by mistake in the enterprise migration (ticket #48213). See the thread with finance for the reconciliation; the customer agreed to the correction.",
+      remainingMicros: -credits(1234.37),
+    },
+  }),
+  event({
+    action: "settings.credit_markup",
+    targetEmail: null,
+    targetUserId: null,
+    details: { previousBps: 100_000, bps: null },
+  }),
+  event({
+    action: "settings.signup_credits",
+    targetEmail: null,
+    targetUserId: null,
+    details: { previousMicros: credits(100_000), micros: 0 },
+  }),
+  event({ action: "user.credit_adjust", details: null }),
   event({ action: "user.something_new", details: { weird: [1, 2, 3] } }),
   event({ action: "user.ban", details: null }),
 ];
@@ -412,6 +500,133 @@ export const demoActors: AdminEventActor[] = [
   { value: demoRows[1]?.id ?? "", label: "grace@navy.example" },
   { value: "cli", label: "cli" },
 ];
+
+/**
+ * A usage summary with what it was charged: every priced call at the
+ * default markup plus a little estimated cost (unpriced, cut off).
+ */
+export function withCredits(summary: UsageSummary): UsageSummary {
+  const estimatedCostNanoUsd = Math.round(summary.totals.costNanoUsd * 0.012);
+  return {
+    ...summary,
+    credits: {
+      creditMicros: chargeMicros(
+        summary.totals.costNanoUsd + estimatedCostNanoUsd,
+        DEFAULT_CREDIT_MARKUP_BPS,
+      ),
+      estimatedCostNanoUsd,
+    },
+  };
+}
+
+/** A typical account: the sign-up credits and one refund, some used. */
+export const demoCredits: AdminUserCredits = {
+  balance: {
+    grantedMicros: credits(750),
+    usedMicros: credits(312.48),
+    remainingMicros: credits(750 - 312.48),
+  },
+  signupGrantIssued: true,
+  grants: [
+    {
+      id: uuid(),
+      kind: "admin",
+      amountMicros: credits(250),
+      note: "Refund for the outage on Dec 12",
+      createdAt: ago(2 * DAY),
+      createdByEmail: "grace@navy.example",
+    },
+    {
+      id: uuid(),
+      kind: "signup",
+      amountMicros: credits(500),
+      note: null,
+      createdAt: ago(40 * DAY),
+      createdByEmail: null,
+    },
+  ],
+  grantsTotal: 2,
+};
+
+/**
+ * The worst case: huge grants, more used than granted (below zero), long
+ * reasons with line breaks, a deleted admin, a long admin email, more
+ * grants than the page lists.
+ */
+export const worstCredits: AdminUserCredits = {
+  balance: {
+    grantedMicros: credits(12_345_678),
+    usedMicros: credits(12_346_912.37),
+    remainingMicros: credits(12_345_678 - 12_346_912.37),
+  },
+  signupGrantIssued: true,
+  grants: [
+    {
+      id: uuid(),
+      kind: "admin",
+      amountMicros: -credits(1_000_000),
+      note: "Clawback: credits granted twice by mistake in the enterprise migration (ticket #48213).\nSee the thread with finance for the reconciliation; the customer was told on Dec 13 and agreed to the correction, which leaves the account overdrawn until the next invoice.",
+      createdAt: ago(60 * 1000),
+      createdByEmail:
+        "aleksandra.wisniewska-kowalczyk@northwind-industries-holdings-international.example.co.uk",
+    },
+    {
+      id: uuid(),
+      kind: "admin",
+      amountMicros: credits(1_000_000),
+      note: "Enterprise pilot",
+      createdAt: ago(3 * DAY),
+      createdByEmail: null,
+    },
+    {
+      id: uuid(),
+      kind: "admin",
+      amountMicros: credits(1),
+      note: "x",
+      createdAt: ago(9 * DAY),
+      createdByEmail: "jo@example.com",
+    },
+    {
+      id: uuid(),
+      kind: "signup",
+      amountMicros: 0,
+      // As `issueSignupGrant` writes it (SIGNUP_ALREADY_CLAIMED_NOTE).
+      note: "No sign-up credits: they were already claimed for this email address (an earlier or deleted account, or the same address with a +tag).",
+      createdAt: ago(170 * DAY),
+      createdByEmail: null,
+    },
+  ],
+  grantsTotal: 340,
+};
+
+/** An account that has not used the chat since credits exist. */
+export const noGrantCredits: AdminUserCredits = {
+  balance: { grantedMicros: 0, usedMicros: 0, remainingMicros: 0 },
+  signupGrantIssued: false,
+  grants: [],
+  grantsTotal: 0,
+};
+
+/** Not signed in since credits exist, but an admin already added some. */
+export const adminOnlyCredits: AdminUserCredits = {
+  balance: {
+    grantedMicros: credits(100),
+    usedMicros: 0,
+    remainingMicros: credits(100),
+  },
+  signupGrantIssued: false,
+  grants: [
+    {
+      id: uuid(),
+      kind: "admin",
+      amountMicros: credits(100),
+      note: "Welcome credits for the beta cohort",
+      createdAt: ago(DAY),
+      createdByEmail: "grace@navy.example",
+    },
+  ],
+  grantsTotal: 1,
+};
 
 export function detailFor(
   user: AdminUserRow,
@@ -440,6 +655,10 @@ export function detailFor(
     totalTokens: 26_700 * (index + 1),
     costNanoUsd: Math.round(0.094 * (index + 1) * USD),
     unpricedCalls: index === 5 ? 1 : 0,
+    creditMicros: chargeMicros(
+      Math.round(0.094 * (index + 1) * USD),
+      DEFAULT_CREDIT_MARKUP_BPS,
+    ),
     durationMs: index === 4 ? null : 7_900 * (index + 1),
     timeToFirstTokenMs: 850,
     modelCalls: index + 1,
@@ -478,7 +697,7 @@ export function detailFor(
     },
     effectiveCapNanoUsd: user.customCapNanoUsd ?? DAILY_SPEND_CAP_NANO_USD,
     defaultCapNanoUsd: DAILY_SPEND_CAP_NANO_USD,
-    usage: typicalMonth.summary,
+    usage: withCredits(typicalMonth.summary),
     today: {
       ...typicalMonth.today,
       dayStart: new Date("2026-12-14T00:00:00Z"),
@@ -514,6 +733,86 @@ export function detailFor(
       createdAt: new Date(entry.createdAt),
       userAgent: null,
     })),
+    credits: demoCredits,
     ...patch,
+  };
+}
+
+/**
+ * Fake sudo actions for stories: the first call asks for the password (as
+ * the real server does when the last confirmation is over 10 minutes old);
+ * the password "admin" confirms, anything else is wrong. Then each answers
+ * with `data(input)`.
+ */
+function fakeSudo() {
+  let confirmed = false;
+  const wait = () => new Promise((resolve) => setTimeout(resolve, 500));
+  return {
+    action<T>(data: (input: unknown) => T) {
+      return async (input: unknown): Promise<ActionResult<T>> => {
+        await wait();
+        if (!confirmed) {
+          return {
+            ok: false,
+            status: 403,
+            error: "Confirm your password first.",
+            code: "reauthenticate",
+          };
+        }
+        return { ok: true, data: data(input) };
+      };
+    },
+    confirmPassword: async ({
+      password,
+    }: {
+      password: string;
+    }): Promise<ActionResult> => {
+      await wait();
+      if (password !== "admin") {
+        return {
+          ok: false,
+          status: 400,
+          error: "That password is not correct.",
+        };
+      }
+      confirmed = true;
+      return { ok: true, data: null };
+    },
+  };
+}
+
+/** The credit settings' actions, faked (`fakeSudo`). */
+export function fakeCreditSettingsHandlers(): AdminCreditSettingsHandlers {
+  const sudo = fakeSudo();
+  return {
+    setCreditMarkup: sudo.action((input) => {
+      const percent = (input as { markupPercent: number | null }).markupPercent;
+      const bps = percent === null ? null : Math.round(percent * 100);
+      return { bps, inForceBps: bps ?? DEFAULT_CREDIT_MARKUP_BPS };
+    }),
+    setSignupCredits: sudo.action((input) => {
+      const amount = (input as { credits: number | null }).credits;
+      const micros = amount === null ? null : credits(amount);
+      return { micros, inForceMicros: micros ?? credits(500) };
+    }),
+    confirmPassword: sudo.confirmPassword,
+  };
+}
+
+/** The credit adjustment, faked (`fakeSudo`) against `remainingMicros`. */
+export function fakeUserCreditsHandlers(
+  remainingMicros: number,
+): AdminUserCreditsHandlers {
+  const sudo = fakeSudo();
+  return {
+    adjustUserCredits: sudo.action((input) => {
+      const amountMicros = credits((input as { credits: number }).credits);
+      return {
+        grantId: "01a27465-0000-7000-8000-999999999999",
+        amountMicros,
+        remainingMicros: remainingMicros + amountMicros,
+      };
+    }),
+    confirmPassword: sudo.confirmPassword,
   };
 }

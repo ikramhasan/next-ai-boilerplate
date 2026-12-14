@@ -52,7 +52,7 @@ const EFFORT_COPY: Record<Effort, ModelSelectorEffortLevel> = {
   low: {
     value: "low",
     label: "Low",
-    description: "Quick answers, fewest tokens.",
+    description: "Quick answers, fewest credits.",
   },
   medium: {
     value: "medium",
@@ -67,14 +67,14 @@ const EFFORT_COPY: Record<Effort, ModelSelectorEffortLevel> = {
   xhigh: {
     value: "xhigh",
     label: "Extra high",
-    description: "Deep work. Uses your usage limit faster.",
+    description: "Deep work. Uses your credits faster.",
     tone: "max",
   },
   max: {
     value: "max",
     label: "Max",
     description:
-      "As much thinking as the model allows. Uses your limit fastest.",
+      "As much thinking as the model allows. Uses your credits fastest.",
     tone: "ultra",
   },
 };

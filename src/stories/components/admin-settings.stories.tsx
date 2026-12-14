@@ -1,3 +1,4 @@
+import { AdminCreditSettings } from "@/components/admin/admin-credit-settings";
 import { AdminLimits, AdminList } from "@/components/admin/admin-settings";
 import {
   AdminSwitches,
@@ -5,7 +6,12 @@ import {
 } from "@/components/admin/admin-switches";
 import type { StoryFile } from "@/components/storyboard/types";
 import type { ActionResult } from "@/lib/auth/action";
-import { ADMIN_NOW, demoRows, worstRows } from "@/stories/admin-fixtures";
+import {
+  ADMIN_NOW,
+  demoRows,
+  fakeCreditSettingsHandlers,
+  worstRows,
+} from "@/stories/admin-fixtures";
 
 /** The first flip asks for the password (`admin`), like the real server. */
 function fakeHandlers(): AdminSwitchHandlers {
@@ -56,7 +62,7 @@ const admins = [
 
 export const stories: StoryFile = {
   description:
-    "The admin settings: the two app switches (each confirms with a plain statement of its effect, then asks for the password; type `admin`), the limits the chat enforces (read-only), and who the admins are.",
+    "The admin settings: the two app switches (each confirms with a plain statement of its effect, then asks for the password; type `admin`), the credit markup and sign-up credits (same flow), the limits the chat enforces (read-only), and who the admins are.",
   layout: "padded",
   stories: [
     {
@@ -81,6 +87,55 @@ export const stories: StoryFile = {
             chatEnabled={false}
             updatedAt={ADMIN_NOW}
             handlers={fakeHandlers()}
+          />
+        </Frame>
+      ),
+    },
+    {
+      name: "Credits, defaults",
+      render: () => (
+        <Frame>
+          <AdminCreditSettings
+            markupBps={7500}
+            markupBpsSetting={null}
+            signupCreditMicros={500_000_000}
+            signupCreditMicrosSetting={null}
+            handlers={fakeCreditSettingsHandlers()}
+          />
+        </Frame>
+      ),
+    },
+    {
+      name: "Credits, custom",
+      render: () => (
+        <Frame>
+          <AdminCreditSettings
+            markupBps={1250}
+            markupBpsSetting={1250}
+            signupCreditMicros={1_000_000_000}
+            signupCreditMicrosSetting={1_000_000_000}
+            handlers={fakeCreditSettingsHandlers()}
+          />
+        </Frame>
+      ),
+    },
+    {
+      name: "Credits, extremes",
+      render: () => (
+        <Frame>
+          <AdminCreditSettings
+            markupBps={100_000}
+            markupBpsSetting={100_000}
+            signupCreditMicros={100_000_000_000}
+            signupCreditMicrosSetting={100_000_000_000}
+            handlers={fakeCreditSettingsHandlers()}
+          />
+          <AdminCreditSettings
+            markupBps={0}
+            markupBpsSetting={0}
+            signupCreditMicros={0}
+            signupCreditMicrosSetting={0}
+            handlers={fakeCreditSettingsHandlers()}
           />
         </Frame>
       ),

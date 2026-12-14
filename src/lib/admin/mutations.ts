@@ -1,5 +1,5 @@
 import "server-only";
-import { and, eq, isNotNull } from "drizzle-orm";
+import { and, eq, isNotNull, sql } from "drizzle-orm";
 import { resumeHook } from "workflow/api";
 import { db } from "@/db/client";
 import {
@@ -9,8 +9,17 @@ import {
   userLimit,
 } from "@/db/schema/admin";
 import { session, user } from "@/db/schema/auth";
-import { chat } from "@/db/schema/chat";
+import { chat, modelCall } from "@/db/schema/chat";
+import { creditGrant } from "@/db/schema/credit";
 import { type ChatControl, chatHookToken } from "@/lib/ai/chat/control";
+import {
+  DEFAULT_CREDIT_MARKUP_BPS,
+  DEFAULT_SIGNUP_CREDIT_MICROS,
+  MAX_CREDIT_ADJUSTMENT_CREDITS,
+  MAX_CREDIT_MARKUP_BPS,
+  MAX_SIGNUP_CREDITS,
+  MICRO_CREDITS_PER_CREDIT,
+} from "@/lib/ai/limits";
 import { ActionError } from "@/lib/auth/action";
 import { type AdminContext, assertAdmin } from "@/lib/auth/session";
 import { insertAdminEvent, requestOrigin } from "./audit";
@@ -251,6 +260,23 @@ export async function setUserSpendCap(
   });
 }
 
+/**
+ * The settings row, created if missing and locked for this transaction, so
+ * concurrent changes record honest "previous" values.
+ */
+async function lockSettings(tx: Transaction) {
+  await tx
+    .insert(appSetting)
+    .values({ id: true })
+    .onConflictDoNothing({ target: appSetting.id });
+  const [row] = await tx
+    .select()
+    .from(appSetting)
+    .where(eq(appSetting.id, true))
+    .for("update");
+  return row;
+}
+
 /** Flip one app switch; read per request by everything it gates. */
 export async function setAppSwitch(
   admin: AdminContext,
@@ -259,24 +285,13 @@ export async function setAppSwitch(
   assertAdmin(admin);
   const origin = await requestOrigin();
   return db.transaction(async (tx) => {
-    const now = new Date();
-    // Taken under the row lock so concurrent flips record honest
-    // "previous" values.
-    await tx
-      .insert(appSetting)
-      .values({ id: true })
-      .onConflictDoNothing({ target: appSetting.id });
-    const [previous] = await tx
-      .select()
-      .from(appSetting)
-      .where(eq(appSetting.id, true))
-      .for("update");
+    const previous = await lockSettings(tx);
     await tx
       .update(appSetting)
       .set({
         [input.name]: input.enabled,
         updatedBy: admin.user.id,
-        updatedAt: now,
+        updatedAt: new Date(),
       })
       .where(eq(appSetting.id, true));
     await insertAdminEvent(tx, {
@@ -292,5 +307,178 @@ export async function setAppSwitch(
       },
     });
     return { enabled: input.enabled };
+  });
+}
+
+/**
+ * The markup on provider cost, in basis points (0 to
+ * `MAX_CREDIT_MARKUP_BPS`), or null for the default. Frozen on each model
+ * call when it starts: calls already made keep their charge.
+ */
+export async function setCreditMarkup(
+  admin: AdminContext,
+  input: { bps: number | null },
+): Promise<{ bps: number | null; inForceBps: number }> {
+  assertAdmin(admin);
+  const { bps } = input;
+  if (
+    bps !== null &&
+    !(Number.isSafeInteger(bps) && bps >= 0 && bps <= MAX_CREDIT_MARKUP_BPS)
+  ) {
+    throw new ActionError(400, "The markup must be from 0% to 1000%.");
+  }
+  const origin = await requestOrigin();
+  return db.transaction(async (tx) => {
+    const previous = await lockSettings(tx);
+    await tx
+      .update(appSetting)
+      .set({
+        creditMarkupBps: bps,
+        updatedBy: admin.user.id,
+        updatedAt: new Date(),
+      })
+      .where(eq(appSetting.id, true));
+    const previousBps = previous?.creditMarkupBps ?? null;
+    const inForceBps = bps ?? DEFAULT_CREDIT_MARKUP_BPS;
+    await insertAdminEvent(tx, {
+      admin,
+      origin,
+      action: "settings.credit_markup",
+      details: {
+        previousBps,
+        bps,
+        previousInForceBps: previousBps ?? DEFAULT_CREDIT_MARKUP_BPS,
+        inForceBps,
+      },
+    });
+    return { bps, inForceBps };
+  });
+}
+
+/**
+ * Credits every account gets once (micro-credits, whole credits from 0 to
+ * `MAX_SIGNUP_CREDITS`), or null for the default. Read when an account's
+ * grant is issued: accounts that have one keep it.
+ */
+export async function setSignupCredits(
+  admin: AdminContext,
+  input: { micros: number | null },
+): Promise<{ micros: number | null; inForceMicros: number }> {
+  assertAdmin(admin);
+  const { micros } = input;
+  if (
+    micros !== null &&
+    !(
+      Number.isSafeInteger(micros) &&
+      micros >= 0 &&
+      micros % MICRO_CREDITS_PER_CREDIT === 0 &&
+      micros <= MAX_SIGNUP_CREDITS * MICRO_CREDITS_PER_CREDIT
+    )
+  ) {
+    throw new ActionError(
+      400,
+      `The sign-up grant must be whole credits from 0 to ${MAX_SIGNUP_CREDITS.toLocaleString("en-US")}.`,
+    );
+  }
+  const origin = await requestOrigin();
+  return db.transaction(async (tx) => {
+    const previous = await lockSettings(tx);
+    await tx
+      .update(appSetting)
+      .set({
+        signupCreditMicros: micros,
+        updatedBy: admin.user.id,
+        updatedAt: new Date(),
+      })
+      .where(eq(appSetting.id, true));
+    const previousMicros = previous?.signupCreditMicros ?? null;
+    const inForceMicros = micros ?? DEFAULT_SIGNUP_CREDIT_MICROS;
+    await insertAdminEvent(tx, {
+      admin,
+      origin,
+      action: "settings.signup_credits",
+      details: {
+        previousMicros,
+        micros,
+        previousInForceMicros: previousMicros ?? DEFAULT_SIGNUP_CREDIT_MICROS,
+        inForceMicros,
+      },
+    });
+    return { micros, inForceMicros };
+  });
+}
+
+export interface CreditAdjustmentInput {
+  userId: string;
+  /** Signed micro-credits, whole credits, never 0. */
+  amountMicros: number;
+  /** Shown to admins only (the grant's note and the audit log). */
+  reason: string;
+}
+
+/**
+ * Add credits to an account or take them away: an `admin` row in
+ * `credit_grant`. A removal may take the balance below zero; the user then
+ * cannot start a turn until it is above zero again.
+ */
+export async function adjustUserCredits(
+  admin: AdminContext,
+  input: CreditAdjustmentInput,
+): Promise<{ grantId: string; amountMicros: number; remainingMicros: number }> {
+  assertAdmin(admin);
+  const { amountMicros } = input;
+  const limit = MAX_CREDIT_ADJUSTMENT_CREDITS * MICRO_CREDITS_PER_CREDIT;
+  if (
+    !Number.isSafeInteger(amountMicros) ||
+    amountMicros === 0 ||
+    amountMicros % MICRO_CREDITS_PER_CREDIT !== 0 ||
+    Math.abs(amountMicros) > limit
+  ) {
+    throw new ActionError(
+      400,
+      `Add or remove whole credits, at most ${MAX_CREDIT_ADJUSTMENT_CREDITS.toLocaleString("en-US")} at a time.`,
+    );
+  }
+  const reason = input.reason.trim();
+  if (reason === "" || reason.length > 500) {
+    throw new ActionError(400, "Give a reason of at most 500 characters.");
+  }
+  const origin = await requestOrigin();
+  return db.transaction(async (tx) => {
+    const target = await lockTarget(tx, admin, input.userId);
+    const [grant] = await tx
+      .insert(creditGrant)
+      .values({
+        userId: target.id,
+        kind: "admin",
+        amountMicros,
+        note: reason,
+        createdBy: admin.user.id,
+      })
+      .returning({ id: creditGrant.id });
+    if (!grant) {
+      throw new Error("The credit grant was not inserted.");
+    }
+    const result = await tx.execute<{ remaining: string }>(sql`
+      select
+        (select coalesce(sum(${creditGrant.amountMicros}), 0)
+          from ${creditGrant} where ${creditGrant.userId} = ${target.id})
+        - (select coalesce(sum(${modelCall.creditMicros}), 0)
+          from ${modelCall} where ${modelCall.userId} = ${target.id})
+        as remaining`);
+    const remainingMicros = Number(result.rows[0]?.remaining ?? 0);
+    await insertAdminEvent(tx, {
+      admin,
+      origin,
+      action: "user.credit_adjust",
+      target,
+      details: {
+        grantId: grant.id,
+        amountMicros,
+        reason,
+        remainingMicros,
+      },
+    });
+    return { grantId: grant.id, amountMicros, remainingMicros };
   });
 }

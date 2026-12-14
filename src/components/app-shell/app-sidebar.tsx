@@ -21,19 +21,22 @@ import { SidebarStateScript } from "./sidebar-state";
 
 /*
  * The app's sidebar: the brand and the collapse button, "New chat" and
- * "Search", the conversation list, and the account menu. On desktop it
+ * "Search", the conversation list, the credit meter and the account menu. On desktop it
  * collapses to an icon rail (the list hides, the actions stay as icons with
- * tooltips); on phones it is a sheet. Presentational: the list and the
- * account menu come in as slots.
+ * tooltips, the credit meter as a ring); on phones it is a sheet.
+ * Presentational: the list, the credit meter and the account menu come in
+ * as slots.
  */
 
 export function AppSidebar({
   list,
+  credits,
   account,
   onNewChat,
   onSearch,
 }: {
   list: ReactNode;
+  credits?: ReactNode;
   account: ReactNode;
   onNewChat: () => void;
   onSearch: () => void;
@@ -100,7 +103,8 @@ export function AppSidebar({
       <SidebarContent className="pb-2 group-data-[collapsible=icon]:invisible">
         {list}
       </SidebarContent>
-      <SidebarFooter className="pb-[max(env(safe-area-inset-bottom),1rem)]">
+      <SidebarFooter className="gap-2 pb-[max(env(safe-area-inset-bottom),1rem)]">
+        {credits}
         {account}
       </SidebarFooter>
       <SidebarRail />

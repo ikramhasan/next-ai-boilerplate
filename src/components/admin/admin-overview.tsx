@@ -1,3 +1,4 @@
+import { cn } from "cn";
 import { ArrowRightIcon, PauseCircleIcon, UserXIcon } from "lucide-react";
 import type { Route } from "next";
 import Link from "next/link";
@@ -402,6 +403,76 @@ function ActivityTotals({ overview }: { overview: AdminOverview }) {
   );
 }
 
+type Spender = AdminOverview["topSpenders"][number];
+
+/**
+ * One spender. Deleted accounts (calls kept with no user) are one row that
+ * links nowhere.
+ */
+function SpenderRow({
+  row,
+  rank,
+  most,
+}: {
+  row: Spender;
+  rank: number;
+  most: number;
+}) {
+  const deleted = row.userId === null || row.email === null;
+  const className =
+    "grid grid-cols-[1.5rem_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 rounded-xl px-2 py-2";
+  const content = (
+    <>
+      <span className="text-center text-muted-foreground text-xs tabular-nums">
+        {rank}
+      </span>
+      <span className="flex min-w-0 flex-col leading-tight">
+        <span className="truncate font-medium text-foreground text-sm">
+          {deleted ? "Deleted accounts" : row.name?.trim() || "Unnamed"}
+        </span>
+        <span className="truncate text-muted-foreground text-xs">
+          {deleted ? "Usage kept after deletion" : row.email}
+        </span>
+      </span>
+      <span className="flex flex-col items-end leading-tight tabular-nums">
+        <span className="font-medium text-foreground text-sm">
+          {formatCost(row.costNanoUsd)}
+        </span>
+        <span className="text-muted-foreground text-xs">
+          {formatTokens(row.totalTokens)} tokens
+        </span>
+      </span>
+      <span
+        aria-hidden
+        className="col-start-2 col-end-4 h-1 overflow-hidden rounded-full bg-default"
+      >
+        <span
+          className="block h-full rounded-full bg-chart-2"
+          style={{
+            width: `${most > 0 ? Math.max(2, (row.costNanoUsd / most) * 100) : 0}%`,
+          }}
+        />
+      </span>
+    </>
+  );
+  if (deleted) {
+    return <div className={className}>{content}</div>;
+  }
+  return (
+    <Link
+      href={`/admin/users/${row.userId}` as Route}
+      // Account pages are heavy and per request: open on click.
+      prefetch={false}
+      className={cn(
+        className,
+        "outline-none transition-colors duration-150 hover:bg-default/60 focus-visible:focus-ring",
+      )}
+    >
+      {content}
+    </Link>
+  );
+}
+
 function TopSpenders({ overview }: { overview: AdminOverview }) {
   // Enough to spot an outlier; the usage page has everyone.
   const top = overview.topSpenders.slice(0, TOP_SHOWN);
@@ -432,44 +503,8 @@ function TopSpenders({ overview }: { overview: AdminOverview }) {
         ) : (
           <ol className="flex flex-col">
             {top.map((row, index) => (
-              <li key={row.userId}>
-                <Link
-                  href={`/admin/users/${row.userId}` as Route}
-                  // Account pages are heavy and per request: open on click.
-                  prefetch={false}
-                  className="grid grid-cols-[1.5rem_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 rounded-xl px-2 py-2 outline-none transition-colors duration-150 hover:bg-default/60 focus-visible:focus-ring"
-                >
-                  <span className="text-center text-muted-foreground text-xs tabular-nums">
-                    {index + 1}
-                  </span>
-                  <span className="flex min-w-0 flex-col leading-tight">
-                    <span className="truncate font-medium text-foreground text-sm">
-                      {row.name.trim() || "Unnamed"}
-                    </span>
-                    <span className="truncate text-muted-foreground text-xs">
-                      {row.email}
-                    </span>
-                  </span>
-                  <span className="flex flex-col items-end leading-tight tabular-nums">
-                    <span className="font-medium text-foreground text-sm">
-                      {formatCost(row.costNanoUsd)}
-                    </span>
-                    <span className="text-muted-foreground text-xs">
-                      {formatTokens(row.totalTokens)} tokens
-                    </span>
-                  </span>
-                  <span
-                    aria-hidden
-                    className="col-start-2 col-end-4 h-1 overflow-hidden rounded-full bg-default"
-                  >
-                    <span
-                      className="block h-full rounded-full bg-chart-2"
-                      style={{
-                        width: `${most > 0 ? Math.max(2, (row.costNanoUsd / most) * 100) : 0}%`,
-                      }}
-                    />
-                  </span>
-                </Link>
+              <li key={row.userId ?? "deleted"}>
+                <SpenderRow row={row} rank={index + 1} most={most} />
               </li>
             ))}
           </ol>

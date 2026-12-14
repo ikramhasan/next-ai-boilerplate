@@ -41,6 +41,7 @@ import { stories as connectionStatusStories } from "@/stories/components/connect
 import { stories as contextMenuStories } from "@/stories/components/context-menu.stories";
 import { stories as contextMeterStories } from "@/stories/components/context-meter.stories";
 import { stories as conversationListStories } from "@/stories/components/conversation-list.stories";
+import { stories as creditMeterStories } from "@/stories/components/credit-meter.stories";
 import { stories as dialogStories } from "@/stories/components/dialog.stories";
 import { stories as drawerStories } from "@/stories/components/drawer.stories";
 import { stories as dropZoneStories } from "@/stories/components/drop-zone.stories";
@@ -61,6 +62,7 @@ import { stories as markerStories } from "@/stories/components/marker.stories";
 import { stories as menubarStories } from "@/stories/components/menubar.stories";
 import { stories as messageStories } from "@/stories/components/message.stories";
 import { stories as messageAttachmentStories } from "@/stories/components/message-attachment.stories";
+import { stories as messageCreditsStories } from "@/stories/components/message-credits.stories";
 import { stories as messageScrollerStories } from "@/stories/components/message-scroller.stories";
 import { stories as messageUsageStories } from "@/stories/components/message-usage.stories";
 import { stories as micSelectorStories } from "@/stories/components/mic-selector.stories";
@@ -210,6 +212,8 @@ export const storyFiles: Record<StorySlug, StoryFile> = {
   "chat-turn": chatTurnStories,
   "connection-status": connectionStatusStories,
   "context-meter": contextMeterStories,
+  "credit-meter": creditMeterStories,
+  "message-credits": messageCreditsStories,
   "message-attachment": messageAttachmentStories,
   "message-usage": messageUsageStories,
   "run-inspector": runInspectorStories,

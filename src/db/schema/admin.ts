@@ -4,12 +4,14 @@ import {
   boolean,
   check,
   index,
+  integer,
   jsonb,
   pgTable,
   text,
   uuid,
 } from "drizzle-orm/pg-core";
 // Relative, not `@/`: drizzle-kit loads schema files without tsconfig paths.
+import { MAX_CREDIT_MARKUP_BPS } from "../../lib/ai/limits";
 import { primaryId, timestamptz } from "../columns";
 import { user } from "./auth";
 
@@ -133,10 +135,30 @@ export const appSetting = pgTable(
     id: boolean().primaryKey().default(true),
     signupsEnabled: boolean().notNull().default(true),
     chatEnabled: boolean().notNull().default(true),
+    /**
+     * Markup on provider cost for credits, in basis points. Null: the
+     * default (`DEFAULT_CREDIT_MARKUP_BPS`). Frozen on each `model_call`.
+     */
+    creditMarkupBps: integer(),
+    /**
+     * Credits granted once per account, in micro-credits. Null: the default
+     * (`DEFAULT_SIGNUP_CREDIT_MICROS`). Read when the grant is issued.
+     */
+    signupCreditMicros: bigint({ mode: "number" }),
     updatedBy: uuid().references(() => user.id, { onDelete: "set null" }),
     updatedAt: timestamptz().notNull().defaultNow(),
   },
-  (table) => [check("app_setting_single_row_check", sql`${table.id}`)],
+  (table) => [
+    check("app_setting_single_row_check", sql`${table.id}`),
+    check(
+      "app_setting_credit_markup_bps_check",
+      sql`${table.creditMarkupBps} is null or ${table.creditMarkupBps} between 0 and ${sql.raw(String(MAX_CREDIT_MARKUP_BPS))}`,
+    ),
+    check(
+      "app_setting_signup_credit_micros_check",
+      sql`${table.signupCreditMicros} is null or ${table.signupCreditMicros} >= 0`,
+    ),
+  ],
 );
 
 export type AdminEvent = typeof adminEvent.$inferSelect;

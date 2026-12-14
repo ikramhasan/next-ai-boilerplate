@@ -69,6 +69,7 @@ export function UsageDashboard({ range, summary, today }: UsageDashboardProps) {
               <div className="grid grid-cols-1 gap-3 @4xl:grid-cols-3">
                 <UsageSummary
                   totals={summary.totals}
+                  credits={summary.credits}
                   rangeLabel={`Last ${label}`}
                   className="@4xl:col-span-2"
                 />

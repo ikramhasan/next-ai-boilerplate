@@ -645,6 +645,22 @@ export interface UsageSummary {
   byDay: (UsageTotals & { day: string })[];
   /** One row per model that served calls, most expensive first. */
   byModel: (UsageTotals & { model: string })[];
+  /**
+   * What the calls were charged in credits, next to the provider's cost
+   * (set by `getUsageSummary`; fixtures may leave it out).
+   */
+  credits?: UsageCredits;
+}
+
+export interface UsageCredits {
+  /** Micro-credits charged (`model_call.credit_micros`). */
+  creditMicros: number;
+  /**
+   * The estimated part of the charge basis (`estimated_cost_nano_usd`):
+   * unpriced calls at a fallback price, stopped calls' estimated output.
+   * Not in `totals.costNanoUsd`.
+   */
+  estimatedCostNanoUsd: number;
 }
 
 const sums = {
@@ -734,6 +750,8 @@ export async function getUsageSummary(
   const groups = await db
     .select({
       ...sums,
+      creditMicros: sql<string>`coalesce(sum(${modelCall.creditMicros}), 0)`,
+      estimatedCostNanoUsd: sql<string>`coalesce(sum(${modelCall.estimatedCostNanoUsd}), 0)`,
       day: sql<string>`to_char(${day}, 'YYYY-MM-DD')`,
       model: modelCall.servedModelId,
     })
@@ -743,7 +761,10 @@ export async function getUsageSummary(
   const byDay = new Map<string, UsageTotals>();
   const byModel = new Map<string, UsageTotals>();
   let totals = totalsOf(undefined);
+  const credits: UsageCredits = { creditMicros: 0, estimatedCostNanoUsd: 0 };
   for (const group of groups) {
+    credits.creditMicros += Number(group.creditMicros);
+    credits.estimatedCostNanoUsd += Number(group.estimatedCostNanoUsd);
     const figures = totalsOf(group);
     byDay.set(group.day, addTotals(byDay.get(group.day), figures));
     byModel.set(group.model, addTotals(byModel.get(group.model), figures));
@@ -759,6 +780,7 @@ export async function getUsageSummary(
     byModel: [...byModel]
       .map(([key, figures]) => ({ ...figures, model: key }))
       .sort((a, b) => b.costNanoUsd - a.costNanoUsd),
+    credits,
   };
 }
 

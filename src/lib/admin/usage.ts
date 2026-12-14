@@ -23,9 +23,13 @@ import { type AdminContext, assertAdmin } from "@/lib/auth/session";
 export const ADMIN_USAGE_TOP_USERS = 50;
 
 export interface AdminUsageByUser {
-  userId: string;
-  name: string;
-  email: string;
+  /**
+   * Null for deleted accounts: their calls are kept (`user_id` set null)
+   * and counted together as one row.
+   */
+  userId: string | null;
+  name: string | null;
+  email: string | null;
   costNanoUsd: number;
   totalTokens: number;
   modelCalls: number;
@@ -42,15 +46,18 @@ export interface AdminUsage {
   byUser: AdminUsageByUser[];
 }
 
-/** Top users by spend in `[from, to)` (every billed call, like the caps). */
+/**
+ * Top users by spend in `[from, to)` (every billed call, like the caps).
+ * Calls of deleted accounts make one row with a null user.
+ */
 export async function topSpenders(
   window: { from: Date; to: Date },
   limit: number,
 ): Promise<AdminUsageByUser[]> {
   const result = await db.execute<{
-    user_id: string;
-    name: string;
-    email: string;
+    user_id: string | null;
+    name: string | null;
+    email: string | null;
     cost: string;
     tokens: string;
     calls: string;
@@ -69,7 +76,7 @@ export async function topSpenders(
       order by cost desc, tokens desc
       limit ${limit}
     ) s
-    join "user" u on u.id = s.user_id
+    left join "user" u on u.id = s.user_id
     order by s.cost desc, s.tokens desc`);
   return result.rows.map((row) => ({
     userId: row.user_id,
