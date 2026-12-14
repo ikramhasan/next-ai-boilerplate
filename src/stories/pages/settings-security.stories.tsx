@@ -1,7 +1,7 @@
 import { SecurityView } from "@/components/settings/security-view";
-import { SettingsShell, UserChip } from "@/components/settings/settings-shell";
+import { SettingsShell } from "@/components/settings/settings-shell";
 import type { StoryFile } from "@/components/storyboard/types";
-import { Button } from "@/components/ui/button";
+import { AppStoryFrame } from "@/stories/fixtures/app-story-frame";
 import {
   fail,
   later,
@@ -64,19 +64,9 @@ function Frame({
   email: string;
 }) {
   return (
-    <SettingsShell
-      activeHref="/settings/security"
-      account={
-        <div className="flex items-center gap-1">
-          <UserChip name={name} email={email} image={null} />
-          <Button variant="ghost" size="sm">
-            Sign out
-          </Button>
-        </div>
-      }
-    >
-      {children}
-    </SettingsShell>
+    <AppStoryFrame user={{ name, email, image: null }}>
+      <SettingsShell activeHref="/settings/security">{children}</SettingsShell>
+    </AppStoryFrame>
   );
 }
 

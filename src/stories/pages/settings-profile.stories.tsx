@@ -1,7 +1,7 @@
 import { ProfileView } from "@/components/settings/profile-view";
-import { SettingsShell, UserChip } from "@/components/settings/settings-shell";
+import { SettingsShell } from "@/components/settings/settings-shell";
 import type { StoryFile } from "@/components/storyboard/types";
-import { Button } from "@/components/ui/button";
+import { AppStoryFrame } from "@/stories/fixtures/app-story-frame";
 import { fail, succeed, worstCase } from "@/stories/pages/auth-story-helpers";
 
 function Frame({
@@ -12,19 +12,9 @@ function Frame({
   children: React.ReactNode;
 }) {
   return (
-    <SettingsShell
-      activeHref="/settings"
-      account={
-        <div className="flex items-center gap-1">
-          <UserChip {...user} />
-          <Button variant="ghost" size="sm">
-            Sign out
-          </Button>
-        </div>
-      }
-    >
-      {children}
-    </SettingsShell>
+    <AppStoryFrame user={user}>
+      <SettingsShell activeHref="/settings">{children}</SettingsShell>
+    </AppStoryFrame>
   );
 }
 

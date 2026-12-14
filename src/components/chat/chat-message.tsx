@@ -1,0 +1,471 @@
+"use client";
+
+import {
+  ArrowRightLeftIcon,
+  RefreshCwIcon,
+  SparklesIcon,
+  SquareIcon,
+} from "lucide-react";
+import Link from "next/link";
+import { type ReactNode, useState } from "react";
+import { BranchNavigator } from "@/components/ui/branch-navigator";
+import { Bubble, BubbleContent } from "@/components/ui/bubble";
+import { buttonVariants } from "@/components/ui/button";
+import {
+  ChatError,
+  ChatErrorActions,
+  ChatErrorDescription,
+  ChatErrorHeader,
+  ChatErrorIcon,
+  ChatErrorRetry,
+  ChatErrorTitle,
+} from "@/components/ui/chat-error";
+import {
+  ChatMessageAction,
+  ChatMessageActions,
+  ChatMessageCopyAction,
+} from "@/components/ui/chat-message-actions";
+import {
+  ChatNotice,
+  ChatNoticeIcon,
+  ChatNoticeText,
+} from "@/components/ui/chat-notice";
+import { Loader } from "@/components/ui/loader";
+import { Markdown } from "@/components/ui/markdown";
+import {
+  Message,
+  MessageAvatar,
+  MessageContent,
+  MessageFooter,
+} from "@/components/ui/message";
+import {
+  MessageUsage,
+  MessageUsageContent,
+  MessageUsageTrigger,
+} from "@/components/ui/message-usage";
+import {
+  type RunData,
+  RunInspector,
+  RunInspectorContent,
+  RunInspectorError,
+  RunInspectorSteps,
+  RunInspectorTrigger,
+} from "@/components/ui/run-inspector";
+import { Skeleton } from "@/components/ui/skeleton";
+import { TextShimmer } from "@/components/ui/text-shimmer";
+import type { ChatErrorInfo, ChatUIMessage } from "@/lib/ai/chat/types";
+import { isModelId, MODELS } from "@/lib/ai/models";
+import { type FilePartData, FileParts, ReasoningPart } from "./message-parts";
+import { ToolPart, type ToolPartData } from "./tool-part";
+
+/*
+ * One message of the conversation, from a `ChatUIMessage`: every part in
+ * order through the design system, plus what the message's status adds
+ * (an error with a retry, a "stopped" notice, a fallback notice) and the
+ * footer (copy, regenerate, versions, run details, usage). Parts it does
+ * not know render nothing.
+ *
+ * Presentational: everything it does goes through the callbacks, so the
+ * storyboard can show any state from fixtures.
+ */
+
+function modelName(id: string | undefined): string {
+  if (!id) {
+    return "the model";
+  }
+  return isModelId(id) ? MODELS[id].name : id;
+}
+
+export interface BranchInfo {
+  index: number;
+  count: number;
+  onIndexChange: (index: number) => void;
+  pending?: boolean;
+}
+
+export interface AssistantMessageProps {
+  message: ChatUIMessage;
+  /** This message is being written right now. */
+  streaming: boolean;
+  /** Retries and regenerates only make sense on the latest answer. */
+  isLast: boolean;
+  branch?: BranchInfo;
+  /** Answer again (a retry after an error is the same thing). */
+  onRegenerate?: () => void;
+  onApproval?: (approvalId: string, approved: boolean) => void;
+  /** Loads the run inspector's data when it opens. */
+  loadTrace?: () => Promise<RunData | null>;
+  /** Approval buttons and retries wait while another request runs. */
+  busy?: boolean;
+}
+
+type Part = ChatUIMessage["parts"][number];
+
+function isToolPart(part: Part): part is Part & ToolPartData {
+  return part.type.startsWith("tool-") || part.type === "dynamic-tool";
+}
+
+function textOf(message: ChatUIMessage): string {
+  return message.parts
+    .map((part) => (part.type === "text" ? part.text : ""))
+    .filter(Boolean)
+    .join("\n\n")
+    .trim();
+}
+
+function hasVisibleContent(message: ChatUIMessage): boolean {
+  return message.parts.some(
+    (part) =>
+      (part.type === "text" && part.text.trim().length > 0) ||
+      (part.type === "reasoning" && part.text.trim().length > 0) ||
+      isToolPart(part) ||
+      part.type === "file",
+  );
+}
+
+/** Before the first token: the same row the reasoning trigger will use. */
+function ThinkingIndicator() {
+  return (
+    <div
+      data-slot="thinking-indicator"
+      className="flex h-8 items-center gap-2 text-sm font-medium text-muted-foreground"
+    >
+      <Loader variant="grid" size="sm" aria-hidden="true" />
+      <TextShimmer>Thinking</TextShimmer>
+    </div>
+  );
+}
+
+function AssistantPart({
+  part,
+  partKey,
+  animating,
+  streaming,
+  stopped,
+  onApproval,
+  busy,
+}: {
+  part: Part;
+  partKey: string;
+  /** The text part the caret follows. */
+  animating: boolean;
+  streaming: boolean;
+  stopped: boolean;
+  onApproval?: AssistantMessageProps["onApproval"];
+  busy?: boolean;
+}) {
+  if (part.type === "text") {
+    return part.text ? (
+      <Markdown
+        isAnimating={animating}
+        caret={animating ? "circle" : undefined}
+      >
+        {part.text}
+      </Markdown>
+    ) : null;
+  }
+  if (part.type === "reasoning") {
+    return part.text.trim() ? (
+      <ReasoningPart
+        partKey={partKey}
+        text={part.text}
+        streaming={streaming && part.state === "streaming"}
+        stopped={stopped}
+      />
+    ) : null;
+  }
+  if (isToolPart(part)) {
+    return <ToolPart part={part} onApproval={onApproval} disabled={busy} />;
+  }
+  // Files render together below; unknown parts render nothing.
+  return null;
+}
+
+function AssistantParts({
+  message,
+  streaming,
+  onApproval,
+  busy,
+}: Pick<
+  AssistantMessageProps,
+  "message" | "streaming" | "onApproval" | "busy"
+>) {
+  const stopped = message.metadata?.status === "stopped";
+  const lastTextIndex = message.parts.findLastIndex(
+    (part) => part.type === "text",
+  );
+  const files = message.parts.filter(
+    (part): part is Part & FilePartData => part.type === "file",
+  );
+  return (
+    <>
+      {message.parts.map((part, index) => (
+        <AssistantPart
+          key={isToolPart(part) ? part.toolCallId : `${message.id}:${index}`}
+          part={part}
+          partKey={`${message.id}:${index}`}
+          animating={streaming && index === lastTextIndex}
+          streaming={streaming}
+          stopped={stopped}
+          onApproval={onApproval}
+          busy={busy}
+        />
+      ))}
+      {files.length > 0 ? <FileParts files={files} /> : null}
+    </>
+  );
+}
+
+const ERROR_LINK = buttonVariants({
+  variant: "ghost",
+  size: "xs",
+  className: "text-muted-foreground hover:text-foreground",
+});
+
+function errorAction(kind: ChatErrorInfo["kind"]): ReactNode {
+  if (kind === "spend-limit") {
+    return (
+      <Link href="/usage" className={ERROR_LINK}>
+        View usage
+      </Link>
+    );
+  }
+  if (kind === "context-length") {
+    return (
+      <Link href="/" className={ERROR_LINK}>
+        Start a new chat
+      </Link>
+    );
+  }
+  return null;
+}
+
+export function TurnError({
+  error,
+  onRetry,
+  retryable = true,
+  busy = false,
+}: {
+  error: ChatErrorInfo;
+  onRetry?: () => void;
+  retryable?: boolean;
+  busy?: boolean;
+}) {
+  const canRetry =
+    retryable && onRetry !== undefined && error.kind !== "spend-limit";
+  return (
+    <ChatError kind={error.kind} data-kind={error.kind}>
+      <ChatErrorHeader>
+        <ChatErrorIcon />
+        <ChatErrorTitle />
+        <ChatErrorDescription>{error.message}</ChatErrorDescription>
+      </ChatErrorHeader>
+      {canRetry || errorAction(error.kind) ? (
+        <ChatErrorActions>
+          {canRetry ? (
+            <ChatErrorRetry
+              retryAfter={error.retryAfter}
+              pending={busy}
+              onClick={onRetry}
+            />
+          ) : null}
+          {errorAction(error.kind)}
+        </ChatErrorActions>
+      ) : null}
+    </ChatError>
+  );
+}
+
+function StatusNotices({ message }: { message: ChatUIMessage }) {
+  const metadata = message.metadata;
+  const usage = metadata?.usage;
+  const fellBack =
+    usage?.model &&
+    usage.requestedModel &&
+    usage.model !== usage.requestedModel;
+  return (
+    <>
+      {fellBack ? (
+        <ChatNotice data-notice="fallback">
+          <ChatNoticeIcon>
+            <ArrowRightLeftIcon />
+          </ChatNoticeIcon>
+          <ChatNoticeText>
+            Answered by {modelName(usage.model)} because{" "}
+            {modelName(usage.requestedModel)} was unavailable.
+          </ChatNoticeText>
+        </ChatNotice>
+      ) : null}
+      {metadata?.status === "stopped" ? (
+        <ChatNotice data-notice="stopped">
+          <ChatNoticeIcon>
+            <SquareIcon />
+          </ChatNoticeIcon>
+          <ChatNoticeText>You stopped this response.</ChatNoticeText>
+        </ChatNotice>
+      ) : null}
+    </>
+  );
+}
+
+function RunDetails({
+  loadTrace,
+}: {
+  loadTrace: () => Promise<RunData | null>;
+}) {
+  const [trace, setTrace] = useState<
+    { state: "idle" | "loading" | "error" } | { state: "ready"; run: RunData }
+  >({ state: "idle" });
+  return (
+    <RunInspector
+      onOpenChange={(open) => {
+        if (open && trace.state !== "ready" && trace.state !== "loading") {
+          setTrace({ state: "loading" });
+          loadTrace()
+            .then((run) =>
+              setTrace(run ? { state: "ready", run } : { state: "error" }),
+            )
+            .catch(() => setTrace({ state: "error" }));
+        }
+      }}
+    >
+      <RunInspectorTrigger />
+      <RunInspectorContent>
+        {trace.state === "ready" ? <RunInspectorSteps run={trace.run} /> : null}
+        {trace.state === "loading" || trace.state === "idle" ? (
+          <div className="flex flex-col gap-3" aria-busy="true">
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              <Skeleton className="h-15 rounded-xl" />
+              <Skeleton className="h-15 rounded-xl" />
+              <Skeleton className="h-15 rounded-xl" />
+              <Skeleton className="h-15 rounded-xl" />
+            </div>
+            <Skeleton className="h-12 rounded-xl" />
+            <Skeleton className="h-12 rounded-xl" />
+          </div>
+        ) : null}
+        {trace.state === "error" ? (
+          <RunInspectorError>
+            The details of this run couldn't be loaded.
+          </RunInspectorError>
+        ) : null}
+      </RunInspectorContent>
+    </RunInspector>
+  );
+}
+
+function AssistantFooter({
+  message,
+  streaming,
+  isLast,
+  branch,
+  onRegenerate,
+  loadTrace,
+  busy,
+}: Omit<AssistantMessageProps, "onApproval">) {
+  const text = textOf(message);
+  const usage = message.metadata?.usage;
+  return (
+    <MessageFooter
+      // Reserved while streaming so nothing moves when the actions appear.
+      data-pending={streaming || undefined}
+      inert={streaming}
+      className="min-h-8 data-pending:invisible"
+    >
+      <ChatMessageActions>
+        {branch ? (
+          <BranchNavigator
+            index={branch.index}
+            count={branch.count}
+            onIndexChange={branch.onIndexChange}
+            aria-busy={branch.pending || undefined}
+            className={branch.pending ? "opacity-60" : undefined}
+          />
+        ) : null}
+        {text ? <ChatMessageCopyAction value={text} /> : null}
+        {onRegenerate && isLast ? (
+          <ChatMessageAction
+            aria-label="Regenerate"
+            disabled={busy}
+            onClick={onRegenerate}
+          >
+            <RefreshCwIcon />
+          </ChatMessageAction>
+        ) : null}
+        {loadTrace && message.metadata?.runId ? (
+          <RunDetails loadTrace={loadTrace} />
+        ) : null}
+        {usage ? (
+          <MessageUsage
+            usage={{
+              ...usage,
+              model: usage.model ? modelName(usage.model) : undefined,
+              requestedModel: usage.requestedModel
+                ? modelName(usage.requestedModel)
+                : undefined,
+            }}
+          >
+            <MessageUsageTrigger />
+            <MessageUsageContent />
+          </MessageUsage>
+        ) : null}
+      </ChatMessageActions>
+    </MessageFooter>
+  );
+}
+
+export function AssistantMessage(props: AssistantMessageProps) {
+  const { message, streaming, isLast, onRegenerate, busy } = props;
+  const status = message.metadata?.status;
+  const error = message.metadata?.error;
+  const failed = (status === "failed" || status === "refused") && error;
+  return (
+    <Message data-role="assistant" data-status={status ?? "streaming"}>
+      <MessageAvatar className="max-sm:hidden" aria-hidden="true">
+        <SparklesIcon className="size-4" />
+      </MessageAvatar>
+      <MessageContent>
+        <AssistantParts
+          message={message}
+          streaming={streaming}
+          onApproval={props.onApproval}
+          busy={busy}
+        />
+        {streaming && !hasVisibleContent(message) ? (
+          <ThinkingIndicator />
+        ) : null}
+        <StatusNotices message={message} />
+        {failed ? (
+          <TurnError
+            error={error}
+            onRetry={onRegenerate}
+            retryable={isLast}
+            busy={busy}
+          />
+        ) : null}
+        <AssistantFooter {...props} />
+      </MessageContent>
+    </Message>
+  );
+}
+
+export function UserMessage({ message }: { message: ChatUIMessage }) {
+  const text = textOf(message);
+  const files = message.parts.filter(
+    (part): part is Part & FilePartData => part.type === "file",
+  );
+  return (
+    <Message align="end" data-role="user">
+      <MessageContent className="items-end">
+        {files.length > 0 ? <FileParts files={files} /> : null}
+        {text ? (
+          <Bubble align="end" className="max-w-[min(85%,36rem)]">
+            <BubbleContent className="whitespace-pre-wrap">
+              {text}
+            </BubbleContent>
+          </Bubble>
+        ) : null}
+      </MessageContent>
+    </Message>
+  );
+}

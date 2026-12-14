@@ -1,0 +1,66 @@
+"use client";
+
+import { useEffect, useEffectEvent, useState } from "react";
+
+/*
+ * The composer's text per chat, kept in localStorage so a reload, a closed
+ * tab or a hop to another chat never loses it. Read after mount (the
+ * server has no storage), written as you type, removed once sent.
+ */
+
+const PREFIX = "chat-draft:";
+const MAX_DRAFT_CHARS = 100_000;
+
+function read(key: string): string {
+  try {
+    return localStorage.getItem(PREFIX + key) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+function write(key: string, value: string) {
+  try {
+    if (value.trim()) {
+      localStorage.setItem(PREFIX + key, value.slice(0, MAX_DRAFT_CHARS));
+    } else {
+      localStorage.removeItem(PREFIX + key);
+    }
+  } catch {
+    // Storage full or unavailable: the draft just isn't kept.
+  }
+}
+
+export function clearDraft(key: string) {
+  write(key, "");
+}
+
+export function useDraft(key: string) {
+  const [value, setValue] = useState("");
+  const [loadedKey, setLoadedKey] = useState<string | null>(null);
+
+  const load = useEffectEvent((draftKey: string) => {
+    const stored = read(draftKey);
+    // Keep anything typed before the draft loaded (an early keystroke).
+    setValue((current) => current || stored);
+    setLoadedKey(draftKey);
+  });
+
+  useEffect(() => {
+    load(key);
+  }, [key]);
+
+  return {
+    value,
+    setValue: (next: string) => {
+      setValue(next);
+      if (loadedKey === key) {
+        write(key, next);
+      }
+    },
+    clear: () => {
+      setValue("");
+      write(key, "");
+    },
+  };
+}

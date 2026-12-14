@@ -1,0 +1,400 @@
+import { type BrowserContext, expect, type Page, test } from "@playwright/test";
+import type { Client } from "pg";
+import sharp from "sharp";
+import { database, type Session, signIn, signUp } from "./chat-helpers.mts";
+
+/*
+ * The chat UI in a real browser against the production build, with the mock
+ * model (AI_MOCK=true). Each test signs up its own user; most sign in by
+ * cookie, the first through the form. Pages Next keeps alive stay in the
+ * DOM hidden, so element lookups here are by role or filtered to visible.
+ */
+
+test.setTimeout(120_000);
+
+let db: Client;
+
+test.beforeAll(async () => {
+  db = await database();
+});
+
+test.afterAll(async () => {
+  await db.end();
+});
+
+function watchConsole(page: Page) {
+  const problems: string[] = [];
+  page.on("console", (message) => {
+    if (message.type() === "error" || message.type() === "warning") {
+      problems.push(message.text());
+    }
+  });
+  page.on("pageerror", (error) => problems.push(error.message));
+  return problems;
+}
+
+async function addSessionCookies(context: BrowserContext, session: Session) {
+  await context.addCookies(
+    session.cookie.split("; ").map((pair) => {
+      const index = pair.indexOf("=");
+      return {
+        name: pair.slice(0, index),
+        value: pair.slice(index + 1),
+        url: session.baseURL,
+      };
+    }),
+  );
+}
+
+async function signedIn(
+  page: Page,
+  baseURL: string | undefined,
+  label: string,
+) {
+  const session = await signIn(db, baseURL ?? "", label);
+  await addSessionCookies(page.context(), session);
+  return session;
+}
+
+const composer = (page: Page) => page.getByRole("textbox", { name: "Message" });
+const assistant = (page: Page) =>
+  page.locator('[data-role="assistant"]').filter({ visible: true });
+const user = (page: Page) =>
+  page.locator('[data-role="user"]').filter({ visible: true });
+const sidebarChats = (page: Page) =>
+  page.getByRole("navigation", { name: "Conversations" }).getByRole("link");
+
+async function send(page: Page, text: string) {
+  await composer(page).fill(text);
+  // On a touch keyboard Return makes a new line; the button sends.
+  if (page.viewportSize()?.width && (page.viewportSize()?.width ?? 0) < 600) {
+    await page.getByRole("button", { name: "Send message" }).click();
+  } else {
+    await composer(page).press("Enter");
+  }
+}
+
+async function startChat(page: Page, text: string) {
+  await page.goto("/");
+  await send(page, text);
+  await expect(page).toHaveURL(/\/chat\/[0-9a-f-]{36}$/);
+}
+
+/** Wait for the latest answer to end (any status but streaming). */
+async function answered(page: Page, timeout = 60_000) {
+  await expect(assistant(page).last()).not.toHaveAttribute(
+    "data-status",
+    "streaming",
+    { timeout },
+  );
+}
+
+test("sign in, send a first message, and see the chat get its title", async ({
+  page,
+  baseURL,
+}) => {
+  const problems = watchConsole(page);
+  const { email, password } = await signUp(db, baseURL ?? "", "first");
+  await page.goto("/sign-in");
+  await page.getByLabel("Email").fill(email);
+  await page.getByLabel("Password", { exact: true }).fill(password);
+  await expect(page.locator('[name="cf-turnstile-response"]')).toHaveValue(
+    /.+/,
+    { timeout: 20_000 },
+  );
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page).toHaveURL(/\/$/);
+
+  await expect(
+    page.getByRole("heading", { name: /What's on your mind/ }),
+  ).toBeVisible();
+  // Mark the field: if the page remounted on the URL change, the mark goes.
+  await composer(page).evaluate((element) => {
+    element.dataset.mark = "kept";
+  });
+  await send(page, "Hello there");
+  await expect(page).toHaveURL(/\/chat\/[0-9a-f-]{36}$/);
+  await expect(user(page)).toHaveText("Hello there");
+  await expect(composer(page)).toHaveAttribute("data-mark", "kept");
+  await answered(page);
+  await expect(assistant(page)).toHaveCount(1);
+  // The title arrives in the sidebar (and the header) without a reload.
+  await expect(sidebarChats(page).first()).toHaveText("Hello there", {
+    timeout: 20_000,
+  });
+  await expect(composer(page)).toHaveAttribute("data-mark", "kept");
+  expect(problems).toEqual([]);
+});
+
+test("reloading mid-answer continues it, with no duplicate message", async ({
+  page,
+  baseURL,
+}) => {
+  await signedIn(page, baseURL, "reload");
+  await startChat(page, "Tell me a story mock:slow");
+  // Answer text (not just the thinking row) is on screen.
+  await expect(
+    assistant(page).last().locator('[data-slot="markdown"]'),
+  ).toContainText(/\w{4,}/, { timeout: 20_000 });
+  const before = ((await assistant(page).last().textContent()) ?? "").length;
+  await page.reload();
+  await expect
+    .poll(
+      async () => ((await assistant(page).last().textContent()) ?? "").length,
+      {
+        timeout: 20_000,
+      },
+    )
+    .toBeGreaterThan(before);
+  await answered(page, 90_000);
+  await expect(assistant(page).last()).toHaveAttribute(
+    "data-status",
+    "completed",
+  );
+  await expect(user(page)).toHaveCount(1);
+  await expect(assistant(page)).toHaveCount(1);
+});
+
+test("stop keeps the partial answer with a notice", async ({
+  page,
+  baseURL,
+}) => {
+  await signedIn(page, baseURL, "stop");
+  await startChat(page, "A long one mock:slow");
+  // Answer text (not just the thinking row) is on screen.
+  await expect(
+    assistant(page).last().locator('[data-slot="markdown"]'),
+  ).toContainText(/\w{4,}/, { timeout: 20_000 });
+  await page.getByRole("button", { name: "Stop" }).click();
+  await answered(page);
+  await expect(assistant(page).last()).toHaveAttribute(
+    "data-status",
+    "stopped",
+  );
+  await expect(
+    page.getByText("You stopped this response.").filter({ visible: true }),
+  ).toBeVisible();
+});
+
+test("regenerate, then switch between the versions", async ({
+  page,
+  baseURL,
+}) => {
+  await signedIn(page, baseURL, "branch");
+  await startChat(page, "Say hi");
+  await answered(page);
+  await page.getByRole("button", { name: "Regenerate" }).click();
+  await answered(page);
+  const versions = page.getByRole("group", { name: "Response version" });
+  await expect(versions).toContainText("2/2", { timeout: 15_000 });
+  await versions.getByRole("button", { name: "Previous version" }).click();
+  await expect(versions).toContainText("1/2");
+  await versions.getByRole("button", { name: "Next version" }).click();
+  await expect(versions).toContainText("2/2");
+  await expect(assistant(page)).toHaveCount(1);
+});
+
+test("a tool that needs approval: approve, and decline", async ({
+  page,
+  baseURL,
+}) => {
+  await signedIn(page, baseURL, "approval");
+  await startChat(page, "Remind me mock:approval");
+  await answered(page);
+  await page.getByRole("button", { name: "Send note" }).click();
+  await expect(assistant(page).last()).toContainText(
+    "Sent a note to your email",
+    { timeout: 30_000 },
+  );
+  await answered(page);
+
+  await startChat(page, "Remind me again mock:approval");
+  await answered(page);
+  await page.getByRole("button", { name: "Decline" }).click();
+  await expect(assistant(page).last()).toContainText(
+    "You declined to send the note",
+    { timeout: 30_000 },
+  );
+});
+
+test("attachments: an image and a PDF are sent and shown; a wrong type is refused", async ({
+  page,
+  baseURL,
+}) => {
+  await signedIn(page, baseURL, "files");
+  await page.goto("/");
+  const png = await sharp({
+    create: { width: 640, height: 400, channels: 3, background: "#4f7cff" },
+  })
+    .png()
+    .toBuffer();
+  const pdf = Buffer.from(
+    "%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>endobj\nxref\n0 4\n0000000000 65535 f \n0000000009 00000 n \n0000000052 00000 n \n0000000101 00000 n \ntrailer<</Size 4/Root 1 0 R>>\nstartxref\n160\n%%EOF\n",
+  );
+  await page
+    .locator('input[type="file"]')
+    .first()
+    .setInputFiles([
+      { name: "chart.png", mimeType: "image/png", buffer: png },
+      { name: "report.pdf", mimeType: "application/pdf", buffer: pdf },
+      { name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("hi") },
+    ]);
+  await expect(page.locator('[data-attachment="notes.txt"]')).toContainText(
+    "Only images",
+  );
+  await expect(page.locator('[data-attachment="chart.png"]')).toContainText(
+    "Image ·",
+  );
+  await expect(page.locator('[data-attachment="report.pdf"]')).toContainText(
+    "PDF ·",
+  );
+  await page.getByRole("button", { name: "Remove notes.txt" }).click();
+  await send(page, "What are these?");
+  await expect(page).toHaveURL(/\/chat\//);
+  await answered(page);
+  await expect(assistant(page).last()).toContainText("2 attachments");
+  await expect(
+    user(page).getByRole("button", { name: /chart/i }).first(),
+  ).toBeVisible();
+  await expect(user(page).getByRole("link", { name: /report/ })).toBeVisible();
+  await page.reload();
+  await expect(user(page).getByRole("link", { name: /report/ })).toBeVisible();
+});
+
+const ERRORS = [
+  ["rate-limit", "rate-limited"],
+  ["overloaded", "overloaded"],
+  ["refusal", "refused"],
+  ["context-length", "context-length"],
+  ["spend-limit", "spend-limit"],
+  ["network", "network"],
+  ["stream-error", "overloaded"],
+] as const;
+
+test("each failure shows its error, with a retry where it helps", async ({
+  page,
+  baseURL,
+}) => {
+  await signedIn(page, baseURL, "errors");
+  for (const [trigger, kind] of ERRORS) {
+    await startChat(page, `Try mock:${trigger}`);
+    await answered(page);
+    const error = page
+      .locator('[data-slot="chat-error"]')
+      .filter({ visible: true });
+    await expect(error).toHaveAttribute("data-kind", kind);
+    if (kind === "spend-limit") {
+      await expect(
+        error.getByRole("link", { name: "View usage" }),
+      ).toBeVisible();
+    } else {
+      await expect(
+        error.getByRole("button", { name: /Try again/ }),
+      ).toBeVisible();
+    }
+  }
+  // A model fallback answers, with a notice instead of an error.
+  await startChat(page, "Try mock:fallback");
+  await answered(page);
+  await expect(
+    page.locator('[data-notice="fallback"]').filter({ visible: true }),
+  ).toBeVisible();
+});
+
+test("rename, pin, archive and delete from the list", async ({
+  page,
+  baseURL,
+}) => {
+  await signedIn(page, baseURL, "list");
+  await startChat(page, "First chat");
+  await answered(page);
+  await startChat(page, "Second chat");
+  await answered(page);
+  const row = (name: string) =>
+    page
+      .getByRole("navigation", { name: "Conversations" })
+      .getByRole("listitem")
+      .filter({ hasText: name });
+  await expect(row("First chat")).toBeVisible({ timeout: 20_000 });
+
+  // Rename inline.
+  await row("First chat").hover();
+  await row("First chat")
+    .getByRole("button", { name: /Options for/ })
+    .click();
+  await page.getByRole("menuitem", { name: "Rename" }).click();
+  const field = page.getByRole("textbox", { name: "Chat title" });
+  await field.fill("Renamed chat");
+  await field.press("Enter");
+  await expect(row("Renamed chat")).toBeVisible();
+
+  // Pin: it moves to the Pinned group.
+  await row("Renamed chat").hover();
+  await row("Renamed chat")
+    .getByRole("button", { name: /Options for/ })
+    .click();
+  await page.getByRole("menuitem", { name: "Pin" }).click();
+  await expect(page.getByRole("heading", { name: "Pinned" })).toBeVisible();
+
+  // Archive, then undo from the toast.
+  await row("Renamed chat").hover();
+  await row("Renamed chat")
+    .getByRole("button", { name: /Options for/ })
+    .click();
+  await page.getByRole("menuitem", { name: "Archive" }).click();
+  await expect(row("Renamed chat")).toHaveCount(0);
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(row("Renamed chat")).toBeVisible();
+
+  // Delete, after confirming.
+  await row("Second chat").hover();
+  await row("Second chat")
+    .getByRole("button", { name: /Options for/ })
+    .click();
+  await page.getByRole("menuitem", { name: "Delete" }).click();
+  await page.getByRole("button", { name: "Delete chat" }).click();
+  await expect(row("Second chat")).toHaveCount(0);
+  // The server confirmed it (a reload before that would cancel the action).
+  await expect(page.getByText("Chat deleted")).toBeVisible();
+  await page.reload();
+  await expect(row("Renamed chat")).toBeVisible();
+  await expect(row("Second chat")).toHaveCount(0);
+});
+
+test("a chat that isn't yours is not found", async ({ page, baseURL }) => {
+  await signedIn(page, baseURL, "notfound");
+  await page.goto(`/chat/${crypto.randomUUID()}`);
+  await expect(
+    page.getByRole("heading", { name: "This chat doesn't exist" }),
+  ).toBeVisible();
+});
+
+test.describe("on a phone", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+
+  test("send, read, and use the sidebar sheet", async ({ page, baseURL }) => {
+    const problems = watchConsole(page);
+    await signedIn(page, baseURL, "phone");
+    await startChat(page, "Hi from a phone mock:markdown");
+    await answered(page);
+    await expect(assistant(page).last()).toContainText("Comparing the options");
+    // No horizontal overflow: wide tables scroll inside their own box.
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - window.innerWidth,
+    );
+    expect(overflow).toBeLessThanOrEqual(0);
+    await page.getByRole("button", { name: "Open sidebar" }).click();
+    const sheet = page.getByRole("dialog");
+    await expect(
+      sheet.getByRole("link", { name: /Hi from a phone/ }),
+    ).toBeVisible({
+      timeout: 20_000,
+    });
+    await sheet.getByRole("button", { name: "New chat" }).click();
+    await expect(page).toHaveURL(/\/$/);
+    await expect(
+      page.getByRole("heading", { name: /What's on your mind/ }),
+    ).toBeVisible();
+    expect(problems).toEqual([]);
+  });
+});

@@ -56,6 +56,8 @@ export const storyManifest = [
   { slug: "collapsible", title: "Collapsible", group: "Data display" },
   { slug: "carousel", title: "Carousel", group: "Data display" },
   { slug: "widget", title: "Widget", group: "Data display" },
+  { slug: "chart", title: "Chart", group: "Data display" },
+  { slug: "usage-dashboard", title: "Usage Dashboard", group: "Data display" },
   { slug: "alert", title: "Alert", group: "Feedback" },
   { slug: "progress", title: "Progress", group: "Feedback" },
   { slug: "skeleton", title: "Skeleton", group: "Feedback" },
@@ -93,6 +95,9 @@ export const storyManifest = [
   { slug: "connection-status", title: "Connection Status", group: "AI" },
   { slug: "context-meter", title: "Context Meter", group: "AI" },
   { slug: "run-inspector", title: "Run Inspector", group: "AI" },
+  { slug: "chat-message", title: "Chat Message", group: "AI" },
+  { slug: "chat-composer", title: "Chat Composer", group: "AI" },
+  { slug: "conversation-list", title: "Conversation List", group: "AI" },
   { slug: "waveform", title: "Waveform", group: "Voice" },
   { slug: "audio-player", title: "Audio Player", group: "Voice" },
   { slug: "speech-input", title: "Speech Input", group: "Voice" },
@@ -107,7 +112,8 @@ export const storyManifest = [
   { slug: "reset-password", title: "Reset password", group: "Pages" },
   { slug: "settings-profile", title: "Settings: profile", group: "Pages" },
   { slug: "settings-security", title: "Settings: security", group: "Pages" },
-  { slug: "home", title: "Signed-in home", group: "Pages" },
+  { slug: "chat", title: "Chat", group: "Pages" },
+  { slug: "usage", title: "Usage", group: "Pages" },
 ] as const;
 
 export type StorySlug = (typeof storyManifest)[number]["slug"];

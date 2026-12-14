@@ -18,7 +18,7 @@ import { safeRedirectPath } from "@/lib/auth/redirect";
  *   as you like within one render or action.
  * - Reading the session is request-time data. With Cache Components, call
  *   these inside a component wrapped in <Suspense> (see
- *   `src/app/settings/layout.tsx`), never at the top of a layout.
+ *   `src/app/(app)/layout.tsx`), never at the top of a layout.
  * - Never pass the user (or its id) into a `"use cache"` function as an
  *   authorization decision; resolve the user first, then pass `user.id` into
  *   an unexported cached function that filters by it.

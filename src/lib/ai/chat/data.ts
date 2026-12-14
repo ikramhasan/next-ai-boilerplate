@@ -22,6 +22,7 @@ import type {
 } from "@/components/ui/run-inspector";
 import { db } from "@/db/client";
 import { chat, message, modelCall, run, toolCall } from "@/db/schema/chat";
+import { DAILY_SPEND_CAP_NANO_USD, utcDayStart } from "@/lib/ai/limits";
 import type { Effort, ModelId } from "@/lib/ai/models";
 import { deleteChatAttachments } from "@/lib/attachments/model";
 import { findOwnedChat, messagePath, toUIMessage } from "./chat-store";
@@ -683,5 +684,48 @@ export async function getUsageSummary(
     totals: totalsOf(totals[0]),
     byDay: days.map((row) => ({ ...totalsOf(row), day: row.day })),
     byModel: models.map((row) => ({ ...totalsOf(row), model: row.model })),
+  };
+}
+
+export interface TodaySpend {
+  /** Start of the current UTC day, when the spend cap's window opened. */
+  dayStart: Date;
+  /** When the cap resets (the next UTC midnight). */
+  resetsAt: Date;
+  /** Recorded spend since `dayStart`, as the cap check counts it. */
+  spentNanoUsd: number;
+  capNanoUsd: number;
+  modelCalls: number;
+  /** Calls today whose price was unknown (not in `spentNanoUsd`). */
+  unpricedCalls: number;
+}
+
+/**
+ * The user's spend in the current UTC day against the daily cap, counted
+ * exactly like the check before each run (`spentToday`): every billed call
+ * since UTC midnight.
+ */
+export async function getTodaySpend(
+  userId: string,
+  now = new Date(),
+): Promise<TodaySpend> {
+  const dayStart = utcDayStart(now);
+  const [row] = await db
+    .select({
+      costNanoUsd: sums.costNanoUsd,
+      modelCalls: sums.modelCalls,
+      unpricedCalls: sums.unpricedCalls,
+    })
+    .from(modelCall)
+    .where(
+      and(eq(modelCall.userId, userId), gte(modelCall.createdAt, dayStart)),
+    );
+  return {
+    dayStart,
+    resetsAt: new Date(dayStart.getTime() + 24 * 60 * 60 * 1000),
+    spentNanoUsd: Number(row?.costNanoUsd ?? 0),
+    capNanoUsd: DAILY_SPEND_CAP_NANO_USD,
+    modelCalls: Number(row?.modelCalls ?? 0),
+    unpricedCalls: Number(row?.unpricedCalls ?? 0),
   };
 }

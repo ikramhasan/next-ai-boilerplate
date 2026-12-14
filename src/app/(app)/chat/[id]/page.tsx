@@ -1,0 +1,50 @@
+import type { Metadata } from "next";
+import { notFound } from "next/navigation";
+import { Suspense } from "react";
+import { ChatPageSkeleton } from "@/components/chat/chat-page-skeleton";
+import { ChatScreen } from "@/components/chat/chat-screen";
+import { env } from "@/env";
+import { loadChat } from "@/lib/ai/chat/data";
+import { requireUser } from "@/lib/auth/session";
+import { branchesOf } from "@/lib/chat-ui/chat-snapshot";
+
+export const metadata: Metadata = { title: "Chat" };
+
+/*
+ * One conversation. The frame prerenders; the conversation (the session,
+ * `params` and the database) streams into a skeleton of the same layout.
+ * Someone else's chat is a not-found, exactly like a missing one.
+ */
+export default function ChatPage({ params }: PageProps<"/chat/[id]">) {
+  return (
+    <Suspense fallback={<ChatPageSkeleton mock={env.AI_MOCK} />}>
+      <Conversation params={params} />
+    </Suspense>
+  );
+}
+
+async function Conversation({
+  params,
+}: {
+  params: PageProps<"/chat/[id]">["params"];
+}) {
+  const { id } = await params;
+  const user = await requireUser(`/chat/${id}`);
+  const loaded = await loadChat(user.id, id);
+  if (!loaded) {
+    notFound();
+  }
+  return (
+    <ChatScreen
+      key={loaded.chat.id}
+      chatId={loaded.chat.id}
+      initialMessages={loaded.uiMessages}
+      activeRunId={loaded.activeRunId}
+      model={loaded.chat.modelId}
+      effort={loaded.chat.effort}
+      title={loaded.chat.title}
+      unread={loaded.chat.unread}
+      branches={branchesOf(loaded.messages)}
+    />
+  );
+}

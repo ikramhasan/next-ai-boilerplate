@@ -15,9 +15,12 @@ import { stories as buttonGroupStories } from "@/stories/components/button-group
 import { stories as calendarStories } from "@/stories/components/calendar.stories";
 import { stories as cardStories } from "@/stories/components/card.stories";
 import { stories as carouselStories } from "@/stories/components/carousel.stories";
+import { stories as chartStories } from "@/stories/components/chart.stories";
+import { stories as chatComposerStories } from "@/stories/components/chat-composer.stories";
 import { stories as chatErrorStories } from "@/stories/components/chat-error.stories";
 import { stories as chatListViewStories } from "@/stories/components/chat-list-view.stories";
 import { stories as chatLoaderStories } from "@/stories/components/chat-loader.stories";
+import { stories as chatMessageStories } from "@/stories/components/chat-message.stories";
 import { stories as chatMessageActionsStories } from "@/stories/components/chat-message-actions.stories";
 import { stories as chatNoticeStories } from "@/stories/components/chat-notice.stories";
 import { stories as chatSourceStories } from "@/stories/components/chat-source.stories";
@@ -31,6 +34,7 @@ import { stories as commandStories } from "@/stories/components/command.stories"
 import { stories as connectionStatusStories } from "@/stories/components/connection-status.stories";
 import { stories as contextMenuStories } from "@/stories/components/context-menu.stories";
 import { stories as contextMeterStories } from "@/stories/components/context-meter.stories";
+import { stories as conversationListStories } from "@/stories/components/conversation-list.stories";
 import { stories as dialogStories } from "@/stories/components/dialog.stories";
 import { stories as drawerStories } from "@/stories/components/drawer.stories";
 import { stories as dropZoneStories } from "@/stories/components/drop-zone.stories";
@@ -86,19 +90,21 @@ import { stories as toggleStories } from "@/stories/components/toggle.stories";
 import { stories as toggleGroupStories } from "@/stories/components/toggle-group.stories";
 import { stories as tooltipStories } from "@/stories/components/tooltip.stories";
 import { stories as traceStories } from "@/stories/components/trace.stories";
+import { stories as usageDashboardStories } from "@/stories/components/usage-dashboard.stories";
 import { stories as voiceVisualizerStories } from "@/stories/components/voice-visualizer.stories";
 import { stories as waveformStories } from "@/stories/components/waveform.stories";
 import { stories as widgetStories } from "@/stories/components/widget.stories";
 import type { StorySlug } from "@/stories/manifest";
+import { stories as chatStories } from "@/stories/pages/chat.stories";
 import { stories as checkEmailStories } from "@/stories/pages/check-email.stories";
 import { stories as forgotPasswordStories } from "@/stories/pages/forgot-password.stories";
-import { stories as homeStories } from "@/stories/pages/home.stories";
 import { stories as resetPasswordStories } from "@/stories/pages/reset-password.stories";
 import { stories as settingsProfileStories } from "@/stories/pages/settings-profile.stories";
 import { stories as settingsSecurityStories } from "@/stories/pages/settings-security.stories";
 import { stories as signInStories } from "@/stories/pages/sign-in.stories";
 import { stories as signUpStories } from "@/stories/pages/sign-up.stories";
 import { stories as twoFactorStories } from "@/stories/pages/two-factor.stories";
+import { stories as usageStories } from "@/stories/pages/usage.stories";
 import { stories as verifyEmailStories } from "@/stories/pages/verify-email.stories";
 
 /**
@@ -111,6 +117,8 @@ export const storyFiles: Record<StorySlug, StoryFile> = {
   reasoning: reasoningStories,
   "drop-zone": dropZoneStories,
   widget: widgetStories,
+  chart: chartStories,
+  "usage-dashboard": usageDashboardStories,
   "button-group": buttonGroupStories,
   toggle: toggleStories,
   "toggle-group": toggleGroupStories,
@@ -192,6 +200,9 @@ export const storyFiles: Record<StorySlug, StoryFile> = {
   "message-attachment": messageAttachmentStories,
   "message-usage": messageUsageStories,
   "run-inspector": runInspectorStories,
+  "chat-message": chatMessageStories,
+  "chat-composer": chatComposerStories,
+  "conversation-list": conversationListStories,
   waveform: waveformStories,
   "audio-player": audioPlayerStories,
   "speech-input": speechInputStories,
@@ -200,11 +211,12 @@ export const storyFiles: Record<StorySlug, StoryFile> = {
   "sign-in": signInStories,
   "check-email": checkEmailStories,
   "forgot-password": forgotPasswordStories,
-  home: homeStories,
   "reset-password": resetPasswordStories,
   "settings-profile": settingsProfileStories,
   "settings-security": settingsSecurityStories,
+  chat: chatStories,
   "sign-up": signUpStories,
   "two-factor": twoFactorStories,
   "verify-email": verifyEmailStories,
+  usage: usageStories,
 };

@@ -31,7 +31,8 @@
     "db:studio": "drizzle-kit studio",
     "test:integration": "vitest run --config vitest.integration.config.mts",
     "prices:sync": "node scripts/sync-prices.mts",
-    "chat:crash-test": "node scripts/chat-crash-test.mts"
+    "chat:crash-test": "node scripts/chat-crash-test.mts",
+    "usage:seed": "node scripts/seed-usage.mts"
   },
   "dependencies": {
     "@ai-sdk/anthropic": "4.0.120",

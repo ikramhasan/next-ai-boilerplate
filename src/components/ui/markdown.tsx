@@ -134,6 +134,26 @@ function MarkdownLink({
   );
 }
 
+// Tables scroll sideways inside their own box instead of widening the
+// message column (wide tables on a phone). The box is focusable so keyboard
+// users can scroll it too.
+function MarkdownTable({
+  node: _node,
+  ...props
+}: React.ComponentProps<"table"> & ExtraProps) {
+  return (
+    <div
+      data-slot="markdown-table"
+      className="markdown__table"
+      tabIndex={0}
+      role="region"
+      aria-label="Table"
+    >
+      <table {...props} />
+    </div>
+  );
+}
+
 // Plain elements without the `node` prop, so `globals.css` styles them.
 function plain<T extends keyof React.JSX.IntrinsicElements>(Tag: T) {
   function Element({
@@ -166,7 +186,7 @@ const defaultComponents: Components = {
   strong: plain("strong"),
   sub: plain("sub"),
   sup: plain("sup"),
-  table: plain("table"),
+  table: MarkdownTable,
   tbody: plain("tbody"),
   td: plain("td"),
   th: plain("th"),

@@ -14,21 +14,17 @@
     "src/lib/ai/pricing/format.ts",
     // The chat's API for the UI: data access, server actions, client types
     // and the request body (UI agent: remove each line once the UI imports
-    // that module).
+    // that module). The UI imports all of them now; these two stay as
+    // entries for public exports nothing uses yet (LoadedMessage,
+    // ChatDataParts).
     "src/lib/ai/chat/data.ts",
-    "src/lib/ai/chat/actions.ts",
     "src/lib/ai/chat/types.ts",
-    "src/lib/ai/chat/request.ts",
     // Attachments API for the chat and the UI, and the scheduled cleanup
     // (attachments agent: chat and UI agents remove each line once they
     // import that module; cleanup stays until a scheduler calls it).
-    "src/lib/attachments/limits.ts",
     "src/lib/attachments/cleanup.ts"
   ],
   // Installed up front so parallel agents never edit package.json at once.
   // Each later agent removes its entries here as soon as it imports them.
-  "ignoreDependencies": [
-    // UI agent
-    "@ai-sdk/react"
-  ]
+  "ignoreDependencies": []
 }

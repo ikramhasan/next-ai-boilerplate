@@ -85,6 +85,31 @@ export async function signIn(
   baseURL: string,
   label = "chat",
 ): Promise<Session> {
+  const { email, password, jar } = await signUp(db, baseURL, label);
+  const signInResponse = await fetch(`${baseURL}/api/auth/sign-in/email`, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      origin: baseURL,
+      "x-captcha-response": CAPTCHA,
+      cookie: jar.header(),
+    },
+    body: JSON.stringify({ email, password }),
+  });
+  jar.store(signInResponse);
+  if (!signInResponse.ok) {
+    throw new Error(`sign-in ${signInResponse.status}`);
+  }
+  const session = (await (
+    await fetch(`${baseURL}/api/auth/get-session`, {
+      headers: { cookie: jar.header() },
+    })
+  ).json()) as { user: { id: string } };
+  return { baseURL, cookie: jar.header(), userId: session.user.id, email };
+}
+
+/** A new, confirmed user (not signed in); its email and password. */
+export async function signUp(db: Client, baseURL: string, label = "chat") {
   await db.query("delete from rate_limit where key not like 'app:chat:%'");
   const email = `e2e-${label}-${crypto.randomUUID().slice(0, 8)}@example.com`;
   const password = `e2e ${crypto.randomUUID()} pass`;
@@ -109,26 +134,7 @@ export async function signIn(
   jar.store(
     await fetch(link, { redirect: "manual", headers: { origin: baseURL } }),
   );
-  const signInResponse = await fetch(`${baseURL}/api/auth/sign-in/email`, {
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-      origin: baseURL,
-      "x-captcha-response": CAPTCHA,
-      cookie: jar.header(),
-    },
-    body: JSON.stringify({ email, password }),
-  });
-  jar.store(signInResponse);
-  if (!signInResponse.ok) {
-    throw new Error(`sign-in ${signInResponse.status}`);
-  }
-  const session = (await (
-    await fetch(`${baseURL}/api/auth/get-session`, {
-      headers: { cookie: jar.header() },
-    })
-  ).json()) as { user: { id: string } };
-  return { baseURL, cookie: jar.header(), userId: session.user.id, email };
+  return { email, password, jar };
 }
 
 export interface StreamResult {

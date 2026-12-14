@@ -1,0 +1,33 @@
+"use client";
+
+import { useSidebar } from "@/components/ui/sidebar";
+import { signOut } from "@/lib/auth/actions";
+import { SIGN_IN_PATH } from "@/lib/auth/config";
+import { useShell } from "./app-shell";
+import { UserMenu, type UserMenuUser } from "./user-menu";
+
+/** The account menu wired to sign-out and the shell's dialogs. */
+export function UserMenuContainer({ user }: { user: UserMenuUser }) {
+  const shell = useShell();
+  const { isMobile, setOpenMobile } = useSidebar();
+  return (
+    <UserMenu
+      user={user}
+      onShowArchived={shell.openArchived}
+      onShowShortcuts={shell.openShortcuts}
+      onNavigate={() => {
+        if (isMobile) {
+          setOpenMobile(false);
+        }
+      }}
+      onSignOut={async () => {
+        try {
+          await signOut();
+        } finally {
+          // A full load: nothing of this account stays in the router cache.
+          window.location.replace(SIGN_IN_PATH);
+        }
+      }}
+    />
+  );
+}

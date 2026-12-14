@@ -321,12 +321,17 @@
     0 2px 8px 0 rgba(0, 0, 0, 0.06), 0 -6px 12px 0 rgba(0, 0, 0, 0.03),
     0 14px 28px 0 rgba(0, 0, 0, 0.08);
 
-  /* Charts keep the shadcn palette for now */
-  --chart-1: oklch(0.87 0 0);
-  --chart-2: oklch(0.556 0 0);
-  --chart-3: oklch(0.439 0 0);
-  --chart-4: oklch(0.371 0 0);
-  --chart-5: oklch(0.269 0 0);
+  /*
+   * Categorical chart series, used in this order: brand blue, orange, aqua,
+   * yellow, magenta. Every adjacent pair stays apart under protan, deutan
+   * and tritan simulation (worst ΔE 11.8 here, 11.1 on dark). Slots 2-5 sit
+   * under 3:1 on white, so charts using them also ship a legend and a table.
+   */
+  --chart-1: var(--primary);
+  --chart-2: #f47230;
+  --chart-3: #00b894;
+  --chart-4: #f2a600;
+  --chart-5: #ee7fac;
 }
 
 .dark {
@@ -405,6 +410,12 @@
   --field-shadow:
     0 0 0 1px rgba(255, 255, 255, 0.14), 0 1px 2px 0 rgba(0, 0, 0, 0.4);
   --overlay-shadow: 0 0 1px 0 rgba(255, 255, 255, 0.3) inset;
+
+  /* The same hues stepped for the dark surface; all clear 3:1 on it */
+  --chart-2: #e76624;
+  --chart-3: #00a888;
+  --chart-4: #d28e05;
+  --chart-5: #e24d8b;
 }
 
 /*
@@ -1517,8 +1528,17 @@
     & hr {
       @apply my-4 border-border;
     }
+    & .markdown__table {
+      @apply mb-3 max-w-full overflow-x-auto overscroll-x-contain rounded-sm scrollbar-thin outline-none focus-visible:focus-ring;
+    }
+    & .markdown__table:last-child {
+      @apply mb-0;
+    }
     & table {
-      @apply mb-3 w-full border-collapse text-sm;
+      @apply w-full border-collapse text-sm;
+    }
+    & :is(th, td) {
+      @apply min-w-24;
     }
     & :is(th, td) {
       @apply border border-border px-3 py-2 text-start;

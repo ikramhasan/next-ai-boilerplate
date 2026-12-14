@@ -1,0 +1,338 @@
+"use client";
+
+import {
+  ArchiveIcon,
+  ArchiveRestoreIcon,
+  EllipsisIcon,
+  PencilIcon,
+  PinIcon,
+  PinOffIcon,
+  Trash2Icon,
+} from "lucide-react";
+import Link from "next/link";
+import { type ReactNode, useEffect, useRef, useState } from "react";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import {
+  SidebarGroup,
+  SidebarGroupContent,
+  SidebarGroupLabel,
+  SidebarMenu,
+  SidebarMenuAction,
+  SidebarMenuButton,
+  SidebarMenuItem,
+} from "@/components/ui/sidebar";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Spinner } from "@/components/ui/spinner";
+import { groupChats } from "@/lib/chat-ui/group-chats";
+import type { ChatListItem } from "@/lib/chat-ui/list-store";
+
+/*
+ * The conversation list in the sidebar, grouped by recency (pinned, today,
+ * yesterday, previous 7 and 30 days, older). Each row links to its chat and
+ * shows a spinner while an answer is being written and a dot when one
+ * finished unread; its menu renames inline, pins, archives and deletes.
+ * More pages load as the end scrolls into view. Presentational.
+ */
+
+export interface ConversationListActions {
+  onRename: (id: string, title: string) => void;
+  onPin: (id: string, pinned: boolean) => void;
+  onArchive: (id: string, archived: boolean) => void;
+  onDelete: (id: string) => void;
+  onNavigate?: () => void;
+}
+
+export const UNTITLED = "New chat";
+
+function RowStatus({ item }: { item: ChatListItem }) {
+  if (item.running) {
+    return (
+      <span
+        data-slot="chat-status"
+        data-status="running"
+        className="flex size-4 shrink-0 items-center justify-center"
+      >
+        <Spinner size="sm" className="size-3.5 text-muted-foreground" />
+        <span className="sr-only">Answer in progress</span>
+      </span>
+    );
+  }
+  if (item.unread) {
+    return (
+      <span
+        data-slot="chat-status"
+        data-status="unread"
+        className="flex size-4 shrink-0 items-center justify-center"
+      >
+        <span className="size-2 rounded-full bg-primary" />
+        <span className="sr-only">New answer</span>
+      </span>
+    );
+  }
+  return null;
+}
+
+function RenameField({
+  initial,
+  onDone,
+}: {
+  initial: string;
+  onDone: (title: string | null) => void;
+}) {
+  const ref = useRef<HTMLInputElement>(null);
+  const done = useRef(false);
+  useEffect(() => {
+    ref.current?.focus();
+    ref.current?.select();
+  }, []);
+  const finish = (value: string | null) => {
+    if (!done.current) {
+      done.current = true;
+      onDone(value);
+    }
+  };
+  return (
+    <input
+      ref={ref}
+      aria-label="Chat title"
+      defaultValue={initial}
+      maxLength={120}
+      className="h-9 w-full min-w-0 rounded-2xl bg-field px-2 text-base text-field-foreground outline-none focus-visible:focus-field-ring md:text-sm"
+      onKeyDown={(event) => {
+        if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+          event.preventDefault();
+          finish(event.currentTarget.value);
+        } else if (event.key === "Escape") {
+          event.preventDefault();
+          finish(null);
+        }
+      }}
+      onBlur={(event) => finish(event.currentTarget.value)}
+    />
+  );
+}
+
+function RowMenu({
+  item,
+  onStartRename,
+  actions,
+}: {
+  item: ChatListItem;
+  onStartRename: () => void;
+  actions: ConversationListActions;
+}) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        render={
+          <SidebarMenuAction
+            showOnHover
+            aria-label={`Options for ${item.title ?? UNTITLED}`}
+          />
+        }
+      >
+        <EllipsisIcon />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" side="right" className="min-w-44">
+        {item.archived ? (
+          <DropdownMenuItem onClick={() => actions.onArchive(item.id, false)}>
+            <ArchiveRestoreIcon />
+            Unarchive
+          </DropdownMenuItem>
+        ) : (
+          <>
+            <DropdownMenuItem onClick={onStartRename}>
+              <PencilIcon />
+              Rename
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              onClick={() => actions.onPin(item.id, !item.pinned)}
+            >
+              {item.pinned ? <PinOffIcon /> : <PinIcon />}
+              {item.pinned ? "Unpin" : "Pin"}
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={() => actions.onArchive(item.id, true)}>
+              <ArchiveIcon />
+              Archive
+            </DropdownMenuItem>
+          </>
+        )}
+        <DropdownMenuSeparator />
+        <DropdownMenuItem
+          variant="destructive"
+          onClick={() => actions.onDelete(item.id)}
+        >
+          <Trash2Icon />
+          Delete
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+function ConversationRow({
+  item,
+  active,
+  actions,
+}: {
+  item: ChatListItem;
+  active: boolean;
+  actions: ConversationListActions;
+}) {
+  const [renaming, setRenaming] = useState(false);
+  const title = item.title ?? UNTITLED;
+  if (renaming) {
+    return (
+      <SidebarMenuItem data-chat-id={item.id}>
+        <RenameField
+          initial={item.title ?? ""}
+          onDone={(next) => {
+            setRenaming(false);
+            if (next !== null && next.trim() !== (item.title ?? "")) {
+              actions.onRename(item.id, next);
+            }
+          }}
+        />
+      </SidebarMenuItem>
+    );
+  }
+  return (
+    <SidebarMenuItem data-chat-id={item.id}>
+      <SidebarMenuButton
+        isActive={active}
+        render={
+          <Link
+            href={`/chat/${item.id}`}
+            aria-current={active ? "page" : undefined}
+            onNavigate={actions.onNavigate}
+          />
+        }
+        className="max-md:group-has-data-[slot=chat-status]/menu-item:pe-14"
+      >
+        <span
+          data-untitled={item.title === null || undefined}
+          className="min-w-0 flex-1 truncate transition-colors duration-200 data-untitled:text-muted-foreground"
+        >
+          {title}
+        </span>
+      </SidebarMenuButton>
+      {/* On desktop the menu button takes this spot on hover and focus. */}
+      <span className="pointer-events-none absolute top-2.5 right-9 transition-opacity duration-150 group-data-[collapsible=icon]:hidden md:right-2.5 md:group-focus-within/menu-item:opacity-0 md:group-hover/menu-item:opacity-0 md:peer-data-active/menu-button:opacity-0">
+        <RowStatus item={item} />
+      </span>
+      <RowMenu
+        item={item}
+        actions={actions}
+        onStartRename={() => setRenaming(true)}
+      />
+    </SidebarMenuItem>
+  );
+}
+
+// Fixed widths: the skeleton is part of the prerendered shell.
+const SKELETON_WIDTHS = [72, 58, 84, 66, 77, 61, 89, 55, 70, 81];
+
+export function ConversationListSkeleton({ rows = 8 }: { rows?: number }) {
+  return (
+    <div className="flex flex-col gap-0.5 px-0" aria-hidden="true">
+      <Skeleton className="mx-2 mt-2 mb-2.5 h-3 w-16" />
+      {SKELETON_WIDTHS.slice(0, rows).map((width) => (
+        <div key={width} className="flex h-9 items-center px-2">
+          <Skeleton className="h-3.5" style={{ width: `${width}%` }} />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function LoadMoreSentinel({
+  onVisible,
+  loading,
+}: {
+  onVisible: () => void;
+  loading: boolean;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const visible = useRef(onVisible);
+  visible.current = onVisible;
+  useEffect(() => {
+    const element = ref.current;
+    if (!element) {
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          visible.current();
+        }
+      },
+      { rootMargin: "200px" },
+    );
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+  return (
+    <div ref={ref} className="flex min-h-9 items-center justify-center">
+      {loading ? <Spinner size="sm" className="text-muted-foreground" /> : null}
+    </div>
+  );
+}
+
+export function ConversationList({
+  items,
+  activeId,
+  now,
+  timeZone,
+  hasMore,
+  loadingMore = false,
+  onLoadMore,
+  actions,
+  empty,
+}: {
+  items: readonly ChatListItem[];
+  activeId: string | null;
+  now: Date;
+  timeZone: string;
+  hasMore: boolean;
+  loadingMore?: boolean;
+  onLoadMore?: () => void;
+  actions: ConversationListActions;
+  empty?: ReactNode;
+}) {
+  if (items.length === 0) {
+    return empty ?? null;
+  }
+  const groups = groupChats(items, now, timeZone);
+  return (
+    <nav aria-label="Conversations" className="flex flex-col">
+      {groups.map((group) => (
+        <SidebarGroup key={group.key} data-group={group.key}>
+          <SidebarGroupLabel
+            render={(props) => <h2 {...props}>{group.label}</h2>}
+          />
+          <SidebarGroupContent>
+            <SidebarMenu>
+              {group.items.map((item) => (
+                <ConversationRow
+                  key={item.id}
+                  item={item}
+                  active={item.id === activeId}
+                  actions={actions}
+                />
+              ))}
+            </SidebarMenu>
+          </SidebarGroupContent>
+        </SidebarGroup>
+      ))}
+      {hasMore && onLoadMore ? (
+        <LoadMoreSentinel onVisible={onLoadMore} loading={loadingMore} />
+      ) : null}
+    </nav>
+  );
+}

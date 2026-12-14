@@ -92,6 +92,12 @@ function watchConsole(page: Page) {
   return problems;
 }
 
+/** Sign out from the account menu at the foot of the sidebar. */
+async function signOut(page: Page) {
+  await page.getByRole("button", { name: /^Account:/ }).click();
+  await page.getByRole("menuitem", { name: "Sign out" }).click();
+}
+
 async function waitForCaptcha(page: Page) {
   await expect(page.locator('[name="cf-turnstile-response"]')).toHaveValue(
     /.+/,
@@ -143,8 +149,10 @@ test("sign up with a photo, confirm the email and sign in", async ({
   await waitForCaptcha(page);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
 
+  // The signed-in home is a new chat.
+  await expect(page).toHaveURL(/\/$/);
   await expect(
-    page.getByRole("heading", { name: "Welcome, E2E Person" }),
+    page.getByRole("heading", { name: "What's on your mind, E2E?" }),
   ).toBeVisible();
   // The photo is served by the ownership-checked route.
   const avatar = page.locator('img[src^="/api/avatar"]').first();
@@ -176,7 +184,9 @@ test("turn on two-factor, sign out, and sign in with a code", async ({
   await page.getByLabel("Password", { exact: true }).fill(password);
   await waitForCaptcha(page);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await expect(page.getByRole("heading", { name: /Welcome/ })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: /What's on your mind/ }),
+  ).toBeVisible();
 
   await page.goto("/settings/security");
   await page.getByRole("button", { name: "Set up" }).click();
@@ -197,7 +207,7 @@ test("turn on two-factor, sign out, and sign in with a code", async ({
   await dialog.getByRole("button", { name: "I saved them" }).click();
   await expect(page.getByText("On", { exact: true })).toBeVisible();
 
-  await page.getByRole("button", { name: "Sign out", exact: true }).click();
+  await signOut(page);
   await expect(page).toHaveURL(/\/sign-in$/);
   await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
 
@@ -215,7 +225,9 @@ test("turn on two-factor, sign out, and sign in with a code", async ({
   await page
     .getByLabel("Authentication code")
     .fill(await freshTotp(totpSecret));
-  await expect(page.getByRole("heading", { name: /Welcome/ })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: /What's on your mind/ }),
+  ).toBeVisible();
 
   expect(problems).toEqual([]);
 });
@@ -245,7 +257,9 @@ test("add a passkey and sign in with it", async ({ page }) => {
   await page
     .getByLabel("Authentication code")
     .fill(await freshTotp(totpSecret));
-  await expect(page.getByRole("heading", { name: /Welcome/ })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: /What's on your mind/ }),
+  ).toBeVisible();
 
   await page.goto("/settings/security");
   await page.getByRole("button", { name: "Add passkey" }).click();
@@ -253,12 +267,25 @@ test("add a passkey and sign in with it", async ({ page }) => {
     page.getByText("This device only").or(page.getByText("Synced")),
   ).toBeVisible();
 
-  await page.getByRole("button", { name: "Sign out", exact: true }).click();
+  // The sign-in page also starts a passkey autofill request as it loads.
+  // A real browser waits for the user to pick the passkey from the email
+  // field's menu; the virtual authenticator answers it at once, so the page
+  // would sign itself back in, racing both the URL check below (landing on
+  // "/" instead of "/sign-in") and the button's own request (the heading
+  // then never comes). Here the autofill request never gets its options
+  // (it just waits, like a person who hasn't opened the menu); the button,
+  // pressed after the stub is gone, gets the real ones.
+  const AUTOFILL_OPTIONS = "**/api/auth/passkey/generate-authenticate-options";
+  await page.route(AUTOFILL_OPTIONS, () => new Promise<void>(() => undefined));
+  await signOut(page);
   await expect(page).toHaveURL(/\/sign-in$/);
   await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
   await expect(page.getByText("Last used")).toBeVisible();
+  await page.unrouteAll({ behavior: "ignoreErrors" });
   await page.getByRole("button", { name: /Sign in with a passkey/ }).click();
-  await expect(page.getByRole("heading", { name: /Welcome/ })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: /What's on your mind/ }),
+  ).toBeVisible();
 
   expect(problems).toEqual([]);
 });

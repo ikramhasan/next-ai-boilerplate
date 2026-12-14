@@ -26,6 +26,10 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
+  // Content under the notch is padded with safe-area insets; the on-screen
+  // keyboard shrinks the layout so the composer stays above it.
+  viewportFit: "cover",
+  interactiveWidget: "resizes-content",
   themeColor: [
     { media: "(prefers-color-scheme: light)", color: "#f5f5f5" },
     { media: "(prefers-color-scheme: dark)", color: "#060607" },
