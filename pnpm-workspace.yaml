@@ -14,3 +14,14 @@ allowBuilds:
   lefthook: true
   sharp: false
   unrs-resolver: false
+
+# Patched versions of vulnerable transitive dependencies (`pnpm audit`),
+# all in build and CLI tooling, not the request path: the Workflow SDK's
+# Vercel queue client and CLI (zod GHSA-mrhx-c7xc-m3w5, minimatch
+# GHSA-g3hv-75wg-m249 and GHSA-c859-jr93-m5j4) and drizzle-kit's TypeScript
+# loader (esbuild GHSA-67mh-4wv8-2f99). Only the vulnerable ranges are
+# replaced. Remove an entry once nothing resolves into its range any more.
+overrides:
+  "zod@<4.6.6": 4.6.7
+  "minimatch@>=7.0.0 <11.0.8": 11.0.12
+  "esbuild@<0.24.3": 0.25.12

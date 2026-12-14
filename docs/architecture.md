@@ -17,6 +17,7 @@ crashes, and where each piece lives. Rules for changing it are in AGENTS.md
 | Stop             | `/api/chat/[chatId]/stop`                                                                | Resumes the run's hook with `stop`.                                                                                                                                        |
 | Client           | `src/lib/chat-ui/transport.ts`, `chat-session.ts`, `src/components/chat/chat-screen.tsx` | `useChat` with a transport that reconnects (retrying through outages) and a per-tab session registry.                                                                      |
 | Worker           | `src/server-startup.ts`                                                                  | The Postgres World's queue worker, in the server process; delivers jobs to `/.well-known/workflow/v1/flow` over loopback.                                                  |
+| Request guard    | `src/request-guard/`                                                                     | Loaded by Node before the server: only the worker's own deliveries (loopback plus a per-process credential) reach the workflow routes; records each request's peer IP.     |
 
 ## Data model
 
@@ -37,19 +38,25 @@ output, step results, encrypted) in the `workflow` schema and its queue in
 
 ## One turn, from POST to saved message
 
-1. **POST** `{ id, message, model, effort }`. Rate limit, concurrency cap,
-   per-user and global daily spend caps (`src/lib/ai/limits.ts`). The plan
-   (submit, regenerate, approval) is resolved against stored messages.
+1. **POST** `{ id, message, model, effort }`. Rate limit, per-user and
+   global daily spend caps (`src/lib/ai/limits.ts`). The plan (submit,
+   regenerate, approval) is resolved against stored messages. Then a
+   concurrency slot is claimed (`claimTurnStart`: a `turn_start` row,
+   checked and inserted under a per-user advisory lock), so parallel
+   requests cannot all pass the cap before any of them has a run.
 2. **Start the run** with the chat's hook token `chat:<id>`. A second run
    for the same chat conflicts on the token: that is the one-run-per-chat
    guard.
 3. **Record the turn** in one transaction: the chat (if new), the user
    message, an empty assistant message `streaming`, the `run` row, and
-   `chat.active_run_id`. Then the response streams the run from chunk 0; the
-   browser's URL becomes `/chat/<id>` once it streams (the chat exists by
-   then).
+   `chat.active_run_id`, and the slot's `turn_start` row is deleted (the
+   run row counts from now on). A turn that does not start gives its slot
+   back. Then the response streams the run from chunk 0; the browser's URL
+   becomes `/chat/<id>` once it streams (the chat exists by then).
 4. **In the worker**, the agent calls the model in a step. `model.ts` writes a
-   `started` `model_call` row, swaps attachment references for their bytes,
+   `started` `model_call` row (only once the run's `run` row exists and
+   names the same user: a run started any other way never calls the model,
+   runs a tool or saves into a chat that is not its own), swaps attachment references for their bytes,
    calls Claude, fills in the input-side usage when the response starts, and
    the full usage at the end (`completed`). Tool calls run as their own
    steps; side-effecting tools are idempotent on the tool call id and can
@@ -97,7 +104,12 @@ output, step results, encrypted) in the `workflow` schema and its queue in
 - A run started by the old code continues on the new code after a deploy.
   Changing the order or names of a turn's steps, the system prompt or the
   tool list while runs are in flight can break their replay.
-- One active run per chat; up to 3 running turns per user.
+- One active run per chat; up to 3 running turns per user (a turn being
+  started counts too). A process that dies while starting a turn holds its
+  slot for at most a minute (`TURN_START_TTL_MS`).
+- The spend caps are checked before a turn starts, not during it: up to 3
+  turns already running can each finish past the cap. The concurrency cap
+  bounds that overshoot.
 
 ## Never run against real Claude
 

@@ -6,7 +6,7 @@ import { chat } from "@/db/schema/chat";
 import { TITLE_MAX_CHARS, TITLE_MAX_OUTPUT_TOKENS } from "@/lib/ai/limits";
 import type { ChatModelSpec } from "./model";
 import { chatModel } from "./model-factory";
-import { refreshRunTotals } from "./usage-store";
+import { refreshRunTotals, waitForRun } from "./usage-store";
 
 const TITLE_PROMPT =
   "Write a title of at most six words for a conversation that starts with the user's message below. Reply with the title only: no quotes, no trailing punctuation.";
@@ -37,6 +37,10 @@ export async function writeChatTitle(input: {
   userText: string;
   spec: ChatModelSpec;
 }): Promise<void> {
+  await waitForRun(input.runId, {
+    userId: input.spec.userId,
+    chatId: input.chatId,
+  });
   const [current] = await db
     .select({ title: chat.title })
     .from(chat)

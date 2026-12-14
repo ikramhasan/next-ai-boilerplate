@@ -126,6 +126,7 @@
         "*.config.{ts,mts}",
         "src/instrumentation.ts",
         "src/instrumentation-node.ts",
+        "src/request-guard/guard.ts",
         "scripts/db-migrate.mts"
       ],
       "linter": {

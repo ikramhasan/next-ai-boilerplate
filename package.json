@@ -8,9 +8,9 @@
     "node": ">=24.15"
   },
   "scripts": {
-    "dev": "next dev",
-    "build": "next build && node -e \"require('node:fs').cpSync('.next/static', '.next/standalone/.next/static', { recursive: true })\"",
-    "start": "NEXT_MANUAL_SIG_HANDLE=true HOSTNAME=0.0.0.0 node --env-file-if-exists=.env.local .next/standalone/server.js",
+    "dev": "NODE_OPTIONS=--import=./src/request-guard/preload.ts next dev",
+    "build": "next build && node scripts/finish-standalone.mjs",
+    "start": "NEXT_MANUAL_SIG_HANDLE=true HOSTNAME=0.0.0.0 node --env-file-if-exists=.env.local --import=./.next/standalone/request-guard/preload.ts .next/standalone/server.js",
     "lint": "biome check",
     "lint:fix": "biome check --write",
     "format": "biome format --write",

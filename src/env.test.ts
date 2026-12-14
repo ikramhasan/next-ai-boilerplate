@@ -20,6 +20,8 @@ const valid: Record<string, string | undefined> = {
   GOOGLE_CLIENT_ID: undefined,
   GOOGLE_CLIENT_SECRET: undefined,
   WORKFLOW_POSTGRES_ENCRYPTION_KEYS: undefined,
+  TRUST_CLOUDFLARE_PROXY: undefined,
+  PORT: undefined,
 };
 
 async function loadEnv(overrides: Record<string, string | undefined>) {
@@ -46,7 +48,7 @@ describe("env", () => {
     expect(env.SMTP_PORT).toBe(54_332);
     expect(env.S3_FORCE_PATH_STYLE).toBe(true);
     expect(env.S3_REGION).toBe("auto");
-    expect(env.TRUST_CLOUDFLARE_PROXY).toBe(false);
+    expect(env.TRUST_CLOUDFLARE_PROXY).toBeUndefined();
   });
 
   it("refuses to fall back to the mock model without an API key", async () => {
@@ -94,11 +96,32 @@ describe("env", () => {
         loadEnv({ WORKFLOW_POSTGRES_ENCRYPTION_KEYS: bad }),
       ).rejects.toThrow();
     }
-    await expect(loadEnv({ NODE_ENV: "production" })).rejects.toThrow();
+    await expect(
+      loadEnv({ NODE_ENV: "production", TRUST_CLOUDFLARE_PROXY: "false" }),
+    ).rejects.toThrow();
     const production = await loadEnv({
       NODE_ENV: "production",
       WORKFLOW_POSTGRES_ENCRYPTION_KEYS: keys,
+      TRUST_CLOUDFLARE_PROXY: "false",
     });
     expect(production.NODE_ENV).toBe("production");
+  });
+
+  it("requires an explicit TRUST_CLOUDFLARE_PROXY in production", async () => {
+    const key = btoa(String.fromCharCode(...new Uint8Array(32).fill(7)));
+    const production = {
+      NODE_ENV: "production",
+      WORKFLOW_POSTGRES_ENCRYPTION_KEYS: JSON.stringify([
+        { id: "k1", from: "2026-01-01T00:00:00Z", key },
+      ]),
+    };
+    await expect(loadEnv(production)).rejects.toThrow();
+    for (const value of ["true", "false"]) {
+      const env = await loadEnv({
+        ...production,
+        TRUST_CLOUDFLARE_PROXY: value,
+      });
+      expect(env.TRUST_CLOUDFLARE_PROXY).toBe(value === "true");
+    }
   });
 });

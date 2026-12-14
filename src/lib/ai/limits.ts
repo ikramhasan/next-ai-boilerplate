@@ -37,6 +37,13 @@ export const MAX_CONCURRENT_RUNS_PER_USER = 3;
  */
 export const STALE_RUN_MS = 60 * 60 * 1000;
 
+/**
+ * A claimed concurrency slot whose turn never recorded its run (the process
+ * died while starting it) stops counting after this. Starting a turn takes
+ * at most about 10 seconds (waiting for the chat's previous run to end).
+ */
+export const TURN_START_TTL_MS = 60 * 1000;
+
 /** Characters of text in one user message. */
 export const MAX_MESSAGE_CHARS = 100_000;
 

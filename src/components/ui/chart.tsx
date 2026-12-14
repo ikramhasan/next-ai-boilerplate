@@ -97,37 +97,62 @@ function ChartContainer({
   );
 }
 
-const ChartStyle = ({ id, config }: { id: string; config: ChartConfig }) => {
-  const colorConfig = Object.entries(config).filter(
-    ([, config]) => config.theme ?? config.color,
-  );
+// The chart's colors reach the page as CSS text in a <style> element, so
+// everything interpolated into it is checked against a strict pattern and
+// dropped when it does not match: config that ever carries user input
+// cannot close the declaration, the rule or the element, or load anything.
+// Keys become custom property names, the id an attribute selector value.
+const SAFE_IDENT = /^[A-Za-z0-9_-]+$/;
+// A hex color, a named color, or a color function (or `var()`) whose
+// arguments are plain values: no `;`, braces, quotes, `<`, `\`, `:` or `@`.
+const SAFE_COLOR =
+  /^(?:#[0-9a-f]{3,8}|[a-z]+|(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color|color-mix|light-dark|var)\([a-z0-9\s.,%/#()+-]*\))$/i;
+const UNSAFE_IN_COLOR = /url|image|expression|\/\//i;
 
+function isSafeChartColor(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    value.length <= 200 &&
+    SAFE_COLOR.test(value) &&
+    !UNSAFE_IN_COLOR.test(value)
+  );
+}
+
+function chartStyleCss(id: string, config: ChartConfig): string | null {
+  if (!SAFE_IDENT.test(id)) {
+    return null;
+  }
+  const colorConfig = Object.entries(config).filter(
+    ([key, config]) => SAFE_IDENT.test(key) && (config.theme ?? config.color),
+  );
   if (!colorConfig.length) {
     return null;
   }
-
-  return (
-    <style
-      dangerouslySetInnerHTML={{
-        __html: Object.entries(THEMES)
-          .map(
-            ([theme, prefix]) => `
+  return Object.entries(THEMES)
+    .map(
+      ([theme, prefix]) => `
 ${prefix} [data-chart=${id}] {
 ${colorConfig
   .map(([key, itemConfig]) => {
     const color =
       itemConfig.theme?.[theme as keyof typeof itemConfig.theme] ??
       itemConfig.color;
-    return color ? `  --color-${key}: ${color};` : null;
+    return isSafeChartColor(color) ? `  --color-${key}: ${color};` : null;
   })
+  .filter((line) => line !== null)
   .join("\n")}
 }
 `,
-          )
-          .join("\n"),
-      }}
-    />
-  );
+    )
+    .join("\n");
+}
+
+const ChartStyle = ({ id, config }: { id: string; config: ChartConfig }) => {
+  const css = chartStyleCss(id, config);
+  if (!css) {
+    return null;
+  }
+  return <style dangerouslySetInnerHTML={{ __html: css }} />;
 };
 
 const ChartTooltip = RechartsPrimitive.Tooltip;
@@ -373,4 +398,5 @@ export {
   ChartStyle,
   ChartTooltip,
   ChartTooltipContent,
+  chartStyleCss,
 };

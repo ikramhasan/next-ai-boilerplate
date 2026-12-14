@@ -1,11 +1,13 @@
 import "server-only";
-import { and, eq, gt, gte, inArray, lt, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, lt, sql } from "drizzle-orm";
 import { db } from "@/db/client";
-import { chat, message, modelCall, run } from "@/db/schema/chat";
+import { chat, message, modelCall, run, turnStart } from "@/db/schema/chat";
 import {
+  isOverConcurrencyCap,
   isOverGlobalSpendCap,
   isOverSpendCap,
   STALE_RUN_MS,
+  TURN_START_TTL_MS,
   utcDayStart,
 } from "@/lib/ai/limits";
 import type { ChatMessageMetadata, ChatUIMessage } from "./types";
@@ -141,17 +143,54 @@ export async function spendCapReached(
   return null;
 }
 
-/** The user's runs still streaming (ignoring long-dead ones). */
-export async function runningRuns(userId: string, now = new Date()) {
-  const [row] = await db
-    .select({ count: sql<string>`count(*)` })
-    .from(run)
-    .where(
-      and(
-        eq(run.userId, userId),
-        eq(run.status, "running"),
-        gt(run.startedAt, new Date(now.getTime() - STALE_RUN_MS)),
-      ),
+/**
+ * Claim one of the user's concurrent-turn slots, or null when they are all
+ * taken: by runs still streaming (ignoring long-dead ones) or by other turns
+ * being started right now (`turn_start`). Check and claim are one
+ * transaction under a per-user advisory lock, so parallel requests are
+ * counted one after another: the lock is held for a few milliseconds, never
+ * while a run starts. The claim is released by `recordTurn` (in the
+ * transaction that writes the run row) or `releaseTurnStart`.
+ */
+export async function claimTurnStart(
+  userId: string,
+  now = new Date(),
+): Promise<string | null> {
+  return db.transaction(async (tx) => {
+    await tx.execute(
+      sql`select pg_advisory_xact_lock(hashtextextended(${`turn-start:${userId}`}, 0))`,
     );
-  return Number(row?.count ?? 0);
+    await tx
+      .delete(turnStart)
+      .where(
+        and(
+          eq(turnStart.userId, userId),
+          lt(turnStart.createdAt, new Date(now.getTime() - TURN_START_TTL_MS)),
+        ),
+      );
+    const [row] = await tx
+      .execute<{ busy: string }>(sql`
+      select
+        (select count(*) from ${run}
+          where ${run.userId} = ${userId}
+            and ${run.status} = 'running'
+            and ${run.startedAt} > ${new Date(now.getTime() - STALE_RUN_MS)})
+        + (select count(*) from ${turnStart}
+          where ${turnStart.userId} = ${userId}) as busy
+    `)
+      .then((result) => result.rows);
+    if (isOverConcurrencyCap(Number(row?.busy ?? 0))) {
+      return null;
+    }
+    const [claimed] = await tx
+      .insert(turnStart)
+      .values({ userId, createdAt: now })
+      .returning({ id: turnStart.id });
+    return claimed?.id ?? null;
+  });
+}
+
+/** Give a claimed slot back (the turn did not start). */
+export async function releaseTurnStart(claimId: string): Promise<void> {
+  await db.delete(turnStart).where(eq(turnStart.id, claimId));
 }

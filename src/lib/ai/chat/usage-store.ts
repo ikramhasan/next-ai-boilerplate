@@ -100,20 +100,45 @@ async function priceColumns(servedModelId: string, usage: UsageInput) {
   };
 }
 
+export interface RunOwnership {
+  userId: string;
+  chatId: string;
+  assistantMessageId: string;
+}
+
 /**
  * The run row is inserted by the route right after the workflow starts; a
  * very fast first call can start before that. Wait for it (bounded) so the
  * foreign key holds, rather than losing the usage.
+ *
+ * It is also what ties a run to its owner: only `POST /api/chat` writes run
+ * rows, after its session, rate, spend and concurrency checks. A run without
+ * one (started any other way) fails here before it calls a model, runs a
+ * tool or saves anything, and one whose row names another user, chat or
+ * message than its input fails at once (`expected`).
  */
-export async function waitForRun(runId: string, timeoutMs = 15_000) {
+export async function waitForRun(
+  runId: string,
+  expected: Partial<RunOwnership> = {},
+  timeoutMs = 15_000,
+): Promise<RunOwnership> {
   const deadline = Date.now() + timeoutMs;
   for (;;) {
     const [row] = await db
-      .select({ id: run.id })
+      .select({
+        userId: run.userId,
+        chatId: run.chatId,
+        assistantMessageId: run.assistantMessageId,
+      })
       .from(run)
       .where(eq(run.id, runId));
     if (row) {
-      return;
+      for (const [key, value] of Object.entries(expected)) {
+        if (row[key as keyof RunOwnership] !== value) {
+          throw new Error(`Run ${runId} does not match its row (${key}).`);
+        }
+      }
+      return row;
     }
     if (Date.now() > deadline) {
       throw new Error(`Run ${runId} has no row.`);
@@ -145,7 +170,8 @@ export async function startModelCall(input: {
   const { identity, spec } = input;
   const callKey = callKeyOf(identity);
   const startedAt = new Date(input.startedAt);
-  await waitForRun(identity.runId);
+  // The model is called only for a recorded run of the spec's user.
+  await waitForRun(identity.runId, { userId: spec.userId });
   await db
     .update(modelCall)
     .set({ status: "interrupted", finishedAt: startedAt })

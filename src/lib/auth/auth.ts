@@ -35,6 +35,52 @@ import {
 const VERIFY_EMAIL_TTL = 60 * 60;
 const RESET_PASSWORD_TTL = 30 * 60;
 
+type RateRule = { window: number; max: number };
+
+/**
+ * Better Auth keys its rate limits on the client IP and, when it has none,
+ * puts every such request in one shared bucket per endpoint: five failed
+ * sign-ins a minute from anyone would lock everyone out. So each rule
+ * applies only to requests that carry a per-client IP (`CLIENT_IP_HEADER`,
+ * set only by our own code); the others rely on the per-email limits
+ * (`security-plugin.ts`) and the captcha.
+ */
+function perClientRules(
+  rules: Record<string, RateRule>,
+): Record<string, (request: Request) => RateRule | false> {
+  return Object.fromEntries(
+    Object.entries(rules).map(([path, rule]) => [
+      path,
+      (request: Request) =>
+        request.headers.get(CLIENT_IP_HEADER) ? rule : false,
+    ]),
+  );
+}
+
+/**
+ * Better Auth's log lines, as Better Auth would print them, minus one: its
+ * warning that a request without a client IP falls into a shared rate-limit
+ * bucket. That never happens here (`perClientRules` skips those requests),
+ * so the line would only mislead whoever reads the logs.
+ */
+function logAuthMessage(
+  level: "debug" | "info" | "warn" | "error",
+  message: string,
+  ...args: unknown[]
+) {
+  if (message.startsWith("Rate limiting could not determine a client IP")) {
+    return;
+  }
+  const line = `${new Date().toISOString()} ${level.toUpperCase()} [Better Auth]: ${message}`;
+  if (level === "error") {
+    console.error(line, ...args);
+  } else if (level === "warn") {
+    console.warn(line, ...args);
+  } else {
+    console.info(line, ...args);
+  }
+}
+
 /*
  * The instance is built on first use, not when this module loads: `next
  * build` loads every route's modules without the runtime environment (an
@@ -74,7 +120,7 @@ function createAuth() {
     // CSRF/origin checks and callback URLs accept only the app itself.
     trustedOrigins: [appOrigin],
     telemetry: { enabled: false },
-    logger: { level: "warn" },
+    logger: { level: "warn", log: logAuthMessage },
 
     database: drizzleAdapter(db, {
       provider: "pg",
@@ -212,12 +258,14 @@ function createAuth() {
       },
     },
 
+    // Per client IP. A request without one (see client-ip.ts) skips these
+    // instead of sharing a single bucket with every other such request.
     rateLimit: {
       enabled: true,
       storage: "database",
       window: 60,
       max: 100,
-      customRules: {
+      customRules: perClientRules({
         "/sign-in/email": { window: 60, max: 5 },
         "/sign-up/email": { window: 10 * 60, max: 5 },
         "/request-password-reset": { window: 10 * 60, max: 3 },
@@ -228,7 +276,10 @@ function createAuth() {
         "/two-factor/*": { window: 60, max: 5 },
         "/passkey/verify-authentication": { window: 60, max: 10 },
         "/passkey/generate-authenticate-options": { window: 60, max: 20 },
-      },
+        // Every other endpoint: the default above. Must stay last (the
+        // first matching pattern wins).
+        "/**": { window: 60, max: 100 },
+      }),
     },
 
     verification: {

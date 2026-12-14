@@ -21,7 +21,9 @@ deployment, built strictly (zero warnings, typed end to end, tested).
 - **UI:** shadcn/ui on Base UI restyled as one design system, with a
   storyboard of every component and page.
 - **Production:** a Docker image, migrations as a one-shot job, a Compose
-  file for one server behind Cloudflare, graceful shutdown.
+  file for one server behind Cloudflare, graceful shutdown, and a request
+  guard that keeps the Workflow SDK's internal routes closed to everything
+  but the server's own worker however the server is reached.
 
 **Stack:** Next.js 16 (App Router, Cache Components, React Compiler, typed
 routes) · React 19 · TypeScript (strict) · Tailwind CSS v4 · Drizzle on
@@ -72,9 +74,9 @@ the old `db:push` needs `pnpm db:baseline` once.
 
 | Command                                      | What it does                                                                                                  |
 | -------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| `pnpm dev`                                   | Development server.                                                                                           |
+| `pnpm dev`                                   | Development server (loads the request guard, `src/request-guard/`).                                           |
 | `pnpm build`                                 | Production build (validates env vars and types).                                                              |
-| `pnpm start`                                 | Serve the production build.                                                                                   |
+| `pnpm start`                                 | Serve the production build (with the request guard).                                                          |
 | `pnpm check`                                 | Everything CI checks except the build: lint, typecheck, knip, unit tests.                                     |
 | `pnpm lint` / `lint:fix`                     | Biome lint and format check / apply safe fixes.                                                               |
 | `pnpm format`                                | Format everything with Biome.                                                                                 |

@@ -83,7 +83,16 @@ test("usage shows the tokens and cost of a mock chat turn", async ({
   );
   await page.goto("/usage?range=7d");
 
-  const spend = page.locator("[data-slot=widget]", { hasText: "Spend" });
+  // A widget by its exact title, counting only what is on screen: a hidden
+  // copy of the dashboard (a streamed Suspense boundary waiting in React's
+  // hidden container to be revealed, or a page Next.js keeps hidden for
+  // back/forward navigation) is not what a user sees.
+  const widget = (title: string) =>
+    page
+      .locator("[data-slot=widget]")
+      .filter({ visible: true })
+      .filter({ has: page.getByText(title, { exact: true }) });
+  const spend = widget("Spend");
   await expect(
     spend.getByText(formatCost(cost), { exact: true }),
   ).toBeVisible();
@@ -94,9 +103,7 @@ test("usage shows the tokens and cost of a mock chat turn", async ({
     spend.getByText(formatCount(total), { exact: true }),
   ).toBeVisible();
 
-  const byType = page.locator("[data-slot=widget]", {
-    hasText: "Tokens by type",
-  });
+  const byType = widget("Tokens by type");
   for (const count of [
     answer.noCache + title.noCache,
     answer.cacheRead + title.cacheRead,

@@ -86,4 +86,8 @@ HEALTHCHECK --interval=15s --timeout=5s --start-period=30s --retries=3 \
 # exits 0 within 20 seconds (src/server-startup.ts); allow that in
 # `docker stop -t` / compose `stop_grace_period`.
 STOPSIGNAL SIGTERM
-CMD ["node", "server.js"]
+# The request guard (src/request-guard/, copied in by `pnpm build`) loads
+# before the server: it closes the workflow routes to everything but this
+# process's own worker, and records each request's peer address. The server
+# refuses to start without it.
+CMD ["node", "--import=./request-guard/preload.ts", "server.js"]

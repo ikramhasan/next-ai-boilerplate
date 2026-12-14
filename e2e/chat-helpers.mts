@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { readUIMessageStream, type UIMessageChunk } from "ai";
 import { Client } from "pg";
 import type { ChatUIMessage } from "../src/lib/ai/chat/types";
+import { MAX_CONCURRENT_RUNS_PER_USER } from "../src/lib/ai/limits.ts";
 
 /*
  * HTTP helpers for the chat end-to-end tests: a signed-in user (sign-up,
@@ -204,6 +205,26 @@ function splitEvents(buffer: string): {
     .filter((data) => data !== "" && data !== "[DONE]")
     .map((data) => JSON.parse(data) as UIMessageChunk);
   return { chunks, rest };
+}
+
+/**
+ * `fn` for every item, at most as many at once as one user may have turns
+ * running (`MAX_CONCURRENT_RUNS_PER_USER`): more would be refused with
+ * `concurrency-limit`. Each call must wait for its turn to end.
+ */
+export async function forEachTurn<T>(
+  items: readonly T[],
+  fn: (item: T) => Promise<void>,
+): Promise<void> {
+  const queue = [...items];
+  const worker = async () => {
+    for (let item = queue.shift(); item !== undefined; item = queue.shift()) {
+      await fn(item);
+    }
+  };
+  await Promise.all(
+    Array.from({ length: MAX_CONCURRENT_RUNS_PER_USER }, () => worker()),
+  );
 }
 
 export function userMessage(text: string, extraParts: unknown[] = []) {

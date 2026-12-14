@@ -127,9 +127,19 @@ export const env = createEnv({
     /**
      * Trust `CF-Connecting-IP` as the client IP. Turn on only when every
      * request reaches the app through Cloudflare; otherwise clients can spoof
-     * the header and dodge IP rate limits.
+     * the header and dodge IP rate limits. Off, the TCP peer address is the
+     * client IP (src/lib/auth/client-ip.ts). Required in production: the
+     * right value depends on how the server is reached, so it is never
+     * guessed. Unset (development) means false.
      */
-    TRUST_CLOUDFLARE_PROXY: z.stringbool().default(false),
+    TRUST_CLOUDFLARE_PROXY: z.stringbool().optional(),
+
+    /**
+     * The port the server listens on. Next.js sets it itself before the
+     * server starts (`next dev`, `next start`, the standalone server); the
+     * workflow worker delivers to it over loopback.
+     */
+    PORT: z.coerce.number().int().min(1).max(65_535).optional(),
 
     /**
      * Next.js's own switch: when true it leaves SIGTERM/SIGINT to the app,
@@ -173,6 +183,17 @@ export const env = createEnv({
           code: "custom",
           path: ["WORKFLOW_POSTGRES_ENCRYPTION_KEYS"],
           message: "Required in production.",
+        });
+      }
+      if (
+        values.NODE_ENV === "production" &&
+        values.TRUST_CLOUDFLARE_PROXY === undefined
+      ) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["TRUST_CLOUDFLARE_PROXY"],
+          message:
+            "Required in production: true when every request comes through Cloudflare, false otherwise (docs/deployment.md).",
         });
       }
       if (!values.GOOGLE_CLIENT_ID !== !values.GOOGLE_CLIENT_SECRET) {

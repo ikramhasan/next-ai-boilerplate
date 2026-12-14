@@ -4,11 +4,10 @@ import { and, eq } from "drizzle-orm";
 import { getRun, type Run, resumeHook, start } from "workflow/api";
 import { HookConflictError } from "workflow/errors";
 import { db } from "@/db/client";
-import { chat, message, run } from "@/db/schema/chat";
+import { chat, message, run, turnStart } from "@/db/schema/chat";
 import { env } from "@/env";
 import {
   GLOBAL_DAILY_SPEND_CAP_NANO_USD,
-  isOverConcurrencyCap,
   MAX_REQUEST_BODY_BYTES,
   TURN_RATE_LIMIT,
 } from "@/lib/ai/limits";
@@ -29,10 +28,11 @@ import { chatTurn } from "@/workflows/chat-turn";
 import { applyApprovals } from "./approvals";
 import {
   chatExists,
+  claimTurnStart,
   findMessage,
   findOwnedChat,
   messagePath,
-  runningRuns,
+  releaseTurnStart,
   spendCapReached,
   toUIMessage,
 } from "./chat-store";
@@ -109,8 +109,7 @@ async function planSubmit(
       parsed.error.issues[0]?.message ?? "Invalid message.",
     );
   }
-  const userMessage = parsed.data;
-  const attachmentIds = attachmentIdsOf(userMessage);
+  const attachmentIds = attachmentIdsOf(parsed.data);
   const owned = await verifyAttachmentsOwned({
     attachmentIds,
     userId: user.id,
@@ -118,13 +117,21 @@ async function planSubmit(
   if (!owned) {
     refuse("attachment-unavailable", "An attachment is missing or not yours.");
   }
+  // The client picks the message id. Sent again into the user's own chats,
+  // it is a duplicate. Taken in someone else's chat (never by chance: ids
+  // are random UUIDs), the message gets a new id instead, so the answer is
+  // the same as for an unused id and says nothing about other users' data.
   const [taken] = await db
-    .select({ id: message.id })
+    .select({ ownerId: chat.userId })
     .from(message)
-    .where(eq(message.id, userMessage.id));
-  if (taken) {
+    .innerJoin(chat, eq(chat.id, message.chatId))
+    .where(eq(message.id, parsed.data.id));
+  if (taken?.ownerId === user.id) {
     refuse("duplicate-message", "This message was already sent.");
   }
+  const userMessage = taken
+    ? { ...parsed.data, id: crypto.randomUUID() }
+    : parsed.data;
   const parentId = existing?.selectedLeafId ?? null;
   const path = existing ? await messagePath(existing.id, parentId) : [];
   return {
@@ -231,12 +238,6 @@ async function checkLimits(user: SessionUser): Promise<Response | null> {
       "rate-limited",
       "You are sending messages too quickly.",
       limit.retryAfter,
-    );
-  }
-  if (isOverConcurrencyCap(await runningRuns(user.id))) {
-    return chatErrorResponse(
-      "concurrency-limit",
-      "Too many answers are being written at once. Wait for one to finish.",
     );
   }
   const capped = await spendCapReached(user.id);
@@ -351,6 +352,8 @@ async function recordTurn(input: {
   assistantMessageId: string;
   modelId: ModelId;
   effort: Effort;
+  /** The concurrency slot, given back now that the run row counts. */
+  claimId: string;
 }): Promise<boolean> {
   const { plan: turn } = input;
   const now = new Date();
@@ -429,6 +432,7 @@ async function recordTurn(input: {
       messageUsageBase: turn.base as Record<string, unknown> | null,
       startedAt: now,
     });
+    await tx.delete(turnStart).where(eq(turnStart.id, input.claimId));
     await tx
       .update(chat)
       .set({
@@ -515,37 +519,28 @@ async function startChatTurnOrRefuse(
     return limited;
   }
   const turn = await plan(user, body, existing);
-
   const assistantMessageId =
     turn.trigger === "approval" && turn.continueFrom
       ? turn.continueFrom.id
       : crypto.randomUUID();
-  const spec = modelSpec(user.id, selection.modelId, "chat");
-  const titleModel =
-    turn.titleFrom === null
-      ? null
-      : modelSpec(user.id, TITLE_MODEL_ID, "title");
-  const input: Parameters<typeof chatTurn>[0] = {
-    chatId: body.id,
+  const input = await turnInput(user, body.id, turn, {
     assistantMessageId,
-    messages: await toModelHistory(turn.history, {
-      continuing: turn.trigger === "approval",
-    }),
-    model: spec,
-    effort: selection.effort,
-    base: turn.base,
-    ...(turn.continueFrom ? { continueFrom: turn.continueFrom } : {}),
-    titleFrom: turn.titleFrom,
-    titleModel,
-  };
+    selection,
+  });
 
-  const started = await startRun(body.id, input);
-  if (!started) {
-    refuse("run-active", "An answer is already being written in this chat.");
+  // Claimed only now, after every check that can refuse the turn, and held
+  // until the run row exists: parallel requests cannot all pass the cap.
+  const claimId = await claimTurnStart(user.id);
+  if (!claimId) {
+    return concurrencyLimited();
   }
   let recorded = false;
   try {
-    recorded = await recordTurn({
+    const started = await startRun(body.id, input);
+    if (!started) {
+      refuse("run-active", "An answer is already being written in this chat.");
+    }
+    recorded = await recordOrStop({
       user,
       chatId: body.id,
       isNewChat: !existing,
@@ -554,19 +549,91 @@ async function startChatTurnOrRefuse(
       assistantMessageId,
       modelId: selection.modelId,
       effort: selection.effort,
+      claimId,
     });
-  } catch (error) {
-    stopQuietly(body.id, started.runId);
-    throw error;
+    if (!recorded) {
+      refuse("not-found", "Chat not found.");
+    }
+    return await respond(user, body.id, turn, started, {
+      assistantMessageId,
+      selection,
+    });
+  } finally {
+    if (!recorded) {
+      await releaseTurnStart(claimId);
+    }
   }
-  if (!recorded) {
-    stopQuietly(body.id, started.runId);
-    refuse("not-found", "Chat not found.");
+}
+
+async function turnInput(
+  user: SessionUser,
+  chatId: string,
+  turn: TurnPlan,
+  {
+    assistantMessageId,
+    selection,
+  }: {
+    assistantMessageId: string;
+    selection: { modelId: ModelId; effort: Effort };
+  },
+): Promise<Parameters<typeof chatTurn>[0]> {
+  return {
+    chatId,
+    assistantMessageId,
+    messages: await toModelHistory(turn.history, {
+      continuing: turn.trigger === "approval",
+    }),
+    model: modelSpec(user.id, selection.modelId, "chat"),
+    effort: selection.effort,
+    base: turn.base,
+    ...(turn.continueFrom ? { continueFrom: turn.continueFrom } : {}),
+    titleFrom: turn.titleFrom,
+    titleModel:
+      turn.titleFrom === null
+        ? null
+        : modelSpec(user.id, TITLE_MODEL_ID, "title"),
+  };
+}
+
+/** `recordTurn`, stopping the run when it could not be recorded. */
+async function recordOrStop(
+  input: Parameters<typeof recordTurn>[0],
+): Promise<boolean> {
+  let recorded = false;
+  try {
+    recorded = await recordTurn(input);
+  } finally {
+    if (!recorded) {
+      stopQuietly(input.chatId, input.runId);
+    }
   }
+  return recorded;
+}
+
+function concurrencyLimited(): Response {
+  return chatErrorResponse(
+    "concurrency-limit",
+    "Too many answers are being written at once. Wait for one to finish.",
+  );
+}
+
+async function respond(
+  user: SessionUser,
+  chatId: string,
+  turn: TurnPlan,
+  started: Started,
+  {
+    assistantMessageId,
+    selection,
+  }: {
+    assistantMessageId: string;
+    selection: { modelId: ModelId; effort: Effort };
+  },
+): Promise<Response> {
   if (turn.userMessage) {
     await linkAttachmentsToMessage({
       attachmentIds: attachmentIdsOf(turn.userMessage),
-      chatId: body.id,
+      chatId,
       messageId: turn.userMessage.id,
       userId: user.id,
     });
@@ -580,6 +647,6 @@ async function startChatTurnOrRefuse(
       effort: selection.effort,
       base: turn.base,
     },
-    { chatId: body.id },
+    { chatId },
   );
 }

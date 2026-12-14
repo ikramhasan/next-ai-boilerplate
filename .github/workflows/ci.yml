@@ -33,6 +33,8 @@ env:
   NEXT_PUBLIC_TURNSTILE_SITE_KEY: 1x00000000000000000000AA
   AI_MOCK: "true"
   TOOL_APPROVAL_SECRET: ci-only-tool-approval-secret-not-used-anywhere
+  # Required by production builds: nothing here is behind Cloudflare.
+  TRUST_CLOUDFLARE_PROXY: "false"
   # The durable chat's Postgres World (see .env.example). The key is a
   # throwaway CI value like the others.
   WORKFLOW_TARGET_WORLD: "@workflow/world-postgres"

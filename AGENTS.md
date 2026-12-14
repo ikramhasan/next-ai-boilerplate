@@ -42,6 +42,8 @@ Next.js 16 (App Router, Cache Components, React Compiler) · React 19 · TypeScr
 - Route handlers: wrap in `withUser(...)` from `src/lib/auth/route.ts` (401 for anonymous, 403 for cross-origin writes, generic 500). Server actions: `runAction(schema, input, fn)` from `src/lib/auth/action.ts`.
 - Never trust a user id from the client, a URL or the model. Every query on user-owned data filters by the session user's id; someone else's row must look exactly like a missing one (404).
 - Only `src/lib/auth/session.ts` calls `getAuth().api.getSession`. The proxy (`src/proxy.ts`) only redirects; it is not a security boundary.
+- The request guard (`src/request-guard/`, loaded with `node --import` by `pnpm dev`, `pnpm start` and the Docker image) is what closes the Workflow SDK's routes (`/.well-known/workflow/*`) to everything but the in-process worker; the server refuses to start without it. Keep the `--import` in any new way of starting the server, and never add a route or rewrite that forwards to those routes.
+- The client IP comes only from `src/lib/auth/client-ip.ts` (Cloudflare's header when `TRUST_CLOUDFLARE_PROXY=true`, else the TCP peer the guard records). Never read `X-Forwarded-For` or similar headers.
 
 ## Database changes
 
@@ -60,7 +62,7 @@ Read `docs/architecture.md` first. A turn is a Workflow SDK run (`src/workflows/
 - The workflow function only orchestrates. Database, network, `env`, randomness and time belong in `"use step"` functions. Nothing reachable from a `"use workflow"` file may import Node modules or server code at top level: import it inside the step body (`await import(...)`).
 - Never pass a provider instance (`anthropic(...)`) to the agent: it is serialised into workflow storage with its API key. Use `chatModel(spec)` (`src/lib/ai/chat/model-factory.ts`); the key is read inside the step.
 - Keep file bytes out of workflow storage: messages carry `app-attachment://<id>` references, resolved inside the model step.
-- One active run per chat, enforced by the hook token `chat:<id>`. Start turns only through `startChatTurn`.
+- One active run per chat, enforced by the hook token `chat:<id>`. Start turns only through `startChatTurn`: it claims the user's concurrency slot atomically (`claimTurnStart`) and writes the `run` row that every step checks before calling a model, running a tool or saving (`waitForRun` with the expected user, chat and message).
 
 ## Tools
 

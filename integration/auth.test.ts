@@ -261,6 +261,9 @@ describe("rate limits", () => {
     for (let attempt = 0; attempt < 8; attempt++) {
       const response = await authFetch(
         new Browser({
+          // The TCP peer, as the request guard records it (it replaces any
+          // client-sent copy before the app sees the request).
+          "x-app-peer-ip": "198.51.100.200",
           // A different spoofed client IP on every request.
           "x-forwarded-for": `203.0.113.${attempt + 1}`,
           "x-real-ip": `198.51.100.${attempt + 1}`,
@@ -277,6 +280,34 @@ describe("rate limits", () => {
     }
     expect(statuses.slice(0, 5)).toEqual([401, 401, 401, 401, 401]);
     expect(statuses.slice(5)).toEqual([429, 429, 429]);
+  });
+
+  it("never puts clients without a per-client address in one bucket", async () => {
+    // Behind a proxy, a tunnel or Docker's port forwarding every request
+    // comes from the same private peer. Many failed sign-ins for one
+    // account must not lock anyone else out; the per-email limit still
+    // holds for that account.
+    const shared = { "x-app-peer-ip": "172.18.0.5" };
+    const attacked = uniqueEmail("shared-attacked");
+    const statuses: number[] = [];
+    for (let attempt = 0; attempt < 11; attempt++) {
+      const response = await authFetch(new Browser(shared), "/sign-in/email", {
+        body: { email: attacked, password: "wrong password 123" },
+        headers: { "x-captcha-response": CAPTCHA },
+      });
+      statuses.push(response.status);
+    }
+    expect(statuses.slice(0, 10)).toEqual(Array(10).fill(401));
+    expect(statuses[10]).toBe(429);
+    const bystander = await authFetch(new Browser(shared), "/sign-in/email", {
+      body: { email: uniqueEmail("shared-bystander"), password: "whatever 1" },
+      headers: { "x-captcha-response": CAPTCHA },
+    });
+    expect(bystander.status).toBe(401);
+    const { rows } = await db.execute<{ key: string }>(
+      sql`select key from rate_limit where key like '%sign-in%' and key not like 'app:%'`,
+    );
+    expect(rows).toEqual([]);
   });
 
   it("limits a single address across IPs (per-account limit)", async () => {

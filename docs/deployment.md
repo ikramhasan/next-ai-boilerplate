@@ -7,13 +7,13 @@ sections below explain each piece.
 
 ## 1. What runs
 
-| Piece                 | Where                          | Notes                                                                                                                             |
-| --------------------- | ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------- |
-| App                   | `Dockerfile`, default target   | Next.js standalone server, Node 24, user `node`, port 3000. Runs the durable workflow worker and the hourly scheduler in-process. |
-| Migrations            | `Dockerfile`, target `migrate` | One-shot: app migrations (`drizzle/`) then the Workflow SDK's tables. Exits 0.                                                    |
-| Postgres 18           | compose service                | App tables in `public`; workflow tables in `workflow` and `graphile_worker`.                                                      |
-| Cloudflare Tunnel     | compose service                | The only way in. No inbound port is open on the server.                                                                           |
-| R2, Resend, Anthropic | external                       | Reached over HTTPS / SMTPS from the app.                                                                                          |
+| Piece                 | Where                          | Notes                                                                                                                                                                   |
+| --------------------- | ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| App                   | `Dockerfile`, default target   | Next.js standalone server, Node 24, user `node`, port 3000. Runs the durable workflow worker and the hourly scheduler in-process, behind the request guard (section 4). |
+| Migrations            | `Dockerfile`, target `migrate` | One-shot: app migrations (`drizzle/`) then the Workflow SDK's tables. Exits 0.                                                                                          |
+| Postgres 18           | compose service                | App tables in `public`; workflow tables in `workflow` and `graphile_worker`.                                                                                            |
+| Cloudflare Tunnel     | compose service                | The only way in. No inbound port is open on the server.                                                                                                                 |
+| R2, Resend, Anthropic | external                       | Reached over HTTPS / SMTPS from the app.                                                                                                                                |
 
 ## 2. Build the images
 
@@ -53,7 +53,7 @@ Generate every secret separately.
 | `TOOL_APPROVAL_SECRET`                                                 | `openssl rand -base64 32`                                                                                                                                                                                                                                                                                                                 |
 | `DATABASE_URL`, `WORKFLOW_POSTGRES_URL`                                | `postgres://app:<password>@postgres:5432/app` (both the same database)                                                                                                                                                                                                                                                                    |
 | `POSTGRES_PASSWORD`                                                    | `openssl rand -hex 24` (hex needs no URL escaping)                                                                                                                                                                                                                                                                                        |
-| `TRUST_CLOUDFLARE_PROXY`                                               | `true` (section 4)                                                                                                                                                                                                                                                                                                                        |
+| `TRUST_CLOUDFLARE_PROXY`                                               | `true` behind Cloudflare, `false` otherwise. Required: the server refuses to start without it (section 4)                                                                                                                                                                                                                                 |
 | `TURNSTILE_SECRET_KEY`, `NEXT_PUBLIC_TURNSTILE_SITE_KEY`               | From your Turnstile widget (section 4)                                                                                                                                                                                                                                                                                                    |
 | `S3_*`                                                                 | R2 (section 5)                                                                                                                                                                                                                                                                                                                            |
 | `SMTP_*`, `EMAIL_FROM`                                                 | Resend (section 6)                                                                                                                                                                                                                                                                                                                        |
@@ -73,6 +73,13 @@ The image sets `NODE_ENV=production`, `PORT=3000`, `HOSTNAME=0.0.0.0` and
 `NEXT_MANUAL_SIG_HANDLE=true`; leave them. `HOSTNAME` matters: Docker sets it
 to the container id, which would bind the server to the container's address
 only and break the workflow worker, which delivers to `http://localhost:3000`.
+Do not set `WORKFLOW_LOCAL_BASE_URL`: the server sets it itself, with the
+credential the request guard checks (section 4), and overwrites any value.
+
+The image starts the server as `node --import=./request-guard/preload.ts
+server.js`. If you run the standalone output another way (a different base
+image, a process manager), keep that `--import`: without it the server logs
+`[startup] the request guard is not loaded` and exits instead of serving.
 
 `docker run --env-file` does not strip quotes; Compose's `env_file` does. Write
 values without quotes if you use `docker run`.
@@ -85,30 +92,64 @@ token into `CLOUDFLARE_TUNNEL_TOKEN`. Add a public hostname
 DNS without a tunnel works too, but then firewall the server so only
 [Cloudflare's IP ranges](https://www.cloudflare.com/ips/) reach it.
 
-**Block the workflow routes.** `/.well-known/workflow/*` has no authentication
-by design: the in-process worker calls it over loopback, and anyone who can
-reach it can forge or replay workflow and step invocations. Security > WAF >
-Custom rules > Create:
+**The workflow routes.** The Workflow SDK serves internal routes under
+`/.well-known/workflow/` (generated by `withWorkflow`); the in-process queue
+worker delivers every step of every chat turn to them. The SDK's Postgres
+World does not authenticate those deliveries, so the app does, in the
+request guard (`src/request-guard/`), which Node loads before the server and
+which sees every request before Next.js does:
+
+- A request for those routes is let through only when its TCP peer is a
+  loopback address **and** it carries a random credential made when the
+  process started, which only the worker sends. Anything else, from the
+  internet, the LAN, a Docker network, a reverse proxy or this host, is
+  answered with a 404 before the route runs or its body is read. Nothing
+  needs configuring, in development, `pnpm start` or the image, and the
+  server refuses to start if the guard is missing.
+- As a second lock, `next.config.ts` rewrites a request for that prefix that
+  carries Cloudflare's `CF-Connecting-IP` or `CF-Ray` header to the same 404.
+- Even a delivery that got through could not spend money or touch another
+  user's data: a turn calls the model, runs a tool or saves a message only
+  for the `run` row `POST /api/chat` recorded after its session, rate,
+  spend and concurrency checks, and only for that row's user, chat and
+  message.
+
+Recommended as defence in depth, not required: a Cloudflare block rule, so
+such requests never reach the server. Security > WAF > Custom rules > Create:
 
 - Expression: `(starts_with(http.request.uri.path, "/.well-known/workflow/"))`
 - Action: Block
 
-The app does not use `createWebhook()`, so nothing under that prefix needs to
-be public. As a second lock, `next.config.ts` rewrites any request for that
-prefix that carries Cloudflare's `CF-Connecting-IP` or `CF-Ray` header to a
-404 before the route runs (loopback deliveries never carry them). Check both
-after deploying: `curl -X POST https://app.example.com/.well-known/workflow/v1/flow`
-must not reach the app (Cloudflare's block page).
+The app does not use `createWebhook()`, so nothing under that prefix needs
+to be public. Check after deploying:
+`curl -X POST https://app.example.com/.well-known/workflow/v1/flow` gets
+Cloudflare's block page (or, without the rule, a 404).
 
-**`TRUST_CLOUDFLARE_PROXY=true`.** Rate limits on sign-in, sign-up, password
-reset and verification emails are per client IP. The app takes that IP only
-from `CF-Connecting-IP`, and only when this is true. Left false behind
-Cloudflare, no request has a trustworthy IP, so every visitor shares one
-bucket per endpoint: after five sign-in attempts in a minute, from anyone,
-nobody can sign in until the minute is over (sign-up allows five per ten
-minutes, for everyone together). Set it true only when every request arrives
-through Cloudflare (the tunnel guarantees that); otherwise a client could
-send the header itself.
+**`TRUST_CLOUDFLARE_PROXY` and the client IP.** Rate limits on sign-in,
+sign-up, password reset and verification emails are per client IP, on top
+of per-email limits and the captcha. Where the IP comes from
+(`src/lib/auth/client-ip.ts`):
+
+- `true`: Cloudflare's `CF-Connecting-IP`, which Cloudflare overwrites on
+  every request. Set it only when every request arrives through Cloudflare
+  (the tunnel guarantees that); otherwise a client could send the header
+  itself. A request without the header (one that did not come through
+  Cloudflare) falls back to the peer address below.
+- `false`: the TCP peer address, recorded by the request guard (a header a
+  client sends is ignored). That is the client when the server is reached
+  directly. When the peer is a private, loopback or other shared address (a
+  reverse proxy, the tunnel's container, Docker's port forwarding), it may
+  stand for many clients, so it is not used: those requests get no per-IP
+  limit at all, never one bucket shared by everyone, and rely on the
+  per-email limits and the captcha.
+
+`X-Forwarded-For` and similar headers are never read. The variable is
+required in production, so the choice is always explicit. Behind the
+tunnel with `false`, every request comes from the `cloudflared` container
+and loses its per-IP limit; the server then logs
+`[auth] requests carry Cloudflare headers but TRUST_CLOUDFLARE_PROXY=false`
+(at most every ten minutes). Behind a different reverse proxy, per-IP
+limits are off until you teach `client-ip.ts` that proxy's header.
 
 **Turnstile.** Turnstile > Add widget, hostname `app.example.com`, mode
 Managed. The site key is a build argument
@@ -291,8 +332,8 @@ calls. Individual calls match on `provider_request_id` (Anthropic's
 ## Go-live checklist
 
 - [ ] DNS for `app.example.com` points at the tunnel; `https://app.example.com/api/health` answers `{"status":"ok"}`.
-- [ ] WAF rule blocks `/.well-known/workflow/*`; a POST from outside gets Cloudflare's block page.
-- [ ] `TRUST_CLOUDFLARE_PROXY=true`; `BETTER_AUTH_URL` and `NEXT_PUBLIC_APP_URL` are the https origin.
+- [ ] A POST to `https://app.example.com/.well-known/workflow/v1/flow` gets Cloudflare's block page (WAF rule, recommended) or a 404 (the request guard).
+- [ ] `TRUST_CLOUDFLARE_PROXY=true`, and the logs never show `TRUST_CLOUDFLARE_PROXY=false`; `BETTER_AUTH_URL` and `NEXT_PUBLIC_APP_URL` are the https origin.
 - [ ] Every secret generated fresh (auth, tool approval, Postgres, workflow encryption key) and stored somewhere other than the server.
 - [ ] Real Turnstile keys; sign-up shows the widget and passes.
 - [ ] Sign up with a real address: the verification email arrives from your domain (Resend), the link opens the app.

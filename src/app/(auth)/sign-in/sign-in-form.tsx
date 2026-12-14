@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect, useRef, useSyncExternalStore } from "react";
 import { type SignInMethod, SignInView } from "@/components/auth/sign-in-view";
 import { useCaptcha } from "@/components/auth/turnstile";
 import { authClient } from "@/lib/auth/client";
@@ -38,8 +38,10 @@ export function SignInForm({ googleEnabled }: { googleEnabled: boolean }) {
 
   // Passkey autofill (conditional UI): offer saved passkeys in the email
   // field's autofill menu without a click.
+  const autofill = useRef<AbortController | null>(null);
   useEffect(() => {
     const controller = new AbortController();
+    autofill.current = controller;
     void (async () => {
       if (
         typeof PublicKeyCredential === "undefined" ||
@@ -101,6 +103,11 @@ export function SignInForm({ googleEnabled }: { googleEnabled: boolean }) {
         return { ok: true };
       }}
       onPasskeySignIn={async () => {
+        // The autofill flow above may still be fetching its challenge. Each
+        // challenge request replaces the one the server remembers, so a late
+        // autofill response would invalidate the button's challenge and the
+        // sign-in would fail. Cancel it before starting this one.
+        autofill.current?.abort();
         const { error } = await authClient.signIn.passkey();
         if (error) {
           return { ok: false, ...describeAuthError(error) };

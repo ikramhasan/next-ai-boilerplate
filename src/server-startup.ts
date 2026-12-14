@@ -6,6 +6,7 @@ import { env } from "@/env";
 import { chatTelemetry } from "@/lib/ai/chat/telemetry";
 import { startScheduler } from "@/lib/scheduler/scheduler";
 import { TASKS } from "@/lib/scheduler/tasks";
+import { installedRequestGuard } from "@/request-guard/guard";
 
 /*
  * Node.js server startup: the durable chat turns' worker, the AI SDK
@@ -25,6 +26,15 @@ if (env.WORKFLOW_TARGET_WORLD !== "@workflow/world-postgres") {
     "WORKFLOW_TARGET_WORLD must be @workflow/world-postgres (see .env.example).",
   );
 }
+
+// The worker delivers to this server over loopback with the request
+// guard's credential (src/request-guard/guard.ts); without the guard
+// instrumentation-node.ts has already stopped the process.
+const guard = installedRequestGuard();
+if (!(guard && env.PORT)) {
+  throw new Error("The request guard and PORT are required to start.");
+}
+guard.configureWorkflowDeliveries(env.PORT);
 
 // Created here and handed to the SDK, rather than letting it import the
 // package named in WORKFLOW_TARGET_WORLD at runtime: file tracing cannot

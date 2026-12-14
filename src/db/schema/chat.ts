@@ -229,6 +229,29 @@ export const run = pgTable(
 );
 
 /**
+ * A turn being started (`startChatTurn`): it counts against the user's
+ * concurrency cap from the moment it passed the check until its `run` row
+ * exists (the same transaction deletes it), so parallel requests cannot all
+ * pass the check before any of them has a run. A row left by a process that
+ * died mid-start stops counting after `TURN_START_TTL_MS` and is deleted by
+ * the user's next start.
+ */
+export const turnStart = pgTable(
+  "turn_start",
+  {
+    id: primaryId(),
+    userId: ownerId(),
+    createdAt: timestamptz().notNull().defaultNow(),
+  },
+  (table) => [
+    index("turn_start_user_id_created_at_idx").on(
+      table.userId,
+      table.createdAt,
+    ),
+  ],
+);
+
+/**
  * One row per provider call, written from inside the model step
  * (`src/lib/ai/chat/model.ts`):
  *

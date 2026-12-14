@@ -13,6 +13,7 @@ import {
   assemble,
   ChatClient,
   database,
+  forEachTurn,
   plain,
   type StreamResult,
   signIn,
@@ -112,32 +113,30 @@ test("a cut response reconnects to the identical message, at any point", async (
 }) => {
   const chat = await client(baseURL, "cut");
   const cuts = [2, 9, 40, 120];
-  await Promise.all(
-    cuts.map(async (cutAfter) => {
-      const chatId = newChatId();
-      const first = await chat.send(chatId, "Explain mock:long", { cutAfter });
-      expect(first.finished).toBe(false);
-      expect(first.chunks).toHaveLength(cutAfter);
-      const rest = await chat.reconnect(chatId, {
-        runId: runIdOf(first),
-        startIndex: cutAfter,
-      });
-      expect(rest.status).toBe(200);
-      expect(rest.finished).toBe(true);
-      const resumed = await assemble([...first.chunks, ...rest.chunks]);
+  await forEachTurn(cuts, async (cutAfter) => {
+    const chatId = newChatId();
+    const first = await chat.send(chatId, "Explain mock:long", { cutAfter });
+    expect(first.finished).toBe(false);
+    expect(first.chunks).toHaveLength(cutAfter);
+    const rest = await chat.reconnect(chatId, {
+      runId: runIdOf(first),
+      startIndex: cutAfter,
+    });
+    expect(rest.status).toBe(200);
+    expect(rest.finished).toBe(true);
+    const resumed = await assemble([...first.chunks, ...rest.chunks]);
 
-      await waitForIdle(db, chatId);
-      const stored = await storedMessage(db, messageIdOf(first));
-      expect(plain(resumed)?.parts).toEqual(stored.parts);
-      expect(plain(resumed)?.metadata).toEqual(stored.metadata);
-      // A page loaded later replays the whole run: the same message again.
-      const replay = await chat.reconnect(chatId, { runId: runIdOf(first) });
-      expect(plain(await assemble(replay.chunks))).toEqual(plain(resumed));
-      expect(textOf(resumed)).toBe(
-        scriptFor(prompt({ scenario: "long" })).chunks.join(""),
-      );
-    }),
-  );
+    await waitForIdle(db, chatId);
+    const stored = await storedMessage(db, messageIdOf(first));
+    expect(plain(resumed)?.parts).toEqual(stored.parts);
+    expect(plain(resumed)?.metadata).toEqual(stored.metadata);
+    // A page loaded later replays the whole run: the same message again.
+    const replay = await chat.reconnect(chatId, { runId: runIdOf(first) });
+    expect(plain(await assemble(replay.chunks))).toEqual(plain(resumed));
+    expect(textOf(resumed)).toBe(
+      scriptFor(prompt({ scenario: "long" })).chunks.join(""),
+    );
+  });
 });
 
 test("reconnecting by chat id finds the active run, then 204 when idle", async ({
@@ -398,31 +397,29 @@ test("each provider failure arrives as its error kind", async ({ baseURL }) => {
     ["network", "failed", "network"],
     ["stream-error", "failed", "overloaded"],
   ] as const;
-  await Promise.all(
-    cases.map(async ([trigger, status, kind]) => {
-      const chatId = newChatId();
-      const live = await chat.send(chatId, `Please mock:${trigger}`);
-      expect(live.status).toBe(200);
-      expect(live.finished).toBe(true);
-      expect(live.chunks.some((chunk) => chunk.type === "error")).toBe(false);
-      const message = await assemble(live.chunks);
-      expect(message?.metadata).toMatchObject({ status, error: { kind } });
-      if (trigger === "rate-limit") {
-        expect(message?.metadata?.error?.retryAfter).toBe(30);
-      }
-      await waitForIdle(db, chatId);
-      const stored = await storedMessage(db, messageIdOf(live));
-      expect(stored.status).toBe(status);
-      expect(stored.metadata).toEqual(plain(message?.metadata));
-      const { rows } = await db.query(
-        "select status, error->>'kind' as kind, error->>'detail' as detail from run where id = $1",
-        [runIdOf(live)],
-      );
-      expect(rows[0]).toMatchObject({ status, kind });
-      // Provider text stays on the server.
-      expect(JSON.stringify(message)).not.toContain(rows[0]?.detail || "~");
-    }),
-  );
+  await forEachTurn(cases, async ([trigger, status, kind]) => {
+    const chatId = newChatId();
+    const live = await chat.send(chatId, `Please mock:${trigger}`);
+    expect(live.status).toBe(200);
+    expect(live.finished).toBe(true);
+    expect(live.chunks.some((chunk) => chunk.type === "error")).toBe(false);
+    const message = await assemble(live.chunks);
+    expect(message?.metadata).toMatchObject({ status, error: { kind } });
+    if (trigger === "rate-limit") {
+      expect(message?.metadata?.error?.retryAfter).toBe(30);
+    }
+    await waitForIdle(db, chatId);
+    const stored = await storedMessage(db, messageIdOf(live));
+    expect(stored.status).toBe(status);
+    expect(stored.metadata).toEqual(plain(message?.metadata));
+    const { rows } = await db.query(
+      "select status, error->>'kind' as kind, error->>'detail' as detail from run where id = $1",
+      [runIdOf(live)],
+    );
+    expect(rows[0]).toMatchObject({ status, kind });
+    // Provider text stays on the server.
+    expect(JSON.stringify(message)).not.toContain(rows[0]?.detail || "~");
+  });
 });
 
 test("usage rows and totals match the mock's numbers exactly", async ({

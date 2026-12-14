@@ -270,22 +270,29 @@ test("add a passkey and sign in with it", async ({ page }) => {
   // The sign-in page also starts a passkey autofill request as it loads.
   // A real browser waits for the user to pick the passkey from the email
   // field's menu; the virtual authenticator answers it at once, so the page
-  // would sign itself back in, racing both the URL check below (landing on
-  // "/" instead of "/sign-in") and the button's own request (the heading
-  // then never comes). Here the autofill request never gets its options
-  // (it just waits, like a person who hasn't opened the menu); the button,
-  // pressed after the stub is gone, gets the real ones.
+  // would sign itself back in before the button is pressed. Here the first
+  // challenge request (autofill's) never gets an answer, like a person who
+  // hasn't opened the menu; the page cancels it when the button is pressed,
+  // and the button's own request goes through.
   const AUTOFILL_OPTIONS = "**/api/auth/passkey/generate-authenticate-options";
-  await page.route(AUTOFILL_OPTIONS, () => new Promise<void>(() => undefined));
+  let heldAutofill = false;
+  await page.route(AUTOFILL_OPTIONS, (route) => {
+    if (heldAutofill) {
+      return route.continue();
+    }
+    heldAutofill = true;
+    return new Promise<void>(() => undefined);
+  });
   await signOut(page);
   await expect(page).toHaveURL(/\/sign-in$/);
   await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
   await expect(page.getByText("Last used")).toBeVisible();
-  await page.unrouteAll({ behavior: "ignoreErrors" });
+  await expect.poll(() => heldAutofill).toBe(true);
   await page.getByRole("button", { name: /Sign in with a passkey/ }).click();
   await expect(
     page.getByRole("heading", { name: /What's on your mind/ }),
   ).toBeVisible();
+  await page.unrouteAll({ behavior: "ignoreErrors" });
 
   expect(problems).toEqual([]);
 });

@@ -242,13 +242,11 @@ export async function saveTurn(input: {
   toolCallIds: ReadonlySet<string>;
 }): Promise<void> {
   const { runId, chatId, message: saved, runEnd } = input;
-  const [owner] = await db
-    .select({ userId: run.userId })
-    .from(run)
-    .where(eq(run.id, runId));
-  if (!owner) {
-    throw new Error(`Run ${runId} has no row.`);
-  }
+  // Writes only into the chat and message its run row names.
+  const owner = await waitForRun(runId, {
+    chatId,
+    assistantMessageId: saved.id,
+  });
   const now = new Date();
   await db.transaction(async (tx) => {
     await tx
