@@ -59,10 +59,14 @@ export const MAX_REQUEST_BODY_BYTES = 2 * 1024 * 1024;
 
 /**
  * Agent steps (model calls) in one run, tool loops included. Room for a
- * researched answer: a search, the pages it found, a second search, its
- * pages, and the answer, with a little to spare.
+ * researched answer (a search, the pages it found, a second search, its
+ * pages, and the answer) and for a task in a connected app, which takes
+ * several on its own (search, read the tools' schemas, run them, maybe
+ * more). A run that hits it ends `completed` after its last tool results,
+ * without a final answer. An approval or answers start a new run with a
+ * fresh count.
  */
-export const MAX_STEPS_PER_RUN = 12;
+export const MAX_STEPS_PER_RUN = 20;
 
 /**
  * Web lookups (`searchWeb` and `readWebPage` together) in one run. Each is

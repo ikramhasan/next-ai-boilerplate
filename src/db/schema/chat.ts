@@ -16,6 +16,7 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 // Relative, not `@/`: drizzle-kit loads schema files without tsconfig paths.
+import { TOOL_PERMISSION_MODES } from "../../lib/connections/types";
 import { primaryId, timestamps, timestamptz } from "../columns";
 import { user } from "./auth";
 
@@ -264,6 +265,14 @@ export const run = pgTable(
      * here, so a replay after a crash sees the same zone.
      */
     timeZone: text(),
+    /**
+     * The owner's tool permission mode (`user_setting`) when the turn
+     * started: whether connection tools' writes ask for approval. Fixed for
+     * the run, so a replay decides the same way.
+     */
+    permissionMode: text({ enum: TOOL_PERMISSION_MODES })
+      .notNull()
+      .default("ask"),
     ...timestamps(),
   },
   (table) => [
@@ -291,6 +300,10 @@ export const run = pgTable(
     check(
       "run_trigger_check",
       sql`${table.trigger} in (${inList(RUN_TRIGGERS)})`,
+    ),
+    check(
+      "run_permission_mode_check",
+      sql`${table.permissionMode} in (${inList(TOOL_PERMISSION_MODES)})`,
     ),
   ],
 );

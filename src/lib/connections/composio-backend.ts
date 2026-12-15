@@ -1,0 +1,315 @@
+import "server-only";
+import { APIError, Auth, Composio } from "@composio/client";
+import type { z } from "zod";
+import type {
+  AccountStatus,
+  ConnectionsBackend,
+  CreatedLink,
+  CreatedSession,
+  ToolMetadata,
+} from "./backend";
+import {
+  type ConnectedAccount,
+  cataloguePageSchema,
+  composioErrorBodySchema,
+  connectedAccountsPageSchema,
+  executeMetaResponseSchema,
+  linkCreatedSchema,
+  parseCatalogue,
+  sessionCreatedSchema,
+  toolMetadataSchema,
+} from "./composio-schemas";
+import { ConnectionsUpstreamError, ToolkitNotConnectableError } from "./errors";
+import {
+  ACCOUNTS_MAX_PAGES,
+  ACCOUNTS_PAGE_SIZE,
+  CATALOGUE_MAX_PAGES,
+  CATALOGUE_PAGE_SIZE,
+  COMPOSIO_BASE_URL,
+  COMPOSIO_CATALOGUE_TIMEOUT_MS,
+  COMPOSIO_EXECUTE_TIMEOUT_MS,
+  COMPOSIO_READ_RETRIES,
+  COMPOSIO_REQUEST_TIMEOUT_MS,
+} from "./limits";
+
+/*
+ * The real backend, over `@composio/client` (Composio's generated REST
+ * client; one HTTP stack, no `@composio/core`).
+ *
+ * The client is always given the key and the base URL: its constructor
+ * reads no environment variable (only the static `fromEnv`, never called
+ * here, does) and it sends no telemetry, only its identity headers
+ * (`x-client-library`, version, runtime) with each request.
+ *
+ * Retries: reads retry on 429, 5xx and connection errors; meta tool calls
+ * never do, because a multi-execute that timed out may still have sent the
+ * email, and doing it twice is worse than reporting the failure.
+ */
+
+export function createComposioBackend({
+  apiKey,
+  baseUrl = COMPOSIO_BASE_URL,
+}: {
+  apiKey: string;
+  baseUrl?: string;
+}): ConnectionsBackend {
+  const client = new Composio({
+    auth: Auth.project(apiKey),
+    baseURL: baseUrl,
+    timeout: COMPOSIO_REQUEST_TIMEOUT_MS,
+    maxRetries: COMPOSIO_READ_RETRIES,
+    logLevel: "warn",
+  });
+
+  return {
+    async listCatalogue() {
+      const raw: unknown[] = [];
+      let cursor: string | undefined;
+      for (let page = 0; page < CATALOGUE_MAX_PAGES; page++) {
+        const body = await call("list toolkits", cataloguePageSchema, () =>
+          client.toolkits.list(
+            {
+              limit: CATALOGUE_PAGE_SIZE,
+              sort_by: "usage",
+              include_deprecated: false,
+              ...(cursor ? { cursor } : {}),
+            },
+            { timeout: COMPOSIO_CATALOGUE_TIMEOUT_MS },
+          ),
+        );
+        raw.push(...body.items);
+        cursor = body.next_cursor ?? undefined;
+        if (!cursor || body.items.length === 0) {
+          const { items, rejected } = parseCatalogue(raw);
+          if (rejected > 0) {
+            console.warn(
+              `[connections] skipped ${rejected} unreadable catalogue item(s)`,
+            );
+          }
+          return items;
+        }
+      }
+      throw new ConnectionsUpstreamError(
+        `The Composio catalogue has more than ${CATALOGUE_MAX_PAGES} pages.`,
+        { retryable: false },
+      );
+    },
+
+    async createSession(userId, { callbackUrl }): Promise<CreatedSession> {
+      const body = await call("create session", sessionCreatedSchema, () =>
+        client.toolRouter.session.create({
+          user_id: userId,
+          manage_connections: {
+            enable: true,
+            callback_url: callbackUrl,
+            // The chat never disconnects an app; the catalogue page does.
+            enable_connection_removal: false,
+          },
+          workbench: { enable: false },
+          instant: false,
+        }),
+      );
+      return { sessionId: body.session_id, tools: body.tool_router_tools };
+    },
+
+    async deleteSession(sessionId) {
+      await ignoreNotFound(() =>
+        call("delete session", null, () =>
+          client.toolRouter.session.delete(sessionId),
+        ),
+      );
+    },
+
+    executeMeta(sessionId, slug, args) {
+      return call("execute tool", executeMetaResponseSchema, () =>
+        client.toolRouter.session.executeMeta(
+          sessionId,
+          { slug, arguments: args },
+          { timeout: COMPOSIO_EXECUTE_TIMEOUT_MS, maxRetries: 0 },
+        ),
+      );
+    },
+
+    async createLink(sessionId, toolkit, callbackUrl): Promise<CreatedLink> {
+      try {
+        const body = await call("create link", linkCreatedSchema, () =>
+          client.toolRouter.session.link(sessionId, {
+            toolkit,
+            callback_url: callbackUrl,
+          }),
+        );
+        return {
+          redirectUrl: body.redirect_url,
+          connectedAccountId: body.connected_account_id ?? null,
+        };
+      } catch (error) {
+        const slug = errorSlug(error);
+        if (slug === "ToolRouterV2_NoManagedAuth") {
+          throw new ToolkitNotConnectableError(toolkit, "no-managed-auth");
+        }
+        if (slug === "ToolRouterV2_ToolkitsIsNoAuth") {
+          throw new ToolkitNotConnectableError(toolkit, "no-auth");
+        }
+        throw error;
+      }
+    },
+
+    async listAccounts(userId, filter = {}) {
+      const accounts: ConnectedAccount[] = [];
+      let cursor: string | undefined;
+      for (let page = 0; page < ACCOUNTS_MAX_PAGES; page++) {
+        const body = await call(
+          "list accounts",
+          connectedAccountsPageSchema,
+          () =>
+            client.connectedAccounts.list({
+              user_ids: [userId],
+              limit: ACCOUNTS_PAGE_SIZE,
+              ...(filter.toolkits?.length
+                ? { toolkit_slugs: [...filter.toolkits] }
+                : {}),
+              ...(filter.statuses?.length
+                ? { statuses: [...filter.statuses] as AccountStatus[] }
+                : {}),
+              ...(cursor ? { cursor } : {}),
+            }),
+        );
+        accounts.push(...body.items);
+        cursor = body.next_cursor ?? undefined;
+        if (!cursor || body.items.length === 0) {
+          return accounts;
+        }
+      }
+      // A user with over a thousand accounts: what we have is still right
+      // for every check that only looks for a match.
+      return accounts;
+    },
+
+    async deleteAccount(connectedAccountId) {
+      await ignoreNotFound(() =>
+        call("delete account", null, () =>
+          client.connectedAccounts.delete(connectedAccountId),
+        ),
+      );
+    },
+
+    async getTool(slug): Promise<ToolMetadata | null> {
+      try {
+        const body = await call("get tool", toolMetadataSchema, () =>
+          client.tools.retrieve(slug),
+        );
+        return {
+          slug: body.slug,
+          name: body.name,
+          toolkitSlug: body.toolkit.slug,
+          tags: body.tags,
+        };
+      } catch (error) {
+        if (isNotFound(error)) {
+          return null;
+        }
+        throw error;
+      }
+    },
+  };
+}
+
+/**
+ * Run one request, turn the client's errors into ours and parse the body.
+ * `schema: null` discards the body (deletes).
+ */
+async function call<T extends z.ZodType>(
+  what: string,
+  schema: T | null,
+  request: () => Promise<unknown>,
+): Promise<z.output<T>> {
+  let body: unknown;
+  try {
+    body = await request();
+  } catch (error) {
+    throw toUpstreamError(what, error);
+  }
+  if (schema === null) {
+    return undefined as z.output<T>;
+  }
+  const parsed = schema.safeParse(body);
+  if (!parsed.success) {
+    throw new ConnectionsUpstreamError(
+      `Composio answered "${what}" in an unexpected shape.`,
+      { retryable: false, cause: parsed.error },
+    );
+  }
+  return parsed.data;
+}
+
+function toUpstreamError(what: string, error: unknown) {
+  if (!(error instanceof APIError)) {
+    return new ConnectionsUpstreamError(`Composio ${what} failed.`, {
+      retryable: false,
+      cause: error,
+    });
+  }
+  const status = error.status;
+  const detail = error.details?.message ?? bodyOf(error)?.error.message;
+  const retryable = status === undefined || status === 429 || status >= 500;
+  const retryAfter = Number(error.headers?.get("retry-after"));
+  return new ConnectionsUpstreamError(
+    `Composio ${what} failed${status ? ` (${status})` : ""}${detail ? `: ${detail}` : "."}`,
+    {
+      retryable,
+      ...(status === undefined ? {} : { status }),
+      ...(Number.isFinite(retryAfter) && retryAfter >= 0
+        ? { retryAfterSeconds: Math.ceil(retryAfter) }
+        : {}),
+      cause: error,
+    },
+  );
+}
+
+function bodyOf(error: APIError) {
+  const parsed = composioErrorBodySchema.safeParse(error.error);
+  return parsed.success ? parsed.data : null;
+}
+
+function apiErrorOf(error: unknown): APIError | null {
+  if (error instanceof ConnectionsUpstreamError) {
+    return error.cause instanceof APIError ? error.cause : null;
+  }
+  return error instanceof APIError ? error : null;
+}
+
+function errorSlug(error: unknown): string | null {
+  const apiError = apiErrorOf(error);
+  if (!apiError) {
+    return null;
+  }
+  return apiError.details?.slug ?? bodyOf(apiError)?.error.slug ?? null;
+}
+
+/** 404, or Composio's "X not found" answered with another 4xx. */
+function isNotFound(error: unknown): boolean {
+  const apiError = apiErrorOf(error);
+  if (!apiError || apiError.status === undefined) {
+    return false;
+  }
+  if (apiError.status === 404) {
+    return true;
+  }
+  const message =
+    apiError.details?.message ?? bodyOf(apiError)?.error.message ?? "";
+  return (
+    apiError.status >= 400 &&
+    apiError.status < 500 &&
+    /\bnot found\b/i.test(message)
+  );
+}
+
+async function ignoreNotFound(request: () => Promise<unknown>) {
+  try {
+    await request();
+  } catch (error) {
+    if (!isNotFound(error)) {
+      throw error;
+    }
+  }
+}

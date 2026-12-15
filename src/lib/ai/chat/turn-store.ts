@@ -2,7 +2,7 @@ import "server-only";
 import { and, eq, sql } from "drizzle-orm";
 import { db } from "@/db/client";
 import { chat, message, run, toolCall, traceEvent } from "@/db/schema/chat";
-import { APPROVAL_TOOLS, ASK_USER_TOOL } from "@/lib/ai/tools/schemas";
+import { ASK_USER_TOOL } from "@/lib/ai/tools/schemas";
 import { publicError } from "./errors";
 import type { RunEnd } from "./metadata";
 import type { TurnOutcome } from "./turn-steps";
@@ -134,7 +134,9 @@ function toolPartsOf(saved: ChatUIMessage): LooseToolPart[] {
 }
 
 function toolRowState(part: LooseToolPart, name: string) {
-  const needsApproval = APPROVAL_TOOLS.has(name);
+  // Approval is decided per call: a call that went through it keeps its
+  // answered approval on the part; one that never asked has none.
+  const approved = part.approval?.approved === true;
   if (name === ASK_USER_TOOL && part.state === "input-available") {
     return { status: "awaiting-input", approval: "not-required" } as const;
   }
@@ -151,18 +153,15 @@ function toolRowState(part: LooseToolPart, name: string) {
     case "output-available":
       return {
         status: "succeeded",
-        approval: needsApproval ? "approved" : "not-required",
+        approval: approved ? "approved" : "not-required",
       } as const;
     case "output-error":
       return {
         status: "failed",
-        approval: needsApproval ? "approved" : "not-required",
+        approval: approved ? "approved" : "not-required",
       } as const;
     default:
-      return {
-        status: "input-available",
-        approval: needsApproval ? "requested" : "not-required",
-      } as const;
+      return { status: "input-available", approval: "not-required" } as const;
   }
 }
 

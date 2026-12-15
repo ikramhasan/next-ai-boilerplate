@@ -8,6 +8,7 @@ import { NewChatScreen } from "@/components/chat/new-chat-screen";
 import { env } from "@/env";
 import { requireUser } from "@/lib/auth/session";
 import { MODEL_COOKIE, parseModelChoice } from "@/lib/chat-ui/preferences";
+import { getToolPermissionMode } from "@/lib/connections/permission";
 import { isDictationEnabled } from "@/lib/dictation/config";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -29,7 +30,10 @@ export default function NewChatPage() {
 
 async function NewChat() {
   const user = await requireUser("/");
-  const jar = await cookies();
+  const [jar, mode] = await Promise.all([
+    cookies(),
+    getToolPermissionMode(user.id),
+  ]);
   const choice = parseModelChoice(
     decodeURIComponent(jar.get(MODEL_COOKIE)?.value ?? ""),
   );
@@ -41,6 +45,7 @@ async function NewChat() {
       showUsage={user.isAdmin}
       // Read per request, after the session: never in the static shell.
       dictation={isDictationEnabled()}
+      permissionMode={{ mode }}
     />
   );
   // An admin sees usage figures: their labels are admin text.

@@ -29,6 +29,11 @@ const isDev = env.NODE_ENV === "development";
 const storyboardInBuild =
   env.NODE_ENV !== "production" || env.ENABLE_STORYBOARD;
 const TURNSTILE = "https://challenges.cloudflare.com";
+/** Connections (src/lib/connections/): app logos and the hosted sign-in. */
+const CONNECTION_LOGOS = "https://logos.composio.dev";
+/** The hosted sign-in page and the host it immediately redirects to. */
+const CONNECTION_SIGN_IN =
+  "https://connect.composio.dev https://dashboard.composio.dev";
 
 function contentSecurityPolicy(options: {
   frameAncestors: string;
@@ -40,7 +45,10 @@ function contentSecurityPolicy(options: {
     // 'unsafe-eval' only in development: React uses it for error overlays.
     `script-src 'self' 'unsafe-inline' ${TURNSTILE}${isDev ? " 'unsafe-eval'" : ""}`,
     "style-src 'self' 'unsafe-inline'",
-    `img-src 'self' data: blob:${options.storyboard ? " https:" : ""}`,
+    // Connection logos load straight from the provider's logo host, the
+    // only one the library keeps (`logoUrlOf`). They are SVG: next/image
+    // would not resize them, only proxy untrusted SVG through our origin.
+    `img-src 'self' data: blob: ${CONNECTION_LOGOS}${options.storyboard ? " https:" : ""}`,
     "font-src 'self'",
     "media-src 'self' blob: data:",
     `connect-src 'self' ${SONIOX_REALTIME_ORIGINS.join(" ")}`,
@@ -49,7 +57,11 @@ function contentSecurityPolicy(options: {
     "manifest-src 'self'",
     "object-src 'none'",
     "base-uri 'none'",
-    "form-action 'self'",
+    // Without JavaScript the Connect form's 303 goes to the provider's
+    // hosted sign-in page, which redirects to a second host; Chromium checks
+    // form-action on every redirect of a submission. (With JavaScript the
+    // button navigates by script, which form-action does not cover.)
+    `form-action 'self' ${CONNECTION_SIGN_IN}`,
     `frame-ancestors ${options.frameAncestors}`,
     // Headers are fixed at build time, so this follows the public URL (a
     // build argument of the image), not a runtime variable.

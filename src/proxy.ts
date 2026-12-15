@@ -3,10 +3,14 @@ import { type NextRequest, NextResponse } from "next/server";
 import { localeOfRequest } from "@/i18n/config";
 import { isPagePath } from "@/i18n/page-routes";
 import { canEnterAdminArea } from "@/lib/auth/session";
+import {
+  connectionsEnabled,
+  connectionsMocked,
+} from "@/lib/connections/config";
 import { HIDDEN_NOT_FOUND_PATH } from "@/request-guard/guard";
 
 /*
- * Three jobs, none of them the security boundary:
+ * Four jobs, none of them the security boundary:
  *
  * 1. Language: every page lives under `app/[locale]/`, while URLs never
  *    carry the language. Each page request is rewritten to its locale
@@ -22,7 +26,10 @@ import { HIDDEN_NOT_FOUND_PATH } from "@/request-guard/guard";
  *    or revoked cookie gets through here and is stopped by `requireUser()`
  *    / `requireApiUser()`, which check the session in the database.
  *
- * 3. The admin area: anyone who may not enter it (anonymous, a normal
+ * 3. Pages of an optional feature that is off (connections without a
+ *    key or the mock) get the same 404 as an unknown URL.
+ *
+ * 4. The admin area: anyone who may not enter it (anonymous, a normal
  *    user, banned, unverified) gets the app's ordinary 404, the very
  *    response an unknown URL gets, for page loads, RSC requests,
  *    prefetches and server-action POSTs alike, so the area does not reveal
@@ -49,8 +56,25 @@ function isSignedInPath(pathname: string): boolean {
     pathname === "/" ||
     pathname.startsWith("/chat/") ||
     pathname === "/settings" ||
-    pathname.startsWith("/settings/")
+    pathname.startsWith("/settings/") ||
+    isConnectionsPath(pathname)
   );
+}
+
+function isConnectionsPath(pathname: string): boolean {
+  return pathname === "/connections" || pathname.startsWith("/connections/");
+}
+
+/**
+ * A page of an optional feature that is off in this deployment, read per
+ * request: the ordinary 404, like a URL without a page. The pages check
+ * for themselves too.
+ */
+function isSwitchedOff(pathname: string): boolean {
+  if (pathname === "/connections/mock-authorize") {
+    return !connectionsMocked();
+  }
+  return isConnectionsPath(pathname) && !connectionsEnabled();
 }
 
 /**
@@ -88,7 +112,7 @@ async function mayEnterAdminArea(request: NextRequest): Promise<boolean> {
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
   const locale = localeOfRequest(request.headers);
-  if (!isPagePath(pathname)) {
+  if (!isPagePath(pathname) || isSwitchedOff(pathname)) {
     return notFound(request, locale);
   }
   if (isAdminPath(pathname)) {

@@ -30,10 +30,28 @@ import { MOCK_WEB_RESULTS } from "./web-fixtures";
  *   mock:stream-error    streams some text, then an overloaded error event
  *   mock:fallback        answered by claude-sonnet-5-5 (a served-model swap)
  *
+ * Connections (need COMPOSIO_MOCK=true, or a Composio key, for the tools to
+ * be offered; one tool call per model call, by the number of tool results
+ * since the user's message):
+ *
+ *   mock:connect           COMPOSIO_SEARCH_TOOLS (Google Docs), then
+ *                          COMPOSIO_MANAGE_CONNECTIONS(["googledocs"]), then
+ *                          asks the user to connect with the card (or says
+ *                          it is connected already)
+ *   mock:integration       search, then COMPOSIO_MULTI_EXECUTE_TOOL with one
+ *                          write (GOOGLEDOCS_CREATE_DOCUMENT_MARKDOWN: asks
+ *                          for approval in the `ask` mode), then answers or
+ *                          acknowledges the denial
+ *   mock:integration-read  search, then COMPOSIO_MULTI_EXECUTE_TOOL with one
+ *                          read-only tool (GOOGLEDOCS_SEARCH_DOCUMENTS),
+ *                          then answers
+ *
  * Without a trigger the answer is short, with a little reasoning, and lists
  * any attachments it received (name and byte count, proving the bytes were
  * loaded inside the model step).
  */
+
+import type { ChatToolName } from "@/lib/ai/tools/schemas";
 
 export const MOCK_SCENARIOS = [
   "long",
@@ -52,6 +70,10 @@ export const MOCK_SCENARIOS = [
   "network",
   "stream-error",
   "fallback",
+  "connect",
+  // Before "integration": its trigger contains that one.
+  "integration-read",
+  "integration",
 ] as const;
 
 export type MockScenario = (typeof MOCK_SCENARIOS)[number] | "default";
@@ -102,16 +124,15 @@ export interface MockPrompt {
   toolResult: string;
   /** The tool whose result ends the prompt (after a tool call). */
   toolName?: string;
+  /**
+   * Tool results since the last user message (steps of a tool loop).
+   * Missing: none.
+   */
+  toolResults?: number;
 }
 
 interface MockToolCall {
-  toolName:
-    | "getCurrentTime"
-    | "sendNoteToSelf"
-    | "requestApproval"
-    | "askUser"
-    | "searchWeb"
-    | "readWebPage";
+  toolName: ChatToolName;
   input: Record<string, unknown>;
 }
 
@@ -357,8 +378,158 @@ function timeReply(toolResult: string): string {
   return "I could not read the time.";
 }
 
+// --- Connections --------------------------------------------------------------
+
+const CONNECTION_SCENARIOS: ReadonlySet<MockScenario> = new Set([
+  "connect",
+  "integration",
+  "integration-read",
+]);
+
+/** The search every connection scenario starts with. */
+const MOCK_SEARCH = {
+  queries: [{ use_case: "create a document in google docs" }],
+  session: { generate_id: true },
+};
+
+/** The session id a search returned (the mock Composio says "mock"). */
+function sessionIdOf(toolResult: string): string | undefined {
+  try {
+    const id = (JSON.parse(toolResult) as { session?: { id?: unknown } })
+      .session?.id;
+    return typeof id === "string" && id ? id : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Whether the manage-connections output reports every app connected. */
+/** A multi-execute result that reports at least one failed tool. */
+function anyFailed(toolResult: string): boolean {
+  try {
+    const count = (JSON.parse(toolResult) as { error_count?: unknown })
+      .error_count;
+    return typeof count === "number" && count > 0;
+  } catch {
+    return false;
+  }
+}
+
+function allConnected(toolResult: string): boolean {
+  try {
+    const connections = (
+      JSON.parse(toolResult) as { connections?: { status?: unknown }[] }
+    ).connections;
+    return (
+      Array.isArray(connections) &&
+      connections.length > 0 &&
+      connections.every((connection) => connection.status === "connected")
+    );
+  } catch {
+    return false;
+  }
+}
+
+function toolStep(
+  reasoning: string,
+  text: string,
+  toolCall: MockToolCall,
+): MockScript {
+  return base({
+    reasoning,
+    chunks: chunkText(text),
+    toolCall,
+    finishReason: "tool-calls",
+    rawFinishReason: "tool_use",
+  });
+}
+
+/** The second step: check the connection, or run the tool. */
+function connectionAct(prompt: MockPrompt): MockScript {
+  const sessionId = sessionIdOf(prompt.toolResult);
+  const session = sessionId ? { session_id: sessionId } : {};
+  if (prompt.scenario === "connect") {
+    return toolStep(
+      "Google Docs may not be connected yet; check the connection.",
+      "Checking your Google Docs connection.",
+      {
+        toolName: "COMPOSIO_MANAGE_CONNECTIONS",
+        input: { toolkits: ["googledocs"], ...session },
+      },
+    );
+  }
+  const write = prompt.scenario === "integration";
+  const tool = write
+    ? {
+        tool_slug: "GOOGLEDOCS_CREATE_DOCUMENT_MARKDOWN",
+        arguments: { title: "Meeting notes", markdown_text: "# Meeting notes" },
+      }
+    : {
+        tool_slug: "GOOGLEDOCS_SEARCH_DOCUMENTS",
+        arguments: { query: "meeting notes" },
+      };
+  return toolStep(
+    write
+      ? "I have the tool; create the document."
+      : "I have the tool; search the documents.",
+    write ? "Creating the document now." : "Searching your documents.",
+    {
+      toolName: "COMPOSIO_MULTI_EXECUTE_TOOL",
+      input: {
+        tools: [tool],
+        thought: write
+          ? "Create the meeting notes document."
+          : "Find the meeting notes.",
+        current_step: write ? "CREATING_DOCUMENT" : "SEARCHING_DOCUMENTS",
+        ...session,
+      },
+    },
+  );
+}
+
+/** The last step: the answer. */
+function connectionAnswer(prompt: MockPrompt): string {
+  if (prompt.scenario === "connect") {
+    return allConnected(prompt.toolResult)
+      ? "Google Docs is already connected, so I can go ahead."
+      : "Connect Google Docs with the card above, then tell me when you're done.";
+  }
+  if (prompt.denied) {
+    return "Understood, I did not create the document.";
+  }
+  // The answer follows the result: the call fails when Google Docs is not
+  // connected, and the script must not claim otherwise.
+  if (anyFailed(prompt.toolResult)) {
+    return prompt.scenario === "integration"
+      ? "I couldn't create the document: Google Docs isn't connected yet."
+      : "I couldn't search your documents: Google Docs isn't connected yet.";
+  }
+  return prompt.scenario === "integration"
+    ? "Done. I created the document in Google Docs."
+    : "I searched your Google Docs for the meeting notes.";
+}
+
+/** One step of a connection scenario: search, then act, then answer. */
+function connectionScript(prompt: MockPrompt): MockScript {
+  const results = prompt.toolResults ?? 0;
+  if (results === 0) {
+    return toolStep(
+      "The user wants something done in Google Docs; find the tools first.",
+      "Let me find the right Google Docs tools.",
+      { toolName: "COMPOSIO_SEARCH_TOOLS", input: MOCK_SEARCH },
+    );
+  }
+  if (results === 1) {
+    return connectionAct(prompt);
+  }
+  return base({ reasoning: null, chunks: chunkText(connectionAnswer(prompt)) });
+}
+
 /** The script of one call, given what the prompt holds. */
 export function scriptFor(prompt: MockPrompt): MockScript {
+  if (CONNECTION_SCENARIOS.has(prompt.scenario)) {
+    return connectionScript(prompt);
+  }
   if (prompt.afterTool) {
     return afterToolScript(prompt);
   }

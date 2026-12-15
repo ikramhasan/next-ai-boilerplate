@@ -60,6 +60,13 @@ import { chatErrorText } from "@/lib/chat-ui/errors";
 import { isRatableStatus } from "@/lib/feedback/types";
 import { ActivityBlock, type ActivityItem } from "./activity-block";
 import { ApprovalPart } from "./approval-part";
+import {
+  ConnectCard,
+  ConnectContinue,
+  type MessageConnections,
+  useMessageConnections,
+} from "./connect-card";
+import { MANAGE_CONNECTIONS_TOOL } from "./connect-card-state";
 import { MessageFeedback, type MessageFeedbackProps } from "./message-feedback";
 import { type FilePartData, FileParts } from "./message-parts";
 import { MessageSourcesAction } from "./message-sources";
@@ -70,6 +77,7 @@ import {
   isBackgroundTool,
   presentationOf,
   toolNameOf,
+  wentThroughApproval,
 } from "./tool-presentation";
 
 /*
@@ -125,6 +133,11 @@ export interface AssistantMessageProps {
    * says so instead of showing controls.
    */
   readOnly?: boolean;
+  /**
+   * Send a message for the user through the chat's normal send path
+   * ("Continue" after connecting an app). Absent where nothing can be sent.
+   */
+  onSend?: (text: string) => void;
 }
 
 type Part = ChatUIMessage["parts"][number];
@@ -181,8 +194,12 @@ function AssistantPart({
   waiting,
   busy,
   readOnly,
+  live,
+  streaming,
 }: {
   part: Part;
+  /** The message is being written. */
+  streaming: boolean;
   /** The text part the caret follows. */
   animating: boolean;
   onApproval?: AssistantMessageProps["onApproval"];
@@ -191,6 +208,8 @@ function AssistantPart({
   waiting: boolean;
   busy?: boolean;
   readOnly?: boolean;
+  /** Today's status of the message's apps (see `ConnectCard`). */
+  live: MessageConnections["live"];
 }) {
   if (part.type === "text") {
     return part.text ? (
@@ -213,7 +232,24 @@ function AssistantPart({
       />
     );
   }
-  if (isToolPart(part) && presentationOf(toolNameOf(part)).approval) {
+  if (isToolPart(part) && part.type === `tool-${MANAGE_CONNECTIONS_TOOL}`) {
+    return (
+      <ConnectCard
+        part={part}
+        streaming={streaming}
+        live={live}
+        readOnly={readOnly}
+      />
+    );
+  }
+  // An approval tool's call is its approval card when it asked (or while
+  // its input streams, before that is known); one that ran without asking
+  // (the `bypass` mode) is an ordinary card saying what it did.
+  if (
+    isToolPart(part) &&
+    presentationOf(toolNameOf(part)).approval &&
+    (wentThroughApproval(part) || part.state === "input-streaming")
+  ) {
     return (
       <ApprovalPart
         part={part}
@@ -267,6 +303,7 @@ function AssistantParts({
   onAnswer,
   busy,
   readOnly,
+  onSend,
 }: Pick<
   AssistantMessageProps,
   | "message"
@@ -276,6 +313,7 @@ function AssistantParts({
   | "onAnswer"
   | "busy"
   | "readOnly"
+  | "onSend"
 >) {
   // Only the chat's latest turn can still be answered.
   const status = message.metadata?.status;
@@ -283,6 +321,13 @@ function AssistantParts({
     isLast &&
     !streaming &&
     (status === "awaiting-input" || status === "awaiting-approval");
+  // A finished latest answer, with nothing running and nothing waiting for
+  // an answer (a new message would decline that).
+  const canContinue =
+    isLast && !streaming && !busy && !waiting && status !== undefined;
+  const connect = useMessageConnections(message.parts, {
+    enabled: !readOnly,
+  });
   const lastTextIndex = message.parts.findLastIndex(
     (part) => part.type === "text",
   );
@@ -316,10 +361,20 @@ function AssistantParts({
             waiting={waiting}
             busy={busy}
             readOnly={readOnly}
+            live={connect.live}
+            streaming={streaming}
           />
         ),
       )}
       {files.length > 0 ? <FileParts files={files} /> : null}
+      {readOnly ? null : (
+        <ConnectContinue
+          connections={connect.connections}
+          statuses={connect.live.statuses}
+          canContinue={canContinue}
+          onContinue={onSend}
+        />
+      )}
     </>
   );
 }
@@ -522,7 +577,10 @@ function AssistantFooter({
   loadTrace,
   busy,
   feedback,
-}: Omit<AssistantMessageProps, "onApproval" | "onAnswer" | "readOnly">) {
+}: Omit<
+  AssistantMessageProps,
+  "onApproval" | "onAnswer" | "readOnly" | "onSend"
+>) {
   const t = useTranslations("chat.message");
   const text = textOf(message);
   return (
@@ -582,6 +640,7 @@ export function AssistantMessage(props: AssistantMessageProps) {
           onAnswer={props.onAnswer}
           busy={busy}
           readOnly={props.readOnly}
+          onSend={props.onSend}
         />
         {streaming && !hasVisibleContent(message) ? (
           <ThinkingIndicator />

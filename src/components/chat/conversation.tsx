@@ -60,6 +60,8 @@ export interface ConversationProps {
   onApproval?: (approvalId: string, approved: boolean) => void;
   /** Answer an `askUser` call. */
   onAnswer?: (toolCallId: string, output: AskUserOutput) => void;
+  /** Send a message for the user (the Connect card's "Continue"). */
+  onSend?: (text: string) => void;
   loadTrace?: (messageId: string) => Promise<RunData | null>;
   /** Ratings by message id; with `onRate` the answers can be rated. */
   feedback?: Readonly<Record<string, MessageFeedbackValue | null>>;
@@ -231,6 +233,7 @@ export function MessageList(props: ConversationProps) {
                     onApproval={props.onApproval}
                     onAnswer={props.onAnswer}
                     feedback={feedbackFor(message.id)}
+                    onSend={props.onSend}
                     loadTrace={
                       props.loadTrace
                         ? () =>

@@ -3,6 +3,7 @@ import bnAdmin from "./messages/bn/admin.json";
 import bnAuth from "./messages/bn/auth.json";
 import bnChat from "./messages/bn/chat.json";
 import bnCommon from "./messages/bn/common.json";
+import bnConnections from "./messages/bn/connections.json";
 import bnEmail from "./messages/bn/email.json";
 import bnErrors from "./messages/bn/errors.json";
 import bnMetadata from "./messages/bn/metadata.json";
@@ -14,6 +15,7 @@ import enAdmin from "./messages/en/admin.json";
 import enAuth from "./messages/en/auth.json";
 import enChat from "./messages/en/chat.json";
 import enCommon from "./messages/en/common.json";
+import enConnections from "./messages/en/connections.json";
 import enEmail from "./messages/en/email.json";
 import enErrors from "./messages/en/errors.json";
 import enMetadata from "./messages/en/metadata.json";
@@ -38,6 +40,7 @@ const en = {
   auth: enAuth,
   chat: enChat,
   common: enCommon,
+  connections: enConnections,
   email: enEmail,
   errors: enErrors,
   metadata: enMetadata,
@@ -54,6 +57,7 @@ const bn: Messages = {
   auth: bnAuth,
   chat: bnChat,
   common: bnCommon,
+  connections: bnConnections,
   email: bnEmail,
   errors: bnErrors,
   metadata: bnMetadata,

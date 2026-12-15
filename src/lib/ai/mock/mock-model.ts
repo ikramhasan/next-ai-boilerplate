@@ -83,6 +83,23 @@ function toolResultOf(message: PromptMessage | undefined): {
   return { denied: false, text: "" };
 }
 
+/** Tool results after the last user message: the tool loop's progress. */
+function toolResultsSinceUser(messages: PromptMessage[]): number {
+  const lastUserIndex = messages.findLastIndex(
+    (message) => message.role === "user",
+  );
+  return messages
+    .slice(lastUserIndex + 1)
+    .reduce(
+      (count, message) =>
+        message.role === "tool"
+          ? count +
+            message.content.filter((part) => part.type === "tool-result").length
+          : count,
+      0,
+    );
+}
+
 export function readMockPrompt(prompt: ModelCallOptions["prompt"]): MockPrompt {
   const messages = prompt.filter((message) => message.role !== "system");
   const lastUser = messages.findLast((message) => message.role === "user");
@@ -96,6 +113,7 @@ export function readMockPrompt(prompt: ModelCallOptions["prompt"]): MockPrompt {
     attachments: attachmentsOf(lastUser),
     toolResult: toolResult.text,
     ...(toolResult.toolName ? { toolName: toolResult.toolName } : {}),
+    toolResults: toolResultsSinceUser(messages),
   };
 }
 

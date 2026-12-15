@@ -30,6 +30,9 @@ import { consumeRateLimit } from "@/lib/auth/rate-limit";
 import type { SessionUser } from "@/lib/auth/session";
 import { isTimeZone } from "@/lib/chat-ui/group-chats";
 import { TIME_ZONE_COOKIE } from "@/lib/chat-ui/preferences";
+import { connectionsEnabled } from "@/lib/connections/config";
+import { getToolPermissionMode } from "@/lib/connections/permission";
+import type { ToolPermissionMode } from "@/lib/connections/types";
 import { getCreditBalance } from "@/lib/credits/balance";
 import { chatTurn } from "@/workflows/chat-turn";
 import { applyApprovals } from "./approvals";
@@ -434,6 +437,8 @@ async function recordTurn(input: {
   /** The concurrency slot, given back now that the run row counts. */
   claimId: string;
   timeZone: string | null;
+  /** The mode the run was started with (`ChatTurnInput.permissionMode`). */
+  permissionMode: ToolPermissionMode;
 }): Promise<boolean> {
   const { plan: turn } = input;
   const now = new Date();
@@ -529,6 +534,7 @@ async function recordTurn(input: {
       messageUsageBase: turn.base as Record<string, unknown> | null,
       creditExempt: input.user.isAdmin,
       timeZone: input.timeZone,
+      permissionMode: input.permissionMode,
       startedAt: now,
     });
     await tx.delete(turnStart).where(eq(turnStart.id, input.claimId));
@@ -652,6 +658,7 @@ async function startChatTurnOrRefuse(
       effort: selection.effort,
       claimId,
       timeZone,
+      permissionMode: input.permissionMode ?? "ask",
     });
     if (!recorded) {
       refuse("not-found", "chatNotFound");
@@ -681,6 +688,9 @@ async function turnInput(
 ): Promise<Parameters<typeof chatTurn>[0]> {
   return {
     chatId,
+    // Decided here, per turn, on the server; never from the request.
+    connections: connectionsEnabled(),
+    permissionMode: await getToolPermissionMode(user.id),
     assistantMessageId,
     messages: await toModelHistory(turn.history, {
       continuing: turn.continueFrom !== null,

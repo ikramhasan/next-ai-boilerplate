@@ -56,6 +56,9 @@ export default defineConfig({
       // `.env.local`: a developer with a real key there must not have the
       // tests call (and pay for) real Claude.
       AI_MOCK: "true",
+      // Connections use the in-process mock provider, never Composio (a
+      // real key in `.env.local` is ignored while this is on).
+      COMPOSIO_MOCK: "true",
       // Auth links, origin checks and passkeys are bound to this origin.
       BETTER_AUTH_URL: `http://localhost:${PORT}`,
       NEXT_PUBLIC_APP_URL: `http://localhost:${PORT}`,

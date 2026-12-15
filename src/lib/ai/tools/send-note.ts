@@ -5,8 +5,9 @@ import type { SendNoteInput, SendNoteOutput } from "./schemas";
  * Example of a tool with a real side effect that needs the user's approval:
  * email a short note to the signed-in user's own address.
  *
- * - Approval: registered with `needsApproval: true`; the run ends with an
- *   approval request, and only an approved (signed) answer runs this step.
+ * - Approval: in the `ask` permission mode every call asks (`approval.ts`);
+ *   the run ends with an approval request, and only an approved (signed)
+ *   answer runs this step. In `bypass` mode it runs directly.
  * - Recipient: never from the model. The address is the run owner's, read
  *   from the database.
  * - Idempotent: the step can run twice (crash, retry). `sendNoteOnce` claims

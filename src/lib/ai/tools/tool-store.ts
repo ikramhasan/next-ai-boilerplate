@@ -1,10 +1,10 @@
 import "server-only";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, ne, sql } from "drizzle-orm";
 import { db } from "@/db/client";
 import { run, toolCall } from "@/db/schema/chat";
 import { waitForActiveRun } from "@/lib/ai/chat/usage-store";
 import type { ToolContext } from "./run-tool";
-import { APPROVAL_TOOLS, type ChatToolName } from "./schemas";
+import type { ChatToolName } from "./schemas";
 
 /*
  * `tool_call` rows for tool executions. One row per (run, tool call id);
@@ -31,6 +31,13 @@ export async function startToolCall(input: {
   if (!owner) {
     throw new Error(`Run ${input.runId} has no row.`);
   }
+  const approval = (await wasAskedBefore({
+    messageId: owner.messageId,
+    runId: input.runId,
+    toolCallId: input.toolCallId,
+  }))
+    ? "approved"
+    : "not-required";
   const now = new Date();
   await db
     .insert(toolCall)
@@ -42,9 +49,7 @@ export async function startToolCall(input: {
       toolName: input.toolName,
       input: input.input ?? null,
       status: "running",
-      approval: APPROVAL_TOOLS.has(input.toolName)
-        ? "approved"
-        : "not-required",
+      approval,
       attempts: input.attempt,
       startedAt: now,
     })
@@ -67,6 +72,33 @@ export async function startToolCall(input: {
     attempt: input.attempt,
     timeZone: owner.timeZone,
   };
+}
+
+/**
+ * Whether an earlier run of the message asked the user to approve this
+ * call. Whether a call needs approval is decided per call (`approval.ts`);
+ * the agent runs a call that was asked about only after the user approved
+ * the signed request, in the continuation run, so a tool step that finds
+ * the request ran approved. Anything else ran without asking.
+ */
+async function wasAskedBefore(input: {
+  messageId: string;
+  runId: string;
+  toolCallId: string;
+}): Promise<boolean> {
+  const [row] = await db
+    .select({ id: toolCall.id })
+    .from(toolCall)
+    .where(
+      and(
+        eq(toolCall.messageId, input.messageId),
+        eq(toolCall.toolCallId, input.toolCallId),
+        ne(toolCall.runId, input.runId),
+        inArray(toolCall.approval, ["requested", "approved"]),
+      ),
+    )
+    .limit(1);
+  return row !== undefined;
 }
 
 function where(runId: string, toolCallId: string) {

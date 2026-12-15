@@ -9,6 +9,7 @@ import { env } from "@/env";
 import { loadChat } from "@/lib/ai/chat/data";
 import { requireUser } from "@/lib/auth/session";
 import { branchesOf } from "@/lib/chat-ui/chat-snapshot";
+import { getToolPermissionMode } from "@/lib/connections/permission";
 import { isDictationEnabled } from "@/lib/dictation/config";
 import { getChatFeedback } from "@/lib/feedback/store";
 
@@ -37,7 +38,10 @@ async function Conversation({
 }) {
   const { id } = await params;
   const user = await requireUser(`/chat/${id}`);
-  const loaded = await loadChat(user.id, id, { showUsage: user.isAdmin });
+  const [loaded, mode] = await Promise.all([
+    loadChat(user.id, id, { showUsage: user.isAdmin }),
+    getToolPermissionMode(user.id),
+  ]);
   if (!loaded) {
     notFound();
   }
@@ -57,6 +61,7 @@ async function Conversation({
       // Read per request, after the session: never in the static shell.
       dictation={isDictationEnabled()}
       initialFeedback={feedback}
+      permissionMode={{ mode }}
     />
   );
   // An admin sees usage figures: their labels are admin text.

@@ -6,22 +6,23 @@ crashes, and where each piece lives. Rules for changing it are in AGENTS.md
 
 ## Moving parts
 
-| Piece            | File                                                                                     | Role                                                                                                                                                                       |
-| ---------------- | ---------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `POST /api/chat` | `src/lib/ai/chat/start-turn.ts`                                                          | Validates, enforces limits, works out the turn from the database (never from client-sent history), starts the run, saves the user message, streams the run back.           |
-| The turn         | `src/workflows/chat-turn.ts`                                                             | One `"use workflow"` run per assistant turn: a `WorkflowAgent` (AI SDK) streaming into the run's durable stream, a stop hook, a title step, a final save.                  |
-| Model            | `src/lib/ai/chat/model.ts`, `meter.ts`                                                   | Wraps Anthropic (or the mock) inside each model step: loads attachment bytes, meters the call into `model_call`, times reasoning.                                          |
-| Steps            | `src/lib/ai/chat/turn-steps.ts`, `src/lib/ai/tools/`                                     | The turn's own steps (save, title, mark the kept call) and the tools.                                                                                                      |
-| Stream pipeline  | `src/lib/ai/chat/stream.ts`                                                              | Raw durable stream to UI chunks, with usage as message metadata. The POST, every reconnect and the final save run the same deterministic pipeline, so chunk indexes agree. |
-| Reconnect        | `/api/chat/[chatId]/stream`, `/api/chat/[chatId]/runs/[runId]/stream`                    | Replay a run's stream from a chunk index.                                                                                                                                  |
-| Stop             | `/api/chat/[chatId]/stop`                                                                | Resumes the run's hook with `stop`.                                                                                                                                        |
-| Client           | `src/lib/chat-ui/transport.ts`, `chat-session.ts`, `src/components/chat/chat-screen.tsx` | `useChat` with a transport that reconnects (retrying through outages) and a per-tab session registry.                                                                      |
-| Worker           | `src/server-startup.ts`                                                                  | The Postgres World's queue worker, in the server process; delivers jobs to `/.well-known/workflow/v1/flow` over loopback.                                                  |
-| Request guard    | `src/request-guard/`                                                                     | Loaded by Node before the server: only the worker's own deliveries (loopback plus a per-process credential) reach the workflow routes; records each request's peer IP.     |
-| Usage visibility | `src/lib/ai/chat/usage-visibility.ts`                                                    | Strips usage from message metadata on its way to a viewer who is not an admin (page, chat JSON, every stream), one chunk out per chunk in. Storage is untouched.           |
-| Admin            | `src/lib/admin/`, `src/app/[locale]/(admin)/admin/`, `scripts/admin.mts`                 | Bans, per-user caps, app switches, read-only views of accounts and usage, and (audited) of a user's chats. See "Admin" below and AGENTS.md.                                |
-| Credits          | `src/lib/credits/`, `usage-store.ts`                                                     | Each `model_call` is charged in credits (cost plus markup); a user's balance is grants minus charges, recomputed per read. See "Credits" below.                            |
-| Attachments      | `src/lib/attachments/`, `/api/attachments`                                               | Uploads checked and turned, once, into what the model reads (WebP, PDF or text); the document converter makes PDFs of Word and PowerPoint. See "Attachments" below.        |
+| Piece            | File                                                                                     | Role                                                                                                                                                                               |
+| ---------------- | ---------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /api/chat` | `src/lib/ai/chat/start-turn.ts`                                                          | Validates, enforces limits, works out the turn from the database (never from client-sent history), starts the run, saves the user message, streams the run back.                   |
+| The turn         | `src/workflows/chat-turn.ts`                                                             | One `"use workflow"` run per assistant turn: a `WorkflowAgent` (AI SDK) streaming into the run's durable stream, a stop hook, a title step, a final save.                          |
+| Model            | `src/lib/ai/chat/model.ts`, `meter.ts`                                                   | Wraps Anthropic (or the mock) inside each model step: loads attachment bytes, meters the call into `model_call`, times reasoning.                                                  |
+| Steps            | `src/lib/ai/chat/turn-steps.ts`, `src/lib/ai/tools/`                                     | The turn's own steps (save, title, mark the kept call) and the tools.                                                                                                              |
+| Stream pipeline  | `src/lib/ai/chat/stream.ts`                                                              | Raw durable stream to UI chunks, with usage as message metadata. The POST, every reconnect and the final save run the same deterministic pipeline, so chunk indexes agree.         |
+| Reconnect        | `/api/chat/[chatId]/stream`, `/api/chat/[chatId]/runs/[runId]/stream`                    | Replay a run's stream from a chunk index.                                                                                                                                          |
+| Stop             | `/api/chat/[chatId]/stop`                                                                | Resumes the run's hook with `stop`.                                                                                                                                                |
+| Client           | `src/lib/chat-ui/transport.ts`, `chat-session.ts`, `src/components/chat/chat-screen.tsx` | `useChat` with a transport that reconnects (retrying through outages) and a per-tab session registry.                                                                              |
+| Worker           | `src/server-startup.ts`                                                                  | The Postgres World's queue worker, in the server process; delivers jobs to `/.well-known/workflow/v1/flow` over loopback.                                                          |
+| Request guard    | `src/request-guard/`                                                                     | Loaded by Node before the server: only the worker's own deliveries (loopback plus a per-process credential) reach the workflow routes; records each request's peer IP.             |
+| Usage visibility | `src/lib/ai/chat/usage-visibility.ts`                                                    | Strips usage from message metadata on its way to a viewer who is not an admin (page, chat JSON, every stream), one chunk out per chunk in. Storage is untouched.                   |
+| Admin            | `src/lib/admin/`, `src/app/[locale]/(admin)/admin/`, `scripts/admin.mts`                 | Bans, per-user caps, app switches, read-only views of accounts and usage, and (audited) of a user's chats. See "Admin" below and AGENTS.md.                                        |
+| Credits          | `src/lib/credits/`, `usage-store.ts`                                                     | Each `model_call` is charged in credits (cost plus markup); a user's balance is grants minus charges, recomputed per read. See "Credits" below.                                    |
+| Attachments      | `src/lib/attachments/`, `/api/attachments`                                               | Uploads checked and turned, once, into what the model reads (WebP, PDF or text); the document converter makes PDFs of Word and PowerPoint. See "Attachments" below.                |
+| Connections      | `src/lib/connections/`, `src/lib/ai/tools/composio-*.ts`, `/connections`                 | Outside apps through Composio: four static tools that forward to its meta tools for the run's owner, a synced catalogue, per-user connect and disconnect. See "Connections" below. |
 
 ## Data model
 
@@ -42,7 +43,10 @@ user ─┬─ chat ─┬─ message (a tree: parent_id; branches are siblings)
       │               a message once sent)
       ├─ admin       (a grant; written only by the CLI)
       ├─ user_ban    (suspension; expires_at null = until lifted)
-      └─ user_limit  (own daily spend cap)
+      ├─ user_limit  (own daily spend cap)
+      ├─ user_setting (tool permission mode: ask | bypass)
+      └─ connection_session (the Composio session of a chat, or of the
+                      user for the connections page)
 
 admin_event  (audit log of admin changes, CLI grants and admins' reads of
               users' chats; append-only)
@@ -50,6 +54,8 @@ signup_credit_claim (HMAC of each email that had sign-up credits; outlives
               the account; no reference to user)
 app_setting  (one row: signups_enabled, chat_enabled, credit markup, sign-up
               credits; missing = on, defaults from limits.ts)
+connection_toolkit (our copy of Composio's catalogue, synced daily)
+connection_tool    (cache: is a Composio tool read-only or a write)
 ```
 
 The Workflow SDK keeps its own copy of each run (inputs, the streamed
@@ -416,6 +422,93 @@ balance is their difference, recomputed on each read
   `GET /api/credits` when a turn ends here or in another tab (then once
   more 3 s later for the title's charge) and when the tab regains focus; it
   never polls.
+
+## Connections
+
+Users connect outside apps (Google Docs, Gmail, Slack …) and the model
+works in them. Composio holds the credentials and runs the calls; the app
+never sees a token. The feature is off without `COMPOSIO_API_KEY` (or
+`COMPOSIO_MOCK=true`): then the model is given neither the tools
+(`activeTools`) nor the prompt paragraph, and `/connections` is a 404.
+Connections are the one optional feature with tools: its tools are
+listed under it in `OPTIONAL_TOOLS` (`schemas.ts`) and its paragraph in
+`FEATURE_PROMPTS` (`system-prompt.ts`); `startChatTurn` decides it per
+turn (`ChatTurnInput.connections`) and `activeToolNames` /
+`systemInstructions` build the run's tool list and prompt from that, so
+each variant is stable for the prompt cache and for replays. The proxy
+answers its pages with the ordinary 404 when it is off
+(`/connections/mock-authorize` unless the mock is on).
+Rules for changing it are in AGENTS.md ("Connections").
+
+**In a turn.** The model has Composio's four meta tools, declared
+statically under Composio's own names (its answers tell the model to call
+them by name). Each `execute` is a step that forwards the call to the
+chat's Composio session, created for the run's owner on first use
+(`connection_session`; remote workbench, Instant and connection removal
+off):
+
+1. `COMPOSIO_SEARCH_TOOLS` finds tools for the task and says which apps are
+   connected.
+2. `COMPOSIO_MANAGE_CONNECTIONS` checks or starts a connection. Its output
+   is rebuilt by us (`ManageConnectionsOutput`: app, name, logo, status)
+   with no link in it: Composio's links expire in ten minutes and a stored
+   message is replayed for good. The message shows the **Connect card**;
+   Connect asks `POST /api/connections/link` for a fresh link and opens it
+   in a new tab. Composio's hosted page handles OAuth or collects a key,
+   then sends the tab to `/connections/callback`, which checks on the
+   server that the returned account is the signed-in user's and active
+   before saying so, and tells other tabs over a `BroadcastChannel`. The
+   card re-reads the status (`GET /api/connections/status`) and becomes
+   one line once everything is connected; the answer then ends with
+   "Continue", one button for every app it asked for, which sends a short
+   message for the user.
+3. `COMPOSIO_GET_TOOL_SCHEMAS` loads full input schemas when the search
+   returned references.
+4. `COMPOSIO_MULTI_EXECUTE_TOOL` runs up to 50 app tools. Its result is cut
+   to `MAX_CONNECTION_TOOL_OUTPUT_CHARS` (60,000) with a note for the model
+   when longer.
+
+**Permission mode.** Each user has one (`user_setting`): `ask` (default)
+or `bypass`, chosen in the composer's picker or under Settings →
+Permissions. `startChatTurn` reads it from Postgres and fixes it for the
+run. The agent's `toolApproval` (`chatToolApproval`, in workflow context)
+decides per call: in `ask`, `sendNoteToSelf` and `requestApproval` always
+ask, and a multi-execute asks when its batch holds a tool Composio does not
+tag read-only (`classifyTools`, a recorded step, cached in
+`connection_tool` for a week; unknown tools count as writes); in `bypass`
+nothing asks. A call that asked is run only by the user's answer to the
+signed request, whatever the mode is by then.
+
+**At most once.** A multi-execute with a write claims
+`COMPOSIO_MULTI_EXECUTE_TOOL:<tool call id>` in `tool_effect` before
+calling Composio and records the result after. A repeat finds `done` and
+returns it; a repeat that finds `started` (the process died mid-call) does
+not run again and tells the model the outcome is unknown. A timeout is not
+retried either.
+
+**The catalogue page** (`/connections`) reads our copy of Composio's
+catalogue (`connection_toolkit`: about 2,300 rows, synced daily by the
+scheduler and on first use, about 4 seconds), so search and numbered pages
+are SQL and a search never waits on Composio. It lists what a user can
+connect with no operator setup: Composio-managed OAuth, and apps whose
+hosted page collects a key or registers dynamically. An OAuth app with no
+managed client is left out; an auth config of your own for one is not
+picked up yet (`authKindOf` reads only the catalogue).
+The user's statuses come from one accounts lookup per request. Connect is
+a same-tab trip through the hosted page and back; Disconnect deletes the
+user's accounts for that app at Composio.
+
+**Whose account.** Composio authorises our project key, not a user: the
+key can read or delete any user's account. Every account the app touches
+is therefore listed for the session user and carries their id
+(`ownAccounts`), nothing takes an account id from a caller, and deleting
+an account here deletes the user's accounts there.
+
+**Mock.** `COMPOSIO_MOCK=true` swaps the one seam (`getBackend()`) for a
+scripted in-process fake with a 30-app catalogue and a stand-in sign-in
+page (`/connections/mock-authorize`, a 404 otherwise). Its rows carry
+`source = 'mock'`, so tests on a developer's database leave the real
+catalogue alone.
 
 ## Attachments
 
@@ -810,6 +903,19 @@ of unknown usage, because its cost is known.
 - The spend caps are checked before a turn starts, not during it: up to 3
   turns already running can each finish past the cap. The concurrency cap
   bounds that overshoot.
+- A run that reaches `MAX_STEPS_PER_RUN` (20) ends `completed` after its
+  last tool call, with no closing answer and no notice.
+- Connection tool calls are not charged in credits and not counted toward
+  the spend caps; Composio bills the operator per executed app tool. The
+  step limit is the only bound per turn.
+- Read-only is Composio's word (`readOnlyHint`): a tool it mislabels runs
+  without asking in `ask` mode.
+- When the accounts lookup at Composio fails, the connections page shows a
+  notice instead of the catalogue, although the catalogue is local.
+- Deleting a chat or an account leaves its Composio sessions behind (they
+  hold no credentials); the connected accounts are deleted.
+- A permission change on another device reaches an open tab on its next
+  page load (other tabs of the same browser hear it at once).
 
 ## Never run against real Claude
 
@@ -900,6 +1006,19 @@ add a key. "Inferred" means nothing in the code says so; it follows from it.
   the JSON schema: a call that breaks them comes back to the model as an
   invalid-input error), asks only when it should, and continues correctly
   from answered, skipped and dismissed outputs.
+
+**Connections** (one real turn was run on 2026-12-15: Claude accepted the
+four tool schemas, searched, called `COMPOSIO_MANAGE_CONNECTIONS` and wrote
+no link; nothing past that has run for real)
+
+- A completed sign-in: the callback, the card turning "Connected",
+  "Continue", then a real read and a real write with its approval card.
+- Long results against the 60,000-character cut, and whether Claude narrows
+  the request when told a result was cut.
+- That Claude keeps writes in their own batch, as the tool description
+  asks, so a read is not held up by an approval.
+- A conversation that used the tools, continued after connections were
+  switched off (the history holds tool calls the request no longer lists).
 
 **Models and prices**
 

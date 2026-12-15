@@ -1,0 +1,143 @@
+import type { ModelMessage, ToolApprovalStatus } from "ai";
+import type { ToolPermissionMode } from "@/lib/connections/types";
+import { APPROVAL_TOOLS, MULTI_EXECUTE_TOOL } from "./schemas";
+
+/*
+ * Which tool calls wait for the user's approval.
+ *
+ * The decision is made per call, in workflow context, by the agent's
+ * `toolApproval` function (`chatToolApproval`, passed to `stream()` in
+ * `src/workflows/chat-turn.ts`):
+ *
+ * - `ask` (the default): `sendNoteToSelf` and `requestApproval` always ask;
+ *   `COMPOSIO_MULTI_EXECUTE_TOOL` asks when its batch holds a tool that is
+ *   not read-only (unknown tools count as writes); nothing else asks.
+ * - `bypass`: nothing asks.
+ *
+ * The mode is the user's setting, read on the server when the turn starts
+ * and fixed for the run (`ChatTurnInput.permissionMode`, `run.permission_mode`).
+ * Classifying a batch needs Postgres and maybe Composio, so it runs as a
+ * step (`classifyForApproval`): its result is recorded, and a replay of the
+ * run decides the same way.
+ *
+ * Approving is never decided here: an approval request is signed by the
+ * agent and only the user's answer to it (checked against the stored,
+ * signed request) lets the call run. A call that already has an approval
+ * request in the conversation always counts as needing approval, so an
+ * approved call runs in the continuation even if the mode or the tool's
+ * classification changed since.
+ */
+
+/** What a batch's classification says about one tool. */
+export interface ToolWriteClass {
+  slug: string;
+  readOnly: boolean;
+}
+
+/**
+ * Pure: whether a call needs approval. `classified` is the batch's
+ * classification (multi-execute only; null: unknown, so it asks).
+ */
+export function approvalNeeded(
+  mode: ToolPermissionMode,
+  toolName: string,
+  classified: readonly ToolWriteClass[] | null,
+): boolean {
+  if (mode === "bypass") {
+    return false;
+  }
+  if (APPROVAL_TOOLS.has(toolName)) {
+    return true;
+  }
+  if (toolName === MULTI_EXECUTE_TOOL) {
+    return (
+      classified === null ||
+      classified.length === 0 ||
+      classified.some((tool) => !tool.readOnly)
+    );
+  }
+  return false;
+}
+
+/** The tool slugs of a multi-execute input (as the model sent it). */
+export function multiExecuteSlugs(input: unknown): string[] {
+  const tools = (input as { tools?: unknown } | null)?.tools;
+  if (!Array.isArray(tools)) {
+    return [];
+  }
+  return tools.map((tool) => {
+    const slug = (tool as { tool_slug?: unknown } | null)?.tool_slug;
+    return typeof slug === "string" ? slug : "";
+  });
+}
+
+/** Whether the conversation already holds an approval request for the call. */
+export function hasApprovalRequest(
+  messages: readonly ModelMessage[],
+  toolCallId: string,
+): boolean {
+  return messages.some(
+    (message) =>
+      message.role === "assistant" &&
+      Array.isArray(message.content) &&
+      message.content.some(
+        (part) =>
+          part.type === "tool-approval-request" &&
+          part.toolCallId === toolCallId,
+      ),
+  );
+}
+
+/**
+ * Classify a batch's tools for the approval decision. A step: Postgres
+ * (`connection_tool`) and maybe Composio. Unknown tools come back as writes.
+ */
+async function classifyForApproval(slugs: string[]): Promise<ToolWriteClass[]> {
+  "use step";
+  const { classifyTools } = await import("@/lib/connections/tools");
+  const classified = await classifyTools(slugs);
+  return classified.map(({ slug, readOnly }) => ({ slug, readOnly }));
+}
+
+type Classify = (slugs: string[]) => Promise<ToolWriteClass[]>;
+
+/**
+ * The agent's `toolApproval`: a per-call decision from the run's mode, the
+ * tool and (multi-execute) its batch. Runs in workflow context; the only
+ * I/O is the classification step. Deterministic on replay: the mode comes
+ * from the run's input, the call from the recorded model step and the
+ * classification from the recorded step result.
+ */
+export function chatToolApproval(
+  mode: ToolPermissionMode,
+  classify: Classify = classifyForApproval,
+) {
+  return async ({
+    toolCall,
+    messages,
+  }: {
+    toolCall: { toolCallId: string; toolName: string; input: unknown };
+    messages: ModelMessage[];
+  }): Promise<ToolApprovalStatus> => {
+    // Asked before (this is the continuation that runs it): it still needs
+    // the approval, so only the user's signed answer runs it.
+    if (hasApprovalRequest(messages, toolCall.toolCallId)) {
+      return "user-approval";
+    }
+    if (mode !== "bypass" && toolCall.toolName === MULTI_EXECUTE_TOOL) {
+      let classified: ToolWriteClass[] | null = null;
+      try {
+        classified = await classify(multiExecuteSlugs(toolCall.input));
+      } catch (error) {
+        // The step failed for good: ask rather than run unchecked.
+        console.error("[chat] could not classify a tool batch", error);
+      }
+      return approvalNeeded(mode, toolCall.toolName, classified)
+        ? "user-approval"
+        : "not-applicable";
+    }
+    return approvalNeeded(mode, toolCall.toolName, null)
+      ? "user-approval"
+      : "not-applicable";
+  };
+}

@@ -1,6 +1,7 @@
 "use client";
 
 import type { Effort, ModelId } from "@/lib/ai/models";
+import type { PermissionModeSeed } from "@/lib/chat-ui/permission-mode-store";
 import { useChatApp } from "./chat-app-provider";
 import { ChatScreen } from "./chat-screen";
 
@@ -15,6 +16,7 @@ export function NewChatScreen({
   userName,
   showUsage,
   dictation,
+  permissionMode,
 }: {
   model: ModelId;
   effort: Effort;
@@ -22,6 +24,8 @@ export function NewChatScreen({
   /** The viewer is an admin (see `ChatScreenProps`). */
   showUsage: boolean;
   dictation?: boolean;
+  /** The account's permission mode (see `ChatScreenProps`). */
+  permissionMode: PermissionModeSeed | null;
 }) {
   const { newChatKey } = useChatApp();
   return (
@@ -38,6 +42,7 @@ export function NewChatScreen({
       userName={userName}
       showUsage={showUsage}
       dictation={dictation}
+      permissionMode={permissionMode}
     />
   );
 }

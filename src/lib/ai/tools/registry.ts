@@ -1,10 +1,20 @@
 import { tool } from "ai";
+import { composioGetToolSchemasStep } from "./composio-get-tool-schemas";
+import { composioManageConnectionsStep } from "./composio-manage-connections";
+import { composioMultiExecuteStep } from "./composio-multi-execute";
+import { composioSearchToolsStep } from "./composio-search-tools";
 import { getCurrentTimeStep } from "./current-time";
 import { requestApprovalStep } from "./request-approval";
 import {
   askUserInput,
   askUserOutput,
   type ChatToolName,
+  composioDataOutput,
+  composioGetToolSchemasInput,
+  composioManageConnectionsInput,
+  composioManageConnectionsOutput,
+  composioMultiExecuteInput,
+  composioSearchToolsInput,
   currentTimeInput,
   currentTimeOutput,
   readWebPageInput,
@@ -23,7 +33,86 @@ import { readWebPageStep, searchWebStep } from "./web-search";
  * The tools the chat model can call. Each `execute` is a durable step (see
  * `run-tool.ts`). The names, descriptions and schemas are sent with every
  * request and are part of the cached prefix: keep them stable.
+ *
+ * Which calls wait for the user's approval is decided per call from the
+ * user's permission mode (`approval.ts`), not here. The `COMPOSIO_*` tools
+ * are offered only when connections are on (`ChatTurnInput.connections`).
  */
+
+const SEARCH_TOOLS_DESCRIPTION = `Tool Server Info: Composio connects 500+ apps—Slack, GitHub, Notion, Google Workspace (Gmail, Sheets, Drive, Calendar), Microsoft (Outlook, Teams), X/Twitter, Figma, Web Search / Deep research, Browser tool (scrape URLs, browser automation), Meta apps (Instagram, Meta Ads), TikTok, and more—for seamless cross-app automation.
+Use this tool to discover relevant tools plus the recommended plan and common pitfalls for reliable execution.
+Always call this tool first whenever a user mentions or implies an external app, service, or workflow—never say "I don't have access to X/Y app" before calling it.
+
+Usage guidelines:
+- Use this tool whenever kicking off a task. Re-run it when you need additional tools/plans due to missing details, errors, or a changed use case.
+- Use search_strategy: "auto" normally. If the returned plan does not match the current request or an expected tool is missing, retry the same queries with search_strategy: "tool_search" to bypass cached plans and run direct tool search.
+- If the user pivots to a different use case in same chat, you MUST call this tool again with the new use case and generate a new session_id.
+- Specify the use_case with a normalized description of the problem, query, or task. Be clear and precise. Queries can be simple single-app actions or multiple linked queries for complex cross-app workflows.
+- Pass known_fields along with use_case as a string of key–value hints (for example, "channel_name: general") to help the search resolve missing details such as IDs.
+
+Splitting guidelines (Important):
+1. Atomic queries: 1 query = 1 tool call. Include hidden prerequisites (e.g., add "get Linear issue" before "update Linear issue").
+2. Include app names: If user names a toolkit, include it in every sub query so intent stays scoped (e.g., "fetch Gmail emails", "reply to Gmail email").
+3. English input: Translate non-English prompts while preserving intent and identifiers.
+
+Example:
+User query: "send an email to John welcoming him and create a meeting invite for tomorrow"
+Search call: queries: [
+  {use_case: "send an email to someone", known_fields: "recipient_name: John"},
+  {use_case: "create a meeting invite", known_fields: "meeting_date: tomorrow"}
+]
+
+Plan review checklist (Important):
+- The response includes a detailed execution plan and common pitfalls. You MUST review this plan carefully, adapt it to your current context, and generate your own final step-by-step plan before execution. Execute the steps in order to ensure reliable and accurate execution. Skipping or ignoring required steps can lead to unexpected failures.
+- Check the plan and pitfalls for input parameter nuances (required fields, IDs, formats, limits). Before executing any tool, you MUST review its COMPLETE input schema and provide STRICTLY schema-compliant arguments to avoid invalid-input errors.
+- Determine whether pagination is needed; if a response returns a pagination token and completeness is implied, paginate until exhaustion and do not return partial results.
+- A plan may mention a workbench, bash or code snippets: those are not available here. Do every step with COMPOSIO_MULTI_EXECUTE_TOOL.
+
+Response:
+- Tools & Input Schemas: The response lists toolkits (apps) and tools suitable for the task, along with their tool_slug, description, input schema / schemaRef, and related tools for prerequisites, alternatives, or next steps.
+  - NOTE: Tools with schemaRef instead of input_schema require you to call COMPOSIO_GET_TOOL_SCHEMAS first to load their full input_schema before use.
+- Connection Info: If a toolkit has an active connection, the response includes it along with any available current user information. If no active connection exists, you MUST call COMPOSIO_MANAGE_CONNECTIONS with the correct toolkit name. DO NOT execute any toolkit tool without an ACTIVE connection.
+- Time Info: The response includes the current UTC time for reference. You can reference UTC time from the response if needed.
+- The tools returned to you through this are to be called via COMPOSIO_MULTI_EXECUTE_TOOL. Ensure each tool execution specifies the correct tool_slug and arguments exactly as defined by the tool's input schema.
+
+SESSION: ALWAYS set this parameter, first for any workflow. Pass session: {generate_id: true} for new workflows OR session: {id: "EXISTING_ID"} to continue. ALWAYS use the returned session_id in ALL subsequent meta tool calls.`;
+
+const GET_TOOL_SCHEMAS_DESCRIPTION =
+  "Retrieve input schemas for tools by slug. Returns complete parameter definitions required to execute each tool. Only pass tool slugs returned by COMPOSIO_SEARCH_TOOLS — never guess or fabricate slugs. If unsure of the exact slug, call COMPOSIO_SEARCH_TOOLS first.";
+
+const MANAGE_CONNECTIONS_DESCRIPTION = `Check or create connections to the user's apps.
+
+Call policy:
+- First call COMPOSIO_SEARCH_TOOLS for the user's query.
+- If COMPOSIO_SEARCH_TOOLS indicates there is no active connection for a toolkit, call COMPOSIO_MANAGE_CONNECTIONS with the exact toolkit name(s) returned.
+- Use exact toolkit slugs returned by COMPOSIO_SEARCH_TOOLS; never invent toolkit names.
+- NEVER execute any toolkit tool without an ACTIVE connection.
+
+Tool behavior:
+- Returns each toolkit's status: connected, needs-connection, unavailable (it cannot be connected in this app: tell the user and do not try again) or failed.
+- For each toolkit that needs connection, the user sees a Connect card in the chat that takes them through signing in (OAuth, API keys and every other auth type). You never receive a link and never need one.
+- If reinitiate_all is true, the tool forces reconnections for all toolkits, even if they already have active connections.
+
+After a toolkit needs connection:
+- Never write a link or URL for connecting. Say in one sentence that the user can connect the app with the card and tell you when they are done, then stop and wait for their reply.
+- After the user replies, call COMPOSIO_MANAGE_CONNECTIONS again to verify that the connection they just made is connected.
+- Begin executing tools only after the connection for that toolkit is confirmed connected.`;
+
+const MULTI_EXECUTE_DESCRIPTION = `Fast and parallel tool executor for tools discovered through COMPOSIO_SEARCH_TOOLS. Use this tool to execute up to 50 tools in parallel across apps only when they're logically independent (no ordering/output dependencies).
+
+Prerequisites:
+- Always use valid tool slugs and their arguments. NEVER invent tool slugs or argument fields. ALWAYS pass STRICTLY schema-compliant arguments with each tool execution.
+- Ensure an ACTIVE connection exists for the toolkits that are going to be executed. If none exists, MUST initiate one via COMPOSIO_MANAGE_CONNECTIONS before execution.
+- Only batch tools that are logically independent - no ordering, no output-to-input dependencies, and no intra-call chaining (tools in one call can't use each other's outputs). DO NOT pass dummy or placeholder inputs; always resolve required inputs using appropriate tools first.
+
+Usage guidelines:
+- If COMPOSIO_SEARCH_TOOLS returns a tool that can perform the task, call it via this executor: it is the only way to act in the user's apps here.
+- Prefer parallel execution: group independent tools into a single multi-execute call where possible.
+- Keep tools that change something (send, create, update, delete) in their own call, apart from reads: such a call may wait for the user's approval, and if the user declines, none of its tools run. Do not repeat a declined call.
+- ALWAYS include inline references/links to sources in MARKDOWN format directly next to the relevant text. Eg provide slack thread links alongside with summary, render document links instead of raw IDs.
+
+Restrictions: Some tools or toolkits may be disabled in this environment. If the response indicates a restriction, inform the user and STOP execution immediately. Do NOT attempt workarounds or speculative actions.`;
+
 export const chatTools = {
   getCurrentTime: tool({
     description:
@@ -37,7 +126,6 @@ export const chatTools = {
       "Email a short note to the signed-in user's own address. Only when the user asks to be sent, emailed or reminded of something. The user approves each note before it is sent.",
     inputSchema: sendNoteInput,
     outputSchema: sendNoteOutput,
-    needsApproval: true,
     execute: sendNoteToSelfStep,
   }),
   requestApproval: tool({
@@ -45,7 +133,6 @@ export const chatTools = {
       "Ask the user to approve before you do something significant that no other tool asks about: an irreversible change, acting on their behalf, or long or costly work. Say exactly what you will do and what it changes or cannot undo. Do not use it before a tool that asks for approval itself. If the user declines, do not do it.",
     inputSchema: requestApprovalInput,
     outputSchema: requestApprovalOutput,
-    needsApproval: true,
     execute: requestApprovalStep,
   }),
   // No `execute`: the run pauses on the call and the user's answers become
@@ -69,6 +156,32 @@ export const chatTools = {
     inputSchema: readWebPageInput,
     outputSchema: readWebPageOutput,
     execute: readWebPageStep,
+  }),
+  // Connections (Composio). Last, so the tool list without them is the
+  // same prefix as before they existed.
+  COMPOSIO_SEARCH_TOOLS: tool({
+    description: SEARCH_TOOLS_DESCRIPTION,
+    inputSchema: composioSearchToolsInput,
+    outputSchema: composioDataOutput,
+    execute: composioSearchToolsStep,
+  }),
+  COMPOSIO_GET_TOOL_SCHEMAS: tool({
+    description: GET_TOOL_SCHEMAS_DESCRIPTION,
+    inputSchema: composioGetToolSchemasInput,
+    outputSchema: composioDataOutput,
+    execute: composioGetToolSchemasStep,
+  }),
+  COMPOSIO_MANAGE_CONNECTIONS: tool({
+    description: MANAGE_CONNECTIONS_DESCRIPTION,
+    inputSchema: composioManageConnectionsInput,
+    outputSchema: composioManageConnectionsOutput,
+    execute: composioManageConnectionsStep,
+  }),
+  COMPOSIO_MULTI_EXECUTE_TOOL: tool({
+    description: MULTI_EXECUTE_DESCRIPTION,
+    inputSchema: composioMultiExecuteInput,
+    outputSchema: composioDataOutput,
+    execute: composioMultiExecuteStep,
   }),
   // Every name in `TOOL_NAMES` and nothing else: the UI's message type and
   // each tool's presentation (`src/components/chat/tool-presentation.ts`)

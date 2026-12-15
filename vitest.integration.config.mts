@@ -7,8 +7,10 @@ import { defineConfig } from "vitest/config";
 // the job instead. Real environment variables win over the file.
 //
 // The mock model is forced first, so a real Anthropic key in `.env.local`
-// can never make a test call (and pay for) real Claude.
+// can never make a test call (and pay for) real Claude. Likewise the mock
+// Composio: the live contract test builds its own client on purpose.
 process.env.AI_MOCK = "true";
+process.env.COMPOSIO_MOCK = "true";
 if (existsSync(".env.local")) {
   process.loadEnvFile(".env.local");
 }

@@ -1,4 +1,9 @@
 import type { SystemModelMessage } from "ai";
+import {
+  CHAT_TOOL_FEATURES,
+  type ChatToolFeature,
+  type ChatToolFeatures,
+} from "@/lib/ai/tools/schemas";
 
 /*
  * The chat's system prompt.
@@ -8,6 +13,12 @@ import type { SystemModelMessage } from "ai";
  * the prompt cache for every chat, and current Claude models bind their
  * thinking blocks to the exact conversation prefix. Put per-request facts in
  * the user's turn or behind a tool (like `getCurrentTime`), never here.
+ *
+ * Optional features (`OPTIONAL_TOOLS` in `src/lib/ai/tools/schemas.ts`)
+ * each add one constant paragraph about their tools, after the base prompt
+ * and in a fixed order, only when they are on for the run. So every
+ * combination is its own stable prompt, decided by the deployment, never a
+ * template filled per request.
  */
 export const SYSTEM_PROMPT = `You are Claude, a helpful assistant in a chat app.
 
@@ -23,14 +34,35 @@ Before doing something significant that no other tool asks about (an irreversibl
 
 When a request is ambiguous in a way that changes the answer, call the askUser tool with short multiple-choice questions instead of guessing or asking in prose. Do not use it for things you can reasonably assume, and never to ask for passwords or other secrets.`;
 
-/**
- * The system message with a cache breakpoint: Anthropic caches the tool list
- * and this prompt together, so every chat of every user reuses it.
- */
-export const SYSTEM_INSTRUCTIONS: SystemModelMessage = {
-  role: "system",
-  content: SYSTEM_PROMPT,
-  providerOptions: {
-    anthropic: { cacheControl: { type: "ephemeral" } },
-  },
+/** Each optional feature's paragraph: one line, about its own tools only. */
+export const FEATURE_PROMPTS: Readonly<Record<ChatToolFeature, string>> = {
+  connections:
+    "You can work in the user's other apps (Gmail, Google Docs, Slack, GitHub and many more) with the COMPOSIO_ tools. When the user asks for something in an outside app, call COMPOSIO_SEARCH_TOOLS first. If the app is not connected, call COMPOSIO_MANAGE_CONNECTIONS: it shows the user a Connect card, so say in one sentence that they can connect with the card and tell you when they are done, then wait. Never write connection links. Never invent tool slugs or arguments: use the slugs COMPOSIO_SEARCH_TOOLS returns and arguments that follow their schemas.",
 };
+
+/** The prompt of a run: the base prompt and the paragraphs of its features. */
+export function systemPrompt(features: ChatToolFeatures): string {
+  return [
+    SYSTEM_PROMPT,
+    ...CHAT_TOOL_FEATURES.filter((feature) => features[feature]).map(
+      (feature) => FEATURE_PROMPTS[feature],
+    ),
+  ].join("\n\n");
+}
+
+/**
+ * The system message of a run, with a cache breakpoint: Anthropic caches
+ * the tool list and this prompt together, so every chat of every user with
+ * the same features on reuses it.
+ */
+export function systemInstructions(
+  features: ChatToolFeatures,
+): SystemModelMessage {
+  return {
+    role: "system",
+    content: systemPrompt(features),
+    providerOptions: {
+      anthropic: { cacheControl: { type: "ephemeral" } },
+    },
+  };
+}

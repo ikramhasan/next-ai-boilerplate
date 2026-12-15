@@ -41,6 +41,8 @@ import { stories as collapsibleStories } from "@/stories/components/collapsible.
 import { stories as comboboxStories } from "@/stories/components/combobox.stories";
 import { stories as commandStories } from "@/stories/components/command.stories";
 import { stories as composerDictationStories } from "@/stories/components/composer-dictation.stories";
+import { stories as connectCardStories } from "@/stories/components/connect-card.stories";
+import { stories as connectionCardStories } from "@/stories/components/connection-card.stories";
 import { stories as connectionStatusStories } from "@/stories/components/connection-status.stories";
 import { stories as contextMenuStories } from "@/stories/components/context-menu.stories";
 import { stories as contextMeterStories } from "@/stories/components/context-meter.stories";
@@ -75,6 +77,7 @@ import { stories as modelSelectorStories } from "@/stories/components/model-sele
 import { stories as nativeSelectStories } from "@/stories/components/native-select.stories";
 import { stories as navigationMenuStories } from "@/stories/components/navigation-menu.stories";
 import { stories as paginationStories } from "@/stories/components/pagination.stories";
+import { stories as permissionPickerStories } from "@/stories/components/permission-picker.stories";
 import { stories as popoverStories } from "@/stories/components/popover.stories";
 import { stories as progressStories } from "@/stories/components/progress.stories";
 import { stories as promptInputStories } from "@/stories/components/prompt-input.stories";
@@ -101,6 +104,7 @@ import { stories as textareaStories } from "@/stories/components/textarea.storie
 import { stories as toastStories } from "@/stories/components/toast.stories";
 import { stories as toggleStories } from "@/stories/components/toggle.stories";
 import { stories as toggleGroupStories } from "@/stories/components/toggle-group.stories";
+import { stories as toolApprovalStories } from "@/stories/components/tool-approval.stories";
 import { stories as tooltipStories } from "@/stories/components/tooltip.stories";
 import { stories as traceStories } from "@/stories/components/trace.stories";
 import { stories as usageDashboardStories } from "@/stories/components/usage-dashboard.stories";
@@ -111,8 +115,10 @@ import type { StorySlug } from "@/stories/manifest";
 import { stories as adminStories } from "@/stories/pages/admin.stories";
 import { stories as chatStories } from "@/stories/pages/chat.stories";
 import { stories as checkEmailStories } from "@/stories/pages/check-email.stories";
+import { stories as connectionsStories } from "@/stories/pages/connections.stories";
 import { stories as forgotPasswordStories } from "@/stories/pages/forgot-password.stories";
 import { stories as resetPasswordStories } from "@/stories/pages/reset-password.stories";
+import { stories as settingsPermissionsStories } from "@/stories/pages/settings-permissions.stories";
 import { stories as settingsProfileStories } from "@/stories/pages/settings-profile.stories";
 import { stories as settingsSecurityStories } from "@/stories/pages/settings-security.stories";
 import { stories as signInStories } from "@/stories/pages/sign-in.stories";
@@ -220,6 +226,10 @@ export const storyFiles: Record<StorySlug, StoryFile> = {
   "chat-turn": chatTurnStories,
   "connection-status": connectionStatusStories,
   "context-meter": contextMeterStories,
+  "connection-card": connectionCardStories,
+  "connect-card": connectCardStories,
+  "permission-picker": permissionPickerStories,
+  "tool-approval": toolApprovalStories,
   "credit-meter": creditMeterStories,
   "message-credits": messageCreditsStories,
   "message-attachment": messageAttachmentStories,
@@ -241,6 +251,8 @@ export const storyFiles: Record<StorySlug, StoryFile> = {
   "reset-password": resetPasswordStories,
   "settings-profile": settingsProfileStories,
   "settings-security": settingsSecurityStories,
+  "settings-permissions": settingsPermissionsStories,
+  connections: connectionsStories,
   chat: chatStories,
   "sign-up": signUpStories,
   "two-factor": twoFactorStories,

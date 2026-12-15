@@ -55,7 +55,8 @@ export const sendNoteOutput = z.object({
  * other tool gates (an irreversible change it is about to make in its
  * answer, a long or costly piece of work). It runs only once approved and
  * only says so; a decline reaches the model as a denial. It is consent, not
- * a security gate: a tool with a side effect still sets `needsApproval`.
+ * a security gate: a tool with a side effect still asks on its own
+ * (`APPROVAL_TOOLS`, `approval.ts`).
  */
 
 export const requestApprovalInput = z.object({
@@ -268,6 +269,249 @@ export const askUserOutput = z.object({
   answers: z.array(askUserAnswer),
 });
 
+/*
+ * Connections (third-party apps through Composio). The four tools carry
+ * Composio's own meta tool names and input schemas (Composio's answers tell
+ * the model to call them by these names), edited where this app differs.
+ * The step behind each one runs the meta tool in the chat's Composio
+ * session (`src/lib/connections/tools.ts`). Composio does not promise its
+ * response shapes, so the outputs of search, get-schemas and multi-execute
+ * are Composio's `data` (capped), typed loosely; manage-connections returns
+ * our own shape, which never holds a link.
+ */
+
+const composioSessionId = z
+  .string()
+  .min(1)
+  .max(200)
+  .optional()
+  .describe(
+    "Pass the session_id if you received one from a prior COMPOSIO_SEARCH_TOOLS call.",
+  );
+
+export const composioSearchToolsInput = z.object({
+  queries: z
+    .array(
+      z.object({
+        use_case: z
+          .string()
+          .min(1)
+          .max(1024)
+          .describe(
+            "Provide a normalized English description of the complete use case to enable precise planning. Focus on the specific action and intended outcome. Include any specific apps if mentioned by user in each use_case. Do NOT include personal identifiers (names, emails, IDs) here — put those in known_fields.",
+          )
+          .meta({
+            examples: [
+              "send an email to someone",
+              "search issues with label in jira toolkit",
+              "put issue details in a google sheet",
+              "post a formatted message to slack channel",
+            ],
+          }),
+        known_fields: z
+          .string()
+          .max(500)
+          .optional()
+          .describe(
+            "Provide known workflow inputs as a single English string of comma-separated key:value pairs (not an array). Keep 1-2 short, structured items - stable identifiers, names, emails, or settings only. Omit if not relevant. No free-form or long text (messages, notes, descriptions).",
+          )
+          .meta({
+            examples: [
+              "channel_name:pod-sdk",
+              "channel_id:123",
+              "invitee_names:John,Maria, timezone:Asia/Kolkata",
+            ],
+          }),
+      }),
+    )
+    .min(1)
+    .max(10)
+    .describe(
+      "Structured English search queries to process in parallel. Split independent app/API actions into separate queries, including hidden prerequisites. Each query returns 4-6 tools.",
+    ),
+  session: z
+    .object({
+      id: z
+        .string()
+        .min(1)
+        .max(200)
+        .optional()
+        .describe(
+          "Existing session identifier for the current workflow to reuse across calls.",
+        ),
+      generate_id: z
+        .boolean()
+        .optional()
+        .describe(
+          "Set to true for the first search call of a new usecase/workflow to generate a new session ID. When user pivots to a different task, set this true. If omitted or false with an existing session.id, the provided session ID will be reused.",
+        ),
+    })
+    .optional()
+    .describe(
+      'Session context for correlating meta tool calls within a workflow. Always pass this parameter. Use {generate_id: true} for new workflows or {id: "EXISTING_ID"} to continue existing workflows.',
+    ),
+  search_strategy: z
+    .enum(["auto", "tool_search"])
+    .optional()
+    .describe(
+      "Search path to use. Use auto normally. If the returned plan does not match the current request or an expected tool is missing, retry with tool_search to bypass cached plans and run direct tool search.",
+    ),
+});
+
+const composioToolSlug = z.string().min(1).max(200);
+
+export const composioGetToolSchemasInput = z.object({
+  tool_slugs: z
+    .array(composioToolSlug)
+    .min(1)
+    .max(50)
+    .describe(
+      "Array of tool slugs to retrieve schemas for. Pass valid tool slugs; never invent.",
+    )
+    .meta({ examples: [["GMAIL_SEND_EMAIL", "SLACK_SEND_MESSAGE"]] }),
+  include: z
+    .array(z.enum(["input_schema", "output_schema"]))
+    .max(2)
+    .optional()
+    .describe(
+      'Schema fields to include. Defaults to ["input_schema"]. Include "output_schema" only when you need to know the shape of a tool\'s response in advance.',
+    ),
+  session_id: composioSessionId,
+});
+
+export const composioManageConnectionsInput = z.object({
+  toolkits: z
+    .array(z.string().min(1).max(100))
+    .min(1)
+    .max(20)
+    .describe(
+      "Toolkit slugs to check or connect. Must be valid toolkit slugs; never invent. Missing connections initiate auth. Examples: ['gmail', 'github', 'slack', 'googlesheets', 'outlook'].",
+    ),
+  reinitiate_all: z
+    .boolean()
+    .optional()
+    .describe(
+      "Force reconnection for all listed toolkits, even if active connections already exist. Use when credentials may be stale, you need fresh credentials/settings, or you are troubleshooting connection issues. This replaces existing active connections with new connect flows. Default false.",
+    ),
+  session_id: composioSessionId,
+});
+
+/** Most tools one `COMPOSIO_MULTI_EXECUTE_TOOL` call may run (Composio's). */
+export const MAX_MULTI_EXECUTE_TOOLS = 50;
+
+export const composioMultiExecuteInput = z.object({
+  tools: z
+    .array(
+      z.object({
+        tool_slug: composioToolSlug
+          .describe(
+            "The slug of the tool to execute — must be a valid tool slug; never invent.",
+          )
+          .meta({
+            examples: [
+              "GMAIL_SEND_EMAIL",
+              "SLACK_SEND_MESSAGE",
+              "GITHUB_CREATE_AN_ISSUE",
+            ],
+          }),
+        arguments: z
+          .looseObject({})
+          .describe(
+            "The arguments to pass to the tool. Use exact field names and types; do not diverge from the tool's argument schema.",
+          ),
+      }),
+    )
+    .min(1)
+    .max(MAX_MULTI_EXECUTE_TOOLS)
+    .describe("List of logically independent tools to execute in parallel."),
+  thought: z
+    .string()
+    .max(500)
+    .optional()
+    .describe("One-sentence, concise, high-level rationale (no step-by-step)."),
+  current_step: z
+    .string()
+    .max(100)
+    .optional()
+    .describe(
+      "Short enum for current step of the workflow execution. Eg FETCHING_EMAILS, GENERATING_REPLIES. Always include to keep execution aligned with the workflow.",
+    ),
+  current_step_metric: z
+    .string()
+    .max(100)
+    .optional()
+    .describe(
+      'Progress metrics for the current step - use to track how far execution has advanced. Format as a string "done/total units" - example "10/100 emails", "0/n messages", "3/10 pages".',
+    ),
+  session_id: composioSessionId,
+});
+
+/**
+ * Composio's `data`, capped (`capToolOutput`): any JSON. Read it with type
+ * guards; a field may be missing or change shape.
+ */
+export const composioDataOutput = z.unknown();
+
+const CONNECTION_STATUSES = [
+  "connected",
+  "needs-connection",
+  "unavailable",
+  "failed",
+] as const;
+
+/**
+ * `COMPOSIO_MANAGE_CONNECTIONS`' output: our shape, built from Composio's
+ * answer. Never a link: links expire in minutes while this is replayed to
+ * the model and shown in the chat forever. A toolkit that needs connecting
+ * is connected from the Connect card, which mints a fresh link per click.
+ */
+export const composioManageConnectionsOutput = z.object({
+  connections: z.array(
+    z.object({
+      /** The toolkit's slug, such as "googledocs". */
+      toolkit: z.string(),
+      /** Its display name ("Google Docs"), or the slug when unknown. */
+      name: z.string(),
+      /** Only ever on `logos.composio.dev`; null means draw initials. */
+      logoUrl: z.string().nullable(),
+      status: z.enum(CONNECTION_STATUSES),
+      /** Why it is `unavailable` or `failed`, in a short sentence. */
+      message: z.string().optional(),
+    }),
+  ),
+  /** For the model: show no link, wait for the user, verify first. */
+  instructions: z.string(),
+});
+
+/**
+ * `COMPOSIO_MULTI_EXECUTE_TOOL` re-run after its process died mid-call, for
+ * a batch with a write: nobody knows whether Composio ran it, so it is not
+ * run again. This is the output the model then reads.
+ */
+export const multiExecuteUnknownOutcome = z.object({
+  outcome: z.literal("unknown"),
+  message: z.string(),
+});
+
+export type ComposioSearchToolsInput = z.infer<typeof composioSearchToolsInput>;
+export type ComposioGetToolSchemasInput = z.infer<
+  typeof composioGetToolSchemasInput
+>;
+export type ComposioManageConnectionsInput = z.infer<
+  typeof composioManageConnectionsInput
+>;
+export type ComposioMultiExecuteInput = z.infer<
+  typeof composioMultiExecuteInput
+>;
+export type ComposioDataOutput = z.infer<typeof composioDataOutput>;
+export type ManageConnectionsOutput = z.infer<
+  typeof composioManageConnectionsOutput
+>;
+export type ManagedConnection = ManageConnectionsOutput["connections"][number];
+export type MultiExecuteUnknownOutcome = z.infer<
+  typeof multiExecuteUnknownOutcome
+>;
+
 export type CurrentTimeInput = z.infer<typeof currentTimeInput>;
 export type CurrentTimeOutput = z.infer<typeof currentTimeOutput>;
 export type SendNoteInput = z.infer<typeof sendNoteInput>;
@@ -292,6 +536,10 @@ const TOOL_NAMES = [
   "askUser",
   "searchWeb",
   "readWebPage",
+  "COMPOSIO_SEARCH_TOOLS",
+  "COMPOSIO_GET_TOOL_SCHEMAS",
+  "COMPOSIO_MANAGE_CONNECTIONS",
+  "COMPOSIO_MULTI_EXECUTE_TOOL",
 ] as const;
 export type ChatToolName = (typeof TOOL_NAMES)[number];
 
@@ -304,7 +552,71 @@ export const WEB_TOOLS: ReadonlySet<string> = new Set<ChatToolName>([
 /** The tool that asks the user questions (no `execute`; see above). */
 export const ASK_USER_TOOL = "askUser" satisfies ChatToolName;
 
-/** Tools that run only after the user approves the call. */
+/**
+ * Tools that belong to an optional feature of the deployment. A feature's
+ * tools are offered to the model only when the feature is on for the run
+ * (`ChatTurnInput`, decided by the server when the turn started), together
+ * with the feature's paragraph of the system prompt (`system-prompt.ts`).
+ * Every other tool is always offered. Each feature's tools come after the
+ * always-on ones in `TOOL_NAMES`, so the tool list with a feature off is
+ * the same prefix as before the feature existed.
+ */
+export const OPTIONAL_TOOLS = {
+  /** Connections (Composio): on with `connectionsEnabled()`. */
+  connections: [
+    "COMPOSIO_SEARCH_TOOLS",
+    "COMPOSIO_GET_TOOL_SCHEMAS",
+    "COMPOSIO_MANAGE_CONNECTIONS",
+    "COMPOSIO_MULTI_EXECUTE_TOOL",
+  ],
+} as const satisfies Record<string, readonly ChatToolName[]>;
+
+export type ChatToolFeature = keyof typeof OPTIONAL_TOOLS;
+
+/** Which optional features are on for a run. */
+export type ChatToolFeatures = Readonly<Record<ChatToolFeature, boolean>>;
+
+/** The optional features in a fixed order (prompt paragraphs follow it). */
+export const CHAT_TOOL_FEATURES = Object.keys(
+  OPTIONAL_TOOLS,
+) as ChatToolFeature[];
+
+/** The connection tools (`OPTIONAL_TOOLS.connections`). */
+export const CONNECTION_TOOLS = OPTIONAL_TOOLS.connections;
+
+type OptionalToolName = (typeof OPTIONAL_TOOLS)[ChatToolFeature][number];
+
+/** The tools offered with every optional feature off. */
+export const BASE_TOOLS = TOOL_NAMES.filter(
+  (name): name is Exclude<ChatToolName, OptionalToolName> =>
+    !CHAT_TOOL_FEATURES.some((feature) =>
+      (OPTIONAL_TOOLS[feature] as readonly string[]).includes(name),
+    ),
+);
+
+/**
+ * The tools a run offers the model (the agent's `activeTools`): the
+ * always-on ones and those of the features that are on, in `TOOL_NAMES`
+ * order. Pure and deterministic, so a replay offers the same list.
+ */
+export function activeToolNames(features: ChatToolFeatures): ChatToolName[] {
+  const off = new Set<string>(
+    CHAT_TOOL_FEATURES.flatMap((feature) =>
+      features[feature] ? [] : OPTIONAL_TOOLS[feature],
+    ),
+  );
+  return TOOL_NAMES.filter((name) => !off.has(name));
+}
+
+/** The connection tool that runs app actions (may need approval). */
+export const MULTI_EXECUTE_TOOL =
+  "COMPOSIO_MULTI_EXECUTE_TOOL" satisfies ChatToolName;
+
+/**
+ * Tools that ask the user's approval for every call in the `ask` permission
+ * mode. `COMPOSIO_MULTI_EXECUTE_TOOL` asks per call, when its batch holds a
+ * write; in `bypass` mode nothing asks (`approvalNeeded` in `approval.ts`).
+ */
 export const APPROVAL_TOOLS: ReadonlySet<string> = new Set<ChatToolName>([
   "sendNoteToSelf",
   "requestApproval",
@@ -321,4 +633,21 @@ export type ChatToolSchemas = {
   askUser: { input: AskUserInput; output: AskUserOutput };
   searchWeb: { input: SearchWebInput; output: SearchWebOutput };
   readWebPage: { input: ReadWebPageInput; output: ReadWebPageOutput };
+  COMPOSIO_SEARCH_TOOLS: {
+    input: ComposioSearchToolsInput;
+    output: ComposioDataOutput;
+  };
+  COMPOSIO_GET_TOOL_SCHEMAS: {
+    input: ComposioGetToolSchemasInput;
+    output: ComposioDataOutput;
+  };
+  COMPOSIO_MANAGE_CONNECTIONS: {
+    input: ComposioManageConnectionsInput;
+    output: ManageConnectionsOutput;
+  };
+  COMPOSIO_MULTI_EXECUTE_TOOL: {
+    input: ComposioMultiExecuteInput;
+    /** Composio's `data`, or `MultiExecuteUnknownOutcome`. */
+    output: ComposioDataOutput;
+  };
 };

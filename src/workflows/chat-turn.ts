@@ -16,7 +16,7 @@ import {
 import type { UsageSums } from "@/lib/ai/chat/metadata";
 import type { ChatModelSpec } from "@/lib/ai/chat/model";
 import { chatModel } from "@/lib/ai/chat/model-factory";
-import { SYSTEM_INSTRUCTIONS } from "@/lib/ai/chat/system-prompt";
+import { systemInstructions } from "@/lib/ai/chat/system-prompt";
 import {
   finalizeTurn,
   generateChatTitle,
@@ -30,8 +30,14 @@ import {
   RUN_TIMEOUTS,
 } from "@/lib/ai/limits";
 import type { Effort } from "@/lib/ai/models";
+import { chatToolApproval } from "@/lib/ai/tools/approval";
 import { chatTools } from "@/lib/ai/tools/registry";
-import { ASK_USER_TOOL } from "@/lib/ai/tools/schemas";
+import {
+  ASK_USER_TOOL,
+  activeToolNames,
+  type ChatToolFeatures,
+} from "@/lib/ai/tools/schemas";
+import type { ToolPermissionMode } from "@/lib/connections/types";
 
 /*
  * One assistant turn, as a durable workflow (Workflow SDK, Postgres World).
@@ -63,6 +69,18 @@ export interface ChatTurnInput {
   titleFrom: string | null;
   /** The title model, when a title is due. */
   titleModel: ChatModelSpec | null;
+  /**
+   * Connections (the `COMPOSIO_*` tools and their prompt paragraph) are on
+   * for this turn, decided by the server when it started. Absent in runs
+   * started before connections existed: off.
+   */
+  connections?: boolean;
+  /**
+   * The owner's tool permission mode when the turn started (also on the
+   * run row): `ask` or `bypass` (`approval.ts`). Absent in older runs:
+   * `ask`.
+   */
+  permissionMode?: ToolPermissionMode;
 }
 
 type Settled =
@@ -128,9 +146,14 @@ export async function chatTurn(input: ChatTurnInput) {
   });
   const abort = new AbortController();
 
+  // The optional features of this run, fixed when it started (absent in
+  // older runs: off). Each switches its own tools and prompt paragraph.
+  const features: ChatToolFeatures = {
+    connections: input.connections === true,
+  };
   const agent = new WorkflowAgent({
     model: chatModel(input.model),
-    instructions: SYSTEM_INSTRUCTIONS,
+    instructions: systemInstructions(features),
     tools: chatTools,
     // Tools here never read the conversation; not passing it keeps every
     // tool step's stored input small.
@@ -170,6 +193,11 @@ export async function chatTurn(input: ChatTurnInput) {
       writable: getWritable<ModelCallStreamPart>(),
       abortSignal: abort.signal,
       stopWhen: isStepCount(MAX_STEPS_PER_RUN),
+      // The always-on tools and those of the run's features: with a feature
+      // off the model sees exactly the tools it had before it existed.
+      activeTools: activeToolNames(features),
+      // Which calls wait for the user, per call (`approval.ts`).
+      toolApproval: chatToolApproval(input.permissionMode ?? "ask"),
       maxOutputTokens: MAX_OUTPUT_TOKENS,
       timeout: RUN_TIMEOUTS,
       providerOptions: { anthropic },

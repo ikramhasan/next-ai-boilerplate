@@ -1,4 +1,4 @@
-import { ShieldIcon } from "lucide-react";
+import { PlugIcon, ShieldIcon } from "lucide-react";
 import { cookies } from "next/headers";
 import { getTranslations } from "next-intl/server";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
@@ -8,6 +8,7 @@ import { requireUser } from "@/lib/auth/session";
 import { isTimeZone } from "@/lib/chat-ui/group-chats";
 import { toListItem } from "@/lib/chat-ui/list-store";
 import { TIME_ZONE_COOKIE } from "@/lib/chat-ui/preferences";
+import { connectionsEnabled } from "@/lib/connections/config";
 import { getCreditBalance } from "@/lib/credits/balance";
 import { getUserPlan } from "@/lib/credits/plan";
 import { ConversationListContainer } from "./conversation-list-container";
@@ -56,7 +57,10 @@ export async function SidebarAccount() {
   const user = await requireUser();
   // Admin text, rendered on the server for admins only: it is not in the
   // messages every browser gets.
-  const t = await getTranslations("admin.accountMenu");
+  const [t, tMenu] = await Promise.all([
+    getTranslations("admin.accountMenu"),
+    getTranslations("shell.userMenu"),
+  ]);
   const adminLabel = user.isAdmin ? t("link") : "";
   return (
     <UserMenuContainer
@@ -65,8 +69,23 @@ export async function SidebarAccount() {
         email: user.email,
         image: user.image,
       }}
+      items={
+        connectionsEnabled() ? (
+          <ConnectionsMenuItem label={tMenu("connections")} />
+        ) : null
+      }
       adminItems={user.isAdmin ? <AdminMenuItems label={adminLabel} /> : null}
     />
+  );
+}
+
+/** The account menu's Connections entry (rendered only when enabled). */
+function ConnectionsMenuItem({ label }: { label: string }) {
+  return (
+    <DropdownMenuItem render={<Link href="/connections" />}>
+      <PlugIcon />
+      {label}
+    </DropdownMenuItem>
   );
 }
 

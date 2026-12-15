@@ -197,7 +197,47 @@
     "preparingRequest": "Preparing a request",
     "questions": "{state, select, running {Writing questions} other {Asked you}}",
     "unknown": "{state, select, error {A tool failed} done {Used a tool} other {Using a tool}}",
-    "usedTools": "{count, plural, one {Used # tool} other {Used # tools}}"
+    "usedTools": "{count, plural, one {Used # tool} other {Used # tools}}",
+    "wentAhead": "{state, select, error {Couldn't go ahead} done {Went ahead without asking} other {Going ahead}}",
+    "wentAheadWith": "{state, select, error {Couldn't go ahead: {action}} done {Went ahead without asking: {action}} other {Going ahead: {action}}}",
+    "toolSearch": "{state, select, error {Couldn't look for tools} done {Looked for tools} other {Looking for tools}}",
+    "toolSearchFound": "Found tools for {apps}",
+    "toolSearchTask": "Looking for tools to {task}",
+    "toolSearchTasks": "{count, plural, one {Looking for tools for # task} other {Looking for tools for # tasks}}",
+    "toolSchemas": "{state, select, error {Couldn't read how to use the tools} done {Read how to use the tools} other {Reading how to use the tools}}",
+    "toolSchemasOne": "{state, select, error {Couldn't read how to use “{tool}”} done {Read how to use “{tool}”} other {Reading how to use “{tool}”}}",
+    "toolSchemasCount": "{state, select, error {{count, plural, one {Couldn't read how to use # tool} other {Couldn't read how to use # tools}}} done {{count, plural, one {Read how to use # tool} other {Read how to use # tools}}} other {{count, plural, one {Reading how to use # tool} other {Reading how to use # tools}}}}",
+    "connectionCheck": "{state, select, error {Couldn't check the connection to {apps}} done {Checked the connection to {apps}} other {Checking the connection to {apps}}}",
+    "connectionCheckYours": "{state, select, error {Couldn't check the connection to your apps} done {Checked the connection to your apps} other {Checking the connection to your apps}}",
+    "connectionNeeded": "{count, plural, one {{apps} needs connecting} other {{apps} need connecting}}",
+    "connectionDone": "Connected to {apps}",
+    "runOne": "{state, select, error {Couldn't run “{action}” in {apps}} done {Ran “{action}” in {apps}} other {Running “{action}” in {apps}}}",
+    "runCount": "{state, select, error {{count, plural, one {Couldn't run # action in {apps}} other {Couldn't run # actions in {apps}}}} done {{count, plural, one {Ran # action in {apps}} other {Ran # actions in {apps}}}} other {{count, plural, one {Running # action in {apps}} other {Running # actions in {apps}}}}}",
+    "runAny": "{state, select, error {Couldn't run an action} done {Ran an action} other {Running an action}}",
+    "runUnknownOne": "Couldn't confirm whether “{action}” ran in {apps}",
+    "runUnknownCount": "{count, plural, one {Couldn't confirm whether # action ran in {apps}} other {Couldn't confirm whether # actions ran in {apps}}}",
+    "runUnknownAny": "Couldn't confirm whether the action ran",
+    "failedCount": "{count, plural, one {# failed} other {# failed}}",
+    "runRequestOne": "{action} with {apps}?",
+    "runRequestCount": "{count, plural, one {Run # action in {apps}?} other {Run # actions in {apps}?}}",
+    "runRequestAny": "Run these actions?",
+    "run": "Run",
+    "running": "Running…",
+    "approvedUnknown": "Approved, but it isn't known whether it ran",
+    "done": "Done",
+    "doneFailed": "{count, plural, one {Done, # failed} other {Done, # failed}}",
+    "moreDetails": "{count, plural, one {and # more detail} other {and # more details}}",
+    "moreActions": "{count, plural, one {Show # more action} other {Show # more actions}}",
+    "hidden": "Hidden",
+    "arguments": {
+      "value": "Value",
+      "yes": "Yes",
+      "no": "No",
+      "none": "None",
+      "empty": "Empty",
+      "items": "{count, plural, one {# item} other {# items}}",
+      "fields": "{count, plural, one {# field} other {# fields}}"
+    }
   },
   "sources": {
     "title": "Sources",
@@ -311,6 +351,80 @@
     "awaitingApproval": "Waiting for the user’s approval",
     "questionsWaiting": "Questions waiting for the user’s answers",
     "awaitingAnswers": "Waiting for the user’s answers",
-    "userAnswers": "The user’s answers"
+    "userAnswers": "The user’s answers",
+    "connectionRequested": "The user was asked to connect it",
+    "connectApps": "The user was asked to connect {apps}",
+    "connectAppsCount": "{count, plural, one {The user was asked to connect # app} other {The user was asked to connect # apps}}"
+  },
+  "connect": {
+    "connect": "Connect",
+    "connectLabel": "Connect {app}",
+    "connected": "Connected",
+    "noSetup": "No setup needed",
+    "notAvailable": "Not available",
+    "retry": "Retry",
+    "retryLabel": "Check {app} again",
+    "openSignIn": "Open sign-in",
+    "openSignInLabel": "Open the sign-in page for {app}",
+    "status": {
+      "connected": "Ready to use",
+      "ready": "Works without signing in",
+      "unavailable": "This app can't be connected here.",
+      "failed": "Couldn't check this connection.",
+      "notConnected": "Not connected. Signing in opens a new tab.",
+      "opening": "Opening the sign-in page…",
+      "opened": "Finish signing in in the new tab.",
+      "blocked": "The new tab was blocked. Open it here."
+    },
+    "errors": {
+      "network": "Check your connection and try again.",
+      "unavailable": "Connecting isn't working right now. Try again in a moment.",
+      "generic": "Something went wrong. Try again."
+    },
+    "continueMessage": "I've connected {apps}.",
+    "heading": {
+      "connect": "Connect {apps}",
+      "connectCount": "{count, plural, one {Connect # app} other {Connect # apps}}",
+      "failed": "Couldn't check {apps}",
+      "failedCount": "{count, plural, one {Couldn't check # app} other {Couldn't check # apps}}",
+      "connected": "{count, plural, one {{apps} is connected} other {{apps} are connected}}",
+      "connectedCount": "{count, plural, one {The app is connected} other {All # apps are connected}}",
+      "ready": "{count, plural, one {{apps} is ready to use} other {{apps} are ready to use}}",
+      "readyCount": "{count, plural, one {The app is ready to use} other {All # apps are ready to use}}",
+      "unavailable": "{apps} can't be connected",
+      "unavailableCount": "{count, plural, one {# app can't be connected} other {# apps can't be connected}}",
+      "other": "Your connections",
+      "checking": "Checking {app}",
+      "checkingYours": "Checking your apps"
+    },
+    "tab": {
+      "title": "Connecting…",
+      "body": "Opening the sign-in page…"
+    }
+  },
+  "permissions": {
+    "label": "Permissions",
+    "trigger": "Permissions: {mode}",
+    "modes": {
+      "ask": {
+        "title": "Ask before acting",
+        "short": "Ask",
+        "description": "The assistant asks for your approval before it sends, creates, changes or deletes anything in your connected apps, and before sending you email."
+      },
+      "bypass": {
+        "title": "Act without asking",
+        "short": "Bypass",
+        "description": "The assistant sends, creates, changes and deletes things in your connected apps without asking first."
+      }
+    },
+    "settingsLink": "Permission settings",
+    "confirm": {
+      "title": "Act without asking?",
+      "body": "The assistant will send, create, change and delete things in your connected apps without asking first.",
+      "scope": "This applies to all your chats until you switch back. Reading and searching never ask.",
+      "action": "Act without asking"
+    },
+    "saveFailed": "Your choice wasn't saved",
+    "saveFailedOffline": "Check your connection and try again."
   }
 }

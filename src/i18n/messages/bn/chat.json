@@ -197,7 +197,47 @@
     "preparingRequest": "একটি অনুরোধ তৈরি হচ্ছে",
     "questions": "{state, select, running {প্রশ্ন লিখছে} other {আপনাকে প্রশ্ন করেছে}}",
     "unknown": "{state, select, error {একটি টুল ব্যর্থ হয়েছে} done {একটি টুল ব্যবহার করেছে} other {একটি টুল ব্যবহার করছে}}",
-    "usedTools": "{count, plural, one {#টি টুল ব্যবহার করেছে} other {#টি টুল ব্যবহার করেছে}}"
+    "usedTools": "{count, plural, one {#টি টুল ব্যবহার করেছে} other {#টি টুল ব্যবহার করেছে}}",
+    "wentAhead": "{state, select, error {এগোনো যায়নি} done {জিজ্ঞেস না করেই এগিয়েছে} other {এগিয়ে যাচ্ছে}}",
+    "wentAheadWith": "{state, select, error {এগোনো যায়নি: {action}} done {জিজ্ঞেস না করেই এগিয়েছে: {action}} other {এগিয়ে যাচ্ছে: {action}}}",
+    "toolSearch": "{state, select, error {টুল খোঁজা যায়নি} done {টুল খুঁজেছে} other {টুল খুঁজছে}}",
+    "toolSearchFound": "{apps}-এর জন্য টুল পেয়েছে",
+    "toolSearchTask": "“{task}”-এর জন্য টুল খুঁজছে",
+    "toolSearchTasks": "{count, plural, one {#টি কাজের জন্য টুল খুঁজছে} other {#টি কাজের জন্য টুল খুঁজছে}}",
+    "toolSchemas": "{state, select, error {টুলগুলো কীভাবে ব্যবহার করতে হয় তা পড়া যায়নি} done {টুলগুলো কীভাবে ব্যবহার করতে হয় তা পড়েছে} other {টুলগুলো কীভাবে ব্যবহার করতে হয় তা পড়ছে}}",
+    "toolSchemasOne": "{state, select, error {“{tool}” কীভাবে ব্যবহার করতে হয় তা পড়া যায়নি} done {“{tool}” কীভাবে ব্যবহার করতে হয় তা পড়েছে} other {“{tool}” কীভাবে ব্যবহার করতে হয় তা পড়ছে}}",
+    "toolSchemasCount": "{state, select, error {{count, plural, one {#টি টুল কীভাবে ব্যবহার করতে হয় তা পড়া যায়নি} other {#টি টুল কীভাবে ব্যবহার করতে হয় তা পড়া যায়নি}}} done {{count, plural, one {#টি টুল কীভাবে ব্যবহার করতে হয় তা পড়েছে} other {#টি টুল কীভাবে ব্যবহার করতে হয় তা পড়েছে}}} other {{count, plural, one {#টি টুল কীভাবে ব্যবহার করতে হয় তা পড়ছে} other {#টি টুল কীভাবে ব্যবহার করতে হয় তা পড়ছে}}}}",
+    "connectionCheck": "{state, select, error {{apps}-এর সংযোগ দেখা যায়নি} done {{apps}-এর সংযোগ দেখেছে} other {{apps}-এর সংযোগ দেখছে}}",
+    "connectionCheckYours": "{state, select, error {আপনার অ্যাপগুলোর সংযোগ দেখা যায়নি} done {আপনার অ্যাপগুলোর সংযোগ দেখেছে} other {আপনার অ্যাপগুলোর সংযোগ দেখছে}}",
+    "connectionNeeded": "{count, plural, one {{apps} সংযোগ করতে হবে} other {{apps} সংযোগ করতে হবে}}",
+    "connectionDone": "{apps}-এর সঙ্গে সংযুক্ত",
+    "runOne": "{state, select, error {{apps}-এ “{action}” চালানো যায়নি} done {{apps}-এ “{action}” চালিয়েছে} other {{apps}-এ “{action}” চালাচ্ছে}}",
+    "runCount": "{state, select, error {{count, plural, one {{apps}-এ #টি কাজ চালানো যায়নি} other {{apps}-এ #টি কাজ চালানো যায়নি}}} done {{count, plural, one {{apps}-এ #টি কাজ চালিয়েছে} other {{apps}-এ #টি কাজ চালিয়েছে}}} other {{count, plural, one {{apps}-এ #টি কাজ চালাচ্ছে} other {{apps}-এ #টি কাজ চালাচ্ছে}}}}",
+    "runAny": "{state, select, error {একটি কাজ চালানো যায়নি} done {একটি কাজ চালিয়েছে} other {একটি কাজ চালাচ্ছে}}",
+    "runUnknownOne": "{apps}-এ “{action}” চলেছে কি না নিশ্চিত হওয়া যায়নি",
+    "runUnknownCount": "{count, plural, one {{apps}-এ #টি কাজ চলেছে কি না নিশ্চিত হওয়া যায়নি} other {{apps}-এ #টি কাজ চলেছে কি না নিশ্চিত হওয়া যায়নি}}",
+    "runUnknownAny": "কাজটি চলেছে কি না নিশ্চিত হওয়া যায়নি",
+    "failedCount": "{count, plural, one {#টি ব্যর্থ} other {#টি ব্যর্থ}}",
+    "runRequestOne": "{apps}-এ “{action}” চালাবেন?",
+    "runRequestCount": "{count, plural, one {{apps}-এ #টি কাজ চালাবেন?} other {{apps}-এ #টি কাজ চালাবেন?}}",
+    "runRequestAny": "এই কাজগুলো চালাবেন?",
+    "run": "চালান",
+    "running": "চলছে…",
+    "approvedUnknown": "অনুমোদিত, তবে এটি চলেছে কি না জানা নেই",
+    "done": "সম্পন্ন",
+    "doneFailed": "{count, plural, one {সম্পন্ন, #টি ব্যর্থ} other {সম্পন্ন, #টি ব্যর্থ}}",
+    "moreDetails": "{count, plural, one {আরও #টি তথ্য} other {আরও #টি তথ্য}}",
+    "moreActions": "{count, plural, one {আরও #টি কাজ দেখুন} other {আরও #টি কাজ দেখুন}}",
+    "hidden": "লুকানো",
+    "arguments": {
+      "value": "মান",
+      "yes": "হ্যাঁ",
+      "no": "না",
+      "none": "কিছু নেই",
+      "empty": "ফাঁকা",
+      "items": "{count, plural, one {#টি আইটেম} other {#টি আইটেম}}",
+      "fields": "{count, plural, one {#টি ফিল্ড} other {#টি ফিল্ড}}"
+    }
   },
   "sources": {
     "title": "উৎস",
@@ -311,6 +351,80 @@
     "awaitingApproval": "ব্যবহারকারীর অনুমোদনের অপেক্ষায়",
     "questionsWaiting": "প্রশ্নগুলো ব্যবহারকারীর উত্তরের অপেক্ষায়",
     "awaitingAnswers": "ব্যবহারকারীর উত্তরের অপেক্ষায়",
-    "userAnswers": "ব্যবহারকারীর উত্তর"
+    "userAnswers": "ব্যবহারকারীর উত্তর",
+    "connectionRequested": "ব্যবহারকারীকে এটি সংযোগ করতে বলা হয়েছিল",
+    "connectApps": "ব্যবহারকারীকে {apps} সংযোগ করতে বলা হয়েছিল",
+    "connectAppsCount": "{count, plural, one {ব্যবহারকারীকে #টি অ্যাপ সংযোগ করতে বলা হয়েছিল} other {ব্যবহারকারীকে #টি অ্যাপ সংযোগ করতে বলা হয়েছিল}}"
+  },
+  "connect": {
+    "connect": "সংযোগ করুন",
+    "connectLabel": "{app} সংযোগ করুন",
+    "connected": "সংযুক্ত",
+    "noSetup": "কোনো সেটআপ লাগবে না",
+    "notAvailable": "পাওয়া যাচ্ছে না",
+    "retry": "আবার চেষ্টা",
+    "retryLabel": "{app} আবার দেখুন",
+    "openSignIn": "সাইন ইন খুলুন",
+    "openSignInLabel": "{app}-এর সাইন ইন পেজ খুলুন",
+    "status": {
+      "connected": "ব্যবহারের জন্য প্রস্তুত",
+      "ready": "সাইন ইন ছাড়াই কাজ করে",
+      "unavailable": "এই অ্যাপটি এখান থেকে সংযোগ করা যায় না।",
+      "failed": "এই সংযোগটি দেখা যায়নি।",
+      "notConnected": "সংযুক্ত নয়। সাইন ইন করতে একটি নতুন ট্যাব খুলবে।",
+      "opening": "সাইন ইন পেজ খোলা হচ্ছে…",
+      "opened": "নতুন ট্যাবে সাইন ইন শেষ করুন।",
+      "blocked": "নতুন ট্যাবটি আটকে দেওয়া হয়েছে। এখান থেকে খুলুন।"
+    },
+    "errors": {
+      "network": "আপনার ইন্টারনেট সংযোগ দেখে আবার চেষ্টা করুন।",
+      "unavailable": "এই মুহূর্তে সংযোগ করা যাচ্ছে না। একটু পরে আবার চেষ্টা করুন।",
+      "generic": "কিছু একটা সমস্যা হয়েছে। আবার চেষ্টা করুন।"
+    },
+    "continueMessage": "আমি {apps} সংযোগ করেছি।",
+    "heading": {
+      "connect": "{apps} সংযোগ করুন",
+      "connectCount": "{count, plural, one {#টি অ্যাপ সংযোগ করুন} other {#টি অ্যাপ সংযোগ করুন}}",
+      "failed": "{apps} দেখা যায়নি",
+      "failedCount": "{count, plural, one {#টি অ্যাপ দেখা যায়নি} other {#টি অ্যাপ দেখা যায়নি}}",
+      "connected": "{count, plural, one {{apps} সংযুক্ত} other {{apps} সংযুক্ত}}",
+      "connectedCount": "{count, plural, one {অ্যাপটি সংযুক্ত} other {#টি অ্যাপই সংযুক্ত}}",
+      "ready": "{count, plural, one {{apps} ব্যবহারের জন্য প্রস্তুত} other {{apps} ব্যবহারের জন্য প্রস্তুত}}",
+      "readyCount": "{count, plural, one {অ্যাপটি ব্যবহারের জন্য প্রস্তুত} other {#টি অ্যাপই ব্যবহারের জন্য প্রস্তুত}}",
+      "unavailable": "{apps} সংযোগ করা যায় না",
+      "unavailableCount": "{count, plural, one {#টি অ্যাপ সংযোগ করা যায় না} other {#টি অ্যাপ সংযোগ করা যায় না}}",
+      "other": "আপনার সংযোগ",
+      "checking": "{app} দেখা হচ্ছে",
+      "checkingYours": "আপনার অ্যাপগুলো দেখা হচ্ছে"
+    },
+    "tab": {
+      "title": "সংযোগ হচ্ছে…",
+      "body": "সাইন ইন পেজ খোলা হচ্ছে…"
+    }
+  },
+  "permissions": {
+    "label": "অনুমতি",
+    "trigger": "অনুমতি: {mode}",
+    "modes": {
+      "ask": {
+        "title": "কাজের আগে জিজ্ঞেস করুন",
+        "short": "জিজ্ঞেস",
+        "description": "আপনার সংযুক্ত অ্যাপে কিছু পাঠানো, তৈরি, পরিবর্তন বা মুছে ফেলার আগে এবং আপনাকে ইমেইল পাঠানোর আগে সহকারী আপনার অনুমোদন চায়।"
+      },
+      "bypass": {
+        "title": "না জিজ্ঞেস করেই কাজ করুন",
+        "short": "সরাসরি",
+        "description": "সহকারী আগে জিজ্ঞেস না করেই আপনার সংযুক্ত অ্যাপে কিছু পাঠায়, তৈরি করে, পরিবর্তন করে ও মুছে ফেলে।"
+      }
+    },
+    "settingsLink": "অনুমতির সেটিংস",
+    "confirm": {
+      "title": "না জিজ্ঞেস করেই কাজ করতে দেবেন?",
+      "body": "সহকারী আগে জিজ্ঞেস না করেই আপনার সংযুক্ত অ্যাপে কিছু পাঠাবে, তৈরি করবে, পরিবর্তন করবে ও মুছে ফেলবে।",
+      "scope": "আবার বদলানো পর্যন্ত এটি আপনার সব চ্যাটে প্রযোজ্য থাকবে। পড়া আর খোঁজার আগে কখনো জিজ্ঞেস করা হয় না।",
+      "action": "না জিজ্ঞেস করেই কাজ করুন"
+    },
+    "saveFailed": "আপনার পছন্দটি সংরক্ষণ করা যায়নি",
+    "saveFailedOffline": "আপনার ইন্টারনেট সংযোগ দেখে আবার চেষ্টা করুন।"
   }
 }

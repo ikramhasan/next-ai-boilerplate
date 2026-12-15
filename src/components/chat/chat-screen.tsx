@@ -25,6 +25,7 @@ import {
 import type { ChatSnapshot } from "@/lib/chat-ui/chat-snapshot";
 import { parseRequestError, type RequestErrorInfo } from "@/lib/chat-ui/errors";
 import { FOCUS_MESSAGE_PARAM } from "@/lib/chat-ui/focus-message";
+import type { PermissionModeSeed } from "@/lib/chat-ui/permission-mode-store";
 import { rememberModelChoice } from "@/lib/chat-ui/preferences";
 import type { UploadedAttachment } from "@/lib/chat-ui/uploads";
 import { dictationClient } from "@/lib/dictation/client";
@@ -49,6 +50,7 @@ import { useChatShortcuts } from "./use-chat-shortcuts";
 import { clearDraft, useDraft } from "./use-draft";
 import { useDraftAttachments } from "./use-draft-attachments";
 import { useMessageFeedback } from "./use-message-feedback";
+import { usePermissionMode } from "./use-permission-mode";
 
 /*
  * A conversation wired to the durable backend. The page hands it what the
@@ -89,6 +91,11 @@ export interface ChatScreenProps {
   dictation?: boolean;
   /** The user's ratings of this chat's answers (none for a new chat). */
   initialFeedback?: ChatFeedback;
+  /**
+   * The account's permission mode as this render read it (null: not read;
+   * the picker waits for the shared store).
+   */
+  permissionMode: PermissionModeSeed | null;
 }
 
 const PLACEHOLDER_ID = "00000000-0000-4000-8000-000000000000";
@@ -532,6 +539,22 @@ export function ChatScreen(props: ChatScreenProps) {
 
   const { branches, changeBranch } = useBranches(chatId, copy.branches, reload);
   const feedback = useMessageFeedback(props.initialFeedback, chatId !== null);
+
+  const permission = usePermissionMode(props.permissionMode);
+
+  /**
+   * Run `request` (anything that starts or continues a turn) once a
+   * permission change being saved has landed: the server reads the saved
+   * mode when a turn starts, so "switch to ask, then send" never runs in
+   * the old mode. At once when nothing is being saved.
+   */
+  function afterModeSaved(request: () => void) {
+    if (app.permissions.isSaving()) {
+      app.permissions.settled().then(request);
+    } else {
+      request();
+    }
+  }
   function focusComposer() {
     rootRef.current?.querySelector("textarea")?.focus();
   }
@@ -563,13 +586,15 @@ export function ChatScreen(props: ChatScreenProps) {
     const target = startSession();
     target.live = true;
     const files = toFileParts(attachments.take());
-    target.chat.clearError();
-    target.chat
-      .sendMessage({
-        role: "user",
-        parts: [...files, ...(text ? [{ type: "text" as const, text }] : [])],
-      })
-      .catch(() => undefined);
+    afterModeSaved(() => {
+      target.chat.clearError();
+      target.chat
+        .sendMessage({
+          role: "user",
+          parts: [...files, ...(text ? [{ type: "text" as const, text }] : [])],
+        })
+        .catch(() => undefined);
+    });
     draft.clear();
     rememberModelChoice(selection);
     app.list.override(target.id, {
@@ -639,28 +664,35 @@ export function ChatScreen(props: ChatScreenProps) {
             onRegenerate={(messageId) => {
               if (session) {
                 session.live = true;
-                session.chat.regenerate({ messageId }).catch(() => undefined);
+                afterModeSaved(() => {
+                  session.chat.regenerate({ messageId }).catch(() => undefined);
+                });
               }
             }}
             onApproval={(id, approved) => {
-              Promise.resolve(
-                session?.chat.addToolApprovalResponse({ id, approved }),
-              ).catch(() => undefined);
+              afterModeSaved(() => {
+                Promise.resolve(
+                  session?.chat.addToolApprovalResponse({ id, approved }),
+                ).catch(() => undefined);
+              });
             }}
             onAnswer={(toolCallId, output) => {
-              Promise.resolve(
-                session?.chat.addToolOutput({
-                  tool: ASK_USER_TOOL,
-                  toolCallId,
-                  output,
-                }),
-              ).catch(() => undefined);
+              afterModeSaved(() => {
+                Promise.resolve(
+                  session?.chat.addToolOutput({
+                    tool: ASK_USER_TOOL,
+                    toolCallId,
+                    output,
+                  }),
+                ).catch(() => undefined);
+              });
             }}
+            onSend={(text) => send(text)}
             loadTrace={traceLoaderFor(props.showUsage)}
             feedback={feedback.feedback}
             onRate={feedback.onRate}
             requestError={requestError}
-            onRetryRequest={() => retryUnsent(session)}
+            onRetryRequest={() => afterModeSaved(() => retryUnsent(session))}
             focusMessageId={focusMessageId}
             onFocusHandled={dropFocusParam}
           />
@@ -699,6 +731,11 @@ export function ChatScreen(props: ChatScreenProps) {
                 session.model = next.model;
                 session.effort = next.effort;
               }
+            }}
+            permission={{
+              mode: permission.mode,
+              saving: permission.saving,
+              onChange: permission.change,
             }}
             context={contextOf(messages, selection.model)}
             connection={connection}

@@ -87,7 +87,8 @@
     "archived": "Archived chats",
     "shortcuts": "Keyboard shortcuts",
     "language": "Language",
-    "signOut": "Sign out"
+    "signOut": "Sign out",
+    "connections": "Connections"
   },
   "theme": {
     "label": "Theme",

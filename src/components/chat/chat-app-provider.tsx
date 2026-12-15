@@ -19,7 +19,12 @@ import {
   ChatListStore,
   toListItem,
 } from "@/lib/chat-ui/list-store";
+import { PermissionModeStore } from "@/lib/chat-ui/permission-mode-store";
 import { rememberTimeZone } from "@/lib/chat-ui/preferences";
+import {
+  TOOL_PERMISSION_MODES,
+  type ToolPermissionMode,
+} from "@/lib/connections/types";
 import { CreditBalanceStore } from "@/lib/credits/balance-store";
 
 /*
@@ -40,6 +45,10 @@ import { CreditBalanceStore } from "@/lib/credits/balance-store";
  * tab, once more a few seconds later (a new chat's title is charged just
  * after its answer), and when the tab becomes visible. Never polled.
  *
+ * And the permission mode (`permissions`: whether the assistant asks
+ * before acting), shared by the composer's picker and the settings page;
+ * a change saved in one tab reaches the others over the same channel.
+ *
  * Created per mount (never module state), so a server render never shares
  * it between users.
  */
@@ -47,7 +56,12 @@ import { CreditBalanceStore } from "@/lib/credits/balance-store";
 type Broadcast =
   | { type: "list-changed" }
   | { type: "credits-changed" }
-  | { type: "run-started"; chatId: string };
+  | { type: "run-started"; chatId: string }
+  | { type: "permission-mode"; mode: ToolPermissionMode };
+
+function isMode(value: unknown): value is ToolPermissionMode {
+  return (TOOL_PERMISSION_MODES as readonly unknown[]).includes(value);
+}
 
 interface ChatAppValue {
   registry: ChatRegistry;
@@ -70,6 +84,8 @@ interface ChatAppValue {
   announce(text: string): void;
   /** The credit balance every copy of the credit meter shows. */
   credits: CreditBalanceStore;
+  /** The permission mode every picker and the settings page show. */
+  permissions: PermissionModeStore;
 }
 
 const ChatAppContext = createContext<ChatAppValue | null>(null);
@@ -111,10 +127,14 @@ interface Machinery {
     current: (session: ChatSession, message: ChatUIMessage) => void;
   };
   credits: CreditBalanceStore;
+  permissions: PermissionModeStore;
+  /** Posts to the other tabs once the channel is open. */
+  post: { current: (event: Broadcast) => void };
 }
 
 function createMachinery(): Machinery {
   const onTurnEnd: Machinery["onTurnEnd"] = { current: () => undefined };
+  const post: Machinery["post"] = { current: () => undefined };
   return {
     registry: new ChatRegistry({
       onTurnEnd: (session, message) => onTurnEnd.current(session, message),
@@ -124,6 +144,10 @@ function createMachinery(): Machinery {
     viewed: { current: null },
     onTurnEnd,
     credits: new CreditBalanceStore(),
+    permissions: new PermissionModeStore({
+      onSaved: (mode) => post.current({ type: "permission-mode", mode }),
+    }),
+    post,
   };
 }
 
@@ -136,7 +160,7 @@ export function ChatAppProvider({
 }) {
   const router = useAppRouter();
   const [machinery] = useState(createMachinery);
-  const { registry, list, archived, viewed, credits } = machinery;
+  const { registry, list, archived, viewed, credits, permissions } = machinery;
   const [newChatKey, setNewChatKey] = useState(0);
   const [announcement, setAnnouncement] = useState("");
   const [channel, setChannel] = useState<BroadcastChannel | null>(null);
@@ -212,6 +236,7 @@ export function ChatAppProvider({
   function broadcast(event: Broadcast) {
     channel?.postMessage(event);
   }
+  machinery.post.current = broadcast;
 
   /** A turn ended somewhere: what it used is charged by now. */
   function creditsChanged() {
@@ -264,6 +289,13 @@ export function ChatAppProvider({
     turnEnded(session, message);
 
   const onBroadcast = useEffectEvent((event: Broadcast) => {
+    if (event.type === "permission-mode") {
+      // Shown only: the server reads the saved mode itself.
+      if (isMode(event.mode)) {
+        permissions.receive(event.mode);
+      }
+      return;
+    }
     if (event.type === "credits-changed") {
       creditsChanged();
       return;
@@ -347,6 +379,7 @@ export function ChatAppProvider({
       setTimeout(() => setAnnouncement(text), 50);
     },
     credits,
+    permissions,
   };
 
   return (

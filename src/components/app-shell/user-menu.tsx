@@ -82,9 +82,15 @@ export function UserMenu({
   onShowArchived,
   onShowShortcuts,
   onNavigate,
+  items,
   adminItems,
 }: {
   user: UserMenuUser;
+  /**
+   * Entries the server decides per request (Connections, when
+   * configured), under Settings.
+   */
+  items?: ReactNode;
   /** Admin-only entries, rendered by the server for admins only. */
   adminItems?: ReactNode;
   onSignOut: () => Promise<void>;
@@ -146,6 +152,11 @@ export function UserMenu({
               <SettingsIcon />
               {t("settings")}
             </DropdownMenuItem>
+            {items ? (
+              <DropdownMenuGroup onClick={onNavigate}>
+                {items}
+              </DropdownMenuGroup>
+            ) : null}
             {adminItems ? (
               // Closes the phone sidebar like the other links (`onNavigate`).
               <DropdownMenuGroup onClick={onNavigate}>

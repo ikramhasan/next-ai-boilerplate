@@ -1,0 +1,523 @@
+{
+  "_source": "Cut from live Composio responses of 2026-12-14 (ids redacted).",
+  "catalogueItems": [
+    {
+      "name": "Gmail",
+      "slug": "gmail",
+      "type": "native",
+      "app": "Gmail",
+      "toolkit_type": "api",
+      "auth_schemes": ["OAUTH2", "S2S_OAUTH2"],
+      "composio_managed_auth_schemes": ["OAUTH2"],
+      "is_local_toolkit": false,
+      "meta": {
+        "triggers_count": 2,
+        "tools_count": 61,
+        "description": "Gmail is Google’s email service, featuring spam protection, search functions, and seamless integration with other G Suite apps for productivity",
+        "logo": "https://logos.composio.dev/api/gmail",
+        "app_url": "https://mail.google.com",
+        "categories": [
+          {
+            "id": "email",
+            "name": "email"
+          }
+        ],
+        "created_at": "2024-05-03T11:44:32.061Z",
+        "updated_at": "2026-12-14T04:14:31.541Z",
+        "version": "20261208_00"
+      },
+      "no_auth": false,
+      "auth_guide_url": null,
+      "deprecated": {
+        "toolkitId": "a90e7d79-4f7a-4ff2-bd7d-19c78640b8f8"
+      }
+    },
+    {
+      "name": "0xArchive MCP",
+      "slug": "0xarchive_mcp",
+      "type": "native",
+      "app": "0xArchive",
+      "toolkit_type": "mcp",
+      "auth_schemes": ["DCR_OAUTH"],
+      "composio_managed_auth_schemes": [],
+      "is_local_toolkit": false,
+      "meta": {
+        "triggers_count": 0,
+        "tools_count": 193,
+        "description": "0xArchive MCP lets agents query historical and live crypto market data for Hyperliquid, HIP-3, HIP-4, spot and Lighter markets, check data quality, and manage 0xArchive webhooks.",
+        "logo": "https://logos.composio.dev/api/0xarchive_mcp",
+        "app_url": "https://mcp.0xarchive.io/mcp",
+        "categories": [
+          {
+            "id": "model-context-protocol",
+            "name": "model context protocol"
+          },
+          {
+            "id": "analytics",
+            "name": "analytics"
+          },
+          {
+            "id": "developer-tools",
+            "name": "developer tools"
+          }
+        ],
+        "created_at": "2026-11-25T10:14:04.611Z",
+        "updated_at": "2026-12-14T12:14:31.435Z",
+        "version": "00000000_00"
+      },
+      "no_auth": false,
+      "auth_guide_url": null,
+      "deprecated": {
+        "toolkitId": "2eab8097-d6fb-462c-96d3-86ef7ff7e6ce"
+      }
+    },
+    {
+      "name": "Bitwarden",
+      "slug": "bitwarden",
+      "type": "native",
+      "app": "Bitwarden",
+      "toolkit_type": "api",
+      "auth_schemes": ["S2S_OAUTH2"],
+      "composio_managed_auth_schemes": [],
+      "is_local_toolkit": false,
+      "meta": {
+        "triggers_count": 0,
+        "tools_count": 9,
+        "description": "Bitwarden is a secure password management solution providing encrypted vaults, cross-platform sync, and enterprise-grade security tools for storing and sharing credentials",
+        "logo": "https://logos.composio.dev/api/bitwarden",
+        "app_url": "https://bitwarden.com/",
+        "categories": [
+          {
+            "id": "security-&-identity-tools",
+            "name": "security & identity tools"
+          }
+        ],
+        "created_at": "2024-05-03T11:44:32.061Z",
+        "updated_at": "2026-12-14T14:04:30.108Z",
+        "version": "20261101_00"
+      },
+      "no_auth": false,
+      "auth_guide_url": null,
+      "deprecated": {
+        "toolkitId": "0e9e3dd8-ddcb-44e6-a687-59190e9aa064"
+      }
+    },
+    {
+      "name": "Composio",
+      "slug": "composio",
+      "type": "native",
+      "app": "Composio",
+      "toolkit_type": "api",
+      "auth_schemes": ["NO_AUTH"],
+      "composio_managed_auth_schemes": [],
+      "is_local_toolkit": false,
+      "meta": {
+        "triggers_count": 0,
+        "tools_count": 17,
+        "description": "Composio enables AI Agents and LLMs to authenticate and integrate with various tools via function calling.",
+        "logo": "https://logos.composio.dev/api/composio",
+        "app_url": "https://composio.dev",
+        "categories": [
+          {
+            "id": "ai-agents",
+            "name": "ai agents"
+          },
+          {
+            "id": "developer-tools",
+            "name": "developer tools"
+          }
+        ],
+        "created_at": "2024-05-14T08:48:17.389Z",
+        "updated_at": "2026-12-14T14:04:30.108Z",
+        "version": "20260917_00"
+      },
+      "no_auth": true,
+      "auth_guide_url": null,
+      "deprecated": {
+        "toolkitId": "784908aa-9ff2-4d6b-995c-fc63787e2dbd"
+      }
+    },
+    {
+      "name": "Twitter",
+      "slug": "twitter",
+      "type": "native",
+      "app": "Twitter",
+      "toolkit_type": "api",
+      "auth_schemes": ["OAUTH2"],
+      "composio_managed_auth_schemes": [],
+      "is_local_toolkit": false,
+      "meta": {
+        "triggers_count": 0,
+        "tools_count": 87,
+        "description": "Twitter, Inc. was an American social media company based in San Francisco, California, which operated and was named for named for its flagship social media network prior to its rebrand as X.",
+        "logo": "https://logos.composio.dev/api/twitter",
+        "app_url": "https://x.com",
+        "categories": [
+          {
+            "id": "social-media-accounts",
+            "name": "social media accounts"
+          },
+          {
+            "id": "social-media-marketing",
+            "name": "social media marketing"
+          }
+        ],
+        "created_at": "2024-05-03T11:44:32.061Z",
+        "updated_at": "2026-12-14T14:04:30.108Z",
+        "version": "20261125_00"
+      },
+      "no_auth": false,
+      "auth_guide_url": null,
+      "deprecated": {
+        "toolkitId": "b3a9602b-731b-4044-9c9a-d0137ef5c887"
+      }
+    },
+    {
+      "name": "Perplexity AI",
+      "slug": "perplexityai",
+      "type": "native",
+      "app": "Perplexity AI",
+      "toolkit_type": "api",
+      "instant": {
+        "supported": true
+      },
+      "auth_schemes": ["API_KEY"],
+      "composio_managed_auth_schemes": [],
+      "is_local_toolkit": false,
+      "meta": {
+        "triggers_count": 0,
+        "tools_count": 50,
+        "description": "Perplexity AI provides conversational AI models for generating human-like text responses",
+        "logo": "https://logos.composio.dev/api/perplexityai",
+        "app_url": "https://perplexity.ai",
+        "categories": [
+          {
+            "id": "artificial-intelligence",
+            "name": "artificial intelligence"
+          },
+          {
+            "id": "ai-chatbots",
+            "name": "ai chatbots"
+          }
+        ],
+        "created_at": "2024-06-08T10:53:11.814Z",
+        "updated_at": "2026-12-14T14:04:30.108Z",
+        "version": "20261204_00"
+      },
+      "no_auth": false,
+      "auth_guide_url": null,
+      "deprecated": {
+        "toolkitId": "581edd2d-f359-4182-96f9-7c754408a3d9"
+      }
+    },
+    {
+      "name": "Flutterwave",
+      "slug": "flutterwave",
+      "type": "native",
+      "app": "Flutterwave",
+      "toolkit_type": "api",
+      "auth_schemes": ["API_KEY"],
+      "composio_managed_auth_schemes": [],
+      "is_local_toolkit": false,
+      "meta": {
+        "triggers_count": 0,
+        "tools_count": 183,
+        "description": "Flutterwave is a payments technology company that provides payment infrastructure and APIs enabling businesses to accept and send payments in Africa and globally.",
+        "logo": "https://flutterwave.com/favicon.ico",
+        "app_url": "https://flutterwave.com/",
+        "categories": [
+          {
+            "id": "payment-processing",
+            "name": "payment processing"
+          }
+        ],
+        "created_at": "2024-05-10T20:50:11.570Z",
+        "updated_at": "2026-12-14T14:04:30.108Z",
+        "version": "20261211_00"
+      },
+      "no_auth": false,
+      "auth_guide_url": null,
+      "deprecated": {
+        "toolkitId": "5377c8a4-f951-429d-bc28-ff1e79f2e69c"
+      }
+    }
+  ],
+  "session": {
+    "session_id": "trs_fixture",
+    "mcp": {
+      "type": "http",
+      "url": "https://backend.composio.dev/tool_router/trs_fixture/mcp"
+    },
+    "tool_router_tools": [
+      "COMPOSIO_MULTI_EXECUTE_TOOL",
+      "COMPOSIO_SEARCH_TOOLS",
+      "COMPOSIO_GET_TOOL_SCHEMAS",
+      "COMPOSIO_MANAGE_CONNECTIONS"
+    ],
+    "config": {
+      "user_id": "contract-test-user",
+      "instant": false,
+      "manage_connections": {
+        "enabled": true,
+        "callback_url": "http://localhost:3000/connections/callback",
+        "enable_wait_for_connections": false,
+        "enable_connection_removal": false
+      },
+      "workbench": {
+        "enable": false,
+        "tool_execution_enabled": true,
+        "proxy_execution_enabled": true,
+        "sandbox_size": "standard"
+      },
+      "multi_account": {
+        "enable": false,
+        "require_explicit_selection": false
+      },
+      "preload": {
+        "tools": []
+      },
+      "search": {
+        "enable": true
+      },
+      "execute": {
+        "enable_multi_execute": true
+      }
+    },
+    "config_version": 1,
+    "warnings": []
+  },
+  "searchTools": {
+    "result_type": "completed",
+    "data": {
+      "results": [
+        {
+          "index": 1,
+          "use_case": "create a google doc with text content",
+          "execution_guidance": "IMPORTANT: Follow the recommended plan below. Extract steps before execution, adapt to your current context, execute sequentially with current_step parameter, and check known pitfalls to avoid errors.",
+          "recommended_plan_steps": [
+            "[Required] [Prerequisite]: Confirm desired title/body and prepare sanitized, minimal Markdown for GOOGLEDOCS_CREATE_DOCUMENT_MARKDOWN (if very long, split into chunks; optionally pre-chunk/validate in COMPOSIO_REMOTE_WORKBENCH).",
+            "[Optional (if retrying after an unknown create outcome)] [Prerequisite]: Use GOOGLEDOCS_SEARCH_DOCUMENTS to check whether a similar document already exists to avoid accidental duplicates.",
+            "[Required] [Step]: Create the document using GOOGLEDOCS_CREATE_DOCUMENT_MARKDOWN (persist documentId as the durable handle; store any returned link field if present but don’t construct URLs manually).",
+            "[Fallback (if GOOGLEDOCS_CREATE_DOCUMENT_MARKDOWN fails validation/parsing, e.g., 400 INVALID_ARGUMENT)] [Fallback]: Create a minimal stub using GOOGLEDOCS_CREATE_DOCUMENT (ensure non-empty text), then populate using GOOGLEDOCS_UPDATE_DOCUMENT_MARKDOWN.",
+            "[Optional (if content is large, staged, or needs partial edits)] [Next Step]: Write in chunks using GOOGLEDOCS_UPDATE_DOCUMENT_SECTION_MARKDOWN (omit indices to append; for precise edits, inspect indices/tabs via GOOGLEDOCS_GET_DOCUMENT_BY_ID and apply edits highest→lowest; use GOOGLEDOCS_UPDATE_DOCUMENT_MARKDOWN when a full-body replace is simpler).",
+            "[Optional (if verification or debugging is needed)] [Next Step]: Verify rendered output using GOOGLEDOCS_GET_DOCUMENT_PLAINTEXT (use GOOGLEDOCS_GET_DOCUMENT_BY_ID only when structural/index troubleshooting is required)."
+          ],
+          "known_pitfalls": [
+            "[GOOGLEDOCS_CREATE_DOCUMENT_MARKDOWN] 400 INVALID_ARGUMENT can occur with complex Markdown (notably multiple tables); split problematic blocks across separate writes.",
+            "[GOOGLEDOCS_CREATE_DOCUMENT_MARKDOWN] Successful responses can be very large/truncated and identifiers may be nested under data; extract and persist documentId as the source of truth.",
+            "[GOOGLEDOCS_CREATE_DOCUMENT] Validation fails if initial text is omitted even for a stub; always provide non-empty text.",
+            "[GOOGLEDOCS_UPDATE_DOCUMENT_MARKDOWN] Validation can fail if the required identifier/Markdown fields don’t match the tool schema; ensure you pass the required document id field and the correct Markdown field.",
+            "[GOOGLEDOCS_UPDATE_DOCUMENT_SECTION_MARKDOWN] 400 INVALID_ARGUMENT if insertion indices aren’t inside an existing paragraph (common near tables); also watch schema mismatches between markdown vs markdown_text."
+          ],
+          "reference_workbench_snippets": [],
+          "difficulty": "easy",
+          "primary_tool_slugs": ["GOOGLEDOCS_CREATE_DOCUMENT_MARKDOWN"],
+          "related_tool_slugs": [
+            "GOOGLEDOCS_SEARCH_DOCUMENTS",
+            "GOOGLEDOCS_UPDATE_DOCUMENT_SECTION_MARKDOWN",
+            "GOOGLEDOCS_UPDATE_DOCUMENT_MARKDOWN",
+            "GOOGLEDOCS_GET_DOCUMENT_PLAINTEXT",
+            "GOOGLEDOCS_CREATE_DOCUMENT",
+            "GOOGLEDOCS_GET_DOCUMENT_BY_ID"
+          ],
+          "toolkits": ["googledocs"],
+          "plan_id": "ee61eb3d13294ed6aa54df46efec11e4",
+          "cached_plan_usecase": "usecase: create and write content to a Google document. known: None. apps: googledocs"
+        }
+      ],
+      "toolkit_connection_statuses": [
+        {
+          "toolkit": "googledocs",
+          "has_active_connection": false,
+          "description": "Google Docs is a cloud-based word processor with real-time collaboration, version history, and integration with other Google Workspace apps",
+          "status_message": "No Active connection for toolkit=googledocs. You MUST call COMPOSIO_MANAGE_CONNECTIONS (toolkit=\"googledocs\") to create a connection BEFORE executing any googledocs tools."
+        }
+      ],
+      "tool_schemas": {
+        "GOOGLEDOCS_CREATE_DOCUMENT_MARKDOWN": {
+          "toolkit": "GOOGLEDOCS",
+          "tool_slug": "GOOGLEDOCS_CREATE_DOCUMENT_MARKDOWN",
+          "description": "Creates a new Google Docs document, optionally initializing it with a title and content provided as Markdown text.",
+          "input_schema": {
+            "type": "object",
+            "required": ["title"],
+            "properties": {
+              "title": {
+                "type": "string"
+              }
+            }
+          },
+          "hasFullSchema": true
+        }
+      },
+      "time_info": {
+        "current_time_utc": "2026-12-14T22:25:53.266Z",
+        "current_time_utc_epoch_seconds": 1797287153,
+        "message": "\n          - This is time in UTC timezone. Get timezone from user if you needed.\n          - Always use this time info to construct parameters for tool calls appropriately even when the tool call requires relative times like 'last week', 'last 24 hours', 'today', 'tomorrow' etc.\n          - Do not hallucinate the time or timezone by yourself.\n        "
+      },
+      "session": {
+        "id": "both",
+        "generate_id": true,
+        "instructions": "REQUIRED: Pass session_id \"both\" in ALL subsequent meta tool calls for this workflow."
+      },
+      "next_steps_guidance": [
+        "1) CALL COMPOSIO_MANAGE_CONNECTIONS: Use manage connections to initiate connections for toolkits that are not active",
+        "2) Extract validated plan steps returned above, acknowledge each step, then execute sequentially updating current_step parameter. Check pitfalls during execution."
+      ],
+      "success": true,
+      "error": null
+    },
+    "error": null,
+    "log_fixture": "log_fixture"
+  },
+  "manageConnections": {
+    "result_type": "completed",
+    "data": {
+      "message": "Processed 4 toolkits: 1 active, 2 initiated, 1 failed",
+      "results": {
+        "googledocs": {
+          "toolkit": "googledocs",
+          "status": "initiated",
+          "redirect_url": "https://connect.composio.dev/link/lk_redacted",
+          "instruction": "Action required: Share the following authentication link with the user to complete setup for 'googledocs'.\n\nAuthentication Link (render clickable):\nhttps://connect.composio.dev/link/lk_redacted\n\nWhat happens next:\n1) User opens the link in their browser. They will see a Composio branded authentication UI.\n2) For OAuth: user authorizes with the provider.\n3) For API/Token auth: User enters the required credentials in the form.\n4) The connection becomes Active automatically once completed.\n\nImportant Notes:\n- Always show the returned redirect_url as a FORMATTED MARKDOWN LINK in your final response for this turn as intermediate messages may be hidden or summarized by the chat interface, so the user may not see the link there. Ask the user to click on the link to finish authentication and reply when done.\n- DO NOT execute any googledocs tools until an Active connection is confirmed.\n- After the user replies, use COMPOSIO_MANAGE_CONNECTIONS to verify that the connection they just authorized is active.\n- Render as clickable link: [Connect googledocs](https://connect.composio.dev/link/lk_redacted).\n- The above link expires in 10 minutes.\n",
+          "was_reinitiated": false
+        },
+        "hackernews": {
+          "toolkit": "hackernews",
+          "status": "active",
+          "instruction": "hackernews does not require authentication",
+          "was_reinitiated": false
+        },
+        "airtable": {
+          "toolkit": "airtable",
+          "status": "initiated",
+          "redirect_url": "https://connect.composio.dev/link/lk_redacted",
+          "instruction": "Action required: Share the following authentication link with the user to complete setup for 'airtable'.\n\nAuthentication Link (render clickable):\nhttps://connect.composio.dev/link/lk_redacted\n\nWhat happens next:\n1) User opens the link in their browser. They will see a Composio branded authentication UI.\n2) For OAuth: user authorizes with the provider.\n3) For API/Token auth: User enters the required credentials in the form.\n4) The connection becomes Active automatically once completed.\n\nImportant Notes:\n- Always show the returned redirect_url as a FORMATTED MARKDOWN LINK in your final response for this turn as intermediate messages may be hidden or summarized by the chat interface, so the user may not see the link there. Ask the user to click on the link to finish authentication and reply when done.\n- DO NOT execute any airtable tools until an Active connection is confirmed.\n- After the user replies, use COMPOSIO_MANAGE_CONNECTIONS to verify that the connection they just authorized is active.\n- Render as clickable link: [Connect airtable](https://connect.composio.dev/link/lk_redacted).\n- The above link expires in 10 minutes.\n",
+          "was_reinitiated": false
+        },
+        "nonexistent_toolkit_xyz": {
+          "toolkit": "nonexistent_toolkit_xyz",
+          "status": "failed",
+          "error_message": "Toolkit nonexistent_toolkit_xyz not found",
+          "was_reinitiated": false
+        }
+      }
+    },
+    "error": null,
+    "log_fixture": "log_fixture"
+  },
+  "link": {
+    "link_token": "lt_fixture",
+    "redirect_url": "https://connect.composio.dev/link/lk_fixture",
+    "connected_account_id": "ca_fixture"
+  },
+  "noManagedAuthError": {
+    "error": {
+      "message": "No managed auth config available",
+      "code": 400,
+      "slug": "ToolRouterV2_NoManagedAuth",
+      "status": 400
+    }
+  },
+  "accounts": {
+    "items": [
+      {
+        "toolkit": {
+          "slug": "apollo"
+        },
+        "auth_config": {
+          "id": "ac_fixture282",
+          "auth_scheme": "API_KEY",
+          "is_composio_managed": false,
+          "is_disabled": false
+        },
+        "authScheme": "API_KEY",
+        "id": "ca_fixture136",
+        "word_id": "apollo_oxy-tux",
+        "alias": null,
+        "user_id": "contract-test-user",
+        "status": "INITIATED",
+        "experimental": {
+          "account_type": "PRIVATE",
+          "acl_config_for_shared": {
+            "allow_all_users": false,
+            "allowed_user_ids": [],
+            "not_allowed_user_ids": []
+          }
+        },
+        "created_at": "2026-12-14T22:27:54.847Z",
+        "updated_at": "2026-12-14T22:27:54.847Z",
+        "data": {
+          "status": "INITIATED"
+        },
+        "state": {
+          "authScheme": "API_KEY",
+          "val": {
+            "status": "INITIATED"
+          }
+        },
+        "is_disabled": false,
+        "status_reason": null
+      },
+      {
+        "toolkit": {
+          "slug": "canvas"
+        },
+        "auth_config": {
+          "id": "ac_fixture549",
+          "auth_scheme": "API_KEY",
+          "is_composio_managed": false,
+          "is_disabled": false
+        },
+        "authScheme": "API_KEY",
+        "id": "ca_fixture184",
+        "word_id": "canvas_amuse-etch",
+        "alias": null,
+        "user_id": "contract-test-user",
+        "status": "INITIATED",
+        "experimental": {
+          "account_type": "PRIVATE",
+          "acl_config_for_shared": {
+            "allow_all_users": false,
+            "allowed_user_ids": [],
+            "not_allowed_user_ids": []
+          }
+        },
+        "created_at": "2026-12-14T22:27:54.361Z",
+        "updated_at": "2026-12-14T22:27:54.361Z",
+        "data": {
+          "status": "INITIATED"
+        },
+        "state": {
+          "authScheme": "API_KEY",
+          "val": {
+            "status": "INITIATED"
+          }
+        },
+        "is_disabled": false,
+        "status_reason": null
+      }
+    ],
+    "next_cursor": null,
+    "total_pages": 1,
+    "current_page": 1,
+    "total_items": 14
+  },
+  "tool": {
+    "slug": "COMPOSIO_GET_TOOL_SCHEMAS",
+    "name": "get_tool_schemas",
+    "tags": ["readOnlyHint"],
+    "toolkit": {
+      "slug": "COMPOSIO",
+      "name": "composio",
+      "logo": "https://cdn.jsdelivr.net/gh/ComposioHQ/open-logos@master/composio-logo.png"
+    },
+    "no_auth": true,
+    "version": "00000000_00"
+  },
+  "unknownToolError": {
+    "error": {
+      "message": "Tool GMAIL_NOPE not found"
+    }
+  }
+}

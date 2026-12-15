@@ -1,6 +1,8 @@
 "use client";
 
+import { LockIcon } from "lucide-react";
 import { useTranslations } from "next-intl";
+import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   ChatTool,
@@ -10,12 +12,16 @@ import {
 import { AnswerCard } from "./answer-card";
 import type { ToolPartData } from "./tool-part";
 import {
+  type ApprovalDetail,
   presentationOf,
   stepStateOf,
   type ToolStep,
   toolNameOf,
   useToolWords,
 } from "./tool-presentation";
+
+/** Actions shown before "Show all" (a batch may hold up to 50). */
+const VISIBLE_ACTIONS = 4;
 
 /*
  * A tool that needs the user's approval (`needsApproval`, with an
@@ -40,6 +46,100 @@ function stepOf(part: ToolPartData): ToolStep<unknown, unknown> {
   };
 }
 
+/** One action the approval would run: its name, app and main arguments. */
+function DetailBlock({
+  detail,
+  titled,
+}: {
+  detail: ApprovalDetail;
+  /** Off for a lone action: the card's title already names it. */
+  titled: boolean;
+}) {
+  const { t } = useToolWords();
+  if (!titled && detail.fields.length === 0) {
+    return null;
+  }
+  return (
+    <div
+      data-slot="approval-detail"
+      className="flex min-w-0 flex-col gap-2 rounded-2xl bg-surface-secondary px-3 py-2.5 text-sm"
+    >
+      <div
+        className={
+          titled ? "flex min-w-0 flex-wrap items-baseline gap-x-2" : "sr-only"
+        }
+      >
+        <span className="font-medium text-pretty wrap-break-word text-foreground">
+          {detail.title}
+        </span>
+        {detail.subtitle ? (
+          <span className="text-xs text-muted-foreground">
+            {detail.subtitle}
+          </span>
+        ) : null}
+      </div>
+      {detail.fields.length > 0 ? (
+        <dl className="grid min-w-0 grid-cols-[minmax(0,auto)_minmax(0,1fr)] gap-x-3 gap-y-1">
+          {detail.fields.map((field) => (
+            <div key={field.key} className="contents">
+              <dt className="max-w-36 truncate text-muted-foreground">
+                {field.label}
+              </dt>
+              <dd
+                className="line-clamp-3 min-w-0 text-pretty [overflow-wrap:anywhere] text-foreground"
+                title={field.masked ? undefined : field.value}
+              >
+                {field.masked ? (
+                  <span className="inline-flex items-center gap-1 text-muted-foreground">
+                    <LockIcon aria-hidden className="size-3" />
+                    <span aria-hidden>{field.value}</span>
+                    <span className="sr-only">{t("hidden")}</span>
+                  </span>
+                ) : (
+                  field.value
+                )}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      ) : null}
+      {detail.more > 0 ? (
+        <span className="text-xs text-muted-foreground">
+          {t("moreDetails", { count: detail.more })}
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
+function Details({ details }: { details: readonly ApprovalDetail[] }) {
+  const { t } = useToolWords();
+  const [all, setAll] = useState(false);
+  const shown = all ? details : details.slice(0, VISIBLE_ACTIONS);
+  const hidden = details.length - shown.length;
+  return (
+    <div className="mx-2 mt-1 flex flex-col gap-1.5">
+      {shown.map((detail) => (
+        <DetailBlock
+          key={detail.key}
+          detail={detail}
+          titled={details.length > 1}
+        />
+      ))}
+      {hidden > 0 ? (
+        <Button
+          size="sm"
+          variant="ghost"
+          className="self-start text-muted-foreground"
+          onClick={() => setAll(true)}
+        >
+          {t("moreActions", { count: hidden })}
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
 function RequestCard({
   part,
   approvalId,
@@ -57,8 +157,9 @@ function RequestCard({
   const presentation = presentationOf(name);
   const step = stepOf(part);
   const title = presentation.approval?.title(step, words) ?? t("approveThis");
-  const description = presentation.approval?.description?.(step);
+  const description = presentation.approval?.description?.(step, words);
   const preview = presentation.preview?.(step, words);
+  const details = presentation.approval?.details?.(step, words) ?? [];
   return (
     <section
       data-tool={name}
@@ -86,6 +187,7 @@ function RequestCard({
           ) : null}
         </div>
       ) : null}
+      {details.length > 0 ? <Details details={details} /> : null}
       <div className="flex min-h-12 items-center justify-end gap-2 p-2">
         <Button
           size="sm"

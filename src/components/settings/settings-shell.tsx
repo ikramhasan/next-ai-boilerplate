@@ -8,9 +8,13 @@ import { AppHeader } from "@/components/app-shell/app-header";
 import type { AppHref } from "@/i18n/navigation";
 import { Link } from "@/i18n/navigation";
 
-const NAV: { href: AppHref; label: "profile" | "security" }[] = [
+const NAV: {
+  href: AppHref;
+  label: "profile" | "security" | "permissions";
+}[] = [
   { href: "/settings", label: "profile" },
   { href: "/settings/security", label: "security" },
+  { href: "/settings/permissions", label: "permissions" },
 ];
 
 /**

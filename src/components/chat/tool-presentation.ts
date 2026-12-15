@@ -1,17 +1,27 @@
 import {
+  BookOpenIcon,
   ClockIcon,
   GlobeIcon,
   type LucideIcon,
   MailIcon,
   MessageCircleQuestionIcon,
+  PlugIcon,
   SearchIcon,
   ShieldCheckIcon,
   WrenchIcon,
+  ZapIcon,
 } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { intlLocale, type Locale } from "@/i18n/config";
-import type { ChatToolName, ChatToolSchemas } from "@/lib/ai/tools/schemas";
+import type {
+  ChatToolName,
+  ChatToolSchemas,
+  ComposioMultiExecuteInput,
+  ManagedConnection,
+} from "@/lib/ai/tools/schemas";
 import { siteOf } from "@/lib/ai/tools/web-urls";
+import { humanizeToolSlug } from "@/lib/connections/tool-output";
+import { type ArgumentLine, summarizeArguments } from "./tool-arguments";
 
 /*
  * How each tool appears in a message. Every tool in `TOOL_NAMES` must have
@@ -66,15 +76,27 @@ export interface ToolPresentation<Input = unknown, Output = unknown> {
     words: ToolWords,
   ) => ToolPreview | undefined;
   /**
-   * For a tool registered with `needsApproval`: the request card (the
-   * questionnaire's surface, like a question) and, once answered, the answer
-   * card's line under the request.
+   * For a tool whose calls may need approval (`approval.ts`): the request
+   * card (the questionnaire's surface, like a question) and, once answered,
+   * the answer card's line under the request. A background tool's call that
+   * ran without asking stays in the activity block (`isBackgroundTool`).
    */
   approval?: {
     /** The request, such as "Rewrite all 12 sections of your draft". */
     title: (step: ToolStep<Input, Output>, words: ToolWords) => string;
     /** What it changes or cannot undo, under the title. */
-    description?: (step: ToolStep<Input, Output>) => string | undefined;
+    description?: (
+      step: ToolStep<Input, Output>,
+      words: ToolWords,
+    ) => string | undefined;
+    /**
+     * What exactly would run, in words: one entry per action (a title, a
+     * quieter subtitle, and its main arguments as label/value lines).
+     */
+    details?: (
+      step: ToolStep<Input, Output>,
+      words: ToolWords,
+    ) => ApprovalDetail[];
     /** The approve button. */
     approve: (words: ToolWords) => string;
     /** The outcome, such as "Approved", "Declined" or "Sent to …". */
@@ -88,6 +110,19 @@ export interface ToolPresentation<Input = unknown, Output = unknown> {
 export interface ToolPreview {
   title: string;
   body?: string;
+}
+
+/** One action an approval would run (see `approval.details`). */
+export interface ApprovalDetail {
+  key: string;
+  /** Such as "Create document". */
+  title: string;
+  /** Such as the app, "Google Docs". */
+  subtitle?: string;
+  /** Its main arguments in words (`summarizeArguments`). */
+  fields: ArgumentLine[];
+  /** Arguments not shown. */
+  more: number;
 }
 
 type Presentations = {
@@ -144,6 +179,192 @@ export function useToolWords(): ToolWords {
 /** A step's state as the messages' `select` argument. */
 const stateArg = (state: ToolStepState) => ({ state });
 
+// --- Connections ---------------------------------------------------------------
+
+/**
+ * Display names of the most used toolkits, for labels built from tool
+ * slugs alone (the input streams before any output names the app).
+ */
+const TOOLKIT_NAMES: Record<string, string> = {
+  airtable: "Airtable",
+  asana: "Asana",
+  bitbucket: "Bitbucket",
+  calendly: "Calendly",
+  clickup: "ClickUp",
+  discord: "Discord",
+  dropbox: "Dropbox",
+  figma: "Figma",
+  github: "GitHub",
+  gitlab: "GitLab",
+  gmail: "Gmail",
+  googlecalendar: "Google Calendar",
+  googledocs: "Google Docs",
+  googledrive: "Google Drive",
+  googlemeet: "Google Meet",
+  googlesheets: "Google Sheets",
+  googleslides: "Google Slides",
+  googletasks: "Google Tasks",
+  hackernews: "Hacker News",
+  hubspot: "HubSpot",
+  jira: "Jira",
+  linear: "Linear",
+  linkedin: "LinkedIn",
+  microsoft_teams: "Microsoft Teams",
+  notion: "Notion",
+  one_drive: "OneDrive",
+  outlook: "Outlook",
+  reddit: "Reddit",
+  salesforce: "Salesforce",
+  shopify: "Shopify",
+  slack: "Slack",
+  stripe: "Stripe",
+  todoist: "Todoist",
+  trello: "Trello",
+  twitter: "X",
+  youtube: "YouTube",
+  zoom: "Zoom",
+};
+
+/**
+ * "GMAIL_SEND_EMAIL" -> "Gmail"; an unknown app by its first word (the
+ * slug itself when it has none). Data, never translated.
+ */
+export function toolkitNameOfTool(toolSlug: string): string {
+  const lower = toolSlug.toLowerCase();
+  const known = Object.keys(TOOLKIT_NAMES)
+    .filter((slug) => lower.startsWith(`${slug}_`))
+    .sort((a, b) => b.length - a.length)[0];
+  if (known) {
+    return TOOLKIT_NAMES[known] ?? known;
+  }
+  const word = lower.split("_")[0] ?? "";
+  return word ? word.charAt(0).toUpperCase() + word.slice(1) : toolSlug;
+}
+
+/** "GMAIL_SEND_EMAIL" -> "Send email". */
+function actionOf(toolSlug: string): string {
+  return humanizeToolSlug(toolSlug, toolkitNameOfTool(toolSlug));
+}
+
+/** The toolkit name of a toolkit slug, as far as labels know it. */
+export function toolkitDisplayName(slug: string): string {
+  return TOOLKIT_NAMES[slug.toLowerCase()] ?? toolkitNameOfTool(`${slug}_`);
+}
+
+/**
+ * Names as one phrase in the viewer's language: "Gmail and Slack",
+ * "Gmail, Slack and Notion" (each name once).
+ */
+export function listOf(names: readonly string[], locale: Locale): string {
+  return new Intl.ListFormat(intlLocale(locale), {
+    type: "conjunction",
+  }).format([...new Set(names)]);
+}
+
+/** The actions of a multi-execute input that have a slug so far. */
+function actionsOf(
+  input: Partial<ComposioMultiExecuteInput> | undefined,
+): { slug: string; action: string; app: string; arguments: unknown }[] {
+  const tools = Array.isArray(input?.tools) ? input.tools : [];
+  return tools.flatMap((tool) => {
+    const slug = typeof tool?.tool_slug === "string" ? tool.tool_slug : "";
+    return slug
+      ? [
+          {
+            slug,
+            action: actionOf(slug),
+            app: toolkitNameOfTool(slug),
+            arguments: tool?.arguments,
+          },
+        ]
+      : [];
+  });
+}
+
+/** A stored multi-execute output that says the outcome is not known. */
+function isUnknownOutcome(output: unknown): boolean {
+  return (output as { outcome?: unknown } | null)?.outcome === "unknown";
+}
+
+/** How many of a multi-execute's actions failed, from Composio's data. */
+function failedCount(output: unknown): number {
+  const data = output as { results?: unknown; error_count?: unknown } | null;
+  if (typeof data?.error_count === "number") {
+    return data.error_count;
+  }
+  if (!Array.isArray(data?.results)) {
+    return 0;
+  }
+  return data.results.filter((result) => {
+    const error = (result as { error?: unknown } | null)?.error;
+    return error !== null && error !== undefined && error !== "";
+  }).length;
+}
+
+/** The toolkits a search found, from Composio's data. */
+function searchedToolkits(output: unknown): string[] {
+  const data = output as {
+    toolkit_connection_statuses?: unknown;
+    results?: unknown;
+  } | null;
+  const slugs: string[] = [];
+  if (Array.isArray(data?.toolkit_connection_statuses)) {
+    for (const status of data.toolkit_connection_statuses) {
+      const slug = (status as { toolkit?: unknown } | null)?.toolkit;
+      if (typeof slug === "string" && slug) {
+        slugs.push(slug);
+      }
+    }
+  }
+  if (slugs.length === 0 && Array.isArray(data?.results)) {
+    for (const result of data.results) {
+      const toolkits = (result as { toolkits?: unknown } | null)?.toolkits;
+      if (Array.isArray(toolkits)) {
+        slugs.push(
+          ...toolkits.filter(
+            (slug): slug is string => typeof slug === "string" && slug !== "",
+          ),
+        );
+      }
+    }
+  }
+  return slugs.map(toolkitDisplayName);
+}
+
+/** The apps a manage-connections call is about, by name. */
+function connectionNames(
+  input: { toolkits?: (string | undefined)[] } | undefined,
+  output: { connections: ManagedConnection[] } | undefined,
+  locale: Locale,
+): string {
+  if (output) {
+    return listOf(
+      output.connections.map((connection) => connection.name),
+      locale,
+    );
+  }
+  const slugs = (input?.toolkits ?? []).filter(
+    (slug): slug is string => typeof slug === "string" && slug !== "",
+  );
+  return listOf(slugs.map(toolkitDisplayName), locale);
+}
+
+/** A multi-execute call in words, by how many actions it names. */
+function runWords(
+  input: Partial<ComposioMultiExecuteInput> | undefined,
+  locale: Locale,
+): { count: number; action: string; apps: string } {
+  const actions = actionsOf(input);
+  return {
+    count: actions.length,
+    action: actions[0]?.action ?? "",
+    apps: listOf(
+      actions.map((action) => action.app),
+      locale,
+    ),
+  };
+}
+
 export const TOOL_PRESENTATION: Presentations = {
   getCurrentTime: {
     kind: "background",
@@ -192,7 +413,14 @@ export const TOOL_PRESENTATION: Presentations = {
   requestApproval: {
     kind: "foreground",
     icon: ShieldCheckIcon,
-    label: ({ input }, { t }) => input?.action ?? t("askingApproval"),
+    // Shown only when it ran without asking (the `bypass` mode); a call that
+    // asked is the approval card below. The action is the model's words.
+    label: ({ state, input }, { t }) => {
+      const action = input?.action;
+      return action
+        ? t("wentAheadWith", { ...stateArg(state), action })
+        : t("wentAhead", stateArg(state));
+    },
     approval: {
       title: ({ input }, { t }) => input?.action ?? t("approveThis"),
       description: ({ input }) => input?.details,
@@ -234,6 +462,156 @@ export const TOOL_PRESENTATION: Presentations = {
     kind: "foreground",
     icon: MessageCircleQuestionIcon,
     label: ({ state }, { t }) => t("questions", stateArg(state)),
+  },
+  COMPOSIO_SEARCH_TOOLS: {
+    kind: "background",
+    icon: SearchIcon,
+    label: ({ state, input, output }, { t, locale }) => {
+      if (state === "done") {
+        const apps = searchedToolkits(output);
+        return apps.length > 0
+          ? t("toolSearchFound", { apps: listOf(apps, locale) })
+          : t("toolSearch", stateArg(state));
+      }
+      const queries = (input?.queries ?? []).flatMap((query) =>
+        typeof query?.use_case === "string" && query.use_case
+          ? [query.use_case]
+          : [],
+      );
+      if (state === "running" && queries.length === 1 && queries[0]) {
+        return t("toolSearchTask", { task: queries[0] });
+      }
+      return state === "running" && queries.length > 1
+        ? t("toolSearchTasks", { count: queries.length })
+        : t("toolSearch", stateArg(state));
+    },
+  },
+  COMPOSIO_GET_TOOL_SCHEMAS: {
+    kind: "background",
+    icon: BookOpenIcon,
+    label: ({ state, input }, { t }) => {
+      const slugs = (input?.tool_slugs ?? []).filter(
+        (slug): slug is string => typeof slug === "string" && slug !== "",
+      );
+      if (slugs.length === 1 && slugs[0]) {
+        return t("toolSchemasOne", {
+          ...stateArg(state),
+          tool: actionOf(slugs[0]),
+        });
+      }
+      return slugs.length > 1
+        ? t("toolSchemasCount", { ...stateArg(state), count: slugs.length })
+        : t("toolSchemas", stateArg(state));
+    },
+  },
+  COMPOSIO_MANAGE_CONNECTIONS: {
+    // In a message it is the Connect card (`connect-card.tsx`); this label
+    // is for a call that failed or was cut off before it answered.
+    kind: "foreground",
+    icon: PlugIcon,
+    label: ({ state, input, output }, { t, locale }) => {
+      const apps = connectionNames(input, output, locale);
+      if (state !== "done" || !output) {
+        return apps
+          ? t("connectionCheck", { ...stateArg(state), apps })
+          : t("connectionCheckYours", stateArg(state));
+      }
+      const waiting = output.connections.filter(
+        (connection) => connection.status === "needs-connection",
+      );
+      if (waiting.length > 0) {
+        return t("connectionNeeded", {
+          count: waiting.length,
+          apps: listOf(
+            waiting.map((connection) => connection.name),
+            locale,
+          ),
+        });
+      }
+      if (
+        output.connections.length > 0 &&
+        output.connections.every(
+          (connection) => connection.status === "connected",
+        )
+      ) {
+        return t("connectionDone", { apps });
+      }
+      return apps
+        ? t("connectionCheck", { ...stateArg(state), apps })
+        : t("connectionCheckYours", stateArg(state));
+    },
+  },
+  COMPOSIO_MULTI_EXECUTE_TOOL: {
+    kind: "background",
+    icon: ZapIcon,
+    label: ({ state, input, output }, { t, locale }) => {
+      const { count, action, apps } = runWords(input, locale);
+      if (state === "done" && isUnknownOutcome(output)) {
+        if (count === 1) {
+          return t("runUnknownOne", { action, apps });
+        }
+        return count > 1
+          ? t("runUnknownCount", { count, apps })
+          : t("runUnknownAny");
+      }
+      if (count === 1) {
+        return t("runOne", { ...stateArg(state), action, apps });
+      }
+      return count > 1
+        ? t("runCount", { ...stateArg(state), count, apps })
+        : t("runAny", stateArg(state));
+    },
+    detail: ({ state, output }, { t }) => {
+      if (state !== "done" || isUnknownOutcome(output)) {
+        return;
+      }
+      const failed = failedCount(output);
+      return failed > 0 ? t("failedCount", { count: failed }) : undefined;
+    },
+    approval: {
+      title: ({ input }, { t, locale }) => {
+        const { count, action, apps } = runWords(input, locale);
+        if (count === 1) {
+          return t("runRequestOne", { action, apps });
+        }
+        return count > 1
+          ? t("runRequestCount", { count, apps })
+          : t("runRequestAny");
+      },
+      // Each action with its app and main arguments, in words. The model's
+      // own rationale (`thought`) is left out: the card shows what would
+      // run, not what the model says about it.
+      details: ({ input }, words) =>
+        actionsOf(input).map((action, index) => {
+          const { lines, more } = summarizeArguments(action.arguments, words, {
+            maxLines: 5,
+          });
+          return {
+            key: `${index}:${action.slug}`,
+            title: action.action,
+            subtitle: action.app,
+            fields: lines,
+            more,
+          };
+        }),
+      approve: ({ t }) => t("run"),
+      outcome: ({ declined, state, output }, { t }) => {
+        if (declined) {
+          return t("declined");
+        }
+        if (state === "error") {
+          return t("approvedThenFailed");
+        }
+        if (state !== "done") {
+          return t("running");
+        }
+        if (isUnknownOutcome(output)) {
+          return t("approvedUnknown");
+        }
+        const failed = failedCount(output);
+        return failed > 0 ? t("doneFailed", { count: failed }) : t("done");
+      },
+    },
   },
 };
 
@@ -277,9 +655,37 @@ export function stepStateOf(part: {
   }
 }
 
+/**
+ * Whether a tool part folds into the activity block. A background tool
+ * whose call went through approval (`COMPOSIO_MULTI_EXECUTE_TOOL` with a
+ * write, in the `ask` mode) is shown as its approval card instead: waiting,
+ * approved or declined.
+ */
 export function isBackgroundTool(part: {
   type: string;
   toolName?: string;
+  state?: string;
+  approval?: unknown;
 }): boolean {
-  return presentationOf(toolNameOf(part)).kind === "background";
+  return (
+    presentationOf(toolNameOf(part)).kind === "background" &&
+    !wentThroughApproval(part)
+  );
+}
+
+/**
+ * The call asked for approval: it waits, or was approved or declined. A
+ * call of an approval tool that ran without asking (the `bypass` mode) is
+ * an ordinary tool card, never an answered approval.
+ */
+export function wentThroughApproval(part: {
+  state?: string;
+  approval?: unknown;
+}): boolean {
+  return (
+    part.approval !== undefined ||
+    part.state === "approval-requested" ||
+    part.state === "approval-responded" ||
+    part.state === "output-denied"
+  );
 }

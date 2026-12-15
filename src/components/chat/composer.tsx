@@ -57,6 +57,7 @@ import {
   uploadTypeOf,
 } from "@/lib/attachments/file-types";
 import type { ConnectionState } from "@/lib/chat-ui/chat-session";
+import type { ToolPermissionMode } from "@/lib/connections/types";
 import type { DictationClient } from "@/lib/dictation/client";
 import {
   DictationAlertBlock,
@@ -65,6 +66,7 @@ import {
   DictationToolbarStart,
 } from "./composer-dictation";
 import { ModelPicker } from "./model-picker";
+import { PermissionPicker } from "./permission-picker";
 import {
   type Dictation,
   type DictationPreview,
@@ -77,7 +79,8 @@ import { type DraftAttachment, isInFlight } from "./use-draft-attachments";
  * "Converting…" while the server works on a sent file, failure with the
  * reason and retry, removal or cancel), the queue of messages typed while an
  * answer streams, the model and effort picker, the context meter, send and
- * stop, and the connection pill floating above it.
+ * stop, the permission picker (ask before acting, or not), and the
+ * connection pill floating above it.
  *
  * Enter sends and Shift+Enter adds a line; nothing is sent while an input
  * method is composing (CJK, accents), including Safari's late keydown.
@@ -128,6 +131,16 @@ export interface ComposerProps {
   model: ModelId;
   effort: Effort;
   onModelChange: (next: { model: ModelId; effort: Effort }) => void;
+  /**
+   * Whether the assistant asks before acting (the account's setting, the
+   * same in every chat). `mode` is null until known; without this prop the
+   * picker is left out.
+   */
+  permission?: {
+    mode: ToolPermissionMode | null;
+    saving: boolean;
+    onChange: (mode: ToolPermissionMode) => void;
+  };
   /**
    * How full the context window is: token figures for an admin, a whole
    * percentage for everyone else (`ContextMeter`'s two modes).
@@ -596,6 +609,13 @@ function ComposerBody(
         effort={props.effort}
         onChange={props.onModelChange}
       />
+      {props.permission ? (
+        <PermissionPicker
+          mode={props.permission.mode}
+          saving={props.permission.saving}
+          onChange={props.permission.onChange}
+        />
+      ) : null}
     </>
   );
   const attachmentCards = (

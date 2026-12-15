@@ -11,5 +11,7 @@
   "verifyEmail": "Confirm your email",
   "forgotPassword": "Reset your password",
   "resetPassword": "Choose a new password",
-  "notFound": "Page not found"
+  "notFound": "Page not found",
+  "connections": "Connections",
+  "connectMock": "Connect (test)"
 }

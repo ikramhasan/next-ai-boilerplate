@@ -1,0 +1,105 @@
+{
+  "page": {
+    "title": "Connections",
+    "intro": "Connect the apps you use, and the assistant can find, read and act in them for you, right from your chats."
+  },
+  "catalogue": {
+    "searchLabel": "Search apps",
+    "searchPlaceholder": "Search apps",
+    "clearSearch": "Clear search",
+    "filterLabel": "Show",
+    "filters": {
+      "all": "All apps",
+      "connected": "Connected"
+    },
+    "listLabel": "Apps",
+    "loading": "Loading",
+    "count": {
+      "all": "{count, plural, =0 {No apps} one {{total} app} other {{total} apps}}",
+      "connected": "{count, plural, =0 {No connected apps} one {{total} connected app} other {{total} connected apps}}",
+      "allRange": "{first}–{last} of {count, plural, one {{total} app} other {{total} apps}}",
+      "connectedRange": "{first}–{last} of {count, plural, one {{total} connected app} other {{total} connected apps}}"
+    },
+    "noMatch": {
+      "all": "No apps match “{query}”",
+      "connected": "No connected apps match “{query}”",
+      "description": "Check the spelling, or search for the app's name or what it does."
+    },
+    "empty": {
+      "title": "Nothing connected yet",
+      "description": "Connect an app and the assistant can read and act in it for you, right from your chats.",
+      "browse": "Browse apps"
+    },
+    "error": {
+      "title": "Connections can't be loaded right now",
+      "description": "This is usually brief. Your connected apps are unaffected; try again in a moment.",
+      "retry": "Try again"
+    },
+    "notice": {
+      "notConnectable": "{name} can't be connected",
+      "notConnectableUnnamed": "That app can't be connected",
+      "notConnectableDescription": "It isn't available to connect here. You can still ask the assistant about it in a chat.",
+      "unavailable": "{name} couldn't be reached",
+      "unavailableUnnamed": "That app couldn't be reached",
+      "unavailableDescription": "Nothing was connected. Try again in a moment.",
+      "dismiss": "Dismiss"
+    }
+  },
+  "card": {
+    "connect": "Connect",
+    "connectLabel": "Connect {name}",
+    "retry": "Try again",
+    "retryLabel": "Try connecting {name} again",
+    "connected": "Connected",
+    "ready": "No setup needed",
+    "noDescription": "No description.",
+    "more": "More",
+    "less": "Less",
+    "options": "Options for {name}",
+    "disconnect": "Disconnect",
+    "disconnectTitle": "Disconnect {name}?",
+    "disconnectBody": "The assistant will no longer be able to read or change anything there until you connect it again.",
+    "cancel": "Cancel",
+    "disconnected": "Disconnected {name}",
+    "disconnectFailed": "{name} wasn't disconnected",
+    "offline": "Check your internet connection and try again."
+  },
+  "pagination": {
+    "label": "Pages",
+    "previous": "Previous",
+    "previousLabel": "Previous page",
+    "next": "Next",
+    "nextLabel": "Next page",
+    "page": "Page {page}"
+  },
+  "callback": {
+    "connected": "{name} is connected",
+    "connectedUnnamed": "The app is connected",
+    "returning": "Taking you back…",
+    "connectedNewTab": "The assistant can use it in your chats now. You can close this tab and go back to your chat.",
+    "unverified": "{name} couldn't be checked",
+    "unverifiedUnnamed": "The app couldn't be checked",
+    "unverifiedBody": "We couldn't confirm the connection just now. Open your connections to see whether it went through.",
+    "failed": "{name} wasn't connected",
+    "failedUnnamed": "The app wasn't connected",
+    "failedBody": "The sign-in didn't finish, so nothing was connected. You can try again.",
+    "goToApp": "Go to the app",
+    "continue": "Continue",
+    "back": "Back to connections"
+  },
+  "mockAuthorize": {
+    "title": "Connect (test)",
+    "badge": "Test sign-in page",
+    "heading": "Connect {name}?",
+    "body": "This stands in for the app's own sign-in page. Nothing real is connected.",
+    "deny": "Deny",
+    "allow": "Allow",
+    "expiredTitle": "This link has expired",
+    "expiredBody": "Connect links work once, for ten minutes. Start again from your connections.",
+    "back": "Back to connections"
+  },
+  "errors": {
+    "unavailable": "Connecting apps isn't available here.",
+    "linkExpired": "This link has expired. Start again from your connections."
+  }
+}

@@ -19,6 +19,8 @@ const valid: Record<string, string | undefined> = {
   AI_MOCK: "true",
   ANTHROPIC_API_KEY: undefined,
   TINYFISH_API_KEY: undefined,
+  COMPOSIO_API_KEY: undefined,
+  COMPOSIO_MOCK: undefined,
   GOOGLE_CLIENT_ID: undefined,
   GOOGLE_CLIENT_SECRET: undefined,
   WORKFLOW_POSTGRES_ENCRYPTION_KEYS: undefined,

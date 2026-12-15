@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   askUserInput,
+  composioManageConnectionsInput,
+  composioMultiExecuteInput,
+  composioSearchToolsInput,
   readWebPageInput,
   requestApprovalInput,
   searchWebInput,
@@ -27,6 +30,7 @@ const prompt = (overrides: Partial<Parameters<typeof scriptFor>[0]>) => ({
   messageCount: 1,
   attachments: [],
   toolResult: "",
+  toolResults: 0,
   ...overrides,
 });
 
@@ -124,6 +128,7 @@ describe("mock scenarios", () => {
       messageCount: 3,
       attachments: [],
       toolResult: "",
+      toolResults: 0,
     });
     const usage = mockUsage(3, script);
     expect(usage.cacheRead).toBe(MOCK_PREFIX_TOKENS + 2 * MOCK_MESSAGE_TOKENS);
@@ -194,6 +199,140 @@ describe("mock scenarios", () => {
       ],
       toolName: "sendNoteToSelf",
       toolResult: "",
+      toolResults: 1,
     });
+  });
+
+  it("tells mock:integration-read apart from mock:integration", () => {
+    expect(detectScenario("mock:integration-read please")).toBe(
+      "integration-read",
+    );
+    expect(detectScenario("mock:integration please")).toBe("integration");
+  });
+
+  it("counts the tool loop's results since the user's message", () => {
+    type Message = Parameters<typeof readMockPrompt>[0][number];
+    const toolMessage = (id: string): Message => ({
+      role: "tool",
+      content: [
+        {
+          type: "tool-result",
+          toolCallId: id,
+          toolName: "COMPOSIO_SEARCH_TOOLS",
+          output: { type: "json", value: { session: { id: "mock" } } },
+        },
+      ],
+    });
+    const call = (id: string): Message => ({
+      role: "assistant",
+      content: [
+        {
+          type: "tool-call",
+          toolCallId: id,
+          toolName: "COMPOSIO_SEARCH_TOOLS",
+          input: {},
+        },
+      ],
+    });
+    const read = readMockPrompt([
+      { role: "user", content: [{ type: "text", text: "old mock:tool" }] },
+      call("old"),
+      toolMessage("old"),
+      { role: "user", content: [{ type: "text", text: "now mock:connect" }] },
+      call("a"),
+      toolMessage("a"),
+    ]);
+    expect(read.scenario).toBe("connect");
+    expect(read.toolResults).toBe(1);
+    expect(JSON.parse(read.toolResult)).toEqual({ session: { id: "mock" } });
+  });
+
+  it("mock:connect searches, checks the connection, then asks to connect", () => {
+    const search = scriptFor(prompt({ scenario: "connect" }));
+    expect(search.toolCall?.toolName).toBe("COMPOSIO_SEARCH_TOOLS");
+    expect(
+      composioSearchToolsInput.safeParse(search.toolCall?.input).success,
+    ).toBe(true);
+    const manage = scriptFor(
+      prompt({
+        scenario: "connect",
+        afterTool: true,
+        toolResults: 1,
+        toolResult: JSON.stringify({ session: { id: "mock" } }),
+      }),
+    );
+    expect(manage.toolCall).toEqual({
+      toolName: "COMPOSIO_MANAGE_CONNECTIONS",
+      input: { toolkits: ["googledocs"], session_id: "mock" },
+    });
+    expect(
+      composioManageConnectionsInput.safeParse(manage.toolCall?.input).success,
+    ).toBe(true);
+    const output = (status: string) =>
+      JSON.stringify({
+        connections: [
+          { toolkit: "googledocs", name: "Google Docs", logoUrl: null, status },
+        ],
+        instructions: "…",
+      });
+    const ask = scriptFor(
+      prompt({
+        scenario: "connect",
+        afterTool: true,
+        toolResults: 2,
+        toolResult: output("needs-connection"),
+      }),
+    );
+    expect(ask.toolCall).toBeNull();
+    expect(ask.chunks.join("")).toContain("with the card");
+    expect(ask.chunks.join("")).not.toMatch(/https?:/);
+    const connected = scriptFor(
+      prompt({
+        scenario: "connect",
+        afterTool: true,
+        toolResults: 2,
+        toolResult: output("connected"),
+      }),
+    );
+    expect(connected.chunks.join("")).toContain("already connected");
+  });
+
+  it("mock:integration writes, mock:integration-read reads", () => {
+    for (const [scenario, slug] of [
+      ["integration", "GOOGLEDOCS_CREATE_DOCUMENT_MARKDOWN"],
+      ["integration-read", "GOOGLEDOCS_SEARCH_DOCUMENTS"],
+    ] as const) {
+      expect(scriptFor(prompt({ scenario })).toolCall?.toolName).toBe(
+        "COMPOSIO_SEARCH_TOOLS",
+      );
+      const execute = scriptFor(
+        prompt({
+          scenario,
+          afterTool: true,
+          toolResults: 1,
+          toolResult: JSON.stringify({ session: { id: "mock" } }),
+        }),
+      );
+      expect(execute.toolCall?.toolName).toBe("COMPOSIO_MULTI_EXECUTE_TOOL");
+      const input = composioMultiExecuteInput.parse(execute.toolCall?.input);
+      expect(input.tools.map((tool) => tool.tool_slug)).toEqual([slug]);
+      expect(input.session_id).toBe("mock");
+      const answer = scriptFor(
+        prompt({ scenario, afterTool: true, toolResults: 2 }),
+      );
+      expect(answer.toolCall).toBeNull();
+      expect(answer.chunks.length).toBeGreaterThan(0);
+    }
+    const declined = scriptFor(
+      prompt({
+        scenario: "integration",
+        afterTool: true,
+        toolResults: 2,
+        denied: true,
+      }),
+    );
+    expect(declined.chunks.join("")).toBe(
+      "Understood, I did not create the document.",
+    );
   });
 });

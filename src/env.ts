@@ -159,6 +159,19 @@ export const env = createEnv({
      */
     SONIOX_REGION: z.enum(SONIOX_REGIONS).default("us"),
 
+    /**
+     * Composio project API key: users connect third-party apps (Gmail,
+     * Slack, ...) and the chat acts in them (`src/lib/connections/`).
+     * Unset turns connections off unless COMPOSIO_MOCK is on. Passed to the
+     * client explicitly; nothing reads Composio's own `COMPOSIO_*` names.
+     */
+    COMPOSIO_API_KEY: z.string().min(1).optional(),
+    /**
+     * Answer connection calls with a scripted in-process fake instead of
+     * Composio (tests, e2e). Wins over COMPOSIO_API_KEY when both are set.
+     */
+    COMPOSIO_MOCK: z.stringbool().default(false),
+
     /** HMAC key for signed tool-approval tokens. */
     TOOL_APPROVAL_SECRET: z.string().min(32),
     /**

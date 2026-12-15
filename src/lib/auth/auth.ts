@@ -34,6 +34,8 @@ import { LAST_LOGIN_METHOD_COOKIE, PASSWORD_RULES } from "@/lib/auth/config";
 import { resetPasswordUrl, verifyEmailUrl } from "@/lib/auth/links";
 import { emailLocale, notifyPasswordChanged } from "@/lib/auth/notices";
 import { appSecurity } from "@/lib/auth/security-plugin";
+import { deleteAllUserConnections } from "@/lib/connections/accounts";
+import { connectionsEnabled } from "@/lib/connections/config";
 import { queueEmail } from "@/lib/email/send";
 import {
   resetPasswordTemplate,
@@ -235,6 +237,13 @@ function createAuth() {
           await deleteAllUserAttachments(user.id).catch((error: unknown) => {
             console.error("[auth] failed to delete attachments", error);
           });
+          if (connectionsEnabled()) {
+            // Composio keeps the user's app credentials under our user id;
+            // nothing here cascades to it.
+            await deleteAllUserConnections(user.id).catch((error: unknown) => {
+              console.error("[auth] failed to delete connections", error);
+            });
+          }
           await recordAuthEvent({
             type: "account_deleted",
             headers: request?.headers,

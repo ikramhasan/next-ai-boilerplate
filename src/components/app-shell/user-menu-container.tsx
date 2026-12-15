@@ -10,9 +10,11 @@ import { UserMenu, type UserMenuUser } from "./user-menu";
 /** The account menu wired to sign-out and the shell's dialogs. */
 export function UserMenuContainer({
   user,
+  items,
   adminItems,
 }: {
   user: UserMenuUser;
+  items?: ReactNode;
   adminItems?: ReactNode;
 }) {
   const shell = useShell();
@@ -20,6 +22,7 @@ export function UserMenuContainer({
   return (
     <UserMenu
       user={user}
+      items={items}
       adminItems={adminItems}
       onShowArchived={shell.openArchived}
       onShowShortcuts={shell.openShortcuts}

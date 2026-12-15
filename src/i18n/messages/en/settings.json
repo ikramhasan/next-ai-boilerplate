@@ -3,7 +3,8 @@
     "title": "Settings",
     "sectionsLabel": "Settings sections",
     "profile": "Profile",
-    "security": "Security"
+    "security": "Security",
+    "permissions": "Permissions"
   },
   "profile": {
     "title": "Profile",
@@ -115,5 +116,14 @@
     "wrongPassword": "That password is not correct.",
     "useSignOut": "Use Sign out to end this session.",
     "sessionAlreadyEnded": "That session has already ended."
+  },
+  "permissions": {
+    "pageTitle": "Permissions",
+    "title": "Permissions",
+    "description": "How the assistant acts for you. This applies to all your chats, new and existing.",
+    "saving": "Saving",
+    "groupLabel": "When the assistant acts",
+    "askNote": "You'll see what the assistant wants to do and can allow or deny each action. An answer already being written keeps the choice it started with.",
+    "bypassNote": "Reading and searching never ask. Actions in your apps happen right away, and some can't be undone from here, like a sent message or a deleted file. An answer already being written keeps the choice it started with."
   }
 }

@@ -108,6 +108,7 @@ Generate every secret separately.
 | `WORKFLOW_POSTGRES_APPLICATION_MANAGED_SHUTDOWN`                       | `1`                                                                                                                                                                                                                                                                                                                                       |
 | `WORKFLOW_POSTGRES_DATA_RETENTION_DAYS`, `..._METADATA_RETENTION_DAYS` | `30` and `60` (section 8)                                                                                                                                                                                                                                                                                                                 |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`                             | Optional (section 10)                                                                                                                                                                                                                                                                                                                     |
+| `COMPOSIO_API_KEY`                                                     | Optional (section 15). Leave `COMPOSIO_MOCK` unset.                                                                                                                                                                                                                                                                                       |
 | `CLOUDFLARE_TUNNEL_TOKEN`                                              | Compose only, for `cloudflared`                                                                                                                                                                                                                                                                                                           |
 
 The image sets `NODE_ENV=production`, `PORT=3000`, `HOSTNAME=0.0.0.0` and
@@ -468,6 +469,41 @@ settled to the measured time when it ends (docs/architecture.md,
 Soniox console too; if Soniox refuses a key (bad key, limit reached) the
 log says `[dictation] Soniox refused a temporary key: <status> <body>` and
 users see "Dictation isn't available right now."
+
+## 15. Connections (Composio)
+
+Optional. Without `COMPOSIO_API_KEY` the app has no connections page and
+the model has no connection tools.
+
+1. Create a project at platform.composio.dev and copy its API key into
+   `COMPOSIO_API_KEY`. Use a project of its own for production: the key can
+   read and delete every connected account of that project.
+2. Never set `COMPOSIO_MOCK=true` in production: it replaces Composio with
+   a scripted fake and serves a stand-in sign-in page.
+3. Composio redirects users back to `https://<your origin>/connections/callback`
+   (from `BETTER_AUTH_URL`); nothing has to be registered for it.
+4. The first request after a deploy fills the catalogue (about 2,300 rows,
+   a few seconds); the scheduler refreshes it daily.
+5. Before a release, run `COMPOSIO_LIVE=1 pnpm test:integration
+   integration/composio-live.test.ts` with the key in the environment:
+   Composio does not promise its meta-tool schemas stay stable, and this
+   test fails when a field the app relies on changes.
+
+The page lists the apps a user can connect with no setup on your side.
+An OAuth app Composio has no managed client for (X, Snowflake, DocuSign …)
+is not listed, and an auth config you create for one in the Composio
+dashboard is not picked up yet: `authKindOf`
+(`src/lib/connections/toolkit-rules.ts`) reads only the catalogue. Users
+sign in on Composio's hosted page, which shows Composio's name.
+
+Composio bills executed app tools (its meta tools are free). The app does
+not charge these calls in credits. Composio's rate limit is per
+organisation (2,000 requests a minute on the free plan as of December
+2026).
+
+The Content-Security-Policy allows images from `logos.composio.dev` and
+form posts to `connect.composio.dev` and `dashboard.composio.dev`, the
+hosted sign-in page's two hosts.
 
 ## Go-live checklist
 
