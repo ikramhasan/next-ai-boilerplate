@@ -67,10 +67,11 @@ http://127.0.0.1:54333.
 **The mock model.** `.env.example` starts with `AI_MOCK=true`: answers come
 from a scripted mock shaped like Claude's stream, no key needed. Put a
 trigger in a message to see a state: `mock:markdown`, `mock:tool`,
-`mock:approval`, `mock:permission`, `mock:question`, `mock:slow`,
+`mock:approval`, `mock:permission`, `mock:question`, `mock:search`, `mock:slow`,
 `mock:refusal`, `mock:rate-limit`, and more (the list is in AGENTS.md).
 
-**A real Claude key.** Set `ANTHROPIC_API_KEY` and `AI_MOCK=false` in
+**A real Claude key.** Set `ANTHROPIC_API_KEY`, `TINYFISH_API_KEY` (the chat's
+web search, from agent.tinyfish.ai/api-keys) and `AI_MOCK=false` in
 `.env.local`, then restart `pnpm dev`. Optionally `APP_ANTHROPIC_BASE_URL` for a
 proxy such as Cloudflare AI Gateway (not `ANTHROPIC_BASE_URL`: the app ignores
 that name, which coding agents export for their own proxy). The real API has

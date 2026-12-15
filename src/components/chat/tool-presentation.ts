@@ -1,12 +1,15 @@
 import {
   ClockIcon,
+  GlobeIcon,
   type LucideIcon,
   MailIcon,
   MessageCircleQuestionIcon,
+  SearchIcon,
   ShieldCheckIcon,
   WrenchIcon,
 } from "lucide-react";
 import type { ChatToolName, ChatToolSchemas } from "@/lib/ai/tools/schemas";
+import { siteOf } from "@/lib/ai/tools/web-urls";
 
 /*
  * How each tool appears in a message. Every tool in `TOOL_NAMES` must have
@@ -90,6 +93,12 @@ function clockOf(local: string | undefined): string | undefined {
   return local?.split(/, | at /).at(-1);
 }
 
+/** A search query in quotes, or nothing while it streams in. */
+function quoted(query: string | undefined): string {
+  const trimmed = query?.trim();
+  return trimmed ? ` for “${trimmed}”` : "";
+}
+
 export const TOOL_PRESENTATION: Presentations = {
   getCurrentTime: {
     kind: "background",
@@ -156,6 +165,45 @@ export const TOOL_PRESENTATION: Presentations = {
         }
         return state === "error" ? "Approved, then it failed" : "Approved";
       },
+    },
+  },
+  searchWeb: {
+    kind: "background",
+    icon: SearchIcon,
+    label: ({ state, input }) => {
+      const what = quoted(input?.query);
+      if (state === "error") {
+        return `Couldn't search${what || " the web"}`;
+      }
+      if (!what) {
+        return state === "done" ? "Searched the web" : "Searching the web";
+      }
+      return `${state === "done" ? "Searched" : "Searching"}${what}`;
+    },
+    detail: ({ state, output }) => {
+      if (state !== "done" || !output) {
+        return;
+      }
+      const count = output.results.length;
+      if (count === 0) {
+        return "No results";
+      }
+      return count === 1 ? "1 result" : `${count} results`;
+    },
+  },
+  readWebPage: {
+    kind: "background",
+    icon: GlobeIcon,
+    label: ({ state, input, output }) => {
+      const raw = output?.url ?? input?.url;
+      const site = raw ? siteOf(raw) : undefined;
+      if (state === "error") {
+        return site ? `Couldn't read ${site}` : "Couldn't read the page";
+      }
+      if (!site) {
+        return state === "done" ? "Read a page" : "Reading a page";
+      }
+      return `${state === "done" ? "Read" : "Reading"} ${site}`;
     },
   },
   askUser: {

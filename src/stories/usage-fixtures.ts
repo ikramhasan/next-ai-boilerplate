@@ -285,3 +285,70 @@ export const atCap = fixture({
   models: DEFAULT_MODELS,
   todaySpentUsd: 10.42,
 });
+
+/** A month with web search: TinyFish's free requests, counted at $0. */
+export const freeToolRequests: UsageDashboardProps = {
+  ...typicalMonth,
+  summary: {
+    ...typicalMonth.summary,
+    tools: {
+      units: 650,
+      costNanoUsd: 0,
+      creditMicros: 0,
+      byOperation: [
+        {
+          operation: "tinyfish.search",
+          units: 412,
+          costNanoUsd: 0,
+          creditMicros: 0,
+        },
+        {
+          operation: "tinyfish.fetch",
+          units: 238,
+          costNanoUsd: 0,
+          creditMicros: 0,
+        },
+      ],
+    },
+  },
+};
+
+/**
+ * Credits on, with a paid search provider ($5 per 1,000 searches) next to
+ * free fetches: the cost, the credits and the margin include the tools.
+ * `acme.search` is not in `TOOL_PRICES`, so it shows as stored.
+ */
+export const paidToolRequests: UsageDashboardProps = (() => {
+  const markup = 1.75;
+  const modelCost = typicalMonth.summary.totals.costNanoUsd;
+  const searchCost = 1_240 * 5_000_000;
+  return {
+    ...typicalMonth,
+    summary: {
+      ...typicalMonth.summary,
+      credits: {
+        creditMicros: Math.ceil((modelCost * markup) / 10),
+        estimatedCostNanoUsd: 0,
+      },
+      tools: {
+        units: 1_771,
+        costNanoUsd: searchCost,
+        creditMicros: Math.ceil((searchCost * markup) / 10),
+        byOperation: [
+          {
+            operation: "acme.search",
+            units: 1_240,
+            costNanoUsd: searchCost,
+            creditMicros: Math.ceil((searchCost * markup) / 10),
+          },
+          {
+            operation: "tinyfish.fetch",
+            units: 531,
+            costNanoUsd: 0,
+            creditMicros: 0,
+          },
+        ],
+      },
+    },
+  };
+})();

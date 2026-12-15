@@ -63,11 +63,14 @@ const db = await database();
 const pattern = `%@${DOMAIN}`;
 // Audit rows outlive their users (set null); remove the seeded ones too.
 await db.query("delete from admin_event where target_email like $1", [pattern]);
-// So are model calls (user_id set null); remove the seeded ones first.
-await db.query(
-  'delete from model_call where user_id in (select id from "user" where email like $1)',
-  [pattern],
-);
+// So are model calls and tool charges (user_id set null); remove the
+// seeded ones first.
+for (const table of ["model_call", "tool_charge"]) {
+  await db.query(
+    `delete from ${table} where user_id in (select id from "user" where email like $1)`,
+    [pattern],
+  );
+}
 await db.query('delete from "user" where email like $1', [pattern]);
 if (remove) {
   console.info(`Removed every @${DOMAIN} account and what it owned.`);

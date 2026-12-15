@@ -11,6 +11,9 @@ export interface ToolContext {
   messageId: string;
   /** Stable across re-runs: key every side effect on it. */
   toolCallId: string;
+  toolName: ChatToolName;
+  /** This execution of the step (1, then 2 after a crash or retry). */
+  attempt: number;
   /** The user's IANA time zone when the turn started, null if unknown. */
   timeZone: string | null;
 }

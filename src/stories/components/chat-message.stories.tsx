@@ -14,6 +14,8 @@ import {
   FALLBACK_THREAD,
   PERMISSION_THREAD,
   QUESTION_THREAD,
+  SEARCH_THREAD,
+  SEARCHING_THREAD,
   SHORT_THREAD,
   STOPPED_THREAD,
   STREAMING_THREAD,
@@ -22,6 +24,7 @@ import {
   UNANSWERED_QUESTION_THREAD,
   WORKING_THREAD,
   WORST_CASE_QUESTION_THREAD,
+  WORST_CASE_SEARCH_THREAD,
 } from "@/stories/fixtures/chat-fixtures";
 
 const RUN: RunData = {
@@ -181,6 +184,24 @@ export const stories: StoryFile = {
       description:
         "A background tool running: the block's label says what it is doing.",
       render: () => <Thread messages={WORKING_THREAD} streaming />,
+    },
+    {
+      name: "Web search",
+      description:
+        "searchWeb and readWebPage fold into the thinking block. Links in the answer stay ordinary links. The footer's sources action opens a panel listing every page found, cited ones first.",
+      render: () => <Thread messages={SEARCH_THREAD} />,
+    },
+    {
+      name: "Searching",
+      description:
+        "A search running: the block's label says what it looks for.",
+      render: () => <Thread messages={SEARCHING_THREAD} streaming />,
+    },
+    {
+      name: "Web search, worst case",
+      description:
+        "Fourteen sources (+N more), a 150-character title, an unbreakable URL and site name, CJK, Arabic, Cyrillic and emoji, a failed page read, and a link that is not a source.",
+      render: () => <Thread messages={WORST_CASE_SEARCH_THREAD} />,
     },
     {
       name: "Approval pending",

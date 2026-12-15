@@ -47,7 +47,8 @@ export interface AdminUsage {
 }
 
 /**
- * Top users by spend in `[from, to)` (every billed call, like the caps).
+ * Top users by spend in `[from, to)` (every billed call and tool request,
+ * like the caps; tokens and calls are the model calls').
  * Calls of deleted accounts make one row with a null user.
  */
 export async function topSpenders(
@@ -65,13 +66,23 @@ export async function topSpenders(
   }>(sql`
     select s.user_id, u.name, u.email, s.cost, s.tokens, s.calls, s.unpriced
     from (
-      select user_id,
-        coalesce(sum(cost_nano_usd), 0) as cost,
-        coalesce(sum(total_tokens), 0) as tokens,
-        count(*) as calls,
-        count(*) filter (where cost_nano_usd is null) as unpriced
-      from model_call
-      where created_at >= ${window.from} and created_at < ${window.to}
+      select user_id, sum(cost) as cost, sum(tokens) as tokens,
+        sum(calls) as calls, sum(unpriced) as unpriced
+      from (
+        select user_id,
+          coalesce(sum(cost_nano_usd), 0) as cost,
+          coalesce(sum(total_tokens), 0) as tokens,
+          count(*) as calls,
+          count(*) filter (where cost_nano_usd is null) as unpriced
+        from model_call
+        where created_at >= ${window.from} and created_at < ${window.to}
+        group by user_id
+        union all
+        select user_id, coalesce(sum(cost_nano_usd), 0), 0, 0, 0
+        from tool_charge
+        where created_at >= ${window.from} and created_at < ${window.to}
+        group by user_id
+      ) x
       group by user_id
       order by cost desc, tokens desc
       limit ${limit}

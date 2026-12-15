@@ -58,7 +58,11 @@ function attachmentsOf(message: PromptMessage | undefined) {
   return files;
 }
 
-function toolResultOf(message: PromptMessage | undefined) {
+function toolResultOf(message: PromptMessage | undefined): {
+  denied: boolean;
+  text: string;
+  toolName?: string;
+} {
   if (message?.role !== "tool") {
     return { denied: false, text: "" };
   }
@@ -66,12 +70,13 @@ function toolResultOf(message: PromptMessage | undefined) {
     if (part.type === "tool-result") {
       const output = part.output;
       if (output.type === "execution-denied") {
-        return { denied: true, text: "" };
+        return { denied: true, text: "", toolName: part.toolName };
       }
       const value = "value" in output ? output.value : "";
       return {
         denied: false,
         text: typeof value === "string" ? value : JSON.stringify(value),
+        toolName: part.toolName,
       };
     }
   }
@@ -90,6 +95,7 @@ export function readMockPrompt(prompt: ModelCallOptions["prompt"]): MockPrompt {
     messageCount: messages.length,
     attachments: attachmentsOf(lastUser),
     toolResult: toolResult.text,
+    ...(toolResult.toolName ? { toolName: toolResult.toolName } : {}),
   };
 }
 

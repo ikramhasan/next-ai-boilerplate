@@ -56,6 +56,24 @@ const workflowEncryptionKeysSchema = z
   // The SDK parses the raw string itself; keep it as given.
   .transform((keys) => JSON.stringify(keys));
 
+/**
+ * The provider keys a server without AI_MOCK lacks. The mock model and the
+ * fixture web results are never a silent fallback: without the keys the app
+ * refuses to start unless someone explicitly opted into AI_MOCK.
+ */
+function missingProviderKeys(values: {
+  AI_MOCK?: boolean;
+  ANTHROPIC_API_KEY?: string | undefined;
+  TINYFISH_API_KEY?: string | undefined;
+}) {
+  if (values.AI_MOCK) {
+    return [];
+  }
+  return (["ANTHROPIC_API_KEY", "TINYFISH_API_KEY"] as const).filter(
+    (key) => !values[key],
+  );
+}
+
 export const env = createEnv({
   server: {
     NODE_ENV: z
@@ -115,8 +133,16 @@ export const env = createEnv({
      * passes one (`anthropic-provider.ts`).
      */
     APP_ANTHROPIC_BASE_URL: z.url().optional(),
-    /** Answer with a scripted mock model instead of calling Anthropic. */
+    /**
+     * Answer with a scripted mock model instead of calling Anthropic. The
+     * web tools answer from fixtures too (`src/lib/ai/mock/web-fixtures.ts`).
+     */
     AI_MOCK: z.stringbool().default(false),
+    /**
+     * TinyFish (web search and page reading for the chat's web tools).
+     * Required unless AI_MOCK is on.
+     */
+    TINYFISH_API_KEY: z.string().min(1).optional(),
 
     /** HMAC key for signed tool-approval tokens. */
     TOOL_APPROVAL_SECRET: z.string().min(32),
@@ -178,12 +204,10 @@ export const env = createEnv({
       if (!isServer) {
         return;
       }
-      // The mock model is never a silent fallback: without an API key the app
-      // refuses to start unless someone explicitly opted into AI_MOCK.
-      if (!(values.AI_MOCK || values.ANTHROPIC_API_KEY)) {
+      for (const key of missingProviderKeys(values)) {
         ctx.addIssue({
           code: "custom",
-          path: ["ANTHROPIC_API_KEY"],
+          path: [key],
           message: "Required unless AI_MOCK=true.",
         });
       }

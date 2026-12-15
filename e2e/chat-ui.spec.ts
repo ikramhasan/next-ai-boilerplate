@@ -298,6 +298,69 @@ test.describe("in the user's time zone", () => {
   });
 });
 
+test("a web search folds into the thinking block and the answer cites its sources", async ({
+  page,
+  baseURL,
+}) => {
+  const problems = watchConsole(page);
+  await signedIn(page, baseURL, "web-search");
+  await startChat(
+    page,
+    "How do durable workflows survive a crash? mock:search",
+  );
+  await answered(page);
+  const last = assistant(page).last();
+  // The search and the page read are quiet lines in the one block, never
+  // cards, never their raw output.
+  await expect(last.locator('[data-slot="activity"]')).toHaveCount(1);
+  await expect(last.locator('[data-slot="chat-tool"]')).toHaveCount(0);
+  await last.locator('[data-slot="reasoning-trigger"]').click();
+  const lines = last.locator('[data-slot="activity-tool"]');
+  await expect(lines.nth(0)).toHaveText(
+    /Searched for “durable workflows on Postgres”\s*5 results/,
+  );
+  await expect(lines.nth(1)).toHaveText("Read docs.example.com");
+  await expect(last).not.toContainText('"snippet"');
+  // The answer's links stay ordinary links, their whole text shown.
+  const markdown = last.locator('[data-slot="markdown"]');
+  await expect(markdown.locator('[data-slot="chat-source"]')).toHaveCount(0);
+  const citation = markdown.getByRole("link", { name: "Example Docs" });
+  await expect(citation).toHaveAttribute(
+    "href",
+    "https://docs.example.com/guides/durable-execution",
+  );
+  await expect(citation).toHaveAttribute("target", "_blank");
+  // The footer's sources action opens a panel with every page found, once,
+  // cited ones first.
+  await last.getByRole("button", { name: "5 sources" }).click();
+  const panel = page.getByRole("dialog", { name: "Sources" });
+  const rows = panel.locator('[data-slot="source-row"]');
+  await expect(rows).toHaveCount(5);
+  await expect(rows.first()).toContainText("Example Docs");
+  await expect(rows.first()).toHaveAttribute("target", "_blank");
+  await page.keyboard.press("Escape");
+  await expect(panel).toBeHidden();
+  // Still there after a reload, from the stored message.
+  await page.reload();
+  await expect(
+    assistant(page).last().getByRole("button", { name: "5 sources" }),
+  ).toBeVisible();
+  // Both requests are in the ledger, at TinyFish's price: free.
+  const chatId = page.url().split("/").at(-1);
+  const { rows: charges } = await db.query(
+    `select c.operation, c.units, c.cost_nano_usd::int as cost,
+       c.credit_micros::int as credits
+     from tool_charge c join run on run.id = c.run_id
+     where run.chat_id = $1 order by c.operation desc`,
+    [chatId],
+  );
+  expect(charges).toEqual([
+    { operation: "tinyfish.search", units: 1, cost: 0, credits: 0 },
+    { operation: "tinyfish.fetch", units: 1, cost: 0, credits: 0 },
+  ]);
+  expect(problems).toEqual([]);
+});
+
 test("questions: answer one at a time, survive a reload, then show the answers", async ({
   page,
   baseURL,

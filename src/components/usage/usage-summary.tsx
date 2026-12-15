@@ -6,7 +6,7 @@ import {
   WidgetHeader,
   WidgetTitle,
 } from "@/components/ui/widget";
-import type { UsageCredits, UsageTotals } from "@/lib/ai/chat/data";
+import type { ToolUsage, UsageCredits, UsageTotals } from "@/lib/ai/chat/data";
 import { formatCost, formatTokens } from "@/lib/ai/pricing/format";
 import { formatCredits } from "@/lib/credits/format";
 import { formatCount, formatShare } from "./usage-format";
@@ -18,24 +18,29 @@ import { UnpricedNote } from "./usage-unpriced-note";
 const NANO_USD_PER_MICRO_CREDIT = 10;
 
 /**
- * The range's headline: what it cost (the page's one hero figure), then
- * total tokens, model calls and the share of input served from cache, and
- * (when given) what it was charged in credits against what it cost.
+ * The range's headline: what it cost (the page's one hero figure: model
+ * calls and tool requests), then total tokens, model calls and the share of
+ * input served from cache, and (when given) what it was charged in credits
+ * against what it cost.
  */
 export function UsageSummary({
   totals,
   credits,
+  tools,
   rangeLabel,
   className,
 }: {
   totals: UsageTotals;
   /** Credits charged and the estimated cost basis, for the margin. */
   credits?: UsageCredits;
+  /** What tools paid providers for, added to the cost and the credits. */
+  tools?: ToolUsage;
   /** e.g. "Last 30 days". */
   rangeLabel: string;
   className?: string;
 }) {
   const share = cacheShare(totals);
+  const toolCost = tools?.costNanoUsd ?? 0;
   return (
     <Widget className={className}>
       <WidgetHeader>
@@ -46,8 +51,13 @@ export function UsageSummary({
         <div className="flex flex-col gap-1">
           <span className="text-xs text-muted-foreground">Cost</span>
           <span className="text-5xl font-semibold tracking-tight text-foreground [overflow-wrap:anywhere]">
-            {formatCost(totals.costNanoUsd)}
+            {formatCost(totals.costNanoUsd + toolCost)}
           </span>
+          {toolCost > 0 ? (
+            <span className="text-xs text-muted-foreground tabular-nums">
+              Includes {formatCost(toolCost)} of tool requests
+            </span>
+          ) : null}
           {totals.unpricedCalls > 0 ? (
             <UnpricedNote count={totals.unpricedCalls} className="mt-1" />
           ) : null}
@@ -74,7 +84,9 @@ export function UsageSummary({
             value={formatShare(share)}
             detail={`${formatTokens(totals.cacheReadTokens)} of ${formatTokens(totals.inputTokens)}`}
           />
-          {credits ? <CreditFigures totals={totals} credits={credits} /> : null}
+          {credits ? (
+            <CreditFigures totals={totals} credits={credits} tools={tools} />
+          ) : null}
         </dl>
       </WidgetContent>
     </Widget>
@@ -90,18 +102,24 @@ export function UsageSummary({
 function CreditFigures({
   totals,
   credits,
+  tools,
 }: {
   totals: UsageTotals;
   credits: UsageCredits;
+  tools?: ToolUsage;
 }) {
-  const chargedNanoUsd = credits.creditMicros * NANO_USD_PER_MICRO_CREDIT;
-  const basis = totals.costNanoUsd + credits.estimatedCostNanoUsd;
+  const creditMicros = credits.creditMicros + (tools?.creditMicros ?? 0);
+  const chargedNanoUsd = creditMicros * NANO_USD_PER_MICRO_CREDIT;
+  const basis =
+    totals.costNanoUsd +
+    (tools?.costNanoUsd ?? 0) +
+    credits.estimatedCostNanoUsd;
   const margin = chargedNanoUsd - basis;
   return (
     <>
       <Figure
         label="Credits charged"
-        value={formatCredits(credits.creditMicros)}
+        value={formatCredits(creditMicros)}
         detail={formatCost(chargedNanoUsd)}
       />
       <Figure

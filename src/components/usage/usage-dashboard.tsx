@@ -11,6 +11,7 @@ import {
 import { UsageSummary } from "./usage-summary";
 import { UsageToday, type UsageTodayData } from "./usage-today";
 import { UsageTokenBreakdown } from "./usage-token-breakdown";
+import { UsageToolTable } from "./usage-tool-table";
 
 /*
  * Everything under the usage page's title, from plain props: the range
@@ -70,6 +71,7 @@ export function UsageDashboard({ range, summary, today }: UsageDashboardProps) {
                 <UsageSummary
                   totals={summary.totals}
                   credits={summary.credits}
+                  tools={summary.tools}
                   rangeLabel={`Last ${label}`}
                   className="@4xl:col-span-2"
                 />
@@ -84,6 +86,9 @@ export function UsageDashboard({ range, summary, today }: UsageDashboardProps) {
                 models={summary.byModel}
                 totalCostNanoUsd={summary.totals.costNanoUsd}
               />
+              {summary.tools && summary.tools.byOperation.length > 0 ? (
+                <UsageToolTable tools={summary.tools} />
+              ) : null}
             </>
           )}
         </UsageRangeBody>

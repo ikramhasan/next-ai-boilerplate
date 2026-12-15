@@ -72,6 +72,52 @@ describe("tool presentation", () => {
     ).toBe("21:00");
   });
 
+  it("says what the web tools did, never what they returned", () => {
+    const search = TOOL_PRESENTATION.searchWeb;
+    const input = { query: "postgres queue" };
+    expect(search.label({ state: "running", input, output: undefined })).toBe(
+      "Searching for “postgres queue”",
+    );
+    expect(
+      search.label({ state: "running", input: {}, output: undefined }),
+    ).toBe("Searching the web");
+    const output = {
+      query: "postgres queue",
+      results: [
+        { title: "A", url: "https://a.example.com", site: "A", snippet: "" },
+      ],
+    };
+    expect(search.label({ state: "done", input, output })).toBe(
+      "Searched for “postgres queue”",
+    );
+    expect(search.detail?.({ state: "done", input, output })).toBe("1 result");
+    expect(search.label({ state: "error", input, output: undefined })).toBe(
+      "Couldn't search for “postgres queue”",
+    );
+
+    const read = TOOL_PRESENTATION.readWebPage;
+    const url = "https://www.example.com/guide";
+    expect(
+      read.label({ state: "running", input: { url }, output: undefined }),
+    ).toBe("Reading example.com");
+    expect(
+      read.label({
+        state: "done",
+        input: { url },
+        output: {
+          url: "https://docs.example.org/guide",
+          title: "Guide",
+          site: "docs.example.org",
+          text: "…",
+          truncated: false,
+        },
+      }),
+    ).toBe("Read docs.example.org");
+    expect(
+      read.label({ state: "error", input: { url }, output: undefined }),
+    ).toBe("Couldn't read example.com");
+  });
+
   it("treats an unknown tool as background, without its payload", () => {
     expect(isBackgroundTool({ type: "dynamic-tool", toolName: "search" })).toBe(
       true,

@@ -1,7 +1,7 @@
 import "server-only";
 import { and, eq, gte, inArray, lt, sql } from "drizzle-orm";
 import { db } from "@/db/client";
-import { chat, message, modelCall, run, turnStart } from "@/db/schema/chat";
+import { charge, chat, message, run, turnStart } from "@/db/schema/chat";
 import { dailySpendCapFor } from "@/lib/admin/enforcement";
 import {
   isOverConcurrencyCap,
@@ -92,32 +92,35 @@ export async function messagePath(
     .filter((row): row is MessageRow => row !== undefined);
 }
 
-/** Recorded model spend of the user in the UTC day `now` falls in. */
+/**
+ * Recorded spend of the user (model calls and tool requests) in the UTC
+ * day `now` falls in.
+ */
 async function spentToday(userId: string, now = new Date()) {
   const dayStart = utcDayStart(now);
   const [row] = await db
-    .select({ total: sql<string>`coalesce(sum(${modelCall.costNanoUsd}), 0)` })
-    .from(modelCall)
+    .select({ total: sql<string>`coalesce(sum(${charge.costNanoUsd}), 0)` })
+    .from(charge)
     .where(
       and(
-        eq(modelCall.userId, userId),
-        gte(modelCall.createdAt, dayStart),
-        lt(modelCall.createdAt, new Date(dayStart.getTime() + DAY_MS)),
+        eq(charge.userId, userId),
+        gte(charge.createdAt, dayStart),
+        lt(charge.createdAt, new Date(dayStart.getTime() + DAY_MS)),
       ),
     );
   return Number(row?.total ?? 0);
 }
 
-/** Recorded model spend of every user in the UTC day `now` falls in. */
+/** Recorded spend of every user in the UTC day `now` falls in. */
 async function spentTodayByEveryone(now = new Date()) {
   const dayStart = utcDayStart(now);
   const [row] = await db
-    .select({ total: sql<string>`coalesce(sum(${modelCall.costNanoUsd}), 0)` })
-    .from(modelCall)
+    .select({ total: sql<string>`coalesce(sum(${charge.costNanoUsd}), 0)` })
+    .from(charge)
     .where(
       and(
-        gte(modelCall.createdAt, dayStart),
-        lt(modelCall.createdAt, new Date(dayStart.getTime() + DAY_MS)),
+        gte(charge.createdAt, dayStart),
+        lt(charge.createdAt, new Date(dayStart.getTime() + DAY_MS)),
       ),
     );
   return Number(row?.total ?? 0);

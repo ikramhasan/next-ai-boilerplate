@@ -2,7 +2,7 @@ import { createHmac } from "node:crypto";
 import { inArray, like, sql } from "drizzle-orm";
 import { db } from "@/db/client";
 import { user } from "@/db/schema/auth";
-import { modelCall } from "@/db/schema/chat";
+import { modelCall, toolCharge } from "@/db/schema/chat";
 import { env } from "@/env";
 
 /*
@@ -238,6 +238,7 @@ export async function deleteUsersAndCalls(ids: string[]) {
     return;
   }
   await db.delete(modelCall).where(inArray(modelCall.userId, ids));
+  await db.delete(toolCharge).where(inArray(toolCharge.userId, ids));
   await db.delete(user).where(inArray(user.id, ids));
 }
 

@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { askUserInput, requestApprovalInput } from "@/lib/ai/tools/schemas";
+import {
+  askUserInput,
+  readWebPageInput,
+  requestApprovalInput,
+  searchWebInput,
+} from "@/lib/ai/tools/schemas";
 import { readMockPrompt } from "./mock-model";
 import {
   chunkText,
@@ -13,6 +18,7 @@ import {
   mockUsage,
   scriptFor,
 } from "./scenarios";
+import { mockPage, mockSearch } from "./web-fixtures";
 
 const prompt = (overrides: Partial<Parameters<typeof scriptFor>[0]>) => ({
   scenario: "default" as const,
@@ -44,6 +50,34 @@ describe("mock scenarios", () => {
       prompt({ scenario: "permission", afterTool: true, denied: true }),
     );
     expect(declined.chunks.join("")).toContain("I won't rewrite it.");
+  });
+
+  it("searches, reads the first result, then cites it", () => {
+    const search = scriptFor(prompt({ scenario: "search" }));
+    expect(search.toolCall?.toolName).toBe("searchWeb");
+    const query = searchWebInput.parse(search.toolCall?.input);
+    const results = mockSearch(query);
+    const read = scriptFor(
+      prompt({
+        scenario: "search",
+        afterTool: true,
+        toolName: "searchWeb",
+        toolResult: JSON.stringify(results),
+      }),
+    );
+    expect(read.toolCall?.toolName).toBe("readWebPage");
+    const { url } = readWebPageInput.parse(read.toolCall?.input);
+    expect(url).toBe(results.results[0]?.url);
+    const answer = scriptFor(
+      prompt({
+        scenario: "search",
+        afterTool: true,
+        toolName: "readWebPage",
+        toolResult: JSON.stringify(mockPage(url)),
+      }),
+    );
+    expect(answer.toolCall).toBeNull();
+    expect(answer.chunks.join("")).toContain(`(${url})`);
   });
 
   it("asks valid questions and repeats the answers back", () => {
@@ -158,6 +192,7 @@ describe("mock scenarios", () => {
       attachments: [
         { filename: "a.pdf", bytes: 42, mediaType: "application/pdf" },
       ],
+      toolName: "sendNoteToSelf",
       toolResult: "",
     });
   });

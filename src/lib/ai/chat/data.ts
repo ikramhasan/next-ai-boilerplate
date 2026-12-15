@@ -21,7 +21,15 @@ import type {
   RunToolStep,
 } from "@/components/ui/run-inspector";
 import { db } from "@/db/client";
-import { chat, message, modelCall, run, toolCall } from "@/db/schema/chat";
+import {
+  charge,
+  chat,
+  message,
+  modelCall,
+  run,
+  toolCall,
+  toolCharge,
+} from "@/db/schema/chat";
 import { dailySpendCapFor } from "@/lib/admin/enforcement";
 import { GLOBAL_DAILY_SPEND_CAP_NANO_USD, utcDayStart } from "@/lib/ai/limits";
 import type { Effort, ModelId } from "@/lib/ai/models";
@@ -656,6 +664,26 @@ export interface UsageSummary {
    * (set by `getUsageSummary`; fixtures may leave it out).
    */
   credits?: UsageCredits;
+  /**
+   * What tools paid providers for (`tool_charge`), apart from the model
+   * figures above: `totals`, `byDay` and `byModel` are model calls only.
+   * Set by `getUsageSummary`; fixtures may leave it out.
+   */
+  tools?: ToolUsage;
+}
+
+export interface ToolUsage {
+  /** Billed units (requests, or pages of a fetch). */
+  units: number;
+  costNanoUsd: number;
+  creditMicros: number;
+  /** One row per priced operation (`TOOL_PRICES`), most units first. */
+  byOperation: {
+    operation: string;
+    units: number;
+    costNanoUsd: number;
+    creditMicros: number;
+  }[];
 }
 
 export interface UsageCredits {
@@ -780,6 +808,7 @@ export async function getUsageSummary(
     from: range.from,
     to: range.to,
     totals,
+    tools: await toolUsage(scope, range),
     byDay: [...byDay]
       .map(([key, figures]) => ({ ...figures, day: key }))
       .sort((a, b) => a.day.localeCompare(b.day)),
@@ -790,12 +819,52 @@ export async function getUsageSummary(
   };
 }
 
+/** Tool requests in `[from, to)`, by operation. */
+async function toolUsage(
+  scope: UsageScope,
+  range: { from: Date; to: Date },
+): Promise<ToolUsage> {
+  const rows = await db
+    .select({
+      operation: toolCharge.operation,
+      units: sql<string>`coalesce(sum(${toolCharge.units}), 0)`,
+      costNanoUsd: sql<string>`coalesce(sum(${toolCharge.costNanoUsd}), 0)`,
+      creditMicros: sql<string>`coalesce(sum(${toolCharge.creditMicros}), 0)`,
+    })
+    .from(toolCharge)
+    .where(
+      and(
+        "userId" in scope ? eq(toolCharge.userId, scope.userId) : undefined,
+        gte(toolCharge.createdAt, range.from),
+        lt(toolCharge.createdAt, range.to),
+      ),
+    )
+    .groupBy(toolCharge.operation);
+  const byOperation = rows
+    .map((row) => ({
+      operation: row.operation,
+      units: Number(row.units),
+      costNanoUsd: Number(row.costNanoUsd),
+      creditMicros: Number(row.creditMicros),
+    }))
+    .sort((a, b) => b.units - a.units);
+  return {
+    units: byOperation.reduce((sum, row) => sum + row.units, 0),
+    costNanoUsd: byOperation.reduce((sum, row) => sum + row.costNanoUsd, 0),
+    creditMicros: byOperation.reduce((sum, row) => sum + row.creditMicros, 0),
+    byOperation,
+  };
+}
+
 export interface TodaySpend {
   /** Start of the current UTC day, when the spend cap's window opened. */
   dayStart: Date;
   /** When the cap resets (the next UTC midnight). */
   resetsAt: Date;
-  /** Recorded spend since `dayStart`, as the cap check counts it. */
+  /**
+   * Recorded spend since `dayStart` (model calls and tool requests), as the
+   * cap check counts it.
+   */
   spentNanoUsd: number;
   capNanoUsd: number;
   modelCalls: number;
@@ -814,15 +883,25 @@ export async function getTodaySpend(
   now = new Date(),
 ): Promise<TodaySpend> {
   const dayStart = utcDayStart(now);
-  const [[row], capNanoUsd] = await Promise.all([
+  const [[row], [spent], capNanoUsd] = await Promise.all([
     db
       .select({
-        costNanoUsd: sums.costNanoUsd,
         modelCalls: sums.modelCalls,
         unpricedCalls: sums.unpricedCalls,
       })
       .from(modelCall)
       .where(and(scopeFilter(scope), gte(modelCall.createdAt, dayStart))),
+    db
+      .select({
+        costNanoUsd: sql<string>`coalesce(sum(${charge.costNanoUsd}), 0)`,
+      })
+      .from(charge)
+      .where(
+        and(
+          "userId" in scope ? eq(charge.userId, scope.userId) : undefined,
+          gte(charge.createdAt, dayStart),
+        ),
+      ),
     "userId" in scope
       ? dailySpendCapFor(scope.userId)
       : GLOBAL_DAILY_SPEND_CAP_NANO_USD,
@@ -830,7 +909,7 @@ export async function getTodaySpend(
   return {
     dayStart,
     resetsAt: new Date(dayStart.getTime() + 24 * 60 * 60 * 1000),
-    spentNanoUsd: Number(row?.costNanoUsd ?? 0),
+    spentNanoUsd: Number(spent?.costNanoUsd ?? 0),
     capNanoUsd,
     modelCalls: Number(row?.modelCalls ?? 0),
     unpricedCalls: Number(row?.unpricedCalls ?? 0),

@@ -4,12 +4,18 @@ import { countOutputChars, type OutputChars } from "@/lib/credits/math";
 import { anthropicProviderSettings } from "./anthropic-provider";
 import { resolveAttachments } from "./attachment-loader";
 import { ATTACHMENT_REF_PATTERN } from "./attachment-ref";
+import { canonicalPrompt } from "./canonical-prompt";
 import { isAbortError, modelErrorLogLine, toPortableError } from "./errors";
 import type {
   ModelCallOptions,
   ModelStreamPart,
   ModelStreamResult,
 } from "./model-types";
+import {
+  promptFingerprint,
+  tagThinking,
+  withoutStaleThinking,
+} from "./thinking-binding";
 import { withRetries } from "./write-retry";
 
 /*
@@ -22,6 +28,13 @@ import { withRetries } from "./write-retry";
  * reading the key from the server's environment there.
  *
  * Inside the step it also:
+ * - writes tool inputs and outputs in one key order (`canonical-prompt.ts`),
+ *   so a conversation is the same bytes on every request, however storage
+ *   reordered them;
+ * - tags each thinking block with the system prompt and tools it was made
+ *   under, and leaves out the thinking made under earlier ones
+ *   (`thinking-binding.ts`), so changing the prompt or a tool never breaks
+ *   an existing conversation;
  * - swaps attachment references (`app-attachment://<id>`) for the stored
  *   bytes, right before the provider call, so file data never enters
  *   workflow storage;
@@ -98,7 +111,20 @@ class ChatLanguageModel implements CompatibleLanguageModel {
   async doStream(options: ModelCallOptions): Promise<ModelStreamResult> {
     const startedAt = Date.now();
     const maxOutputTokens = options.maxOutputTokens ?? MAX_OUTPUT_TOKENS;
-    const prompt = await resolveAttachments(options.prompt, this.spec.userId);
+    // Same conversation, same bytes, on every request (`canonical-prompt.ts`).
+    const canonical = canonicalPrompt(
+      await resolveAttachments(options.prompt, this.spec.userId),
+    );
+    const fingerprint = await promptFingerprint({
+      prompt: canonical,
+      tools: options.tools,
+    });
+    const { prompt, dropped } = withoutStaleThinking(canonical, fingerprint);
+    if (dropped > 0) {
+      console.info(
+        `[chat] left out ${dropped} thinking block(s) made under an earlier system prompt or tool set`,
+      );
+    }
     const call = { ...options, prompt };
     const meter = await import("./meter");
     const callKey = await meter.beginModelCall({ spec: this.spec, startedAt });
@@ -139,6 +165,7 @@ class ChatLanguageModel implements CompatibleLanguageModel {
         startedAt,
         requestId,
         maxOutputTokens,
+        fingerprint,
       }),
     };
   }
@@ -165,6 +192,8 @@ interface MeterContext {
   requestId: string | undefined;
   /** The call's `max_tokens` (caps a stopped call's output estimate). */
   maxOutputTokens: number;
+  /** The call's system prompt and tools (`thinking-binding.ts`). */
+  fingerprint: string;
 }
 
 function logMeterError(error: unknown) {
@@ -401,8 +430,9 @@ function meteredStream(
           controller.close();
           return;
         }
-        const part = await meter.observe(next.value);
-        if (part !== null) {
+        const observed = await meter.observe(next.value);
+        if (observed !== null) {
+          const part = tagThinking(observed, context.fingerprint);
           controller.enqueue(
             part.type === "error"
               ? { ...part, error: failure(context.spec, part.error) }

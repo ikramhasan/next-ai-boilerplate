@@ -58,7 +58,9 @@ import { ASK_USER_TOOL, type AskUserOutput } from "@/lib/ai/tools/schemas";
 import { ActivityBlock, type ActivityItem } from "./activity-block";
 import { ApprovalPart } from "./approval-part";
 import { type FilePartData, FileParts } from "./message-parts";
+import { MessageSourcesAction } from "./message-sources";
 import { QuestionPart } from "./question-part";
+import { sourcesOf } from "./sources";
 import { ToolPart, type ToolPartData } from "./tool-part";
 import {
   isBackgroundTool,
@@ -498,6 +500,7 @@ function AssistantFooter({
         {loadTrace && message.metadata?.runId ? (
           <RunDetails loadTrace={loadTrace} />
         ) : null}
+        <MessageSourcesAction sources={sourcesOf(message.parts)} />
         <FooterUsage usage={message.metadata?.usage} />
       </ChatMessageActions>
     </MessageFooter>

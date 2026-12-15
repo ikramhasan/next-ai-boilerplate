@@ -9,7 +9,7 @@ import {
   userLimit,
 } from "@/db/schema/admin";
 import { session, user } from "@/db/schema/auth";
-import { chat, modelCall } from "@/db/schema/chat";
+import { charge, chat } from "@/db/schema/chat";
 import { creditGrant } from "@/db/schema/credit";
 import { type ChatControl, chatHookToken } from "@/lib/ai/chat/control";
 import {
@@ -463,8 +463,8 @@ export async function adjustUserCredits(
       select
         (select coalesce(sum(${creditGrant.amountMicros}), 0)
           from ${creditGrant} where ${creditGrant.userId} = ${target.id})
-        - (select coalesce(sum(${modelCall.creditMicros}), 0)
-          from ${modelCall} where ${modelCall.userId} = ${target.id})
+        - (select coalesce(sum(${charge.creditMicros}), 0)
+          from ${charge} where ${charge.userId} = ${target.id})
         as remaining`);
     const remainingMicros = Number(result.rows[0]?.remaining ?? 0);
     await insertAdminEvent(tx, {

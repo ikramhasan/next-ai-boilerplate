@@ -2,7 +2,7 @@ import "server-only";
 import { and, asc, eq, lt, ne, sql } from "drizzle-orm";
 import { FatalError } from "workflow";
 import { db } from "@/db/client";
-import { modelCall, run } from "@/db/schema/chat";
+import { modelCall, run, toolCharge } from "@/db/schema/chat";
 import { isUserBanned, readAppSettings } from "@/lib/admin/enforcement";
 import { DEFAULT_CREDIT_MARKUP_BPS } from "@/lib/ai/limits";
 import { MODEL_IDS, TITLE_MODEL_ID } from "@/lib/ai/models";
@@ -655,8 +655,12 @@ export interface RunTotals {
   outputTokens: number;
   reasoningTokens: number;
   totalTokens: number;
+  /** Model calls and, unless only titles were summed, tool requests. */
   costNanoUsd: number;
-  /** Micro-credits charged for the calls (`model_call.credit_micros`). */
+  /**
+   * Micro-credits charged for the calls (`model_call.credit_micros`) and,
+   * unless only titles were summed, the tools' requests (`tool_charge`).
+   */
   creditMicros: number;
   modelCalls: number;
   unpricedCalls: number;
@@ -669,8 +673,31 @@ export interface RunTotals {
 }
 
 /**
+ * A run's tool requests: what they cost and were charged (nothing for a sum
+ * of titles alone: tools belong to the answer).
+ */
+async function sumRunToolCharges(runId: string, purpose?: "chat" | "title") {
+  if (purpose === "title") {
+    return { costNanoUsd: 0, creditMicros: 0 };
+  }
+  const [row] = await db
+    .select({
+      costNanoUsd: sql<string>`coalesce(sum(${toolCharge.costNanoUsd}), 0)`,
+      creditMicros: sql<string>`coalesce(sum(${toolCharge.creditMicros}), 0)`,
+    })
+    .from(toolCharge)
+    .where(eq(toolCharge.runId, runId));
+  return {
+    costNanoUsd: Number(row?.costNanoUsd ?? 0),
+    creditMicros: Number(row?.creditMicros ?? 0),
+  };
+}
+
+/**
  * Sum the run's calls (of one purpose, or all). Every call counts, with
- * what is known of it: an interrupted call adds its input side.
+ * what is known of it: an interrupted call adds its input side. The money
+ * includes the run's tool requests (they belong to the answer), except for
+ * a sum of titles alone.
  */
 export async function sumRunCalls(
   runId: string,
@@ -699,6 +726,7 @@ export async function sumRunCalls(
     })
     .from(modelCall)
     .where(where);
+  const tools = await sumRunToolCharges(runId, purpose);
   const [last] = await db
     .select({ servedModelId: modelCall.servedModelId })
     .from(modelCall)
@@ -715,8 +743,8 @@ export async function sumRunCalls(
     outputTokens: Number(totals?.outputTokens ?? 0),
     reasoningTokens: Number(totals?.reasoningTokens ?? 0),
     totalTokens: Number(totals?.totalTokens ?? 0),
-    costNanoUsd: Number(totals?.costNanoUsd ?? 0),
-    creditMicros: Number(totals?.creditMicros ?? 0),
+    costNanoUsd: Number(totals?.costNanoUsd ?? 0) + tools.costNanoUsd,
+    creditMicros: Number(totals?.creditMicros ?? 0) + tools.creditMicros,
     modelCalls: Number(totals?.modelCalls ?? 0),
     unpricedCalls: Number(totals?.unpricedCalls ?? 0),
     interruptedCalls: Number(totals?.interruptedCalls ?? 0),
