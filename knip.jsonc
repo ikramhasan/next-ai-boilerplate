@@ -13,6 +13,9 @@
     // Run by the Dockerfile's build stage, not imported.
     "scripts/bundle-migrate.mjs"
   ],
+  // The export template's stylesheet, read from disk by
+  // src/lib/chat-export/render.ts, not imported.
+  "ignore": ["src/lib/chat-export/typst/chat-export.css"],
   // A type that appears in an exported function's signature stays exported,
   // so callers can name it, even before one does.
   "ignoreExportsUsedInFile": { "interface": true, "type": true }

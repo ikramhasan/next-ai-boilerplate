@@ -3,7 +3,12 @@
 import {
   ArchiveIcon,
   ArchiveRestoreIcon,
+  DownloadIcon,
   EllipsisIcon,
+  FileCodeIcon,
+  FileIcon,
+  FileTextIcon,
+  FileTypeIcon,
   PencilIcon,
   PinIcon,
   PinOffIcon,
@@ -16,6 +21,9 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import {
@@ -30,6 +38,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { Link } from "@/i18n/navigation";
+import type { ChatExportFormat } from "@/lib/chat-ui/export-chat";
 import { groupChats } from "@/lib/chat-ui/group-chats";
 import type { ChatListItem } from "@/lib/chat-ui/list-store";
 
@@ -37,7 +46,8 @@ import type { ChatListItem } from "@/lib/chat-ui/list-store";
  * The conversation list in the sidebar, grouped by recency (pinned, today,
  * yesterday, previous 7 and 30 days, older). Each row links to its chat and
  * shows a spinner while an answer is being written and a dot when one
- * finished unread; its menu renames inline, pins, archives and deletes.
+ * finished unread; its menu renames inline, pins, archives, exports and
+ * deletes.
  * More pages load as the end scrolls into view. Presentational.
  */
 
@@ -46,6 +56,7 @@ export interface ConversationListActions {
   onPin: (id: string, pinned: boolean) => void;
   onArchive: (id: string, archived: boolean) => void;
   onDelete: (id: string) => void;
+  onExport: (id: string, format: ChatExportFormat) => void;
   onNavigate?: () => void;
 }
 
@@ -172,6 +183,32 @@ function RowMenu({
             </DropdownMenuItem>
           </>
         )}
+        <DropdownMenuSub>
+          <DropdownMenuSubTrigger>
+            <DownloadIcon />
+            {t("export")}
+          </DropdownMenuSubTrigger>
+          <DropdownMenuSubContent>
+            <DropdownMenuItem
+              onClick={() => actions.onExport(item.id, "markdown")}
+            >
+              <FileTextIcon />
+              {t("exportMarkdown")}
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={() => actions.onExport(item.id, "pdf")}>
+              <FileIcon />
+              {t("exportPdf")}
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={() => actions.onExport(item.id, "docx")}>
+              <FileTypeIcon />
+              {t("exportDocx")}
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={() => actions.onExport(item.id, "html")}>
+              <FileCodeIcon />
+              {t("exportHtml")}
+            </DropdownMenuItem>
+          </DropdownMenuSubContent>
+        </DropdownMenuSub>
         <DropdownMenuSeparator />
         <DropdownMenuItem
           variant="destructive"

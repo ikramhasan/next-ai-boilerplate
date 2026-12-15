@@ -13,6 +13,7 @@ import {
   pinChatAction,
   renameChatAction,
 } from "@/lib/ai/chat/actions";
+import { ChatExportError, downloadChatExport } from "@/lib/chat-ui/export-chat";
 import type { ChatListPage } from "@/lib/chat-ui/list-store";
 import {
   ConversationList,
@@ -144,6 +145,35 @@ export function useConversationActions(): ConversationListActions & {
     },
     onArchive: setArchived,
     onDelete: (id) => setDeleting(id),
+    onExport: (id, format) => {
+      // PDF, Word and HTML files are made on the server and take a moment:
+      // say so meanwhile.
+      const pending =
+        format === "markdown"
+          ? null
+          : toast.add({
+              title: t("exporting", { format }),
+              type: "loading",
+              timeout: 0,
+            });
+      downloadChatExport(id, format)
+        .then(() => {
+          if (pending) {
+            toast.close(pending);
+          }
+        })
+        .catch((error: unknown) => {
+          const title =
+            error instanceof ChatExportError && error.busy
+              ? t("exportTooMany")
+              : t("exportFailed");
+          if (pending) {
+            toast.update(pending, { title, type: "error", timeout: 5000 });
+          } else {
+            failed(title);
+          }
+        });
+    },
     cancelDelete: () => setDeleting(null),
     confirmDelete: () => {
       const id = deleting;

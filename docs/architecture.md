@@ -710,6 +710,82 @@ The search dialog (⌘K / Ctrl+K, `search-dialog.tsx`) asks
   tints it briefly, and removes `?m=` from the URL. A match on another
   branch opens the chat as usual.
 
+## Export
+
+A chat's menu in the sidebar has "Export", a submenu with Markdown, PDF,
+Word (.docx) and HTML. The browser fetches
+`GET /api/chats/<id>/export?format=markdown|pdf|docx|html` (`withUser`) and
+saves the answer as a file (`src/lib/chat-ui/export-chat.ts`); the three
+compiled formats show a loading toast meanwhile, and a failure is a toast,
+not a saved error page. `exportChat` (`src/lib/chat-export/export.ts`) loads
+the chat with `loadChat` for the signed-in user only (someone else's chat, a
+malformed id and a missing one are the same 404), without usage, and reads
+only: no read mark, no branch change. An unknown `format` is a 400. Every
+file is served as a download (`Content-Disposition: attachment`,
+`nosniff`) with a sandboxing Content-Security-Policy.
+
+**What is exported** (`model.ts`, pure, shared by every format): what a
+reader of the conversation sees on the selected branch. Message text as
+written, attachments by name (never linked or embedded), answered
+`askUser` questions, an answer's web sources (`sourcesOf`), and a stopped or
+failed answer's notice. Reasoning, tool activity, usage and other branches
+are left out. The file is named after the title, without characters file
+systems refuse.
+
+**Markdown** (`markdown.ts`): the title, then each message under "You" or
+"Assistant" (`chat.export`), separated by rules.
+
+**PDF, Word and HTML** (`typst.ts`, `render.ts`, `typst/`): one Typst
+document, compiled on the server with typstream (`@typstream/node`: Typst
+0.15.1 as WebAssembly on worker threads) to each format.
+
+- **The look** lives in the template (`typst/chat-export.typ`), one
+  vocabulary drawn two ways:
+  - _Pages_ (PDF and DOCX): A4, a header with the app's mark and name and the
+    app's address (`BETTER_AUTH_URL`), a footer with the export time and
+    "Page n of m" (the viewer's digits), a title block, the user's messages
+    in a bubble on the right under their name, the answers full width under
+    the app's mark, the model and each message's time in the viewer's
+    language and time zone (`tz` cookie). Fonts: Geist, Geist Mono and Noto
+    Sans Bengali (`typst/fonts/`, OFL, licences beside them), with Typst's
+    and typstream's own as fallbacks.
+  - _DOCX_ (`sys.inputs.format == "docx"`) is the same pages with square
+    corners: Word cannot draw a rounded frame and would make a picture of
+    it, text included, so every box stays an editable table cell. The logo
+    is one picture (`logo.svg`, tile included) in a cell of its own, the
+    round initials avatar is a picture on purpose (two letters no one
+    edits), and fonts are embedded as subsets. `render.test.ts` fails on
+    any other `docx/fallback` warning.
+  - _HTML_ (`target() == "html"`): semantic elements (`article` per message,
+    `pre`/`code`, `table`, `blockquote`, `dl` for questions) with classes,
+    styled by `typst/chat-export.css` (light, reflows at any width, prints).
+    Typst's HTML is not sanitized: `standaloneHtml` (`@typstream/dom`)
+    inlines the stylesheet (the logo as a data URL) and puts a
+    Content-Security-Policy first in the file: no script, no network, no
+    forms.
+- **The conversion** is code, not a model: answers are parsed as Markdown
+  (CommonMark + GFM, as the chat renders them) and each node becomes a call
+  of a Typst element or a template function; user messages are plain text,
+  as the chat shows them. The document is written in Typst's code mode and
+  everything from the chat is a string literal (`typstString`): no message
+  can become markup or code (`typst.test.ts` checks that a hostile message
+  leaves only known names in the code). Links keep only `http(s):` and
+  `mailto:`; structure nested deeper than `MAX_DEPTH` becomes text; very
+  long words get break opportunities so they wrap.
+- **The engine** is one per process, created on the first export and shared
+  by every user (wasm compiled and fonts loaded once, caches warm; kept on
+  `globalThis` across dev reloads). A compile sees only the template and
+  the logo (no filesystem, no network), is stopped after
+  `EXPORT_TIMEOUT_MS`, and a worker that grows past
+  `EXPORT_MAX_MEMORY_BYTES` is replaced; neither affects the server. At
+  most `EXPORT_WORKERS` compile at once and `MAX_PENDING_EXPORTS` wait (then
+  503 `busy`); each user may make 10 compiled files a minute, all formats
+  together (429, counted before the chat is loaded). `@typstream/node` is a
+  `serverExternalPackages` entry, and the `typst/` folder is copied into the
+  standalone build by `outputFileTracingIncludes` (`next.config.ts`). Its
+  worker threads inherit Node's `--import` of the request guard, which is
+  why `pnpm start` passes the guard by absolute path.
+
 ## Languages
 
 The interface speaks English (`en`) and Bengali (`bn`); `src/i18n/config.ts`

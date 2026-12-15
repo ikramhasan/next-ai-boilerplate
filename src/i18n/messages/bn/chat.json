@@ -428,5 +428,23 @@
     },
     "saveFailed": "আপনার পছন্দটি সংরক্ষণ করা যায়নি",
     "saveFailedOffline": "আপনার ইন্টারনেট সংযোগ দেখে আবার চেষ্টা করুন।"
+  },
+  "export": {
+    "user": "আপনি",
+    "assistant": "সহকারী",
+    "attachments": "সংযুক্ত ফাইল",
+    "file": "ফাইল",
+    "question": "প্রশ্ন",
+    "answer": "উত্তর",
+    "skipped": "বাদ দেওয়া হয়েছে",
+    "sources": "উৎস",
+    "stopped": "উত্তর শেষ হওয়ার আগেই থামানো হয়েছে।",
+    "filename": "চ্যাট",
+    "conversation": "কথোপকথন",
+    "questions": "সহকারীর প্রশ্ন",
+    "started": "শুরু {date}",
+    "messages": "{count, plural, other {#টি বার্তা}}",
+    "exported": "এক্সপোর্ট করা হয়েছে {date}",
+    "page": "পৃষ্ঠা {current} / {total}"
   }
 }

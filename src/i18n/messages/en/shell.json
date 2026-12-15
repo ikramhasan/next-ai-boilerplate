@@ -29,7 +29,12 @@
       "week": "Previous 7 days",
       "month": "Previous 30 days",
       "older": "Older"
-    }
+    },
+    "exportMarkdown": "Markdown",
+    "export": "Export",
+    "exportPdf": "PDF",
+    "exportDocx": "Word (.docx)",
+    "exportHtml": "HTML"
   },
   "listActions": {
     "archived": "Chat archived",
@@ -38,7 +43,10 @@
     "renameFailed": "Couldn't rename the chat.",
     "pinFailed": "Couldn't pin the chat.",
     "deleted": "Chat deleted",
-    "deleteFailed": "Couldn't delete the chat."
+    "deleteFailed": "Couldn't delete the chat.",
+    "exportFailed": "Couldn't export the chat.",
+    "exportTooMany": "Too many exports at once. Try again in a moment.",
+    "exporting": "{format, select, pdf {Preparing the PDF…} docx {Preparing the Word document…} other {Preparing the HTML file…}}"
   },
   "deleteDialog": {
     "title": "Delete this chat?",

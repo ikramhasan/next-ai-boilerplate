@@ -428,5 +428,23 @@
     },
     "saveFailed": "Your choice wasn't saved",
     "saveFailedOffline": "Check your connection and try again."
+  },
+  "export": {
+    "user": "You",
+    "assistant": "Assistant",
+    "attachments": "Attachments",
+    "file": "File",
+    "question": "Question",
+    "answer": "Answer",
+    "skipped": "Skipped",
+    "sources": "Sources",
+    "stopped": "Stopped before the answer was finished.",
+    "filename": "Chat",
+    "conversation": "Conversation",
+    "questions": "Questions from the assistant",
+    "started": "Started {date}",
+    "messages": "{count, plural, one {# message} other {# messages}}",
+    "exported": "Exported {date}",
+    "page": "Page {current} of {total}"
   }
 }
