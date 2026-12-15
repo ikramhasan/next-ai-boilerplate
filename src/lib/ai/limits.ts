@@ -66,7 +66,8 @@ export const MAX_STEPS_PER_RUN = 12;
 
 /**
  * Web lookups (`searchWeb` and `readWebPage` together) in one run. Each is
- * a paid TinyFish request; past this the tool tells the model to answer
+ * a provider request (charged at its `TOOL_PRICES` price, 0 for TinyFish)
+ * and adds to the context; past this the tool tells the model to answer
  * with what it has.
  */
 export const MAX_WEB_CALLS_PER_RUN = 15;

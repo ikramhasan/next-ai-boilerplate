@@ -1,5 +1,5 @@
 import "server-only";
-import { and, eq, inArray, ne } from "drizzle-orm";
+import { and, asc, eq, inArray, ne, sql } from "drizzle-orm";
 import { FatalError } from "workflow";
 import { db } from "@/db/client";
 import { chat, message, run, toolCall } from "@/db/schema/chat";
@@ -10,8 +10,8 @@ import {
   parseWebUrl,
   textOfParts,
   urlKey,
-  urlKeysIn,
-  urlKeysOfOutput,
+  urlsIn,
+  urlsOfOutput,
 } from "./web-urls";
 
 /*
@@ -21,10 +21,15 @@ import {
 
 const WEB_TOOL_NAMES = [...WEB_TOOLS];
 
-/** Refuse a lookup past `MAX_WEB_CALLS_PER_RUN` in this run. */
+/**
+ * Refuse a lookup past `MAX_WEB_CALLS_PER_RUN` in this run. Only the web
+ * calls created before this one count (by `created_at`, then id): when the
+ * model asks for several lookups at once and they cross the limit, the
+ * first ones still run. The order never changes, so a retried step decides
+ * the same way.
+ */
 export async function assertWebBudget(context: ToolContext): Promise<void> {
-  // Every other web call of the run (this one's row exists already).
-  const others = await db
+  const earlier = await db
     .select({ id: toolCall.id })
     .from(toolCall)
     .where(
@@ -32,10 +37,15 @@ export async function assertWebBudget(context: ToolContext): Promise<void> {
         eq(toolCall.runId, context.runId),
         inArray(toolCall.toolName, WEB_TOOL_NAMES),
         ne(toolCall.toolCallId, context.toolCallId),
+        sql`(${toolCall.createdAt}, ${toolCall.id}) < (
+          select created_at, id from tool_call
+          where run_id = ${context.runId}
+            and tool_call_id = ${context.toolCallId}
+        )`,
       ),
     )
     .limit(MAX_WEB_CALLS_PER_RUN);
-  if (others.length >= MAX_WEB_CALLS_PER_RUN) {
+  if (earlier.length >= MAX_WEB_CALLS_PER_RUN) {
     throw new FatalError(
       `This answer has used all ${MAX_WEB_CALLS_PER_RUN} web lookups it may make. Answer with what you found, and say what you could not check.`,
     );
@@ -45,7 +55,10 @@ export async function assertWebBudget(context: ToolContext): Promise<void> {
 /**
  * Refuse a URL that did not appear in this chat: in the user's messages, a
  * search result or a page read before (`web-urls.ts` says why). Returns the
- * URL to read.
+ * address to read: the one that appeared, never the model's. URLs that only
+ * differ in what `urlKey` ignores (a fragment, trailing slashes, "www.")
+ * are the same page, so a model could otherwise append data to a known
+ * address and have it fetched.
  */
 export async function assertKnownUrl(
   context: ToolContext,
@@ -67,7 +80,8 @@ export async function assertKnownUrl(
           eq(chat.userId, context.userId),
           eq(message.role, "user"),
         ),
-      ),
+      )
+      .orderBy(asc(message.createdAt)),
     db
       .select({ output: toolCall.output })
       .from(toolCall)
@@ -79,23 +93,18 @@ export async function assertKnownUrl(
           inArray(toolCall.toolName, WEB_TOOL_NAMES),
           eq(toolCall.status, "succeeded"),
         ),
-      ),
+      )
+      .orderBy(asc(toolCall.createdAt)),
   ]);
-  const known = new Set<string>();
-  for (const row of userTexts) {
-    for (const found of urlKeysIn(textOfParts(row.parts))) {
-      known.add(found);
-    }
-  }
-  for (const row of outputs) {
-    for (const found of urlKeysOfOutput(row.output)) {
-      known.add(found);
-    }
-  }
-  if (!known.has(key)) {
+  const found = [
+    ...userTexts.map((row) => urlsIn(textOfParts(row.parts))),
+    ...outputs.map((row) => urlsOfOutput(row.output)),
+  ].find((urls) => urls.has(key));
+  const known = found?.get(key);
+  if (!known) {
     throw new FatalError(
       "Only pages whose address appeared in this chat can be read: in the user's messages, in search results or in pages read before. Search for the page first, then read a result.",
     );
   }
-  return url.href;
+  return known;
 }

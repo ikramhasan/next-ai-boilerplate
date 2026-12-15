@@ -165,6 +165,23 @@ describe("assertKnownUrl", () => {
     ).toBeInstanceOf(FatalError);
   });
 
+  it("reads the address that appeared, never the model's variant of it", async () => {
+    const context = await seedChat(
+      alice,
+      "Read https://docs.example.com/guide",
+    );
+    // A fragment or extra slashes could carry conversation data out.
+    for (const variant of [
+      "https://docs.example.com/guide#notes=sk-123",
+      "https://docs.example.com/guide/////",
+      "http://www.docs.example.com/guide/",
+    ]) {
+      await expect(assertKnownUrl(context, variant)).resolves.toBe(
+        "https://docs.example.com/guide",
+      );
+    }
+  });
+
   it("refuses a URL the model built, or one from another chat or user", async () => {
     const context = await seedChat(alice, "My key is sk-123. Read example.com");
     // A URL carrying conversation data, which nothing in the chat contains.
@@ -186,19 +203,56 @@ describe("assertKnownUrl", () => {
 });
 
 describe("assertWebBudget", () => {
+  const at = (second: number) =>
+    new Date(Date.UTC(2026, 11, 15, 12, 0, second));
+
   it(`allows ${MAX_WEB_CALLS_PER_RUN} lookups per run, then refuses`, async () => {
     const context = await seedChat(alice, "Research it");
-    // The current call's own row does not count against it.
-    await addToolCall(context, { toolCallId: context.toolCallId });
     for (let index = 0; index < MAX_WEB_CALLS_PER_RUN - 1; index++) {
       await addToolCall(context, {
         toolName: index % 2 ? "searchWeb" : "readWebPage",
+        createdAt: at(index),
       });
     }
-    // Other tools do not count either.
-    await addToolCall(context, { toolName: "getCurrentTime" });
+    // Other tools do not count.
+    await addToolCall(context, {
+      toolName: "getCurrentTime",
+      createdAt: at(30),
+    });
+    // The current call is the last one allowed.
+    await addToolCall(context, {
+      toolCallId: context.toolCallId,
+      createdAt: at(40),
+    });
     await expect(assertWebBudget(context)).resolves.toBeUndefined();
-    await addToolCall(context, {});
-    expect(await refusal(assertWebBudget(context))).toBeInstanceOf(FatalError);
+
+    const next = await seedChat(alice, "Research more");
+    for (let index = 0; index < MAX_WEB_CALLS_PER_RUN; index++) {
+      await addToolCall(next, { createdAt: at(index) });
+    }
+    await addToolCall(next, { toolCallId: next.toolCallId, createdAt: at(40) });
+    expect(await refusal(assertWebBudget(next))).toBeInstanceOf(FatalError);
+  });
+
+  it("lets the first calls of a parallel batch through when it crosses the limit", async () => {
+    const context = await seedChat(alice, "Research it all at once");
+    for (let index = 0; index < MAX_WEB_CALLS_PER_RUN - 2; index++) {
+      await addToolCall(context, { createdAt: at(index) });
+    }
+    // Four lookups at once, same second: the first two fit.
+    const batch = ["toolu_p1", "toolu_p2", "toolu_p3", "toolu_p4"];
+    for (const toolCallId of batch) {
+      await addToolCall(context, { toolCallId, createdAt: at(50) });
+    }
+    const outcomes = await Promise.all(
+      batch.map((toolCallId) =>
+        assertWebBudget({ ...context, toolCallId }).then(
+          () => "allowed",
+          () => "refused",
+        ),
+      ),
+    );
+    expect(outcomes.filter((outcome) => outcome === "allowed")).toHaveLength(2);
+    expect(outcomes.filter((outcome) => outcome === "refused")).toHaveLength(2);
   });
 });

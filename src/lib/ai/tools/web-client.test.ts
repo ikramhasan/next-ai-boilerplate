@@ -145,6 +145,58 @@ describe("toPage", () => {
   });
 });
 
+describe("storable web text", () => {
+  /** Whether Postgres jsonb would accept it: no NUL, no lone surrogate. */
+  const storable = (text: string) =>
+    !text.includes("\u0000") && text.isWellFormed();
+
+  it("never cuts a page or a snippet inside an emoji", () => {
+    // The emoji's first half sits exactly at the limit.
+    const text = `${"y".repeat(WEB_LIMITS.pageChars - 1)}🙂 and more`;
+    const page = toPage("https://example.com/", {
+      url: "https://example.com/",
+      final_url: null,
+      title: `${"t".repeat(WEB_LIMITS.titleChars - 2)}🙂🙂`,
+      description: null,
+      language: null,
+      author: null,
+      published_date: null,
+      format: "markdown",
+      text,
+      links: [],
+    });
+    expect(storable(page.text)).toBe(true);
+    expect(page.text).toHaveLength(WEB_LIMITS.pageChars - 1);
+    expect(storable(page.title)).toBe(true);
+    const result = toWebResult({
+      position: 1,
+      title: "T",
+      url: "https://example.com/",
+      site_name: "",
+      snippet: `${"s".repeat(WEB_LIMITS.snippetChars - 2)}🙂 tail`,
+    });
+    expect(result && storable(result.snippet)).toBe(true);
+  });
+
+  it("drops NUL characters and repairs lone surrogates from the web", () => {
+    const page = toPage("https://example.com/", {
+      url: "https://example.com/",
+      final_url: null,
+      title: "Bad\u0000title",
+      description: "half \ud83d pair",
+      language: null,
+      author: null,
+      published_date: null,
+      format: "markdown",
+      text: "a\u0000b \udc00 c",
+      links: [],
+    });
+    expect(page.title).toBe("Badtitle");
+    expect(storable(page.text)).toBe(true);
+    expect(storable(page.description ?? "")).toBe(true);
+  });
+});
+
 describe("searchTheWeb", () => {
   it("asks TinyFish with the key and maps the answer", async () => {
     calls.query.mockResolvedValue({

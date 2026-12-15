@@ -67,40 +67,61 @@ const URL_LIKE =
 const TRAILING = /[.,;:!?)\]}'"*_>]$/;
 
 /**
- * Every URL key in a text. A URL followed by punctuation ("see
- * example.com/a.", "[docs](https://example.com/b)") counts with and without
- * each trailing character, so the real one is always among them.
+ * The address to fetch for a URL as it appeared: the same URL without its
+ * fragment (a fragment never reaches the server, and a model must not be
+ * able to add one).
  */
-export function urlKeysIn(text: string): Set<string> {
-  const keys = new Set<string>();
+function pageHref(url: URL): string {
+  const copy = new URL(url.href);
+  copy.hash = "";
+  return copy.href;
+}
+
+/** Map a URL's key to its address, keeping the first address per key. */
+function addUrl(urls: Map<string, string>, raw: unknown) {
+  const url = typeof raw === "string" ? parseWebUrl(raw) : null;
+  const key = url ? urlKey(url.href) : null;
+  if (url && key && !urls.has(key)) {
+    urls.set(key, pageHref(url));
+  }
+}
+
+/**
+ * Every URL in a text, by key, with the address as written. A URL followed
+ * by punctuation ("see example.com/a.", "[docs](https://example.com/b)")
+ * counts with and without each trailing character, so the real one is
+ * always among them.
+ */
+export function urlsIn(text: string): Map<string, string> {
+  const urls = new Map<string, string>();
   for (const match of text.matchAll(URL_LIKE)) {
     let candidate = match[0];
     while (candidate.length > 0) {
-      const key = urlKey(candidate);
-      if (key) {
-        keys.add(key);
-      }
+      addUrl(urls, candidate);
       if (!TRAILING.test(candidate)) {
         break;
       }
       candidate = candidate.slice(0, -1);
     }
   }
-  return keys;
+  return urls;
 }
 
-/** Pure: the URL keys a web tool's stored output makes readable. */
-export function urlKeysOfOutput(output: unknown): string[] {
+/** Every URL key in a text (`urlsIn`). */
+export function urlKeysIn(text: string): Set<string> {
+  return new Set(urlsIn(text).keys());
+}
+
+/**
+ * Pure: the URLs a web tool's stored output makes readable, by key, with
+ * the address as the output gave it: its search results, the page it read,
+ * that page's links and the URLs in its text.
+ */
+export function urlsOfOutput(output: unknown): Map<string, string> {
+  const urls = new Map<string, string>();
   if (typeof output !== "object" || output === null) {
-    return [];
+    return urls;
   }
-  const keys: string[] = [];
-  const add = (raw: unknown) => {
-    const key = typeof raw === "string" ? urlKey(raw) : null;
-    if (key) {
-      keys.push(key);
-    }
-  };
   const record = output as {
     results?: unknown;
     url?: unknown;
@@ -109,20 +130,24 @@ export function urlKeysOfOutput(output: unknown): string[] {
   };
   if (Array.isArray(record.results)) {
     for (const result of record.results) {
-      add((result as { url?: unknown } | null)?.url);
+      addUrl(urls, (result as { url?: unknown } | null)?.url);
     }
   }
-  add(record.url);
+  addUrl(urls, record.url);
   if (Array.isArray(record.links)) {
     for (const link of record.links) {
-      add(link);
+      addUrl(urls, link);
     }
   }
   // Links in a page the model read.
   if (typeof record.text === "string") {
-    keys.push(...urlKeysIn(record.text));
+    for (const [key, href] of urlsIn(record.text)) {
+      if (!urls.has(key)) {
+        urls.set(key, href);
+      }
+    }
   }
-  return keys;
+  return urls;
 }
 
 /** Pure: the text of a stored user message's parts. */

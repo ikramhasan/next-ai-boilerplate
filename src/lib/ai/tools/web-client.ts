@@ -52,8 +52,25 @@ function client(timeout: number): TinyFish {
   return new TinyFish({ apiKey, timeout, maxRetries: 1 });
 }
 
-function cut(text: string, max: number): string {
-  return text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text;
+/**
+ * Web text made storable: Postgres `jsonb` (tool calls, message parts)
+ * refuses NUL characters and half a surrogate pair, and a refused write
+ * would fail a lookup that was already made and charged.
+ */
+function storable(text: string): string {
+  return text.replaceAll("\u0000", "").toWellFormed();
+}
+
+/** The first `max` UTF-16 units, never ending inside a surrogate pair. */
+function sliceUnits(text: string, max: number): string {
+  const last = text.charCodeAt(max - 1);
+  const splitsPair = max < text.length && last >= 0xd800 && last <= 0xdbff;
+  return text.slice(0, splitsPair ? max - 1 : max);
+}
+
+function cut(raw: string, max: number): string {
+  const text = storable(raw);
+  return text.length > max ? `${sliceUnits(text, max - 1).trimEnd()}…` : text;
 }
 
 function rethrow(action: string, error: unknown): never {
@@ -177,7 +194,8 @@ export function toPage(
   requested: string,
   result: FetchResult,
 ): ReadWebPageOutput {
-  const text = typeof result.text === "string" ? result.text.trim() : "";
+  const text =
+    typeof result.text === "string" ? storable(result.text).trim() : "";
   const final = parseWebUrl(result.final_url ?? "")?.href ?? requested;
   const title = result.title?.trim() || siteOf(final);
   return {
@@ -188,7 +206,7 @@ export function toPage(
       ? { description: cut(result.description.trim(), WEB_LIMITS.snippetChars) }
       : {}),
     ...(result.published_date ? { publishedDate: result.published_date } : {}),
-    text: text.slice(0, WEB_LIMITS.pageChars),
+    text: sliceUnits(text, WEB_LIMITS.pageChars),
     truncated: text.length > WEB_LIMITS.pageChars,
     links: linksOf(final, result.links),
   };

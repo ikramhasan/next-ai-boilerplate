@@ -6,7 +6,8 @@ import {
   textOfParts,
   urlKey,
   urlKeysIn,
-  urlKeysOfOutput,
+  urlsIn,
+  urlsOfOutput,
 } from "./web-urls";
 
 describe("parseWebUrl", () => {
@@ -85,29 +86,46 @@ describe("siteOf", () => {
   });
 });
 
-describe("urlKeysOfOutput", () => {
+const keysOf = (output: unknown) => [...urlsOfOutput(output).keys()];
+
+describe("urlsOfOutput", () => {
   it("makes search results, a read page and its links readable", () => {
     expect(
-      urlKeysOfOutput({
+      keysOf({
         query: "q",
         results: [{ url: "https://a.example.com/x" }, { url: 42 }, null],
       }),
     ).toEqual(["a.example.com/x"]);
-    const page = urlKeysOfOutput({
+    const page = keysOf({
       url: "https://b.example.org/page",
       text: "More in [the guide](https://b.example.org/guide).",
     });
     expect(page).toContain("b.example.org/page");
     expect(page).toContain("b.example.org/guide");
     expect(
-      urlKeysOfOutput({
+      keysOf({
         url: "https://b.example.org/page",
         text: "",
         links: ["https://b.example.org/next", 7],
       }),
     ).toContain("b.example.org/next");
-    expect(urlKeysOfOutput(null)).toEqual([]);
-    expect(urlKeysOfOutput("https://c.example.net")).toEqual([]);
+    expect(keysOf(null)).toEqual([]);
+    expect(keysOf("https://c.example.net")).toEqual([]);
+  });
+});
+
+describe("urlsIn", () => {
+  it("keeps the address as written, without its fragment", () => {
+    const urls = urlsIn(
+      "Read https://Example.com/guide/#intro and http://www.example.org/a?b=1.",
+    );
+    expect(urls.get("example.com/guide")).toBe("https://example.com/guide/");
+    expect(urls.get("example.org/a?b=1")).toBe("http://www.example.org/a?b=1");
+  });
+
+  it("keeps the first address of a page seen twice", () => {
+    const urls = urlsIn("https://example.com/a then https://example.com/a///");
+    expect(urls.get("example.com/a")).toBe("https://example.com/a");
   });
 });
 
