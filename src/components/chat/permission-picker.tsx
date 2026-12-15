@@ -43,7 +43,11 @@ import {
  * The composer's permission control, next to the model picker: whether the
  * assistant asks before acting (sending, creating, changing or deleting in
  * connected apps, emailing you, big jobs it asks about). The trigger shows
- * the mode at a glance; "Bypass" is tinted as a caution. On a phone both
+ * the mode at a glance; "Bypass" is tinted as a caution. The menu is two
+ * rows that cannot be mistaken for each other: names that do not mirror
+ * one another and match the trigger's, one short line each (the full
+ * explanation is the confirmation's and the settings page's), and the
+ * risky one in the caution tint. On a phone both
  * shrink to their icon (the tint still marks bypass): with the attach
  * button, the model picker, the context meter, the microphone and Send,
  * a label does not fit in a 390px toolbar. Switching to bypass asks for
@@ -123,7 +127,7 @@ export function PermissionPicker({
         <DropdownMenuContent
           align="start"
           side="top"
-          className="w-[min(22rem,calc(100svw-2rem))]"
+          className="w-[min(17.5rem,calc(100svw-2rem))]"
         >
           <DropdownMenuGroup>
             <DropdownMenuLabel>{t("label")}</DropdownMenuLabel>
@@ -140,21 +144,41 @@ export function PermissionPicker({
                 }
               }}
             >
-              {TOOL_PERMISSION_MODES.map((value) => (
-                <DropdownMenuRadioItem
-                  key={value}
-                  value={value}
-                  closeOnClick
-                  className="items-start py-2 *:data-[slot=dropdown-menu-radio-item-indicator]:top-2.5 *:data-[slot=dropdown-menu-radio-item-indicator]:translate-y-0"
-                >
-                  <span className="flex min-w-0 flex-col gap-0.5">
-                    <span>{t(`modes.${value}.title`)}</span>
-                    <span className="text-xs font-normal text-pretty text-muted-foreground">
-                      {t(`modes.${value}.description`)}
+              {TOOL_PERMISSION_MODES.map((value) => {
+                const risky = value === "bypass";
+                const ModeIcon = risky ? ShieldAlertIcon : ShieldCheckIcon;
+                return (
+                  <DropdownMenuRadioItem
+                    key={value}
+                    value={value}
+                    closeOnClick
+                    // The mode's icon leads; the checkmark trails.
+                    className="gap-2.5 ps-2 pe-9 data-checked:bg-default-soft *:data-[slot=dropdown-menu-radio-item-indicator]:start-auto *:data-[slot=dropdown-menu-radio-item-indicator]:end-2.5 *:data-[slot=dropdown-menu-radio-item-indicator]:text-foreground"
+                  >
+                    <span
+                      aria-hidden
+                      className={cn(
+                        "flex size-7 shrink-0 items-center justify-center rounded-lg",
+                        risky ? "bg-warning-soft" : "bg-default",
+                      )}
+                    >
+                      <ModeIcon
+                        className={
+                          risky
+                            ? "text-warning-soft-foreground"
+                            : "text-foreground"
+                        }
+                      />
                     </span>
-                  </span>
-                </DropdownMenuRadioItem>
-              ))}
+                    <span className="flex min-w-0 flex-col">
+                      <span>{t(`modes.${value}.title`)}</span>
+                      <span className="text-xs font-normal text-pretty text-muted-foreground">
+                        {t(`modes.${value}.hint`)}
+                      </span>
+                    </span>
+                  </DropdownMenuRadioItem>
+                );
+              })}
             </DropdownMenuRadioGroup>
           </DropdownMenuGroup>
           <DropdownMenuSeparator />

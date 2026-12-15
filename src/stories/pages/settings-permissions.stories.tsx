@@ -36,7 +36,7 @@ export const stories: StoryFile = {
   layout: "fullscreen",
   stories: [
     {
-      name: "Ask before acting",
+      name: "Ask first",
       render: () => (
         <Frame>
           <PermissionsSection initial={ASK} onSave={save} />
@@ -44,7 +44,7 @@ export const stories: StoryFile = {
       ),
     },
     {
-      name: "Act without asking",
+      name: "Bypass",
       render: () => (
         <Frame>
           <PermissionsSection initial={BYPASS} onSave={save} />

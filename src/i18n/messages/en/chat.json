@@ -407,22 +407,24 @@
     "trigger": "Permissions: {mode}",
     "modes": {
       "ask": {
-        "title": "Ask before acting",
+        "title": "Ask first",
         "short": "Ask",
+        "hint": "You approve each change",
         "description": "The assistant asks for your approval before it sends, creates, changes or deletes anything in your connected apps, and before sending you email."
       },
       "bypass": {
-        "title": "Act without asking",
+        "title": "Bypass",
         "short": "Bypass",
+        "hint": "Nothing waits for you",
         "description": "The assistant sends, creates, changes and deletes things in your connected apps without asking first."
       }
     },
     "settingsLink": "Permission settings",
     "confirm": {
-      "title": "Act without asking?",
+      "title": "Bypass permissions?",
       "body": "The assistant will send, create, change and delete things in your connected apps without asking first.",
       "scope": "This applies to all your chats until you switch back. Reading and searching never ask.",
-      "action": "Act without asking"
+      "action": "Bypass"
     },
     "saveFailed": "Your choice wasn't saved",
     "saveFailedOffline": "Check your connection and try again."

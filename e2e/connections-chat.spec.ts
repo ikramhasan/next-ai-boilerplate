@@ -98,7 +98,7 @@ async function choose(page: Page, mode: "ask" | "bypass") {
   await picker(page).click();
   await page
     .getByRole("menuitemradio", {
-      name: mode === "ask" ? /^Ask before acting/ : /^Act without asking/,
+      name: mode === "ask" ? /^Ask first/ : /^Bypass/,
     })
     .click();
   if (mode === "bypass") {
@@ -106,7 +106,7 @@ async function choose(page: Page, mode: "ask" | "bypass") {
     await expect(dialog).toContainText(
       "The assistant will send, create, change and delete things in your connected apps without asking first.",
     );
-    await dialog.getByRole("button", { name: "Act without asking" }).click();
+    await dialog.getByRole("button", { name: "Bypass", exact: true }).click();
   }
   await expect(picker(page)).toHaveAttribute("data-mode", mode);
   await expect(picker(page)).not.toHaveAttribute("aria-busy", "true");
@@ -369,9 +369,7 @@ test("the picker's choice is saved: reload, a new chat, the settings page, other
 
   // Cancelling the confirmation changes nothing.
   await picker(page).click();
-  await page
-    .getByRole("menuitemradio", { name: /^Act without asking/ })
-    .click();
+  await page.getByRole("menuitemradio", { name: /^Bypass/ }).click();
   await page
     .getByRole("alertdialog")
     .getByRole("button", { name: "Cancel" })
@@ -387,14 +385,14 @@ test("the picker's choice is saved: reload, a new chat, the settings page, other
   await expect(picker(page)).toHaveAttribute("data-mode", "bypass");
   await page.goto("/settings/permissions", { waitUntil: "networkidle" });
   await expect(
-    page.getByRole("radio", { name: "Act without asking" }),
+    page.getByRole("radio", { name: "Bypass", exact: true }),
   ).toBeChecked();
 
   // A change in one tab reaches another without a reload.
   const other = await page.context().newPage();
   await other.goto("/", { waitUntil: "networkidle" });
   await expect(picker(other)).toHaveAttribute("data-mode", "bypass");
-  await page.getByRole("radio", { name: "Ask before acting" }).click();
+  await page.getByRole("radio", { name: "Ask first", exact: true }).click();
   await expect(page.getByText("Saving")).toHaveCount(0);
   await expect(picker(other)).toHaveAttribute("data-mode", "ask");
   await other.close();
@@ -420,7 +418,7 @@ test("switching back to ask, then sending at once, never runs in bypass", async 
     await route.continue();
   });
   await picker(page).click();
-  await page.getByRole("menuitemradio", { name: /^Ask before acting/ }).click();
+  await page.getByRole("menuitemradio", { name: /^Ask first/ }).click();
   await composer(page).fill("Make meeting notes mock:integration");
   await composer(page).press("Enter");
   await expect(approvalCard(page)).toBeVisible({ timeout: 60_000 });
@@ -467,7 +465,7 @@ test("in Bengali: the Connect card, the picker and the approval card", async ({
 
   // The picker names the mode in Bengali.
   await expect(
-    page.getByRole("button", { name: "অনুমতি: কাজের আগে জিজ্ঞেস করুন" }),
+    page.getByRole("button", { name: "অনুমতি: আগে জিজ্ঞেস করুন" }),
   ).toHaveAttribute("data-mode", "ask");
 
   await send("মিটিংয়ের নোট বানান mock:integration");

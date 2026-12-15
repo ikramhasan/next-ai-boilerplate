@@ -372,8 +372,8 @@ test("the permissions setting is saved for later", async ({
 }) => {
   await signedIn(page, baseURL, "connections-permissions");
   await page.goto("/settings/permissions");
-  const ask = page.getByRole("radio", { name: "Ask before acting" });
-  const bypass = page.getByRole("radio", { name: "Act without asking" });
+  const ask = page.getByRole("radio", { name: "Ask first", exact: true });
+  const bypass = page.getByRole("radio", { name: "Bypass", exact: true });
   await expect(ask).toBeChecked();
   await bypass.click();
   await expect(bypass).toBeChecked();
