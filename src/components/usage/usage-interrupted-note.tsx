@@ -1,6 +1,6 @@
 import { cn } from "cn";
 import { UnplugIcon } from "lucide-react";
-import { plural } from "./usage-format";
+import { useTranslations } from "next-intl";
 
 /**
  * Said next to any cost that includes model calls cut off (stop button,
@@ -16,6 +16,7 @@ export function InterruptedNote({
   count: number;
   className?: string;
 }) {
+  const t = useTranslations("usage.notes");
   return (
     <p
       className={cn(
@@ -24,10 +25,7 @@ export function InterruptedNote({
       )}
     >
       <UnplugIcon aria-hidden className="mt-px size-3.5 shrink-0" />
-      <span>
-        {plural(count, "interrupted call", "interrupted calls")} with unknown
-        usage. {count === 1 ? "Its" : "Their"} output is not counted.
-      </span>
+      <span>{t("interrupted", { count })}</span>
     </p>
   );
 }

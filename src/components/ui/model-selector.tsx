@@ -5,6 +5,7 @@ import { Select as SelectPrimitive } from "@base-ui/react/select";
 import { Slider as SliderPrimitive } from "@base-ui/react/slider";
 import { cn } from "cn";
 import { SearchIcon, XIcon } from "lucide-react";
+import { useTranslations } from "next-intl";
 import {
   type ComponentProps,
   type CSSProperties,
@@ -426,12 +427,13 @@ function ModelSelectorTrigger({
   /** `sm` fits compact and inline composer toolbars. */
   size?: "default" | "sm";
 }) {
+  const t = useTranslations("ui.modelSelector");
   const { searchable } = useModelSelector();
   const triggerProps = {
     "data-slot": "model-selector-trigger",
     render: (
       <Button
-        aria-label="Model"
+        aria-label={t("trigger")}
         variant="ghost"
         size={size}
         className={cn(
@@ -574,10 +576,12 @@ function ModelSelectorPopover({
 /** The search field. Needs a `searchable` root. */
 function ModelSelectorSearch({
   className,
-  placeholder = "Search models",
+  placeholder: placeholderProp,
   "aria-label": ariaLabel,
   ...props
 }: Omit<ComponentProps<"input">, "value" | "defaultValue" | "onChange">) {
+  const t = useTranslations("ui.modelSelector");
+  const placeholder = placeholderProp ?? t("searchPlaceholder");
   const { searchable, query, noMatch, emptyTitle } = useModelSelector();
   if (!searchable) {
     throw new Error(
@@ -606,7 +610,7 @@ function ModelSelectorSearch({
       {query !== "" && (
         <InputGroupAddon align="inline-end" className="pe-1.5">
           <ComboboxPrimitive.Clear
-            aria-label="Clear search"
+            aria-label={t("clearSearch")}
             render={<InputGroupButton variant="ghost" size="icon-xs" />}
             className="size-6 rounded-xl text-muted-foreground hover:bg-default-hover active:scale-[0.93] md:size-6 [&_svg:not([class*='size-'])]:size-3.5"
           >
@@ -1282,6 +1286,7 @@ function ModelSelectorDetailRating({
   /** Read to screen readers after the label. Defaults to "4 of 5". */
   valueText?: string;
 }) {
+  const t = useTranslations("ui.modelSelector");
   const copy = use(ModelSelectorDetailCopyContext);
   return (
     <div
@@ -1294,7 +1299,7 @@ function ModelSelectorDetailRating({
     >
       <span data-slot="model-selector-detail-rating-label">{children}</span>
       {copy ? (
-        <span> {valueText ?? `${value} of ${max}`}</span>
+        <span> {valueText ?? t("ratingValue", { value, max })}</span>
       ) : (
         <span
           data-slot="model-selector-detail-dots"

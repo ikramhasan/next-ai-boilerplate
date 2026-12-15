@@ -1,0 +1,89 @@
+import { getTranslations } from "next-intl/server";
+import { Suspense } from "react";
+import { AdminCreditSettings } from "@/components/admin/admin-credit-settings";
+import { AdminPage, AdminSection } from "@/components/admin/admin-page";
+import { AdminLimits, AdminList } from "@/components/admin/admin-settings";
+import { AdminSettingsSkeleton } from "@/components/admin/admin-skeletons";
+import { AdminSwitches } from "@/components/admin/admin-switches";
+import { parseAdminUserFilters } from "@/lib/admin/filters";
+import { getAppSettings } from "@/lib/admin/settings";
+import { listAdminUsers } from "@/lib/admin/users";
+import { requireAdmin } from "@/lib/auth/session";
+
+/** The app switches and credits (`getAppSettings`), the limits, the admins. */
+export default function AdminSettingsPage() {
+  // Per request: the admin check and the data stream in behind <Suspense>.
+  return (
+    <Suspense fallback={<AdminSettingsSkeleton />}>
+      <AdminSettingsPageContent />
+    </Suspense>
+  );
+}
+
+async function AdminSettingsPageContent() {
+  const admin = await requireAdmin("/admin/settings");
+  const t = await getTranslations("admin.pages.settings");
+  const [settings, admins] = await Promise.all([
+    getAppSettings(admin),
+    listAdminUsers(
+      admin,
+      parseAdminUserFilters({
+        role: "admin",
+        sort: "name",
+        dir: "asc",
+        pageSize: "100",
+      }),
+    ),
+  ]);
+  return (
+    <AdminPage
+      title={t("title")}
+      description={t("description")}
+      className="max-w-3xl"
+    >
+      <AdminSection
+        id="switches"
+        title={t("switchesTitle")}
+        description={t("switchesDescription")}
+      >
+        <AdminSwitches
+          signupsEnabled={settings.signupsEnabled}
+          chatEnabled={settings.chatEnabled}
+          updatedAt={settings.updatedAt}
+          adminEmail={admin.user.email}
+        />
+      </AdminSection>
+      <AdminSection
+        id="credits"
+        title={t("creditsTitle")}
+        description={t("creditsDescription")}
+      >
+        <AdminCreditSettings
+          markupBps={settings.creditMarkupBps}
+          markupBpsSetting={settings.creditMarkupBpsSetting}
+          signupCreditMicros={settings.signupCreditMicros}
+          signupCreditMicrosSetting={settings.signupCreditMicrosSetting}
+          adminEmail={admin.user.email}
+        />
+      </AdminSection>
+      <AdminSection
+        id="limits"
+        title={t("limitsTitle")}
+        description={t("limitsDescription")}
+      >
+        <AdminLimits />
+      </AdminSection>
+      <AdminSection
+        id="admins"
+        title={t("adminsTitle")}
+        description={t("adminsDescription", { count: admins.total })}
+      >
+        <AdminList
+          admins={admins.rows}
+          total={admins.total}
+          currentUserId={admin.user.id}
+        />
+      </AdminSection>
+    </AdminPage>
+  );
+}

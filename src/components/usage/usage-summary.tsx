@@ -1,4 +1,5 @@
 import { cn } from "cn";
+import { useTranslations } from "next-intl";
 import {
   Widget,
   WidgetContent,
@@ -7,12 +8,10 @@ import {
   WidgetTitle,
 } from "@/components/ui/widget";
 import type { UsageCredits, UsageTotals } from "@/lib/ai/chat/data";
-import { formatCost, formatTokens } from "@/lib/ai/pricing/format";
-import { formatCredits } from "@/lib/credits/format";
-import { formatCount, formatShare } from "./usage-format";
 import { InterruptedNote } from "./usage-interrupted-note";
 import { cacheShare } from "./usage-series";
 import { UnpricedNote } from "./usage-unpriced-note";
+import { type UsageFormat, useUsageFormat } from "./use-usage-format";
 
 /** Nano-dollars per micro-credit (1 credit = $0.01). */
 const NANO_USD_PER_MICRO_CREDIT = 10;
@@ -35,18 +34,20 @@ export function UsageSummary({
   rangeLabel: string;
   className?: string;
 }) {
+  const t = useTranslations("usage.summary");
+  const format = useUsageFormat();
   const share = cacheShare(totals);
   return (
     <Widget className={className}>
       <WidgetHeader>
-        <WidgetTitle>Spend</WidgetTitle>
+        <WidgetTitle>{t("title")}</WidgetTitle>
         <WidgetDescription>{rangeLabel}</WidgetDescription>
       </WidgetHeader>
       <WidgetContent className="flex flex-col gap-5">
         <div className="flex flex-col gap-1">
-          <span className="text-xs text-muted-foreground">Cost</span>
+          <span className="text-xs text-muted-foreground">{t("cost")}</span>
           <span className="text-5xl font-semibold tracking-tight text-foreground [overflow-wrap:anywhere]">
-            {formatCost(totals.costNanoUsd)}
+            {format.cost(totals.costNanoUsd)}
           </span>
           {totals.unpricedCalls > 0 ? (
             <UnpricedNote count={totals.unpricedCalls} className="mt-1" />
@@ -60,19 +61,22 @@ export function UsageSummary({
         </div>
         <dl className="grid grid-cols-3 gap-x-4 gap-y-3 border-t border-separator pt-4">
           <Figure
-            label="Total tokens"
-            value={formatTokens(totals.totalTokens)}
-            detail={formatCount(totals.totalTokens)}
+            label={t("totalTokens")}
+            value={format.tokens(totals.totalTokens)}
+            detail={format.count(totals.totalTokens)}
           />
           <Figure
-            label="Model calls"
-            value={formatCount(totals.modelCalls)}
-            detail="incl. retries"
+            label={t("modelCalls")}
+            value={format.count(totals.modelCalls)}
+            detail={t("inclRetries")}
           />
           <Figure
-            label="Cached input"
-            value={formatShare(share)}
-            detail={`${formatTokens(totals.cacheReadTokens)} of ${formatTokens(totals.inputTokens)}`}
+            label={t("cachedInput")}
+            value={format.share(share)}
+            detail={t("cachedOf", {
+              read: format.tokens(totals.cacheReadTokens),
+              input: format.tokens(totals.inputTokens),
+            })}
           />
           {credits ? <CreditFigures totals={totals} credits={credits} /> : null}
         </dl>
@@ -94,35 +98,44 @@ function CreditFigures({
   totals: UsageTotals;
   credits: UsageCredits;
 }) {
+  const t = useTranslations("usage.summary");
+  const format = useUsageFormat();
   const chargedNanoUsd = credits.creditMicros * NANO_USD_PER_MICRO_CREDIT;
   const basis = totals.costNanoUsd + credits.estimatedCostNanoUsd;
   const margin = chargedNanoUsd - basis;
   return (
     <>
       <Figure
-        label="Credits charged"
-        value={formatCredits(credits.creditMicros)}
-        detail={formatCost(chargedNanoUsd)}
+        label={t("creditsCharged")}
+        value={format.credits(credits.creditMicros)}
+        detail={format.cost(chargedNanoUsd)}
       />
       <Figure
-        label="Margin"
-        value={formatCost(margin)}
-        detail={marginDetail(margin, basis)}
+        label={t("margin")}
+        value={format.cost(margin)}
+        detail={marginDetail(margin, basis, t, format)}
       />
       <Figure
-        label="Estimated cost"
-        value={formatCost(credits.estimatedCostNanoUsd)}
-        detail="Not in cost"
+        label={t("estimatedCost")}
+        value={format.cost(credits.estimatedCostNanoUsd)}
+        detail={t("notInCost")}
       />
     </>
   );
 }
 
-function marginDetail(margin: number, basis: number): string {
+function marginDetail(
+  margin: number,
+  basis: number,
+  t: ReturnType<typeof useTranslations<"usage.summary">>,
+  format: UsageFormat,
+): string {
   if (margin < 0) {
-    return "Charged less than cost";
+    return t("chargedLess");
   }
-  return basis > 0 ? `${formatShare(margin / basis)} on cost` : "No cost";
+  return basis > 0
+    ? t("onCost", { share: format.share(margin / basis) })
+    : t("noCost");
 }
 
 function Figure({

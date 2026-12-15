@@ -6,6 +6,7 @@ import {
   Paperclip,
   Upload as UploadIcon,
 } from "lucide-react";
+import { useLocale } from "next-intl";
 import { useEffect, useEffectEvent, useState } from "react";
 import type { StoryFile } from "@/components/storyboard/types";
 import { Button } from "@/components/ui/button";
@@ -174,9 +175,10 @@ function StatusLabel({ status }: { status: UploadStatus }) {
 
 /** "2.2 MB | ✓ Complete", as in HeroUI's With File List demo. */
 function StatusMeta({ upload }: { upload: Upload }) {
+  const locale = useLocale();
   return (
     <DropZoneFileMeta>
-      {formatFileSize(upload.size)}
+      {formatFileSize(upload.size, locale)}
       <span className="flex items-center gap-1">
         {" | "}
         <StatusLabel status={upload.status} />
@@ -187,9 +189,10 @@ function StatusMeta({ upload }: { upload: Upload }) {
 
 /** "2.3 MB | 32%", as in HeroUI's Default and Multiple Files demos. */
 function PercentMeta({ upload }: { upload: Upload }) {
+  const locale = useLocale();
   return (
     <DropZoneFileMeta>
-      {formatFileSize(upload.size)} | {Math.round(upload.progress)}%
+      {formatFileSize(upload.size, locale)} | {Math.round(upload.progress)}%
     </DropZoneFileMeta>
   );
 }
@@ -210,6 +213,7 @@ function UploadItem({
   preview?: boolean;
 }) {
   const { format, color } = getFileFormat(upload.name);
+  const locale = useLocale();
   return (
     <DropZoneFileItem status={upload.status}>
       {preview && upload.file ? (
@@ -222,7 +226,9 @@ function UploadItem({
         {meta === "status" && <StatusMeta upload={upload} />}
         {meta === "percent" && <PercentMeta upload={upload} />}
         {meta === "size" && (
-          <DropZoneFileMeta>{formatFileSize(upload.size)}</DropZoneFileMeta>
+          <DropZoneFileMeta>
+            {formatFileSize(upload.size, locale)}
+          </DropZoneFileMeta>
         )}
         {progress && upload.status !== "failed" ? (
           <DropZoneFileProgress value={upload.progress} />
@@ -340,6 +346,7 @@ function WithFileListStory() {
 }
 
 function CompactFileListStory() {
+  const locale = useLocale();
   const { uploads, remove, retry } = useUploads(() => [
     makeUpload("Logo dark.svg", 24 * 1024, { status: "complete" }),
     makeUpload("Meeting notes.docx", 350 * 1024, { progress: 68 }),
@@ -353,7 +360,7 @@ function CompactFileListStory() {
       <DropZoneFileList>
         {uploads.map((upload) => {
           const { format, color } = getFileFormat(upload.name);
-          const size = formatFileSize(upload.size);
+          const size = formatFileSize(upload.size, locale);
           return (
             <DropZoneFileItem key={upload.id} status={upload.status}>
               <DropZoneFileFormatIcon format={format} color={color} />

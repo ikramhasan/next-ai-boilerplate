@@ -1,5 +1,6 @@
 import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "cn";
+import { useTranslations } from "next-intl";
 import { useId } from "react";
 
 // HeroUI spinner: two gradient arcs turning every 0.75s, 24px and primary by
@@ -35,12 +36,13 @@ function Spinner({
 }: Omit<React.ComponentProps<"svg">, "color"> &
   VariantProps<typeof spinnerVariants>) {
   const id = useId();
+  const t = useTranslations("ui.spinner");
 
   return (
     <svg
       data-slot="spinner"
       role="status"
-      aria-label="Loading"
+      aria-label={t("loading")}
       viewBox="0 0 24 24"
       width={24}
       height={24}

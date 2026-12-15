@@ -15,6 +15,7 @@ import {
   ServerCrashIcon,
   WifiOffIcon,
 } from "lucide-react";
+import { useTranslations } from "next-intl";
 import {
   type ComponentProps,
   createContext,
@@ -85,81 +86,66 @@ type ChatErrorTone = "danger" | "warning";
 interface ChatErrorPreset {
   icon: LucideIcon;
   tone: ChatErrorTone;
-  title: string;
-  description: string;
-  retryLabel: string;
+  /** The key of its title and description under `ui.chatError`. */
+  messageKey: ChatErrorMessageKey;
 }
+
+type ChatErrorMessageKey =
+  | "rateLimited"
+  | "overloaded"
+  | "refused"
+  | "contextLength"
+  | "network"
+  | "spendLimit"
+  | "outOfCredits"
+  | "paused"
+  | "generic";
 
 const chatErrorPresets: Record<ChatErrorKind, ChatErrorPreset> = {
   "rate-limited": {
     icon: ClockIcon,
     tone: "warning",
-    title: "You're sending messages too quickly",
-    description: "Wait a moment, then try again.",
-    retryLabel: "Try again",
+    messageKey: "rateLimited",
   },
   overloaded: {
     icon: ServerCrashIcon,
     tone: "warning",
-    title: "The model is busy right now",
-    description:
-      "The provider is handling more requests than it can serve. Trying again usually works.",
-    retryLabel: "Try again",
+    messageKey: "overloaded",
   },
   refused: {
     icon: BanIcon,
     tone: "warning",
-    title: "The model declined to answer",
-    description:
-      "It wouldn't respond to this request. Rephrase it or try another model.",
-    retryLabel: "Try again",
+    messageKey: "refused",
   },
   "context-length": {
     icon: ScrollTextIcon,
     tone: "warning",
-    title: "This conversation is too long",
-    description:
-      "It no longer fits in the model's context window. Start a new chat or remove some attachments.",
-    retryLabel: "Try again",
+    messageKey: "contextLength",
   },
   network: {
     icon: WifiOffIcon,
     tone: "danger",
-    title: "Connection lost",
-    description:
-      "The response stopped before it finished. Check your connection.",
-    retryLabel: "Try again",
+    messageKey: "network",
   },
   "spend-limit": {
     icon: CreditCardIcon,
     tone: "danger",
-    title: "You've reached today's limit",
-    description:
-      "The daily limit resets at 00:00 UTC. You can keep chatting then.",
-    retryLabel: "Try again",
+    messageKey: "spendLimit",
   },
   "out-of-credits": {
     icon: CoinsIcon,
     tone: "danger",
-    title: "You're out of credits",
-    description:
-      "You've used all of your plan's credits, so new answers can't be written.",
-    retryLabel: "Try again",
+    messageKey: "outOfCredits",
   },
   paused: {
     icon: PauseCircleIcon,
     tone: "warning",
-    title: "Chat is paused",
-    description:
-      "New messages are switched off for everyone for now. Try again later.",
-    retryLabel: "Try again",
+    messageKey: "paused",
   },
   generic: {
     icon: CircleAlertIcon,
     tone: "danger",
-    title: "Something went wrong",
-    description: "The response couldn't be generated.",
-    retryLabel: "Try again",
+    messageKey: "generic",
   },
 };
 
@@ -245,6 +231,7 @@ function ChatErrorTitle({
   ...props
 }: ComponentProps<"div">) {
   const { kind } = use(ChatErrorContext);
+  const t = useTranslations("ui.chatError");
   return (
     <div
       data-slot="chat-error-title"
@@ -254,7 +241,7 @@ function ChatErrorTitle({
       )}
       {...props}
     >
-      {children ?? chatErrorPresets[kind].title}
+      {children ?? t(`${chatErrorPresets[kind].messageKey}.title`)}
     </div>
   );
 }
@@ -265,6 +252,7 @@ function ChatErrorDescription({
   ...props
 }: ComponentProps<"div">) {
   const { kind } = use(ChatErrorContext);
+  const t = useTranslations("ui.chatError");
   return (
     <div
       data-slot="chat-error-description"
@@ -274,7 +262,7 @@ function ChatErrorDescription({
       )}
       {...props}
     >
-      {children ?? chatErrorPresets[kind].description}
+      {children ?? t(`${chatErrorPresets[kind].messageKey}.description`)}
     </div>
   );
 }
@@ -318,10 +306,6 @@ function ChatErrorAction({
 const retryLabelClassName =
   "col-start-1 row-start-1 inline-flex items-center justify-center gap-1.5 tabular-nums";
 
-function countdownLabel(seconds: number) {
-  return `Try again in ${seconds}s`;
-}
-
 // The retry button. `retryAfter` (seconds) disables it and counts down from
 // that value, starting whenever the value changes; `pending` shows a spinner
 // while the retry is in flight. The button keeps one width throughout.
@@ -343,8 +327,9 @@ function ChatErrorRetry({
   /** Called once when the countdown reaches zero. */
   onCountdownEnd?: () => void;
 }) {
-  const { kind } = use(ChatErrorContext);
-  const label = children ?? chatErrorPresets[kind].retryLabel;
+  const t = useTranslations("ui.chatError");
+  const tActions = useTranslations("common.actions");
+  const label = children ?? tActions("retry");
   const start = Math.max(0, Math.ceil(retryAfter ?? 0));
 
   // Restart the countdown when `retryAfter` changes (tracked during render).
@@ -408,7 +393,7 @@ function ChatErrorRetry({
               className={cn(retryLabelClassName, "invisible")}
             >
               <ClockIcon />
-              {countdownLabel(start)}
+              {t("retryIn", { seconds: start })}
             </span>
             <span
               data-slot="chat-error-retry-countdown"
@@ -416,18 +401,21 @@ function ChatErrorRetry({
               className={cn(retryLabelClassName, !waiting && "invisible")}
             >
               <ClockIcon />
-              {countdownLabel(remaining)}
+              {t("retryIn", { seconds: remaining })}
             </span>
           </>
         ) : null}
         {waiting ? (
           <span className="sr-only">
-            {label}, available in {remaining} seconds
+            {t.rich("retryAvailableIn", {
+              seconds: remaining,
+              label: () => label,
+            })}
           </span>
         ) : null}
       </Button>
       <span aria-live="polite" className="sr-only">
-        {finished && !waiting ? "You can try again now." : ""}
+        {finished && !waiting ? t("retryReady") : ""}
       </span>
     </>
   );
@@ -435,7 +423,7 @@ function ChatErrorRetry({
 
 // "Details": a small disclosure with technical facts. Closed by default.
 function ChatErrorDetails({
-  label = "Details",
+  label,
   className,
   children,
   ...props
@@ -443,6 +431,7 @@ function ChatErrorDetails({
   /** Trigger text. */
   label?: ReactNode;
 }) {
+  const t = useTranslations("ui.chatError");
   return (
     <Collapsible
       data-slot="chat-error-details"
@@ -456,7 +445,7 @@ function ChatErrorDetails({
         data-slot="chat-error-details-trigger"
         className="-ms-1.5 inline-flex min-h-7 cursor-pointer items-center gap-1 rounded-lg px-1.5 text-xs font-medium text-muted-foreground [transition:color_150ms_var(--ease-out-quint),background-color_150ms_var(--ease-out-quint)] hover:bg-default/60 hover:text-foreground motion-reduce:transition-none"
       >
-        {label}
+        {label ?? t("details")}
         <CollapsibleIndicator className="ms-0 size-3.5" />
       </CollapsibleTrigger>
       <CollapsibleContent data-slot="chat-error-details-content">

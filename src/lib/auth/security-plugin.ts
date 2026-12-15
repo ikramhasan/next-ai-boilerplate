@@ -6,7 +6,20 @@ import {
   getSessionFromCtx,
   isAPIError,
 } from "better-auth/api";
+import { eq } from "drizzle-orm";
 import { z } from "zod";
+import { db } from "@/db/client";
+import { user as userTable } from "@/db/schema/auth";
+import {
+  DEFAULT_LOCALE,
+  isLocale,
+  type Locale,
+  localeOfRequest,
+  readLocaleCookie,
+} from "@/i18n/config";
+import { localeCookie } from "@/i18n/cookie";
+import { messageKey } from "@/i18n/keys";
+import { translateKey } from "@/i18n/server";
 import {
   isUserBanned,
   readAppSettings,
@@ -28,13 +41,17 @@ import { isSessionFresh } from "@/lib/auth/sudo";
  * earlier, we would log a sign-in that never happened.
  */
 
-/** Names: 1-100 visible characters, no control characters. */
+/**
+ * Names: 1-100 visible characters, no control characters. The issue
+ * messages are message keys: translate them (`translateKey`) before they
+ * reach anyone.
+ */
 export const nameSchema = z
   .string()
   .trim()
-  .min(1, "Enter your name.")
-  .max(100, "Use 100 characters or fewer.")
-  .regex(/^[^\p{Cc}\p{Cf}]+$/u, "Remove the special characters.");
+  .min(1, messageKey("auth.server.nameRequired"))
+  .max(100, messageKey("auth.server.nameTooLong"))
+  .regex(/^[^\p{Cc}\p{Cf}]+$/u, messageKey("auth.server.nameInvalid"));
 
 /** Per-email limits, on top of Better Auth's per-IP ones. */
 const EMAIL_LIMITS: Record<string, { window: number; max: number }> = {
@@ -98,8 +115,17 @@ function reject(code: string, message: string): never {
   throw APIError.from("BAD_REQUEST", { code, message });
 }
 
+/** A name that breaks `nameSchema`, refused in the requester's language. */
+function checkName(name: unknown, locale: Locale) {
+  const parsed = nameSchema.safeParse(name);
+  if (!parsed.success) {
+    const key = parsed.error.issues[0]?.message ?? "";
+    reject("INVALID_NAME", translateKey(locale, key) ?? "Invalid name.");
+  }
+}
+
 /** Input rules Better Auth does not enforce itself. Throws on violation. */
-function checkInput(path: string, body: Body) {
+function checkInput(path: string, body: Body, locale: Locale) {
   const profileWrite = path === "/sign-up/email" || path === "/update-user";
   // Profile photos only come through our own upload routes, which decode and
   // re-encode them. A client-chosen `image` URL would let anyone point their
@@ -108,13 +134,7 @@ function checkInput(path: string, body: Body) {
     reject("IMAGE_NOT_ALLOWED", "Change your photo with the photo uploader.");
   }
   if (profileWrite && body.name !== undefined) {
-    const parsed = nameSchema.safeParse(body.name);
-    if (!parsed.success) {
-      reject(
-        "INVALID_NAME",
-        parsed.error.issues[0]?.message ?? "Invalid name.",
-      );
-    }
+    checkName(body.name, locale);
   }
   // A trusted device skips the second factor for 30 days. Not offered: every
   // password sign-in of a 2FA user needs a code.
@@ -273,7 +293,7 @@ async function auditOutcome(outcome: Outcome, lookup: SessionLookup) {
     outcome.newUser ?? (await lookup().catch(() => null))?.user ?? null;
   await recordAuthEvent({ type: event, userId: user?.id ?? null, headers });
   if (path === "/change-password" && user) {
-    notifyPasswordChanged(user, "changed");
+    notifyPasswordChanged(user, "changed", headers);
   }
 }
 
@@ -342,6 +362,39 @@ async function padToFloor(path: string, key: object) {
 }
 
 /**
+ * A new session (any way of signing in) settles the language between this
+ * browser and the account:
+ *
+ * - The browser has a locale cookie: it only ever holds a choice made in
+ *   this browser (a switcher, or an earlier sign-in), so it wins (the page
+ *   someone signs in from stays in the language they picked there) and is
+ *   saved to the account, for their other devices.
+ * - No cookie (a new browser): the account's language, if it has one, is
+ *   set for this browser, so the first page after sign-in is already in it.
+ */
+async function settleLocale(ctx: HookContext) {
+  const user = ctx.context.newSession?.user;
+  if (!user) {
+    return;
+  }
+  const chosen = readLocaleCookie(requestHeaders(ctx)?.get("cookie") ?? null);
+  const saved: unknown = user.locale;
+  if (chosen) {
+    if (chosen !== saved) {
+      await db
+        .update(userTable)
+        .set({ locale: chosen })
+        .where(eq(userTable.id, user.id));
+    }
+    return;
+  }
+  if (isLocale(saved)) {
+    const cookie = localeCookie(saved);
+    ctx.setCookie(cookie.name, cookie.value, cookie.options);
+  }
+}
+
+/**
  * Users mid-enrollment have a session; users signing in with a second
  * factor do not. Remembered per request between the before and after hooks.
  */
@@ -360,7 +413,12 @@ export const appSecurity = () =>
             }
             await refuseBannedSession(ctx);
             const body = bodyOf(ctx);
-            checkInput(ctx.path, body);
+            const headers = requestHeaders(ctx);
+            checkInput(
+              ctx.path,
+              body,
+              headers ? localeOfRequest(headers) : DEFAULT_LOCALE,
+            );
             await enforceSignupsOpen(ctx.path);
             await enforceEmailLimit(ctx.path, body);
             await sessionChecks(
@@ -378,6 +436,7 @@ export const appSecurity = () =>
           handler: createAuthMiddleware(async (ctx) => {
             await padToFloor(ctx.path, ctx.context);
             const returned = ctx.context.returned;
+            await settleLocale(ctx);
             await auditOutcome(
               {
                 path: ctx.path,

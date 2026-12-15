@@ -1,55 +1,68 @@
+import { useTranslations } from "next-intl";
 import { PASSWORD_RULES } from "@/lib/auth/config";
 
 /*
  * User-facing copy for Better Auth error codes. Messages never say whether
  * an account exists, and never echo server internals. Safe in the browser.
+ * The text lives in `auth.errors` (`src/i18n/messages/<locale>/auth.json`);
+ * Better Auth's own `message` is never shown.
  */
 
-const MESSAGES: Record<string, string> = {
-  INVALID_EMAIL_OR_PASSWORD: "That email and password do not match.",
-  INVALID_EMAIL: "Enter a valid email address.",
-  PASSWORD_TOO_SHORT: `Use at least ${PASSWORD_RULES.min} characters.`,
-  PASSWORD_TOO_LONG: `Use ${PASSWORD_RULES.max} characters or fewer.`,
-  PASSWORD_COMPROMISED:
-    "This password appears in a known data breach. Choose a different one.",
-  INVALID_PASSWORD: "That password is not correct.",
-  INVALID_TOKEN: "This link is invalid or has expired. Request a new one.",
-  TOKEN_EXPIRED: "This link has expired. Request a new one.",
-  INVALID_CODE: "That code is not correct.",
-  INVALID_BACKUP_CODE: "That backup code is not correct.",
-  TOTP_ALGORITHM_MISMATCH:
-    "Your authenticator app produced an incompatible code. Try a different app.",
-  ACCOUNT_TEMPORARILY_LOCKED:
-    "Too many incorrect codes. Wait a few minutes and try again.",
-  TOO_MANY_REQUESTS: "Too many attempts. Wait a minute and try again.",
-  VERIFICATION_FAILED: "The human check failed. Try again.",
-  MISSING_RESPONSE: "Complete the human check first.",
-  SESSION_NOT_FRESH: "Confirm your password to continue.",
-  SESSION_EXPIRED: "Confirm your password to continue.",
-  INVALID_NAME: "Enter a name of up to 100 characters.",
-  AUTH_CANCELLED: "Passkey sign-in was cancelled.",
-  UNAUTHORIZED: "Your session has ended. Sign in again.",
-  FAILED_TO_VERIFY_REGISTRATION: "That passkey could not be added.",
-  PASSKEY_NOT_FOUND: "That passkey is not registered here.",
-  ACCOUNT_SUSPENDED:
-    "This account is suspended. Contact support if you think this is a mistake.",
-  SIGNUPS_CLOSED: "Sign-ups are closed right now. Try again later.",
+/** A translator for `auth.errors`: `useTranslations("auth.errors")`. */
+export type AuthErrorTranslator = ReturnType<
+  typeof useTranslations<"auth.errors">
+>;
+
+type AuthErrorKey = Parameters<AuthErrorTranslator>[0];
+
+const MESSAGE_KEYS: Record<string, AuthErrorKey> = {
+  INVALID_EMAIL_OR_PASSWORD: "invalidEmailOrPassword",
+  INVALID_EMAIL: "invalidEmail",
+  PASSWORD_TOO_SHORT: "passwordTooShort",
+  PASSWORD_TOO_LONG: "passwordTooLong",
+  PASSWORD_COMPROMISED: "passwordCompromised",
+  INVALID_PASSWORD: "invalidPassword",
+  INVALID_TOKEN: "invalidToken",
+  TOKEN_EXPIRED: "tokenExpired",
+  INVALID_CODE: "invalidCode",
+  INVALID_BACKUP_CODE: "invalidBackupCode",
+  TOTP_ALGORITHM_MISMATCH: "totpAlgorithmMismatch",
+  ACCOUNT_TEMPORARILY_LOCKED: "accountLocked",
+  TOO_MANY_REQUESTS: "tooManyRequests",
+  VERIFICATION_FAILED: "captchaFailed",
+  MISSING_RESPONSE: "captchaMissing",
+  SESSION_NOT_FRESH: "confirmPassword",
+  SESSION_EXPIRED: "confirmPassword",
+  INVALID_NAME: "invalidName",
+  AUTH_CANCELLED: "passkeyCancelled",
+  UNAUTHORIZED: "sessionEnded",
+  FAILED_TO_VERIFY_REGISTRATION: "passkeyAddFailed",
+  PASSKEY_NOT_FOUND: "passkeyNotFound",
+  ACCOUNT_SUSPENDED: "accountSuspended",
+  SIGNUPS_CLOSED: "signupsClosed",
 };
 
 const CAPTCHA_CODES = new Set(["VERIFICATION_FAILED", "MISSING_RESPONSE"]);
 
-/** Turn a Better Auth client error into copy and the field it belongs to. */
+/** The arguments every `auth.errors` message may use. */
+const VALUES = { min: PASSWORD_RULES.min, max: PASSWORD_RULES.max };
+
+/**
+ * Turn a Better Auth client error into copy (in `t`'s language) and the
+ * field it belongs to.
+ */
 export function describeAuthError(
   error: { code?: string; status?: number; message?: string } | null,
+  t: AuthErrorTranslator,
 ): { error: string; field?: string } {
   const code = error?.code ?? "";
-  if (error?.status === 429 && !MESSAGES[code]) {
-    return { error: MESSAGES.TOO_MANY_REQUESTS ?? "" };
+  const key = MESSAGE_KEYS[code];
+  if (!key) {
+    return {
+      error: t(error?.status === 429 ? "tooManyRequests" : "generic", VALUES),
+    };
   }
-  const message = MESSAGES[code];
-  if (!message) {
-    return { error: "Something went wrong. Try again." };
-  }
+  const message = t(key, VALUES);
   if (CAPTCHA_CODES.has(code)) {
     return { error: message, field: "captcha" };
   }
@@ -61,4 +74,11 @@ export function describeAuthError(
     return { error: message, field: "password" };
   }
   return { error: message };
+}
+
+/** `describeAuthError` in the page's language, for a client component. */
+export function useDescribeAuthError() {
+  const t = useTranslations("auth.errors");
+  return (error: { code?: string; status?: number; message?: string } | null) =>
+    describeAuthError(error, t);
 }

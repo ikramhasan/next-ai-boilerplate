@@ -1,5 +1,6 @@
 "use client";
 
+import { useTranslations } from "next-intl";
 import { useRef, useState } from "react";
 import type { SubmitResult } from "@/components/auth/form-parts";
 import {
@@ -47,6 +48,8 @@ export function SecurityView({
   onRevokeSession,
   onRevokeOtherSessions,
 }: SecurityViewProps) {
+  const t = useTranslations("settings.reauth");
+  const tActions = useTranslations("common.actions");
   const [reauthOpen, setReauthOpen] = useState(false);
   const resolveReauth = useRef<((confirmed: boolean) => void) | null>(null);
 
@@ -90,9 +93,9 @@ export function SecurityView({
           }
         }}
         email={email}
-        title="Confirm it's you"
-        description="Enter your password to change your passkeys. You won't be asked again for 10 minutes."
-        confirmLabel="Confirm"
+        title={t("title")}
+        description={t("description")}
+        confirmLabel={tActions("confirm")}
         onSubmit={async (password) => {
           const result = await onConfirmPassword(password);
           if (result.ok) {

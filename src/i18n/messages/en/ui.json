@@ -1,0 +1,261 @@
+{
+  "agentProgress": {
+    "run": {
+      "planning": "Planning",
+      "running": "Running",
+      "awaitingInput": "Needs input",
+      "complete": "Done",
+      "stopped": "Stopped",
+      "error": "Needs retry"
+    },
+    "task": {
+      "pending": "Not started",
+      "active": "In progress",
+      "complete": "Completed",
+      "error": "Failed",
+      "skipped": "Skipped",
+      "requiresAction": "Needs approval",
+      "interrupted": "Didn't finish"
+    },
+    "announcement": "{title}, {status}"
+  },
+  "audioPlayer": {
+    "play": "Play",
+    "pause": "Pause",
+    "retry": "Retry",
+    "mute": "Mute",
+    "unmute": "Unmute",
+    "speed": "Playback speed",
+    "rate": "{rate, number}x",
+    "errorTitle": "Audio unavailable",
+    "errorDescription": "The file could not be loaded."
+  },
+  "avatar": {
+    "more": "+{count, number}"
+  },
+  "branchNavigator": {
+    "label": "Response version",
+    "previous": "Previous version",
+    "next": "Next version",
+    "position": "Version {current, number} of {count, number}"
+  },
+  "breadcrumb": {
+    "label": "breadcrumb",
+    "more": "More"
+  },
+  "carousel": {
+    "carousel": "carousel",
+    "slide": "slide",
+    "previous": "Previous slide",
+    "next": "Next slide",
+    "indicators": "Slide indicators",
+    "thumbnails": "Slide thumbnails",
+    "goTo": "Go to slide {slide, number}"
+  },
+  "chatError": {
+    "rateLimited": {
+      "title": "You're sending messages too quickly",
+      "description": "Wait a moment, then try again."
+    },
+    "overloaded": {
+      "title": "The model is busy right now",
+      "description": "The provider is handling more requests than it can serve. Trying again usually works."
+    },
+    "refused": {
+      "title": "The model declined to answer",
+      "description": "It wouldn't respond to this request. Rephrase it or try another model."
+    },
+    "contextLength": {
+      "title": "This conversation is too long",
+      "description": "It no longer fits in the model's context window. Start a new chat or remove some attachments."
+    },
+    "network": {
+      "title": "Connection lost",
+      "description": "The response stopped before it finished. Check your connection."
+    },
+    "spendLimit": {
+      "title": "You've reached today's limit",
+      "description": "The daily limit resets at 00:00 UTC. You can keep chatting then."
+    },
+    "outOfCredits": {
+      "title": "You're out of credits",
+      "description": "You've used all of your plan's credits, so new answers can't be written."
+    },
+    "paused": {
+      "title": "Chat is paused",
+      "description": "New messages are switched off for everyone for now. Try again later."
+    },
+    "generic": {
+      "title": "Something went wrong",
+      "description": "The response couldn't be generated."
+    },
+    "retryIn": "Try again in {seconds, number}s",
+    "retryAvailableIn": "<label></label>, available in {seconds, number} seconds",
+    "retryReady": "You can try again now.",
+    "details": "Details"
+  },
+  "chatSource": {
+    "showLess": "Show less",
+    "more": "+{count, number} more<sr> sources</sr>"
+  },
+  "command": {
+    "title": "Command Palette",
+    "description": "Search for a command to run..."
+  },
+  "connectionStatus": {
+    "reconnecting": "Reconnecting",
+    "reconnectingAttempt": "Reconnecting<separator> · </separator><sr>, </sr>attempt <number>{attempt, number}</number>",
+    "offline": "You're offline",
+    "resumed": "Back online",
+    "completedAway": "Finished while you were away"
+  },
+  "contextMeter": {
+    "label": "Context",
+    "unknown": "Unknown",
+    "limitUnknown": "Limit unknown",
+    "full": "The window is full",
+    "left": "{amount} left",
+    "heading": "{label} · {percent} used",
+    "ariaLabel": "{label}: {percent} used, {figures}",
+    "ariaLabelNoLimit": "{label}: {figures} used, limit unknown",
+    "ariaLabelPercent": "{label}: {percent} used"
+  },
+  "dropZone": {
+    "fileType": "File type not accepted",
+    "fileSize": "Larger than {size}",
+    "tooManyFiles": "{limit, plural, one {Only one file allowed} other {More than # files}}",
+    "area": "Drop zone",
+    "selectFiles": "Select files",
+    "uploadProgress": "Upload progress",
+    "retry": "Retry",
+    "removeFile": "Remove file"
+  },
+  "loader": {
+    "loading": "Loading"
+  },
+  "markdown": {
+    "table": "Table"
+  },
+  "messageAttachment": {
+    "expired": "Expired",
+    "imageError": "Couldn't load image",
+    "fileError": "Couldn't load file",
+    "uploading": "Uploading",
+    "open": "Open {name}",
+    "openWithMore": "{name}, and {count, plural, one {# more image} other {# more images}}",
+    "moreCount": "+{count, number}",
+    "position": "{current, number} of {count, number}",
+    "previousImage": "Previous image",
+    "nextImage": "Next image",
+    "kinds": {
+      "image": "Image",
+      "presentation": "Presentation",
+      "spreadsheet": "Spreadsheet",
+      "archive": "Archive",
+      "code": "Code",
+      "audio": "Audio",
+      "video": "Video",
+      "text": "Text",
+      "document": "Document",
+      "file": "File"
+    }
+  },
+  "messageCredits": {
+    "used": "<sr>This answer used </sr>{amount} credits"
+  },
+  "messageScroller": {
+    "scrollToEnd": "Scroll to end",
+    "scrollToStart": "Scroll to start"
+  },
+  "micSelector": {
+    "microphone": "Microphone",
+    "unnamed": "Microphone {number, number}",
+    "switchedTo": "Switched to {name}",
+    "muteMicrophone": "Mute microphone",
+    "inputLevel": "Input level",
+    "clipping": "Clipping",
+    "muted": "Muted"
+  },
+  "modelSelector": {
+    "trigger": "Model",
+    "searchPlaceholder": "Search models",
+    "clearSearch": "Clear search",
+    "ratingValue": "{value, number} of {max, number}"
+  },
+  "pagination": {
+    "label": "pagination",
+    "previous": "Previous",
+    "next": "Next",
+    "previousPage": "Go to previous page",
+    "nextPage": "Go to next page",
+    "morePages": "More pages"
+  },
+  "promptInput": {
+    "placeholder": "What do you want to know?",
+    "messageInput": "Message input",
+    "attach": "Attach file",
+    "stop": "Stop",
+    "send": "Send message",
+    "reorderQueued": "Reorder queued prompt",
+    "removeQueued": "Remove queued prompt",
+    "moreQueueActions": "More queue actions",
+    "suggestions": "Suggestions"
+  },
+  "questionnaire": {
+    "previous": "Previous",
+    "skip": "Skip",
+    "next": "Next",
+    "submit": "Submit",
+    "progressLabel": "Questionnaire progress",
+    "progressValue": "Question {current, number} of {total, number}",
+    "errorRequired": "Choose an answer to continue.",
+    "errorOptional": "Choose an answer or skip this question."
+  },
+  "reasoning": {
+    "thinking": "Thinking",
+    "stoppedAfter": "Stopped after <duration></duration>",
+    "stopped": "Stopped thinking",
+    "error": "Couldn't finish thinking",
+    "thoughtFor": "Thought for <duration></duration>",
+    "thoughtForAFewSeconds": "Thought for a few seconds"
+  },
+  "sidebar": {
+    "title": "Sidebar",
+    "description": "Displays the mobile sidebar.",
+    "toggle": "Toggle Sidebar"
+  },
+  "speechInput": {
+    "transcribingStatus": "Transcribing…",
+    "denied": "Microphone access is off",
+    "noSpeech": "No speech detected",
+    "unavailable": "Microphone unavailable",
+    "recording": "Recording",
+    "transcribing": "Transcribing",
+    "ready": "Ready",
+    "stoppingIn": "Stopping in {countdown, number}",
+    "dictate": "Dictate",
+    "allowMicrophone": "Allow microphone",
+    "dismiss": "Dismiss",
+    "cancelDictation": "Cancel dictation",
+    "stopRecording": "Stop recording"
+  },
+  "spinner": {
+    "loading": "Loading"
+  },
+  "toast": {
+    "close": "Close toast"
+  },
+  "voiceVisualizer": {
+    "status": {
+      "connecting": "Connecting",
+      "listening": "Listening",
+      "thinking": "Thinking",
+      "speaking": "Speaking"
+    }
+  },
+  "waveform": {
+    "position": "{current} of {total}",
+    "playbackPosition": "Playback position",
+    "microphoneLevel": "Microphone level"
+  }
+}

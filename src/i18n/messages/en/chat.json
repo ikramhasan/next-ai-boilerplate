@@ -1,0 +1,243 @@
+{
+  "screen": {
+    "untitled": "New chat",
+    "answerComplete": "The answer is complete.",
+    "disclaimer": "AI can make mistakes. Check important information."
+  },
+  "welcome": {
+    "greeting": "What's on your mind?",
+    "greetingNamed": "What's on your mind, {name}?",
+    "hint": "Ask anything, or attach files to talk about them.",
+    "suggestions": {
+      "explain": {
+        "title": "Explain a concept",
+        "prompt": "Explain how vector databases work, with a small example."
+      },
+      "draft": {
+        "title": "Draft a message",
+        "prompt": "Write a friendly note to my team announcing that our launch moved to Friday."
+      },
+      "plan": {
+        "title": "Plan something",
+        "prompt": "Plan a three-day trip to Lisbon for someone who loves food and walking."
+      },
+      "review": {
+        "title": "Review code",
+        "prompt": "What are common mistakes when using useEffect in React?"
+      }
+    }
+  },
+  "conversation": {
+    "label": "Conversation",
+    "jumpToLatest": "Jump to latest",
+    "loading": "Loading the conversation…",
+    "mockBanner": "Demo mode: replies come from a mock model.",
+    "dropFiles": "Drop images or PDFs to attach"
+  },
+  "message": {
+    "thinking": "Thinking",
+    "startNewChat": "Start a new chat",
+    "fallback": "Answered by {model} because {requested} was unavailable.",
+    "theModel": "the model",
+    "stopped": "You stopped this response.",
+    "traceFailed": "The details of this run couldn't be loaded.",
+    "regenerate": "Regenerate",
+    "attachedImage": "Attached image",
+    "document": "Document"
+  },
+  "composer": {
+    "placeholder": "Ask anything",
+    "messageLabel": "Message",
+    "attachmentsLabel": "Attachments",
+    "attachTooltip": "Attach images, documents or spreadsheets",
+    "queueLabel": "Queued messages",
+    "queuedAttachments": "{count, plural, one {# attachment} other {# attachments}}",
+    "editQueued": "Edit queued message",
+    "queueMessage": "Queue message",
+    "stop": "Stop",
+    "stopping": "Stopping…",
+    "send": "Send message"
+  },
+  "attachment": {
+    "uploading": "Uploading… {progress, number, percent}",
+    "converting": "Converting…",
+    "processing": "Processing…",
+    "uploadFailed": "Upload failed",
+    "pages": "{count, plural, one {# page} other {# pages}}",
+    "truncated": "Only the first part is read",
+    "truncatedDetail": "{facts}. Too long to read in full: only the first part is read. You can still send it.",
+    "retry": "Retry {name}",
+    "cancel": "Cancel {name}",
+    "remove": "Remove {name}",
+    "pastedFile": "Pasted file",
+    "types": {
+      "image": "Image",
+      "pdf": "PDF",
+      "docx": "Word",
+      "pptx": "PowerPoint",
+      "xlsx": "Excel",
+      "csv": "CSV",
+      "tsv": "TSV",
+      "txt": "Text",
+      "md": "Markdown"
+    }
+  },
+  "uploadErrors": {
+    "unsupported": "Only images, PDFs, Word, PowerPoint, Excel, CSV and text files.",
+    "legacyFormat": "Old .{extension} files can't be read. Save it as .{modern} first.",
+    "tooManyFiles": "Up to {count, number} files per message.",
+    "empty": "The file is empty.",
+    "invalidFile": "The file is damaged or not what its name says.",
+    "encryptedPdf": "Password-protected PDFs can't be read.",
+    "encryptedFile": "Password-protected files can't be read.",
+    "interrupted": "The upload was interrupted.",
+    "invalidFilename": "The file name isn't allowed.",
+    "tooLarge": "Larger than {megabytes, number} MB.",
+    "tooManyPages": "More than {count, number} pages.",
+    "tooManyPixels": "The image is too large (too many pixels).",
+    "quotaExceeded": "Your storage is full. Delete some chats first.",
+    "conversionFailed": "The file couldn't be opened. Try saving it as a PDF.",
+    "conversionTimeout": "The file took too long to open. Try saving it as a PDF.",
+    "converterBusy": "Too many files are being opened. Try again in a moment.",
+    "converterUnavailable": "Files can't be opened right now. Try again in a moment.",
+    "rateLimited": "Too many uploads. Wait a moment.",
+    "tooManyUploads": "Too many uploads at once. Wait a moment.",
+    "failed": "The upload failed.",
+    "failedTryAgain": "The upload failed. Try again.",
+    "connectionLost": "The connection was lost. Try again."
+  },
+  "models": {
+    "title": "Models",
+    "effort": "Effort",
+    "faster": "Faster",
+    "smarter": "Smarter",
+    "intelligence": "Intelligence",
+    "speed": "Speed",
+    "contextWindow": "<strong>{size}</strong> context window",
+    "millions": "{count, number}M",
+    "thousands": "{count, number}K",
+    "descriptions": {
+      "claude-opus-5-5": "Most capable for everyday work: writing, analysis, code.",
+      "claude-fable-5-2": "Deepest reasoning for the hardest problems. Slower, pricier.",
+      "claude-sonnet-5-5": "Fast and capable, at half the price of Opus.",
+      "claude-haiku-5-5": "Quickest and cheapest, for simple questions."
+    },
+    "efforts": {
+      "low": {
+        "label": "Low",
+        "description": "Quick answers, fewest credits."
+      },
+      "medium": {
+        "label": "Medium",
+        "description": "Balanced for most work."
+      },
+      "high": {
+        "label": "High",
+        "description": "Thinks longer on hard problems."
+      },
+      "xhigh": {
+        "label": "Extra high",
+        "description": "Deep work. Uses your credits faster."
+      },
+      "max": {
+        "label": "Max",
+        "description": "As much thinking as the model allows. Uses your credits fastest."
+      }
+    }
+  },
+  "tools": {
+    "time": "{state, select, error {Couldn't check the time} done {Checked the time} other {Checking the time}}",
+    "timeIn": "{state, select, error {Couldn't check the time in {place}} done {Checked the time in {place}} other {Checking the time in {place}}}",
+    "note": "{state, select, error {Couldn't send the note} done {Sent a note to your email} other {Sending the note}}",
+    "noSubject": "(no subject)",
+    "noteRequest": "Email you this note?",
+    "sendNote": "Send note",
+    "noteFailed": "Couldn't send it",
+    "noteSent": "Sent “{subject}” to {to}",
+    "noteSentNoSubject": "Sent to {to}",
+    "sending": "Sending…",
+    "askingApproval": "Asking for your approval",
+    "approveThis": "Approve this?",
+    "approve": "Approve",
+    "decline": "Decline",
+    "approved": "Approved",
+    "approvedThenFailed": "Approved, then it failed",
+    "declined": "Declined",
+    "preparingRequest": "Preparing a request",
+    "questions": "{state, select, running {Writing questions} other {Asked you}}",
+    "unknown": "{state, select, error {A tool failed} done {Used a tool} other {Using a tool}}",
+    "usedTools": "{count, plural, one {Used # tool} other {Used # tools}}"
+  },
+  "questions": {
+    "formLabel": "Questions from the assistant",
+    "writing": "Writing questions",
+    "somethingElse": "Something else",
+    "useThisAnswer": "Use this answer",
+    "typeAnswer": "Type your answer",
+    "sendAnswers": "Send answers",
+    "yourAnswers": "Your answers",
+    "notAnsweredLabel": "Questions not answered",
+    "skipped": "Skipped",
+    "notAnswered": "Not answered"
+  },
+  "thinking": {
+    "lessThanSecond": "less than a second",
+    "seconds": "{seconds}s",
+    "minutes": "{minutes}m {seconds}s"
+  },
+  "errors": {
+    "rateLimited": "Claude is receiving too many requests right now.",
+    "overloaded": "Claude is overloaded at the moment. Try again shortly.",
+    "refused": "Claude declined to answer this request.",
+    "contextLength": "This conversation is too long for the model. Start a new chat or remove attachments.",
+    "network": "The connection to Claude was lost before the answer finished.",
+    "spendLimit": "The usage limit has been reached.",
+    "outOfCredits": "Your credits ran out, so this answer stopped here. What it wrote so far is kept.",
+    "paused": "Chat is paused right now. Try again later.",
+    "generic": "Something went wrong while answering. Try again."
+  },
+  "refusals": {
+    "invalidRequest": "Invalid request.",
+    "notJson": "The request body must be JSON.",
+    "tooLarge": "The request is too large.",
+    "chatNotFound": "Chat not found.",
+    "messageRequired": "A message is required.",
+    "invalidMessage": "Invalid message.",
+    "messageTooLong": "The message is too long.",
+    "tooManyAttachments": "Too many attachments.",
+    "messageEmpty": "The message is empty.",
+    "unsupportedAttachment": "This type of file can't be attached.",
+    "attachmentNotUploaded": "Attachments must be uploaded first.",
+    "attachmentUnavailable": "An attachment is missing or not yours.",
+    "attachmentsTooLarge": "This chat holds more files than the model can read at once, so start a new chat or send fewer or smaller files.",
+    "duplicateMessage": "This message was already sent.",
+    "invalidAnswer": "Invalid answer.",
+    "nothingWaiting": "There is nothing waiting for an answer.",
+    "answerMismatch": "An answer does not fit what was asked.",
+    "answerIncomplete": "Answer every question and approval request of the message.",
+    "messageMissing": "That message does not exist.",
+    "cannotRegenerate": "Only an answer to a user message can be regenerated.",
+    "unknownModel": "Unknown model.",
+    "unsupportedEffort": "Unsupported effort for this model.",
+    "accountSuspended": "This account is suspended. Contact support if you think this is a mistake.",
+    "chatPaused": "Chat is paused right now. Try again later.",
+    "rateLimited": "You are sending messages too quickly.",
+    "outOfCredits": "You've used all of your plan's credits, so new answers can't be written.",
+    "userSpendLimit": "You have reached today's usage limit.",
+    "globalSpendLimit": "The service has reached today's usage limit. Try again after 00:00 UTC.",
+    "runActive": "An answer is already being written in this chat.",
+    "concurrencyLimit": "Too many answers are being written at once. Wait for one to finish.",
+    "invalidStartIndex": "startIndex must be a non-negative integer.",
+    "serverProblem": "The server had a problem. Try again.",
+    "requestRefused": "The request was refused. Try again.",
+    "connectionLost": "The connection was lost. Check your network and try again.",
+    "generic": "Something went wrong. Try again."
+  },
+  "trace": {
+    "denied": "Denied by the user.",
+    "awaitingApproval": "Waiting for approval.",
+    "awaitingInput": "Waiting for the user's answers.",
+    "unanswered": "Not answered: the user moved on.",
+    "notRun": "Not run."
+  }
+}

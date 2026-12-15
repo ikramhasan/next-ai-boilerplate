@@ -19,7 +19,7 @@ crashes, and where each piece lives. Rules for changing it are in AGENTS.md
 | Worker           | `src/server-startup.ts`                                                                  | The Postgres World's queue worker, in the server process; delivers jobs to `/.well-known/workflow/v1/flow` over loopback.                                                  |
 | Request guard    | `src/request-guard/`                                                                     | Loaded by Node before the server: only the worker's own deliveries (loopback plus a per-process credential) reach the workflow routes; records each request's peer IP.     |
 | Usage visibility | `src/lib/ai/chat/usage-visibility.ts`                                                    | Strips usage from message metadata on its way to a viewer who is not an admin (page, chat JSON, every stream), one chunk out per chunk in. Storage is untouched.           |
-| Admin            | `src/lib/admin/`, `src/app/(admin)/admin/`, `scripts/admin.mts`                          | Bans, per-user caps, app switches, the admin's read-only views of accounts and usage. See "Admin" below and AGENTS.md.                                                     |
+| Admin            | `src/lib/admin/`, `src/app/[locale]/(admin)/admin/`, `scripts/admin.mts`                 | Bans, per-user caps, app switches, the admin's read-only views of accounts and usage. See "Admin" below and AGENTS.md.                                                     |
 | Credits          | `src/lib/credits/`, `usage-store.ts`                                                     | Each `model_call` is charged in credits (cost plus markup); a user's balance is grants minus charges, recomputed per read. See "Credits" below.                            |
 | Attachments      | `src/lib/attachments/`, `/api/attachments`                                               | Uploads checked and turned, once, into what the model reads (WebP, PDF or text); the document converter makes PDFs of Word and PowerPoint. See "Attachments" below.        |
 
@@ -190,7 +190,7 @@ lets a POST without one through). Passkeys need user verification
 response without the UV flag), and `createSession` on passkey registration
 is refused, so a session cannot be minted from another one.
 
-**The admin UI** (`src/components/admin/`, pages in `src/app/(admin)/admin/`)
+**The admin UI** (`src/components/admin/`, pages in `src/app/[locale]/(admin)/admin/`)
 is a separate shell (`AdminShell`) rendered only by the layout's gate for
 an admin, so nothing of it (navigation, labels, the admin's name) is in the
 static shell or in anyone else's page. Each page renders per request behind
@@ -435,6 +435,65 @@ The search dialog (⌘K / Ctrl+K, `search-dialog.tsx`) asks
   matching message, preferring the branch on screen). The chat scrolls to it,
   tints it briefly, and removes `?m=` from the URL. A match on another
   branch opens the chat as usual.
+
+## Languages
+
+The interface speaks English (`en`) and Bengali (`bn`); `src/i18n/config.ts`
+lists them. Rules for adding text are in AGENTS.md ("Languages").
+
+**Routing.** Every page lives under `src/app/[locale]/`: `locale` is a root
+parameter (`next/root-params`), so each language has its own prerendered
+static shell and nothing reads a cookie to pick it while rendering. URLs
+never carry the language. `src/proxy.ts` rewrites each page request to its
+locale (`/settings` → `/bn/settings`), from the locale cookie
+(`app_locale`), else the browser's `Accept-Language`. It recognises pages
+by `src/i18n/page-routes.ts` (the compiler checks the list against
+`src/app/[locale]/` both ways). Every other URL, prefixed ones like
+`/en/settings` included, and `/admin/*` for anyone who may not enter, is
+rewritten to one path, `/<locale>/_not-a-route`. The catch-all
+`app/[locale]/[...missing]` renders the 404 there, prerendered as full HTML
+in the visitor's language. The request guard makes it a 404, never cached,
+without the rewrite headers or the requested URL, so the response is the
+same whatever URL was asked for (`e2e/admin-hidden.spec.ts`). The guard
+also adds `Vary: Cookie, Accept-Language` to every localized page, since
+the same URL answers in either language. Links go through `Link`,
+`useAppRouter` and `redirectTo` (`src/i18n/navigation.tsx`,
+`use-app-router.ts`), which type-check unprefixed URLs against the pages
+that exist.
+
+**Persistence.** A choice (`setLocale`, `src/i18n/actions.ts`, behind
+every switcher in `src/components/language-menu.tsx`) sets the cookie for
+this browser and `user.locale` for a signed-in account. Sign-up stores the
+language the account was created in. At sign-in (`settleLocale`,
+`security-plugin.ts`) a locale cookie, which only ever holds a choice made
+in that browser, wins and is saved to the account; a browser without one
+gets the account's language. A signed-in page
+whose language differs from the account's switches to the account's
+(`LocaleSync`, `src/components/app-shell/`), so a choice made on one
+device follows to the others. Emails use the account's language, else the
+requesting browser's.
+
+**Messages.** `src/i18n/messages/<locale>/<namespace>.json`, ICU format,
+loaded by next-intl (`src/i18n/request.ts`). English is the source and the
+type: keys are checked at compile time, and `src/i18n/messages.test.ts`
+checks every language has the same keys, arguments and tags. The browser
+gets every namespace but `admin`, `usage` and `email` (`clientMessages`):
+admin text reaches only admins, through `AdminMessagesProvider` behind
+the admin gate (and the storyboard). Server actions answer with message
+keys (`ActionError`, zod messages via `messageKey`), which `runAction`
+translates into the requester's language. Chat errors and API refusals
+travel as codes and are put into words by the client, so stored messages
+read in whatever language their viewer uses.
+
+**Formatting.** Numbers, dates and credits use `intlLocale(locale)`
+(`bn-BD`: Bengali digits ১২৩ and grouping), never the browser's locale,
+so the server and the browser render the same text. Bengali letters come
+from Noto Sans Bengali (`next/font`, loaded only when a page has some).
+
+**Not translated:** what the model reads (system prompt, tool names,
+descriptions and outputs: they are the cached prefix), stored data, brand
+names, and the storyboard's own chrome and demo data. The assistant
+answers in the language the user writes in.
 
 ## Known limits
 

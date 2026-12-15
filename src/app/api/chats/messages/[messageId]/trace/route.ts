@@ -1,3 +1,4 @@
+import { getRequestLocale } from "@/i18n/server";
 import { getMessageTrace } from "@/lib/ai/chat/data";
 import { withAdmin } from "@/lib/auth/route";
 
@@ -12,7 +13,11 @@ export const GET = withAdmin<
   RouteContext<"/api/chats/messages/[messageId]/trace">
 >(async (_request, { params, admin }) => {
   const { messageId } = await params;
-  const trace = await getMessageTrace(admin.user.id, messageId);
+  const trace = await getMessageTrace(
+    admin.user.id,
+    messageId,
+    await getRequestLocale(),
+  );
   if (!trace) {
     return Response.json(
       { error: "not_found" },

@@ -13,18 +13,18 @@ import {
   ShieldPlusIcon,
   UserPlusIcon,
 } from "lucide-react";
-import type { Route } from "next";
-import Link from "next/link";
-import { formatCost } from "@/lib/ai/pricing/format";
-import { formatCredits } from "@/lib/credits/format";
-import { formatDateTime, formatMarkup, formatRelative } from "./admin-format";
+import { useTranslations } from "next-intl";
+import type { ReactNode } from "react";
+import { Link } from "@/i18n/navigation";
+import { type AdminFormat, useAdminFormat } from "./use-admin-format";
 
 /*
  * One audit log entry in words: who did what to whom, and the details
  * that matter for it (a ban's reason and end, a cap's or a credit
  * setting's before → after, a switch's new state, a credit change's
  * reason). Details are read defensively: the log is
- * append-only and older rows may lack a field.
+ * append-only and older rows may lack a field. The words are
+ * `admin.events`; the stored action names and details never change.
  */
 
 /** The fields of an `AdminEventRow` this needs (plain JSON in stories). */
@@ -40,72 +40,84 @@ export interface AdminEventView {
   ip: string | null;
 }
 
+type ActionKey =
+  | "userBan"
+  | "userUnban"
+  | "userRevokeSessions"
+  | "userSpendCap"
+  | "userCreditAdjust"
+  | "settingsSignupsEnabled"
+  | "settingsChatEnabled"
+  | "settingsCreditMarkup"
+  | "settingsSignupCredits"
+  | "adminGrant"
+  | "adminRevoke";
+
 interface ActionInfo {
-  label: string;
+  /** `admin.events.actions.<key>`. */
+  key: ActionKey;
   icon: typeof BanIcon;
   tone: "danger" | "success" | "warning" | "default" | "accent";
 }
 
 const ADMIN_ACTIONS: Record<string, ActionInfo> = {
-  "user.ban": { label: "Banned", icon: BanIcon, tone: "danger" },
-  "user.unban": { label: "Lifted ban", icon: CircleCheckIcon, tone: "success" },
+  "user.ban": { key: "userBan", icon: BanIcon, tone: "danger" },
+  "user.unban": { key: "userUnban", icon: CircleCheckIcon, tone: "success" },
   "user.revoke_sessions": {
-    label: "Signed out",
+    key: "userRevokeSessions",
     icon: LogOutIcon,
     tone: "warning",
   },
-  "user.spend_cap": { label: "Spend cap", icon: GaugeIcon, tone: "default" },
+  "user.spend_cap": { key: "userSpendCap", icon: GaugeIcon, tone: "default" },
   "user.credit_adjust": {
-    label: "Credits",
+    key: "userCreditAdjust",
     icon: CoinsIcon,
     tone: "default",
   },
   "settings.signups_enabled": {
-    label: "Sign-ups",
+    key: "settingsSignupsEnabled",
     icon: UserPlusIcon,
     tone: "accent",
   },
   "settings.chat_enabled": {
-    label: "Chat",
+    key: "settingsChatEnabled",
     icon: MessageSquareIcon,
     tone: "accent",
   },
   "settings.credit_markup": {
-    label: "Markup",
+    key: "settingsCreditMarkup",
     icon: PercentIcon,
     tone: "accent",
   },
   "settings.signup_credits": {
-    label: "Sign-up credits",
+    key: "settingsSignupCredits",
     icon: GiftIcon,
     tone: "accent",
   },
   "admin.grant": {
-    label: "Granted admin",
+    key: "adminGrant",
     icon: ShieldPlusIcon,
     tone: "accent",
   },
   "admin.revoke": {
-    label: "Revoked admin",
+    key: "adminRevoke",
     icon: ShieldMinusIcon,
     tone: "warning",
   },
 };
 
-/** The audit filter's action choices, in menu order. */
+/**
+ * The audit filter's action choices, in menu order: the stored action and
+ * its label's key (`admin.events.actions.<key>`).
+ */
 export const ADMIN_ACTION_CHOICES = Object.entries(ADMIN_ACTIONS).map(
-  ([value, info]) => ({ value, label: info.label }),
+  ([value, info]) => ({ value, key: info.key }),
 );
 
-function actionInfo(action: string): ActionInfo {
-  return (
-    ADMIN_ACTIONS[action] ?? {
-      label: action,
-      icon: ScrollTextIcon,
-      tone: "default",
-    }
-  );
-}
+const UNKNOWN_ACTION = {
+  icon: ScrollTextIcon,
+  tone: "default",
+} as const satisfies Omit<ActionInfo, "key">;
 
 const TONE_CLASS: Record<ActionInfo["tone"], string> = {
   danger: "bg-danger-soft text-danger-soft-foreground",
@@ -122,7 +134,7 @@ export function AdminEventIcon({
   action: string;
   className?: string;
 }) {
-  const { icon: Icon, tone } = actionInfo(action);
+  const { icon: Icon, tone } = ADMIN_ACTIONS[action] ?? UNKNOWN_ACTION;
   return (
     <span
       aria-hidden
@@ -145,96 +157,135 @@ function number(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
-function capLabel(value: unknown): string {
-  const cap = number(value);
-  return cap === null ? "default" : `${formatCost(cap)}/day`;
+type EventsT = ReturnType<typeof useTranslations<"admin.events">>;
+
+/** Who acted: the admin's email at the time, or the CLI. */
+function actorName(event: AdminEventView, t: EventsT): string {
+  return event.actorUserId === null && event.actorLabel === "cli"
+    ? t("cli")
+    : event.actorLabel;
 }
 
-function markupLabel(value: unknown): string {
-  const bps = number(value);
-  return bps === null ? "default" : formatMarkup(bps);
+function Actor({ children }: { children: ReactNode }) {
+  return (
+    <span className="font-medium text-foreground [overflow-wrap:anywhere]">
+      {children}
+    </span>
+  );
 }
 
-function signupLabel(value: unknown): string {
-  const micros = number(value);
-  return micros === null ? "default" : `${formatCredits(micros)} credits`;
-}
-
-function plural(count: number, one: string, many: string) {
-  return `${count.toLocaleString("en-US")} ${count === 1 ? one : many}`;
-}
-
-function EventTarget({
+function Target({
   event,
   link,
+  children,
 }: {
   event: AdminEventView;
   link: boolean;
+  children: ReactNode;
 }) {
   if (!event.targetEmail) {
-    return "a deleted account";
+    // "a deleted account": plain words, nothing to point at.
+    return children;
   }
   if (link && event.targetUserId) {
     return (
       <Link
-        href={`/admin/users/${event.targetUserId}` as Route}
+        href={`/admin/users/${event.targetUserId}`}
         // Account pages are heavy and per request: open on click.
         prefetch={false}
         className="rounded-sm font-medium text-foreground underline-offset-2 outline-none [overflow-wrap:anywhere] hover:underline focus-visible:focus-ring"
       >
-        {event.targetEmail}
+        {children}
       </Link>
     );
   }
   return (
     <span className="font-medium text-foreground [overflow-wrap:anywhere]">
-      {event.targetEmail}
+      {children}
     </span>
   );
 }
 
-function CreditEventSentence({
-  action,
-  details,
-  target,
-}: {
-  action: string;
-  details: Record<string, unknown>;
-  target: React.ReactNode;
-}) {
-  if (action === "settings.credit_markup") {
-    const bps = number(details.bps);
-    return bps === null ? (
-      <>reset the credit markup to the default</>
-    ) : (
-      <>set the credit markup to {formatMarkup(bps)}</>
-    );
-  }
-  if (action === "settings.signup_credits") {
-    const micros = number(details.micros);
-    return micros === null ? (
-      <>reset the sign-up credits to the default</>
-    ) : (
-      <>set the sign-up credits to {formatCredits(micros)}</>
-    );
-  }
-  const amount = number(details.amountMicros);
-  if (amount === null) {
-    return <>adjusted the credits of {target}</>;
-  }
-  const credits = `${formatCredits(Math.abs(amount))} credits`;
-  return amount < 0 ? (
-    <>
-      removed {credits} from {target}
-    </>
-  ) : (
-    <>
-      added {credits} for {target}
-    </>
-  );
+type SentenceKey = Parameters<EventsT["rich"]>[0] & `sentences.${string}`;
+
+interface Sentence {
+  key: SentenceKey;
+  values?: Record<string, string>;
 }
 
-/** The event as a sentence fragment after the actor: "banned x@y.com". */
+type Details = Record<string, unknown>;
+
+/** Which sentence each known action reads as, and the values it needs. */
+const SENTENCES: Record<
+  string,
+  (details: Details, format: AdminFormat) => Sentence
+> = {
+  "user.ban": () => ({ key: "sentences.ban" }),
+  "user.unban": () => ({ key: "sentences.unban" }),
+  "user.revoke_sessions": () => ({ key: "sentences.revokeSessions" }),
+  "user.spend_cap": (details) => ({
+    key:
+      details.capNanoUsd === null || details.capNanoUsd === undefined
+        ? "sentences.spendCapReset"
+        : "sentences.spendCapSet",
+  }),
+  "settings.credit_markup": (details, format) => {
+    const bps = number(details.bps);
+    return bps === null
+      ? { key: "sentences.markupReset" }
+      : { key: "sentences.markupSet", values: { markup: format.markup(bps) } };
+  },
+  "settings.signup_credits": (details, format) => {
+    const micros = number(details.micros);
+    return micros === null
+      ? { key: "sentences.signupCreditsReset" }
+      : {
+          key: "sentences.signupCreditsSet",
+          values: { amount: format.credits(micros) },
+        };
+  },
+  "user.credit_adjust": (details, format) => {
+    const amount = number(details.amountMicros);
+    if (amount === null) {
+      return { key: "sentences.creditsAdjusted" };
+    }
+    return {
+      key: amount < 0 ? "sentences.creditsRemoved" : "sentences.creditsAdded",
+      values: { amount: format.credits(Math.abs(amount)) },
+    };
+  },
+  "settings.signups_enabled": (details) => ({
+    key:
+      details.enabled === false
+        ? "sentences.signupsClosed"
+        : "sentences.signupsOpened",
+  }),
+  "settings.chat_enabled": (details) => ({
+    key:
+      details.enabled === false
+        ? "sentences.chatPaused"
+        : "sentences.chatResumed",
+  }),
+  "admin.grant": () => ({ key: "sentences.adminGranted" }),
+  "admin.revoke": () => ({ key: "sentences.adminRevoked" }),
+};
+
+function sentenceOf(event: AdminEventView, format: AdminFormat): Sentence {
+  const known = SENTENCES[event.action];
+  if (known) {
+    return known(event.details ?? {}, format);
+  }
+  // An action this version does not know: its stored name, as is.
+  return {
+    key: event.targetEmail ? "sentences.otherWithTarget" : "sentences.other",
+    values: { action: event.action },
+  };
+}
+
+/**
+ * The event as one sentence: "x@y.com banned a@b.com". The actor and the
+ * target are emphasized; the target links to their page.
+ */
 export function AdminEventSentence({
   event,
   linkTarget = true,
@@ -243,135 +294,153 @@ export function AdminEventSentence({
   /** Link the target to their page (off on that page itself). */
   linkTarget?: boolean;
 }) {
-  const details = event.details ?? {};
-  const target = <EventTarget event={event} link={linkTarget} />;
-  switch (event.action) {
-    case "user.ban":
-      return <>banned {target}</>;
-    case "user.unban":
-      return <>lifted the ban on {target}</>;
-    case "user.revoke_sessions":
-      return <>signed {target} out everywhere</>;
-    case "user.spend_cap":
-      return details.capNanoUsd === null || details.capNanoUsd === undefined ? (
-        <>reset the daily spend cap of {target}</>
-      ) : (
-        <>set the daily spend cap of {target}</>
-      );
-    case "user.credit_adjust":
-    case "settings.credit_markup":
-    case "settings.signup_credits":
-      return (
-        <CreditEventSentence
-          action={event.action}
-          details={details}
-          target={target}
-        />
-      );
-    case "settings.signups_enabled":
-      return <>{details.enabled === false ? "closed" : "opened"} sign-ups</>;
-    case "settings.chat_enabled":
-      return <>{details.enabled === false ? "paused" : "resumed"} chat</>;
-    case "admin.grant":
-      return <>granted admin access to {target}</>;
-    case "admin.revoke":
-      return <>revoked admin access from {target}</>;
-    default:
-      return (
-        <>
-          {event.action}
-          {event.targetEmail ? <> on {target}</> : null}
-        </>
-      );
-  }
+  const t = useTranslations("admin.events");
+  const format = useAdminFormat();
+  const { key, values } = sentenceOf(event, format);
+  return t.rich(key, {
+    ...values,
+    name: actorName(event, t),
+    email: event.targetEmail ?? t("deletedAccount"),
+    actor: (chunks) => <Actor>{chunks}</Actor>,
+    target: (chunks) => (
+      <Target event={event} link={linkTarget}>
+        {chunks}
+      </Target>
+    ),
+  });
 }
 
-function sessionsEnded(value: unknown): string[] {
+/** `before → after`. */
+function change(t: EventsT, before: string, after: string): string {
+  return t("facts.change", { before, after });
+}
+
+type FactsOf = (details: Details, t: EventsT, format: AdminFormat) => string[];
+
+function present(facts: (string | null)[]): string[] {
+  return facts.filter((fact): fact is string => fact !== null);
+}
+
+function sessionsEnded(value: unknown, t: EventsT): string[] {
   const revoked = number(value);
-  return revoked === null
-    ? []
-    : [`${plural(revoked, "session", "sessions")} ended`];
+  return revoked === null ? [] : [t("facts.sessionsEnded", { count: revoked })];
 }
 
-function switchFacts(
-  on: string,
-  off: string,
-  details: Record<string, unknown>,
-) {
+/** A stored value, or `default` when the setting was cleared. */
+function orDefault(
+  value: unknown,
+  t: EventsT,
+  label: (value: number) => string,
+): string {
+  const known = number(value);
+  return known === null ? t("facts.default") : label(known);
+}
+
+function switchFacts(details: Details, t: EventsT, on: string, off: string) {
   const state = (value: unknown) => (value === false ? off : on);
-  return [`${state(details.previous)} → ${state(details.enabled)}`];
+  return [change(t, state(details.previous), state(details.enabled))];
 }
 
-const FACTS: Record<string, (details: Record<string, unknown>) => string[]> = {
-  "user.ban": (details) => {
+const FACTS: Record<string, FactsOf> = {
+  "user.ban": (details, t, format) => {
     const reason = text(details.reason);
     const until = text(details.expiresAt);
-    const revoked = number(details.sessionsRevoked);
-    return [
-      reason ? `Reason: ${reason}` : null,
-      until ? `Until ${formatDateTime(until)}` : "Until lifted",
-      revoked ? sessionsEnded(revoked)[0] : null,
-    ].filter((fact): fact is string => fact !== null && fact !== undefined);
+    return present([
+      reason ? t("facts.reason", { reason }) : null,
+      until
+        ? t("facts.until", { date: format.dateTime(until) })
+        : t("facts.untilLifted"),
+      number(details.sessionsRevoked)
+        ? (sessionsEnded(details.sessionsRevoked, t)[0] ?? null)
+        : null,
+    ]);
   },
-  "user.unban": (details) =>
-    details.wasBanned === false ? ["Was not banned"] : [],
-  "user.revoke_sessions": (details) => sessionsEnded(details.sessionsRevoked),
-  "user.spend_cap": (details) => [
-    `${capLabel(details.previousCapNanoUsd)} → ${capLabel(details.capNanoUsd)}`,
-  ],
-  "user.credit_adjust": (details) => {
+  "user.unban": (details, t) =>
+    details.wasBanned === false ? [t("facts.wasNotBanned")] : [],
+  "user.revoke_sessions": (details, t) =>
+    sessionsEnded(details.sessionsRevoked, t),
+  "user.spend_cap": (details, t, format) => {
+    const cap = (value: number) =>
+      t("facts.capPerDay", { cap: format.cost(value) });
+    return [
+      change(
+        t,
+        orDefault(details.previousCapNanoUsd, t, cap),
+        orDefault(details.capNanoUsd, t, cap),
+      ),
+    ];
+  },
+  "user.credit_adjust": (details, t, format) => {
     const reason = text(details.reason);
     const remaining = number(details.remainingMicros);
-    return [
-      reason ? `Reason: ${reason}` : null,
-      remaining === null ? null : `${formatCredits(remaining)} left after`,
-    ].filter((fact): fact is string => fact !== null);
+    return present([
+      reason ? t("facts.reason", { reason }) : null,
+      remaining === null
+        ? null
+        : t("facts.leftAfter", { amount: format.credits(remaining) }),
+    ]);
   },
-  "settings.credit_markup": (details) => {
+  "settings.credit_markup": (details, t, format) => {
     // In force before and after (the default as it was then), else the
     // stored setting.
     const before = number(details.previousInForceBps);
     const after = number(details.inForceBps);
+    if (before !== null && after !== null) {
+      return [change(t, format.markup(before), format.markup(after))];
+    }
     return [
-      before !== null && after !== null
-        ? `${formatMarkup(before)} → ${formatMarkup(after)}`
-        : `${markupLabel(details.previousBps)} → ${markupLabel(details.bps)}`,
+      change(
+        t,
+        orDefault(details.previousBps, t, format.markup),
+        orDefault(details.bps, t, format.markup),
+      ),
     ];
   },
-  "settings.signup_credits": (details) => {
+  "settings.signup_credits": (details, t, format) => {
     const before = number(details.previousInForceMicros);
     const after = number(details.inForceMicros);
+    if (before !== null && after !== null) {
+      return [
+        t("facts.creditsChange", {
+          before: format.credits(before),
+          after: format.credits(after),
+        }),
+      ];
+    }
+    const credits = (value: number) =>
+      t("facts.credits", { amount: format.credits(value) });
     return [
-      before !== null && after !== null
-        ? `${formatCredits(before)} → ${formatCredits(after)} credits`
-        : `${signupLabel(details.previousMicros)} → ${signupLabel(details.micros)}`,
+      change(
+        t,
+        orDefault(details.previousMicros, t, credits),
+        orDefault(details.micros, t, credits),
+      ),
     ];
   },
-  "settings.signups_enabled": (details) =>
-    switchFacts("Open", "Closed", details),
-  "settings.chat_enabled": (details) =>
-    switchFacts("Running", "Paused", details),
-  "admin.grant": (details) => {
+  "settings.signups_enabled": (details, t) =>
+    switchFacts(details, t, t("facts.open"), t("facts.closed")),
+  "settings.chat_enabled": (details, t) =>
+    switchFacts(details, t, t("facts.running"), t("facts.paused")),
+  "admin.grant": (details, t) => {
     const by = text(details.grantedBy);
-    return by ? [`By ${by}`] : [];
+    return by ? [t("facts.grantedBy", { by })] : [];
   },
-  "admin.revoke": (details) => sessionsEnded(details.sessionsRevoked),
+  "admin.revoke": (details, t) => sessionsEnded(details.sessionsRevoked, t),
 };
 
-/** The details that matter, as short facts (may be empty). */
-export function adminEventFacts(event: AdminEventView): string[] {
-  return FACTS[event.action]?.(event.details ?? {}) ?? [];
+function factsOf(
+  event: AdminEventView,
+  t: EventsT,
+  format: AdminFormat,
+): string[] {
+  return FACTS[event.action]?.(event.details ?? {}, t, format) ?? [];
 }
 
-/** Who acted: the admin's email at the time, or the CLI. */
-export function AdminEventActor({ event }: { event: AdminEventView }) {
-  return event.actorUserId === null && event.actorLabel === "cli" ? (
-    <span className="font-medium text-foreground">The CLI</span>
-  ) : (
-    <span className="font-medium text-foreground [overflow-wrap:anywhere]">
-      {event.actorLabel}
-    </span>
-  );
+/** The details that matter of an event, as short facts (may be empty). */
+export function useAdminEventFacts(): (event: AdminEventView) => string[] {
+  const t = useTranslations("admin.events");
+  const format = useAdminFormat();
+  return (event) => factsOf(event, t, format);
 }
 
 /**
@@ -389,10 +458,12 @@ export function AdminEventList({
   linkTargets?: boolean;
   className?: string;
 }) {
+  const format = useAdminFormat();
+  const factsFor = useAdminEventFacts();
   return (
     <ol className={cn("flex flex-col", className)}>
       {events.map((event) => {
-        const facts = adminEventFacts(event);
+        const facts = factsFor(event);
         return (
           <li
             key={event.id}
@@ -401,7 +472,6 @@ export function AdminEventList({
             <AdminEventIcon action={event.action} />
             <div className="flex min-w-0 flex-1 flex-col gap-0.5">
               <p className="text-pretty text-muted-foreground text-sm">
-                <AdminEventActor event={event} />{" "}
                 <AdminEventSentence event={event} linkTarget={linkTargets} />
               </p>
               {facts.length > 0 ? (
@@ -411,10 +481,10 @@ export function AdminEventList({
               ) : null}
               <time
                 dateTime={new Date(event.createdAt).toISOString()}
-                title={formatDateTime(event.createdAt)}
+                title={format.dateTime(event.createdAt)}
                 className="text-muted-foreground text-xs"
               >
-                {formatRelative(event.createdAt, now)}
+                {format.relative(event.createdAt, now)}
               </time>
             </div>
           </li>

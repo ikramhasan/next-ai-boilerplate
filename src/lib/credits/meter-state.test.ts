@@ -1,6 +1,22 @@
+import { createTranslator } from "next-intl";
 import { describe, expect, it } from "vitest";
+import { MESSAGES } from "@/i18n/messages";
 import { MICRO_CREDITS_PER_CREDIT } from "@/lib/ai/limits";
-import { readCreditMeter } from "./meter-state";
+import {
+  type CreditMeterBalance,
+  readCreditMeter as read,
+} from "./meter-state";
+
+const en = createTranslator({
+  locale: "en",
+  messages: MESSAGES.en,
+  namespace: "shell.creditMeter",
+});
+
+const readCreditMeter = (
+  value: CreditMeterBalance,
+  options: { unlimited?: boolean } = {},
+) => read(value, { ...options, locale: "en", t: en });
 
 const c = (credits: number) => credits * MICRO_CREDITS_PER_CREDIT;
 const balance = (granted: number, used: number) => ({
@@ -82,5 +98,16 @@ describe("readCreditMeter", () => {
         remainingMicros: c(500) - 4,
       }).figures,
     ).toBe("<0.01 of 500 credits used");
+  });
+
+  it("speaks Bengali with Bengali digits", () => {
+    const bn = createTranslator({
+      locale: "bn",
+      messages: MESSAGES.bn,
+      namespace: "shell.creditMeter",
+    });
+    const reading = read(balance(500, 320), { locale: "bn", t: bn });
+    expect(reading.status).toBe("১৮০ বাকি");
+    expect(reading.summary).toContain("৩২০");
   });
 });

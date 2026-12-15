@@ -14,9 +14,8 @@ import {
   SunIcon,
   UsersIcon,
 } from "lucide-react";
-import type { Route } from "next";
-import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useTranslations } from "next-intl";
 import { type ReactNode, useState } from "react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import {
@@ -51,6 +50,8 @@ import {
 } from "@/components/ui/sidebar";
 import { Spinner } from "@/components/ui/spinner";
 import { useTheme } from "@/hooks/use-theme";
+import type { AppHref } from "@/i18n/navigation";
+import { Link } from "@/i18n/navigation";
 import { signOut } from "@/lib/auth/actions";
 import { SIGN_IN_PATH } from "@/lib/auth/config";
 import { isTheme } from "@/lib/theme";
@@ -72,13 +73,18 @@ export interface AdminShellUser {
   image: string | null;
 }
 
-const NAV: { href: Route; label: string; icon: typeof UsersIcon }[] = [
-  { href: "/admin", label: "Overview", icon: LayoutDashboardIcon },
-  { href: "/admin/users", label: "Users", icon: UsersIcon },
-  { href: "/admin/usage", label: "Usage", icon: ChartColumnIcon },
-  { href: "/admin/audit", label: "Audit log", icon: ScrollTextIcon },
-  { href: "/admin/settings", label: "Settings", icon: SettingsIcon },
-];
+const NAV = [
+  { href: "/admin", label: "overview", icon: LayoutDashboardIcon },
+  { href: "/admin/users", label: "users", icon: UsersIcon },
+  { href: "/admin/usage", label: "usage", icon: ChartColumnIcon },
+  { href: "/admin/audit", label: "audit", icon: ScrollTextIcon },
+  { href: "/admin/settings", label: "settings", icon: SettingsIcon },
+] as const satisfies readonly {
+  href: AppHref;
+  /** `admin.shell.nav.<label>`. */
+  label: string;
+  icon: typeof UsersIcon;
+}[];
 
 /** The nav entry for a path: `/admin` exactly, the others by prefix. */
 function activeAdminHref(pathname: string): string | null {
@@ -95,9 +101,9 @@ function activeAdminHref(pathname: string): string | null {
 }
 
 const THEMES = [
-  { value: "light", label: "Light", Icon: SunIcon },
-  { value: "dark", label: "Dark", Icon: MoonIcon },
-  { value: "system", label: "System", Icon: MonitorIcon },
+  { value: "light", Icon: SunIcon },
+  { value: "dark", Icon: MoonIcon },
+  { value: "system", Icon: MonitorIcon },
 ] as const;
 
 async function signOutEverywhere() {
@@ -157,6 +163,7 @@ function AdminSidebar({
   onSignOut: () => Promise<void>;
   prefetch?: boolean;
 }) {
+  const t = useTranslations("admin.shell");
   const pathname = usePathname();
   const active = activeHref ?? activeAdminHref(pathname);
   const { isMobile, setOpenMobile } = useSidebar();
@@ -178,24 +185,24 @@ function AdminSidebar({
             <span className="flex size-6 shrink-0 items-center justify-center rounded-lg bg-foreground text-background">
               <ShieldIcon className="size-3.5" aria-hidden="true" />
             </span>
-            <span className="truncate">Admin</span>
+            <span className="truncate">{t("title")}</span>
           </Link>
           <SidebarTrigger
             className="max-md:hidden"
-            aria-label="Toggle sidebar"
+            aria-label={t("toggleSidebar")}
           />
         </div>
       </SidebarHeader>
       <SidebarContent>
         <SidebarGroup>
           <SidebarGroupContent>
-            <nav aria-label="Admin">
+            <nav aria-label={t("title")}>
               <SidebarMenu>
                 {NAV.map(({ href, label, icon: Icon }) => (
                   <SidebarMenuItem key={href}>
                     <SidebarMenuButton
                       isActive={active === href}
-                      tooltip={label}
+                      tooltip={t(`nav.${label}`)}
                       render={
                         <Link
                           href={href}
@@ -206,7 +213,7 @@ function AdminSidebar({
                       }
                     >
                       <Icon />
-                      <span>{label}</span>
+                      <span>{t(`nav.${label}`)}</span>
                     </SidebarMenuButton>
                   </SidebarMenuItem>
                 ))}
@@ -219,11 +226,11 @@ function AdminSidebar({
         <SidebarMenu>
           <SidebarMenuItem>
             <SidebarMenuButton
-              tooltip="Back to chat"
+              tooltip={t("backToChat")}
               render={<Link href="/" onNavigate={closeOnPhone} />}
             >
               <ArrowLeftIcon />
-              <span>Back to chat</span>
+              <span>{t("backToChat")}</span>
             </SidebarMenuButton>
           </SidebarMenuItem>
         </SidebarMenu>
@@ -241,6 +248,7 @@ function AdminAccountMenu({
   user: AdminShellUser;
   onSignOut: () => Promise<void>;
 }) {
+  const t = useTranslations("admin.shell");
   const { theme, setTheme } = useTheme();
   const [signingOut, setSigningOut] = useState(false);
   return (
@@ -252,7 +260,7 @@ function AdminAccountMenu({
               <SidebarMenuButton
                 size="lg"
                 tooltip={user.name}
-                aria-label={`Signed in as ${user.name}`}
+                aria-label={t("signedInAs", { name: user.name })}
                 className="px-1.5 group-data-[collapsible=icon]:size-9!"
               />
             }
@@ -283,17 +291,17 @@ function AdminAccountMenu({
             </DropdownMenuGroup>
             <DropdownMenuItem render={<Link href="/" />}>
               <ArrowLeftIcon />
-              Back to chat
+              {t("backToChat")}
             </DropdownMenuItem>
             <DropdownMenuItem render={<Link href="/settings/security" />}>
               <SettingsIcon />
-              Your account
+              {t("yourAccount")}
             </DropdownMenuItem>
             <DropdownMenuSub>
               <DropdownMenuSubTrigger>
                 <SunIcon className="dark:hidden" />
                 <MoonIcon className="hidden dark:block" />
-                Theme
+                {t("theme")}
               </DropdownMenuSubTrigger>
               <DropdownMenuSubContent>
                 <DropdownMenuRadioGroup
@@ -304,10 +312,10 @@ function AdminAccountMenu({
                     }
                   }}
                 >
-                  {THEMES.map(({ value, label, Icon }) => (
+                  {THEMES.map(({ value, Icon }) => (
                     <DropdownMenuRadioItem key={value} value={value}>
                       <Icon />
-                      {label}
+                      {t(`themes.${value}`)}
                     </DropdownMenuRadioItem>
                   ))}
                 </DropdownMenuRadioGroup>
@@ -323,7 +331,7 @@ function AdminAccountMenu({
               }}
             >
               {signingOut ? <Spinner size="sm" /> : <LogOutIcon />}
-              Sign out
+              {t("signOut")}
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>

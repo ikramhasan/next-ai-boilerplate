@@ -1,6 +1,5 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import {
   createContext,
   type ReactNode,
@@ -11,6 +10,7 @@ import {
 } from "react";
 import { useChatApp } from "@/components/chat/chat-app-provider";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
+import { useAppRouter } from "@/i18n/use-app-router";
 import { chatHref } from "@/lib/chat-ui/focus-message";
 import { AppSidebar } from "./app-sidebar";
 import { ArchivedDialog } from "./archived-dialog";
@@ -60,7 +60,7 @@ function ShellDialogs({
   setShortcuts: (open: boolean) => void;
 }) {
   const app = useChatApp();
-  const router = useRouter();
+  const router = useAppRouter();
   const recent = useSyncExternalStore(
     app.list.subscribe,
     app.list.getSnapshot,

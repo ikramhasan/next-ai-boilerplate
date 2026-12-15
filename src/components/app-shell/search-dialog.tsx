@@ -6,6 +6,7 @@ import {
   PinIcon,
   SquarePenIcon,
 } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -21,7 +22,7 @@ import {
 import { Spinner } from "@/components/ui/spinner";
 import type { SearchMatch } from "@/lib/ai/chat/search-query";
 import { type ChatListItem, toListItem } from "@/lib/chat-ui/list-store";
-import { UNTITLED } from "./conversation-list";
+import { useChatTitle } from "./conversation-list";
 
 /*
  * Search conversations (⌘K / Ctrl+K, or the sidebar's search button). With
@@ -38,11 +39,12 @@ export interface SearchResultItem extends ChatListItem {
 }
 
 function Snippet({ match }: { match: SearchMatch }) {
+  const t = useTranslations("shell.search");
   const { segments, cutStart, cutEnd } = match.snippet;
   return (
     <span className="line-clamp-2 text-xs/5 text-muted-foreground">
       {match.role === "user" ? (
-        <span className="font-medium">You: </span>
+        <span className="font-medium">{t("you")} </span>
       ) : null}
       {/* Its own direction: a right-to-left snippet reads, and is cut, from the right. */}
       <span dir="auto">
@@ -91,47 +93,49 @@ export function SearchResults({
   onSelect: (id: string, messageId?: string) => void;
   onNewChat: () => void;
 }) {
+  const t = useTranslations("shell.search");
+  const chatTitle = useChatTitle();
   const items: readonly SearchResultItem[] = query.trim()
     ? results
     : recent.slice(0, 8).map((item) => ({ ...item, match: null }));
   return (
     <CommandList>
       {query.trim() && !loading ? (
-        <CommandEmpty>No chats match “{query.trim()}”.</CommandEmpty>
+        <CommandEmpty>{t("noMatch", { query: query.trim() })}</CommandEmpty>
       ) : null}
       {!query.trim() ? (
-        <CommandGroup heading="Actions">
+        <CommandGroup heading={t("actions")}>
           <CommandItem value="new-chat" onSelect={onNewChat}>
             <SquarePenIcon />
-            New chat
+            {t("newChat")}
           </CommandItem>
         </CommandGroup>
       ) : null}
       {items.length > 0 ? (
-        <CommandGroup heading={query.trim() ? "Chats" : "Recent"}>
+        <CommandGroup heading={query.trim() ? t("chats") : t("recent")}>
           {items.map((item) => (
             <CommandItem
               key={item.id}
               value={item.id}
-              keywords={[item.title ?? UNTITLED]}
+              keywords={[chatTitle(item.title)]}
               onSelect={() => onSelect(item.id, item.match?.messageId)}
               className={item.match ? "items-start" : undefined}
             >
               <ChatIcon item={item} />
               {item.match ? (
                 <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                  <span className="truncate">{item.title ?? UNTITLED}</span>
+                  <span className="truncate">{chatTitle(item.title)}</span>
                   <Snippet match={item.match} />
                 </span>
               ) : (
                 <span className="min-w-0 flex-1 truncate">
-                  {item.title ?? UNTITLED}
+                  {chatTitle(item.title)}
                 </span>
               )}
               {item.archived ? (
                 <CommandShortcut>
                   <Badge variant="soft" color="default" size="sm">
-                    Archived
+                    {t("archivedBadge")}
                   </Badge>
                 </CommandShortcut>
               ) : null}
@@ -205,6 +209,7 @@ export function SearchDialog({
   onSelect: (id: string, messageId?: string) => void;
   onNewChat: () => void;
 }) {
+  const t = useTranslations("shell.search");
   const [query, setQuery] = useState("");
   const { results, loading } = useSearch(query, open);
   return (
@@ -216,15 +221,15 @@ export function SearchDialog({
           setQuery("");
         }
       }}
-      title="Search chats"
-      description="Find a conversation by its title or what was said in it, archived ones included."
+      title={t("title")}
+      description={t("description")}
     >
       <Command shouldFilter={false} loop>
         <CommandInput
           value={query}
           onValueChange={setQuery}
-          placeholder="Search chats…"
-          aria-label="Search chats"
+          placeholder={t("placeholder")}
+          aria-label={t("label")}
         />
         <SearchResults
           query={query}

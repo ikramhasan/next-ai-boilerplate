@@ -1,5 +1,6 @@
 "use client";
 
+import { useTranslations } from "next-intl";
 import {
   type ComponentProps,
   type CSSProperties,
@@ -49,13 +50,14 @@ const MOTIONS: Record<VoiceVisualizerState, Motion | undefined> = {
   thinking: "wave",
 };
 
-const STATUS_LABELS: Record<VoiceVisualizerState, string> = {
-  idle: "",
-  connecting: "Connecting",
-  listening: "Listening",
-  thinking: "Thinking",
-  speaking: "Speaking",
-};
+// The word announced for each state (`ui.voiceVisualizer.status.*`); idle
+// announces nothing.
+const ANNOUNCED_STATES = [
+  "connecting",
+  "listening",
+  "thinking",
+  "speaking",
+] as const satisfies readonly VoiceVisualizerState[];
 
 // The thinking wave's trough, as a share of the tallest bar.
 const WAVE_FLOOR = 1 / 6;
@@ -367,6 +369,7 @@ function VoiceVisualizer({
   /** Replaces the word announced when the state changes; `null` silences it. */
   statusLabel?: ReactNode;
 }) {
+  const t = useTranslations("ui.voiceVisualizer.status");
   const rootRef = useRef<HTMLDivElement | null>(null);
   const kick = useBarMotion(rootRef, {
     motion: disabled ? undefined : MOTIONS[state],
@@ -379,7 +382,7 @@ function VoiceVisualizer({
   const [hasChanged, setHasChanged] = useState(false);
   if (!hasChanged && state !== initialState) setHasChanged(true);
   const announcement =
-    statusLabel === undefined ? STATUS_LABELS[state] : statusLabel;
+    statusLabel === undefined ? statusText(t, state) : statusLabel;
 
   return (
     // A polite status region, like HeroUI's (<output> is for form results).
@@ -405,6 +408,14 @@ function VoiceVisualizer({
       </span>
     </div>
   );
+}
+
+function statusText(
+  t: ReturnType<typeof useTranslations<"ui.voiceVisualizer.status">>,
+  state: VoiceVisualizerState,
+): string {
+  const announced = ANNOUNCED_STATES.find((candidate) => candidate === state);
+  return announced ? t(announced) : "";
 }
 
 function VoiceVisualizerBars({

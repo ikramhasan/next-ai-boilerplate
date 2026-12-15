@@ -1,6 +1,7 @@
 "use client";
 
 import { cn } from "cn";
+import { useLocale, useTranslations } from "next-intl";
 import type { ComponentProps, ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -12,6 +13,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { intlLocale, type Locale } from "@/i18n/config";
 
 // Context meter: a tiny ring for the composer toolbar showing how much of the
 // model's context window the conversation fills. A 16px ring (2px stroke) on
@@ -38,12 +40,37 @@ function levelFor(ratio: number, warnAt: number, dangerAt: number) {
   return "normal";
 }
 
-function percentLabel(ratio: number) {
-  const percent = ratio * 100;
-  if (percent > 0 && percent < 1) return "<1%";
-  if (percent > 99 && percent < 100) return "99%";
-  return `${Math.round(percent)}%`;
+const percentFormats = new Map<Locale, Intl.NumberFormat>();
+
+/** A whole percentage, 0-100, as "42%" in the page's locale. */
+function formatPercent(whole: number, locale: Locale) {
+  let format = percentFormats.get(locale);
+  if (!format) {
+    format = new Intl.NumberFormat(intlLocale(locale), {
+      style: "percent",
+      maximumFractionDigits: 0,
+    });
+    percentFormats.set(locale, format);
+  }
+  return format.format(whole / 100);
 }
+
+function percentLabel(ratio: number, locale: Locale) {
+  const percent = ratio * 100;
+  if (percent > 0 && percent < 1) return `<${formatPercent(1, locale)}`;
+  if (percent > 99 && percent < 100) return formatPercent(99, locale);
+  return formatPercent(Math.round(percent), locale);
+}
+
+type ContextMeterTranslator = ReturnType<
+  typeof useTranslations<"ui.contextMeter">
+>;
+
+// Token figures are shown to admins only, so their words are admin text
+// (`usage`, which only admins' pages carry).
+type TokenFiguresTranslator = ReturnType<
+  typeof useTranslations<"usage.contextMeter">
+>;
 
 const RADIUS = 6;
 const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
@@ -113,41 +140,59 @@ interface ContextMeterReading {
   ariaLabel: string;
 }
 
-function readTokens(used: number, limit: number, label: string) {
+function readTokens(
+  used: number,
+  limit: number,
+  label: string,
+  locale: Locale,
+  t: ContextMeterTranslator,
+  tFigures: TokenFiguresTranslator,
+) {
   const known = limit > 0;
   const ratio = known ? Math.max(used, 0) / limit : 0;
-  const percent = known ? percentLabel(ratio) : "Unknown";
+  const percent = known ? percentLabel(ratio, locale) : t("unknown");
   const remaining = Math.max(limit - used, 0);
   const figures = known
-    ? `${formatTokenCount(used)} of ${formatTokenCount(limit)} tokens`
-    : `${formatTokenCount(used)} tokens`;
+    ? tFigures("figures", {
+        used: formatTokenCount(used, locale),
+        limit: formatTokenCount(limit, locale),
+      })
+    : tFigures("figuresNoLimit", { used: formatTokenCount(used, locale) });
   return {
     known,
     ratio,
     percent,
     figures,
     left: !known
-      ? "Limit unknown"
+      ? t("limitUnknown")
       : remaining === 0
-        ? "The window is full"
-        : `${formatCompactTokenCount(remaining)} left`,
+        ? t("full")
+        : t("left", { amount: formatCompactTokenCount(remaining, locale) }),
     ariaLabel: known
-      ? `${label}: ${percent} used, ${figures}`
-      : `${label}: ${figures} used, limit unknown`,
+      ? t("ariaLabel", { label, percent, figures })
+      : t("ariaLabelNoLimit", { label, figures }),
   } satisfies ContextMeterReading;
 }
 
-function readPercent(value: number, label: string) {
+function readPercent(
+  value: number,
+  label: string,
+  locale: Locale,
+  t: ContextMeterTranslator,
+) {
   const whole = Number.isFinite(value)
     ? Math.min(Math.max(Math.round(value), 0), 100)
     : 0;
-  const percent = `${whole}%`;
+  const percent = formatPercent(whole, locale);
   return {
     known: true,
     ratio: whole / 100,
     percent,
-    left: whole >= 100 ? "The window is full" : `${100 - whole}% left`,
-    ariaLabel: `${label}: ${percent} used`,
+    left:
+      whole >= 100
+        ? t("full")
+        : t("left", { amount: formatPercent(100 - whole, locale) }),
+    ariaLabel: t("ariaLabelPercent", { label, percent }),
   } satisfies ContextMeterReading;
 }
 
@@ -157,7 +202,7 @@ function ContextMeter({
   percent: percentValue,
   warnAt = 0.8,
   dangerAt = 0.95,
-  label = "Context",
+  label: labelProp,
   details,
   className,
   ...props
@@ -172,10 +217,14 @@ function ContextMeter({
     /** Extra tooltip content under the figures (a hint, a model name). */
     details?: ReactNode;
   }) {
+  const locale = useLocale();
+  const t = useTranslations("ui.contextMeter");
+  const tFigures = useTranslations("usage.contextMeter");
+  const label = labelProp ?? t("label");
   const reading: ContextMeterReading =
     percentValue === undefined
-      ? readTokens(used, limit, label)
-      : readPercent(percentValue, label);
+      ? readTokens(used, limit, label, locale, t, tFigures)
+      : readPercent(percentValue, label, locale, t);
   const { known, ratio, percent } = reading;
   const level: ContextMeterLevel = levelFor(ratio, warnAt, dangerAt);
 
@@ -206,7 +255,7 @@ function ContextMeter({
       </TooltipTrigger>
       <TooltipContent className="flex-col items-start gap-0.5">
         <span className="font-medium text-foreground">
-          {known ? `${label} · ${percent} used` : label}
+          {known ? t("heading", { label, percent }) : label}
         </span>
         {reading.figures ? (
           <span className="text-muted-foreground tabular-nums">

@@ -1,7 +1,7 @@
 "use client";
 
 import { ArrowRightLeftIcon, RefreshCwIcon, SquareIcon } from "lucide-react";
-import Link from "next/link";
+import { useTranslations } from "next-intl";
 import { type ReactNode, useState } from "react";
 import { BranchNavigator } from "@/components/ui/branch-navigator";
 import { Bubble, BubbleContent } from "@/components/ui/bubble";
@@ -48,13 +48,15 @@ import {
 } from "@/components/ui/run-inspector";
 import { Skeleton } from "@/components/ui/skeleton";
 import { TextShimmer } from "@/components/ui/text-shimmer";
+import { Link } from "@/i18n/navigation";
 import {
-  type ChatErrorInfo,
+  type ChatErrorKind,
   type ChatUIMessage,
   isFullUsage,
 } from "@/lib/ai/chat/types";
 import { isModelId, MODELS } from "@/lib/ai/models";
 import { ASK_USER_TOOL, type AskUserOutput } from "@/lib/ai/tools/schemas";
+import { chatErrorText } from "@/lib/chat-ui/errors";
 import { ActivityBlock, type ActivityItem } from "./activity-block";
 import { ApprovalPart } from "./approval-part";
 import { type FilePartData, FileParts } from "./message-parts";
@@ -77,9 +79,10 @@ import {
  * storyboard can show any state from fixtures.
  */
 
-function modelName(id: string | undefined): string {
+/** A model's display name; an id the app no longer offers as is. */
+function modelName(id: string | undefined, unknown: string): string {
   if (!id) {
-    return "the model";
+    return unknown;
   }
   return isModelId(id) ? MODELS[id].name : id;
 }
@@ -135,13 +138,14 @@ function hasVisibleContent(message: ChatUIMessage): boolean {
 
 /** Before the first token: the same row the reasoning trigger will use. */
 function ThinkingIndicator() {
+  const t = useTranslations("chat.message");
   return (
     <div
       data-slot="thinking-indicator"
       className="flex h-8 items-center gap-2 text-sm font-medium text-muted-foreground"
     >
       <Loader variant="grid" size="sm" aria-hidden="true" />
-      <TextShimmer>Thinking</TextShimmer>
+      <TextShimmer>{t("thinking")}</TextShimmer>
     </div>
   );
 }
@@ -299,15 +303,26 @@ const ERROR_LINK = buttonVariants({
   className: "text-muted-foreground hover:text-foreground",
 });
 
-function errorAction(kind: ChatErrorInfo["kind"]): ReactNode {
+function errorAction(kind: ChatErrorKind, label: string): ReactNode {
   if (kind === "context-length") {
     return (
       <Link href="/" className={ERROR_LINK}>
-        Start a new chat
+        {label}
       </Link>
     );
   }
   return null;
+}
+
+/**
+ * What failed, as the block shows it: a turn's error from the message's
+ * metadata (`kind`), or a refused request (`kind` and its `reason`). The
+ * text is always the viewer's language, never the server's `message`.
+ */
+interface TurnErrorInfo {
+  kind: ChatErrorKind;
+  reason?: string;
+  retryAfter?: number;
 }
 
 export function TurnError({
@@ -316,11 +331,13 @@ export function TurnError({
   retryable = true,
   busy = false,
 }: {
-  error: ChatErrorInfo;
+  error: TurnErrorInfo;
   onRetry?: () => void;
   retryable?: boolean;
   busy?: boolean;
 }) {
+  const t = useTranslations("chat");
+  const action = errorAction(error.kind, t("message.startNewChat"));
   const canRetry =
     retryable &&
     onRetry !== undefined &&
@@ -331,9 +348,9 @@ export function TurnError({
       <ChatErrorHeader>
         <ChatErrorIcon />
         <ChatErrorTitle />
-        <ChatErrorDescription>{error.message}</ChatErrorDescription>
+        <ChatErrorDescription>{chatErrorText(t, error)}</ChatErrorDescription>
       </ChatErrorHeader>
-      {canRetry || errorAction(error.kind) ? (
+      {canRetry || action ? (
         <ChatErrorActions>
           {canRetry ? (
             <ChatErrorRetry
@@ -342,7 +359,7 @@ export function TurnError({
               onClick={onRetry}
             />
           ) : null}
-          {errorAction(error.kind)}
+          {action}
         </ChatErrorActions>
       ) : null}
     </ChatError>
@@ -350,6 +367,7 @@ export function TurnError({
 }
 
 function StatusNotices({ message }: { message: ChatUIMessage }) {
+  const t = useTranslations("chat.message");
   const metadata = message.metadata;
   const usage = metadata?.usage;
   const fellBack =
@@ -364,8 +382,10 @@ function StatusNotices({ message }: { message: ChatUIMessage }) {
             <ArrowRightLeftIcon />
           </ChatNoticeIcon>
           <ChatNoticeText>
-            Answered by {modelName(usage.model)} because{" "}
-            {modelName(usage.requestedModel)} was unavailable.
+            {t("fallback", {
+              model: modelName(usage.model, t("theModel")),
+              requested: modelName(usage.requestedModel, t("theModel")),
+            })}
           </ChatNoticeText>
         </ChatNotice>
       ) : null}
@@ -374,7 +394,7 @@ function StatusNotices({ message }: { message: ChatUIMessage }) {
           <ChatNoticeIcon>
             <SquareIcon />
           </ChatNoticeIcon>
-          <ChatNoticeText>You stopped this response.</ChatNoticeText>
+          <ChatNoticeText>{t("stopped")}</ChatNoticeText>
         </ChatNotice>
       ) : null}
     </>
@@ -386,6 +406,7 @@ function RunDetails({
 }: {
   loadTrace: () => Promise<RunData | null>;
 }) {
+  const t = useTranslations("chat.message");
   const [trace, setTrace] = useState<
     { state: "idle" | "loading" | "error" } | { state: "ready"; run: RunData }
   >({ state: "idle" });
@@ -418,9 +439,7 @@ function RunDetails({
           </div>
         ) : null}
         {trace.state === "error" ? (
-          <RunInspectorError>
-            The details of this run couldn't be loaded.
-          </RunInspectorError>
+          <RunInspectorError>{t("traceFailed")}</RunInspectorError>
         ) : null}
       </RunInspectorContent>
     </RunInspector>
@@ -441,9 +460,9 @@ function FooterUsage({
       <MessageUsage
         usage={{
           ...usage,
-          model: usage.model ? modelName(usage.model) : undefined,
+          model: usage.model ? modelName(usage.model, usage.model) : undefined,
           requestedModel: usage.requestedModel
-            ? modelName(usage.requestedModel)
+            ? modelName(usage.requestedModel, usage.requestedModel)
             : undefined,
         }}
       >
@@ -467,6 +486,7 @@ function AssistantFooter({
   loadTrace,
   busy,
 }: Omit<AssistantMessageProps, "onApproval" | "onAnswer">) {
+  const t = useTranslations("chat.message");
   const text = textOf(message);
   return (
     <MessageFooter
@@ -488,7 +508,7 @@ function AssistantFooter({
         {text ? <ChatMessageCopyAction value={text} /> : null}
         {onRegenerate && isLast ? (
           <ChatMessageAction
-            aria-label="Regenerate"
+            aria-label={t("regenerate")}
             disabled={busy}
             onClick={onRegenerate}
           >

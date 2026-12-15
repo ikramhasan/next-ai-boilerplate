@@ -120,7 +120,7 @@ the old `db:push` needs `pnpm db:baseline` once.
 1. Rename the package in `package.json`, the compose project in
    `docker-compose.yml` and `deploy/docker-compose.production.yml`, and set
    `src/config/site.ts`.
-2. Replace `src/app/(app)/page.tsx`'s welcome, `src/app/favicon.ico`, and the
+2. Replace `src/app/[locale]/(app)/page.tsx`'s welcome, `src/app/favicon.ico`, and the
    system prompt in `src/lib/ai/chat/system-prompt.ts`.
 3. Review the limits in `src/lib/ai/limits.ts` (spend caps, rate, sizes) and
    the models in `src/lib/ai/models.ts`.

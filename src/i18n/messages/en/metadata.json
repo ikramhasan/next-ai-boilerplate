@@ -1,0 +1,15 @@
+{
+  "description": "A production-ready foundation for AI SaaS products.",
+  "newChat": "New chat",
+  "chat": "Chat",
+  "profile": "Profile",
+  "security": "Security",
+  "signIn": "Sign in",
+  "signUp": "Create your account",
+  "twoFactor": "Two-factor authentication",
+  "checkEmail": "Check your inbox",
+  "verifyEmail": "Confirm your email",
+  "forgotPassword": "Reset your password",
+  "resetPassword": "Choose a new password",
+  "notFound": "Page not found"
+}

@@ -2,6 +2,7 @@
 
 import { cn } from "cn";
 import { ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
+import { useTranslations } from "next-intl";
 import * as React from "react";
 import { Button } from "@/components/ui/button";
 
@@ -56,11 +57,12 @@ function Pagination({
   size = "md",
   ...props
 }: React.ComponentProps<"nav"> & { size?: PaginationSize }) {
+  const t = useTranslations("ui.pagination");
   return (
     <PaginationSizeContext value={size}>
       <nav
         role="navigation"
-        aria-label="pagination"
+        aria-label={t("label")}
         data-slot="pagination"
         data-size={size}
         className={cn(
@@ -156,15 +158,16 @@ function PaginationLink({
 
 function PaginationPrevious({
   className,
-  text = "Previous",
+  text,
   children,
   size,
   ...props
 }: React.ComponentProps<typeof PaginationLink> & { text?: string }) {
   const paginationSize = React.use(PaginationSizeContext);
+  const t = useTranslations("ui.pagination");
   return (
     <PaginationLink
-      aria-label="Go to previous page"
+      aria-label={t("previousPage")}
       size={size ?? SIZES[paginationSize].nav}
       className={cn(
         size ? undefined : SIZES[paginationSize].navClass,
@@ -179,7 +182,7 @@ function PaginationPrevious({
             data-slot="pagination-previous-icon"
             className="size-4 rtl:rotate-180"
           />
-          <span>{text}</span>
+          <span>{text ?? t("previous")}</span>
         </>
       )}
     </PaginationLink>
@@ -188,15 +191,16 @@ function PaginationPrevious({
 
 function PaginationNext({
   className,
-  text = "Next",
+  text,
   children,
   size,
   ...props
 }: React.ComponentProps<typeof PaginationLink> & { text?: string }) {
   const paginationSize = React.use(PaginationSizeContext);
+  const t = useTranslations("ui.pagination");
   return (
     <PaginationLink
-      aria-label="Go to next page"
+      aria-label={t("nextPage")}
       size={size ?? SIZES[paginationSize].nav}
       className={cn(
         size ? undefined : SIZES[paginationSize].navClass,
@@ -206,7 +210,7 @@ function PaginationNext({
     >
       {children ?? (
         <>
-          <span>{text}</span>
+          <span>{text ?? t("next")}</span>
           <ChevronRightIcon
             data-icon="inline-end"
             data-slot="pagination-next-icon"
@@ -223,6 +227,7 @@ function PaginationEllipsis({
   ...props
 }: React.ComponentProps<"span">) {
   const size = React.use(PaginationSizeContext);
+  const t = useTranslations("ui.pagination");
   return (
     <span
       aria-hidden
@@ -234,7 +239,7 @@ function PaginationEllipsis({
       )}
       {...props}
     >
-      …<span className="sr-only">More pages</span>
+      …<span className="sr-only">{t("morePages")}</span>
     </span>
   );
 }

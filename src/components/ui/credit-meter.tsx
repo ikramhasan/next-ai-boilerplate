@@ -8,6 +8,7 @@ import {
   type LucideIcon,
   TriangleAlertIcon,
 } from "lucide-react";
+import { useLocale, useTranslations } from "next-intl";
 import type { ComponentProps } from "react";
 import { Button } from "@/components/ui/button";
 import { ContextMeterRing } from "@/components/ui/context-meter";
@@ -17,6 +18,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { intlLocale } from "@/i18n/config";
 import {
   type CreditMeterBalance,
   type CreditMeterLevel,
@@ -43,7 +45,8 @@ import {
 //
 // `CreditMeterCompact` is the same reading as a 16px ring in a 36px ghost
 // button for the collapsed icon rail, with everything in its tooltip and
-// accessible name. Figures are credits only (`formatCredits`, fixed en-US).
+// accessible name. Figures are credits only (`formatCredits` in the page's
+// locale); the words are the `shell.creditMeter` messages.
 //
 //   <CreditMeter plan="Free" grantedMicros={…} usedMicros={…} remainingMicros={…} />
 //   <CreditMeterCompact … onClick={expandSidebar} />
@@ -78,15 +81,17 @@ const FILL: Record<CreditMeterLevel, string> = {
   unlimited: "bg-primary",
 };
 
-function readingOf({
+function useReading({
   grantedMicros,
   usedMicros,
   remainingMicros,
   unlimited,
 }: CreditMeterProps): CreditMeterReading {
+  const t = useTranslations("shell.creditMeter");
+  const locale = useLocale();
   return readCreditMeter(
     { grantedMicros, usedMicros, remainingMicros },
-    { unlimited },
+    { unlimited, locale, t },
   );
 }
 
@@ -115,7 +120,9 @@ function CreditMeter({
   className,
   ...props
 }: Omit<ComponentProps<"div">, "children"> & CreditMeterProps) {
-  const reading = readingOf({
+  const t = useTranslations("shell.creditMeter");
+  const locale = useLocale();
+  const reading = useReading({
     plan,
     grantedMicros,
     usedMicros,
@@ -136,9 +143,9 @@ function CreditMeter({
       <div className="flex h-5 min-w-0 items-center justify-between gap-3">
         <span
           className="min-w-0 truncate text-sm font-medium"
-          title={`${plan} plan`}
+          title={t("plan", { plan })}
         >
-          {plan} plan
+          {t("plan", { plan })}
         </span>
         <CreditMeterStatus reading={reading} />
       </div>
@@ -148,8 +155,8 @@ function CreditMeter({
       ) : (
         <MeterPrimitive.Root
           value={percent}
-          locale="en-US"
-          aria-label="Credits used"
+          locale={intlLocale(locale)}
+          aria-label={t("barLabel")}
           getAriaValueText={() => reading.summary}
           className="block"
         >
@@ -187,7 +194,8 @@ function CreditMeterCompact({
   className,
   ...props
 }: Omit<ComponentProps<typeof Button>, "children"> & CreditMeterProps) {
-  const reading = readingOf({
+  const t = useTranslations("shell.creditMeter");
+  const reading = useReading({
     plan,
     grantedMicros,
     usedMicros,
@@ -204,7 +212,7 @@ function CreditMeterCompact({
             data-level={reading.level}
             variant="ghost"
             size="icon"
-            aria-label={`${plan} plan. ${reading.summary}`}
+            aria-label={t("compactLabel", { plan, summary: reading.summary })}
             className={cn(RING_TONE[reading.level], className)}
             {...props}
           />
@@ -222,7 +230,7 @@ function CreditMeterCompact({
         side="right"
         className="min-w-44 flex-col items-start gap-0.5"
       >
-        <span className="font-medium">{plan} plan</span>
+        <span className="font-medium">{t("plan", { plan })}</span>
         <span
           className={cn(
             "flex items-center gap-1 tabular-nums",

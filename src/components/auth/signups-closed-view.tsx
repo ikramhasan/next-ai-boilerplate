@@ -1,7 +1,8 @@
 import { UserXIcon } from "lucide-react";
-import Link from "next/link";
+import { useTranslations } from "next-intl";
 import { AuthCard, AuthLink } from "@/components/auth/auth-card";
 import { buttonVariants } from "@/components/ui/button";
+import { Link } from "@/i18n/navigation";
 
 /**
  * The sign-up page while an admin has closed sign-ups: no form to fill in
@@ -9,28 +10,25 @@ import { buttonVariants } from "@/components/ui/button";
  * already have an account. (The server refuses sign-ups either way.)
  */
 export function SignupsClosedView() {
+  const t = useTranslations("auth.signupsClosed");
+  const tSignUp = useTranslations("auth.signUp");
   return (
     <AuthCard
-      title="Sign-ups are closed"
-      footer={
-        <>
-          Already have an account? <AuthLink href="/sign-in">Sign in</AuthLink>
-        </>
-      }
+      title={t("title")}
+      footer={tSignUp.rich("footer", {
+        link: (chunks) => <AuthLink href="/sign-in">{chunks}</AuthLink>,
+      })}
     >
       <div className="flex flex-col gap-4" data-testid="signups-closed">
         <span className="flex size-10 items-center justify-center rounded-2xl bg-warning-soft text-warning-soft-foreground">
           <UserXIcon aria-hidden className="size-5" />
         </span>
-        <p className="text-pretty text-muted-foreground text-sm">
-          New accounts can&rsquo;t be created right now. Please try again later.
-          If you already have an account, you can sign in as usual.
-        </p>
+        <p className="text-pretty text-muted-foreground text-sm">{t("body")}</p>
         <Link
           href="/sign-in"
           className={buttonVariants({ className: "w-full" })}
         >
-          Sign in
+          {t("signIn")}
         </Link>
       </div>
     </AuthCard>

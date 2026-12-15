@@ -5,6 +5,7 @@ import {
   MessageCircleQuestionIcon,
   PencilIcon,
 } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { type FormEvent, useState } from "react";
 import {
   ChatTool,
@@ -160,6 +161,7 @@ function advanceAfterPick(input: HTMLInputElement) {
 
 /** Typing an answer picks "Something else"; Enter or the arrow moves on. */
 function OtherChoice({ question }: { question: AskUserQuestion }) {
+  const t = useTranslations("chat.questions");
   const single = question.type === "single";
   return (
     <QuestionnaireChoice
@@ -176,14 +178,14 @@ function OtherChoice({ question }: { question: AskUserQuestion }) {
       className="py-1.5 *:data-[slot=questionnaire-choice-arrow]:hidden"
     >
       {/* Names the radio; the field has its own label. */}
-      <span className="sr-only">Something else</span>
+      <span className="sr-only">{t("somethingElse")}</span>
       <span className="flex min-w-0 items-center gap-2">
         <input
           type="text"
           data-slot="question-other"
           name={otherFieldName(question)}
-          aria-label="Something else"
-          placeholder="Something else"
+          aria-label={t("somethingElse")}
+          placeholder={t("somethingElse")}
           autoComplete="off"
           maxLength={ASK_USER_LIMITS.answerChars}
           // Above the choice's full-row input, so it takes the click.
@@ -205,7 +207,7 @@ function OtherChoice({ question }: { question: AskUserQuestion }) {
         {single ? (
           <button
             type="button"
-            aria-label="Use this answer"
+            aria-label={t("useThisAnswer")}
             className="relative z-20 -my-1 -me-1.5 flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground no-highlight outline-none [transition:background-color_150ms_var(--ease-smooth),color_150ms_var(--ease-smooth)] peer-placeholder-shown/other:invisible hover:bg-default hover:text-foreground focus-visible:focus-ring motion-reduce:transition-none [&>svg]:size-4"
             onClick={(event) => advance(event.currentTarget.form)}
           >
@@ -218,6 +220,7 @@ function OtherChoice({ question }: { question: AskUserQuestion }) {
 }
 
 function QuestionField({ question }: { question: AskUserQuestion }) {
+  const t = useTranslations("chat.questions");
   return (
     <QuestionnaireItem
       name={question.id}
@@ -234,7 +237,7 @@ function QuestionField({ question }: { question: AskUserQuestion }) {
       {question.type === "text" ? (
         <QuestionnaireInput
           maxLength={ASK_USER_LIMITS.answerChars}
-          placeholder="Type your answer"
+          placeholder={t("typeAnswer")}
           autoComplete="off"
         />
       ) : (
@@ -282,6 +285,8 @@ function QuestionForm({
   disabled: boolean;
   onSubmit: (output: AskUserOutput) => void;
 }) {
+  const t = useTranslations("chat.questions");
+  const tActions = useTranslations("common.actions");
   const [active, setActive] = useState(questions[0]?.id);
   // A pick moves a single-choice question on, so it needs no button.
   const picksAdvance =
@@ -295,7 +300,7 @@ function QuestionForm({
   return (
     <Questionnaire
       className="max-w-120"
-      aria-label="Questions from the assistant"
+      aria-label={t("formLabel")}
       data-slot="question-form"
       onItemChange={setActive}
       onSubmit={submit}
@@ -305,19 +310,21 @@ function QuestionForm({
       ))}
       <QuestionnaireActions className="min-h-10 py-1">
         {questions.length > 1 ? <QuestionnaireProgress /> : null}
-        <QuestionnairePrevious disabled={disabled}>Back</QuestionnairePrevious>
+        <QuestionnairePrevious disabled={disabled}>
+          {tActions("back")}
+        </QuestionnairePrevious>
         <QuestionnaireSkip disabled={disabled} />
         <QuestionnaireNext
           disabled={disabled}
           className={picksAdvance ? "hidden" : undefined}
         >
-          Continue
+          {tActions("continue")}
         </QuestionnaireNext>
         <QuestionnaireSubmit
           disabled={disabled}
           className={picksAdvance ? "hidden" : undefined}
         >
-          Send answers
+          {t("sendAnswers")}
         </QuestionnaireSubmit>
       </QuestionnaireActions>
     </Questionnaire>
@@ -342,10 +349,11 @@ function QuestionList({
   questions: AskUserQuestion[];
   answers: AskUserAnswer[] | null;
 }) {
+  const t = useTranslations("chat.questions");
   return (
     <AnswerCard
       tool="askUser"
-      label={answers ? "Your answers" : "Questions not answered"}
+      label={answers ? t("yourAnswers") : t("notAnsweredLabel")}
       items={questions.map((question) => {
         const text = answers
           ? answerText(answers.find((answer) => answer.id === question.id))
@@ -353,7 +361,7 @@ function QuestionList({
         return {
           key: question.id,
           question: question.question,
-          answer: text ?? (answers ? "Skipped" : "Not answered"),
+          answer: text ?? (answers ? t("skipped") : t("notAnswered")),
           muted: text === null,
         };
       })}
@@ -379,6 +387,7 @@ export function QuestionPart({
   disabled?: boolean;
   onAnswer?: (toolCallId: string, output: AskUserOutput) => void;
 }) {
+  const t = useTranslations("chat.questions");
   const questions = questionsOf(part.input);
 
   if (part.state === "input-streaming" || questions.length === 0) {
@@ -392,7 +401,7 @@ export function QuestionPart({
           <ChatToolStatusIcon>
             <MessageCircleQuestionIcon />
           </ChatToolStatusIcon>
-          <span className="min-w-0 truncate">Writing questions</span>
+          <span className="min-w-0 truncate">{t("writing")}</span>
         </ChatToolTrigger>
       </ChatTool>
     );

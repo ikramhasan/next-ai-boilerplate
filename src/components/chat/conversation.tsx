@@ -1,6 +1,7 @@
 "use client";
 
 import { FlaskConicalIcon, ImageUpIcon } from "lucide-react";
+import { useTranslations } from "next-intl";
 import {
   type ReactNode,
   useEffect,
@@ -136,6 +137,7 @@ function FocusMessage({
 }
 
 export function MessageList(props: ConversationProps) {
+  const t = useTranslations("chat.conversation");
   const { messages, streamingId, submitted, busy } = props;
   const [highlighted, setHighlighted] = useState<string | null>(null);
   const highlight = (messageId: string) => {
@@ -171,7 +173,7 @@ export function MessageList(props: ConversationProps) {
           />
         ) : null}
         <MessageScrollerViewport
-          aria-label="Conversation"
+          aria-label={t("label")}
           aria-busy={streamingId !== null || submitted}
           className="overscroll-y-contain"
         >
@@ -245,7 +247,7 @@ export function MessageList(props: ConversationProps) {
             ) : null}
           </MessageScrollerContent>
         </MessageScrollerViewport>
-        <MessageScrollerButton aria-label="Jump to latest" />
+        <MessageScrollerButton aria-label={t("jumpToLatest")} />
       </MessageScroller>
     </MessageScrollerProvider>
   );
@@ -253,26 +255,8 @@ export function MessageList(props: ConversationProps) {
 
 // --- New chat ----------------------------------------------------------------
 
-const SUGGESTIONS = [
-  {
-    title: "Explain a concept",
-    prompt: "Explain how vector databases work, with a small example.",
-  },
-  {
-    title: "Draft a message",
-    prompt:
-      "Write a friendly note to my team announcing that our launch moved to Friday.",
-  },
-  {
-    title: "Plan something",
-    prompt:
-      "Plan a three-day trip to Lisbon for someone who loves food and walking.",
-  },
-  {
-    title: "Review code",
-    prompt: "What are common mistakes when using useEffect in React?",
-  },
-] as const;
+/** The suggestions, by their keys in `chat.welcome.suggestions`. */
+const SUGGESTIONS = ["explain", "draft", "plan", "review"] as const;
 
 export function NewChatWelcome({
   name,
@@ -281,6 +265,7 @@ export function NewChatWelcome({
   name?: string;
   onSuggestion: (prompt: string) => void;
 }) {
+  const t = useTranslations("chat.welcome");
   return (
     <div
       className={`${CONTENT_WIDTH} flex flex-1 flex-col justify-end pb-6 sm:justify-center sm:pb-10`}
@@ -288,24 +273,26 @@ export function NewChatWelcome({
       <PromptSuggestion className="gap-6">
         <div className="flex flex-col gap-1.5">
           <h1 className="text-2xl font-semibold tracking-tight text-balance text-foreground sm:text-3xl">
-            {name ? `What's on your mind, ${name}?` : "What's on your mind?"}
+            {name ? t("greetingNamed", { name }) : t("greeting")}
           </h1>
           <p className="text-sm text-pretty text-muted-foreground">
-            Ask anything, or attach files to talk about them.
+            {t("hint")}
           </p>
         </div>
         <PromptSuggestionItems>
-          {SUGGESTIONS.map((suggestion, index) => (
+          {SUGGESTIONS.map((key, index) => (
             <PromptSuggestionItem
-              key={suggestion.title}
+              key={key}
               // Two on a phone keep the composer in reach.
               className={index >= 2 ? "max-sm:hidden" : undefined}
-              onClick={() => onSuggestion(suggestion.prompt)}
+              onClick={() => onSuggestion(t(`suggestions.${key}.prompt`))}
             >
               <span className="flex min-w-0 flex-col gap-0.5">
-                <span className="font-medium">{suggestion.title}</span>
+                <span className="font-medium">
+                  {t(`suggestions.${key}.title`)}
+                </span>
                 <span className="line-clamp-2 text-muted-foreground">
-                  {suggestion.prompt}
+                  {t(`suggestions.${key}.prompt`)}
                 </span>
               </span>
             </PromptSuggestionItem>
@@ -319,6 +306,7 @@ export function NewChatWelcome({
 // --- Banner, drop target -------------------------------------------------------
 
 export function MockBanner() {
+  const t = useTranslations("chat.conversation");
   return (
     <div
       role="note"
@@ -328,7 +316,7 @@ export function MockBanner() {
         aria-hidden="true"
         className="size-3.5 shrink-0 text-warning"
       />
-      <span>Demo mode: replies come from a mock model.</span>
+      <span>{t("mockBanner")}</span>
     </div>
   );
 }
@@ -354,6 +342,7 @@ export function FileDropArea({
   className?: string;
   children: ReactNode;
 }) {
+  const t = useTranslations("chat.conversation");
   const [dragging, setDragging] = useState(false);
   const depth = useRef(0);
   const take = useEffectEvent((files: File[]) => {
@@ -436,9 +425,7 @@ export function FileDropArea({
         className="pointer-events-none absolute inset-2 z-30 flex flex-col items-center justify-center gap-2 rounded-3xl border-2 border-dashed border-primary bg-primary-soft/90 text-primary-soft-foreground opacity-0 transition-opacity duration-150 ease-out data-dragging:opacity-100 motion-reduce:transition-none"
       >
         <ImageUpIcon className="size-8" />
-        <span className="text-sm font-medium">
-          Drop images or PDFs to attach
-        </span>
+        <span className="text-sm font-medium">{t("dropFiles")}</span>
       </div>
     </div>
   );
@@ -448,9 +435,10 @@ export function FileDropArea({
 
 /** The conversation while it loads: the same column, header and composer. */
 export function ConversationSkeleton() {
+  const t = useTranslations("chat.conversation");
   return (
     <div className="flex min-h-0 flex-1 flex-col" aria-busy="true">
-      <span className="sr-only">Loading the conversation…</span>
+      <span className="sr-only">{t("loading")}</span>
       <div
         className={`${CONTENT_WIDTH} flex flex-1 flex-col gap-8 overflow-hidden pt-6`}
       >

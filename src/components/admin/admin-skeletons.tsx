@@ -1,4 +1,5 @@
 import { cn } from "cn";
+import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Widget, WidgetContent, WidgetHeader } from "@/components/ui/widget";
@@ -25,11 +26,12 @@ function PageFrame({
   actions?: boolean;
   wide?: boolean;
 }) {
+  const t = useTranslations("admin.skeletons");
   return (
     <AdminFallback>
       <div className="flex min-h-dvh flex-col" aria-busy="true">
         <span className="sr-only" role="status">
-          Loading
+          {t("loading")}
         </span>
         <div className="sticky top-0 z-20 flex h-12 shrink-0 items-center gap-2 px-3 pt-[env(safe-area-inset-top)] md:px-5">
           <Line className="size-8 rounded-full md:hidden" />

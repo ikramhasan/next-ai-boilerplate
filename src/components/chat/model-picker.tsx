@@ -1,5 +1,6 @@
 "use client";
 
+import { useTranslations } from "next-intl";
 import {
   ModelSelector,
   ModelSelectorDetail,
@@ -48,36 +49,24 @@ import {
  * remembers the choice per conversation and as the default for new ones.
  */
 
-const EFFORT_COPY: Record<Effort, ModelSelectorEffortLevel> = {
-  low: {
-    value: "low",
-    label: "Low",
-    description: "Quick answers, fewest credits.",
-  },
-  medium: {
-    value: "medium",
-    label: "Medium",
-    description: "Balanced for most work.",
-  },
-  high: {
-    value: "high",
-    label: "High",
-    description: "Thinks longer on hard problems.",
-  },
-  xhigh: {
-    value: "xhigh",
-    label: "Extra high",
-    description: "Deep work. Uses your credits faster.",
-    tone: "max",
-  },
-  max: {
-    value: "max",
-    label: "Max",
-    description:
-      "As much thinking as the model allows. Uses your credits fastest.",
-    tone: "ultra",
-  },
-};
+/** The levels that spend credits faster, marked in the slider. */
+const EFFORT_TONES: Partial<Record<Effort, ModelSelectorEffortLevel["tone"]>> =
+  {
+    xhigh: "max",
+    max: "ultra",
+  };
+
+type ModelsTranslator = ReturnType<typeof useTranslations<"chat.models">>;
+
+function effortCopy(effort: Effort, t: ModelsTranslator) {
+  const tone = EFFORT_TONES[effort];
+  return {
+    value: effort,
+    label: t(`efforts.${effort}.label`),
+    description: t(`efforts.${effort}.description`),
+    ...(tone ? { tone } : {}),
+  } satisfies ModelSelectorEffortLevel;
+}
 
 const RATINGS: Record<ModelFamily, { intelligence: number; speed: number }> = {
   fable: { intelligence: 5, speed: 2 },
@@ -90,10 +79,10 @@ function shortName(model: ChatModel): string {
   return model.name.replace(/^Claude /, "");
 }
 
-function contextLabel(tokens: number): string {
+function contextLabel(tokens: number, t: ModelsTranslator): string {
   return tokens >= 1_000_000
-    ? `${tokens / 1_000_000}M`
-    : `${Math.round(tokens / 1000)}K`;
+    ? t("millions", { count: tokens / 1_000_000 })
+    : t("thousands", { count: Math.round(tokens / 1000) });
 }
 
 /** Anthropic's mark, in its brand color (a logo, not a theme color). */
@@ -105,16 +94,17 @@ function ClaudeMark() {
   );
 }
 
-function effortLevels(model: ChatModel) {
-  return model.efforts.map((effort) => EFFORT_COPY[effort]);
+function effortLevels(model: ChatModel, t: ModelsTranslator) {
+  return model.efforts.map((effort) => effortCopy(effort, t));
 }
 
 function ModelRow({ model }: { model: ChatModel }) {
+  const t = useTranslations("chat.models");
   const rating = RATINGS[model.family];
   return (
     <ModelSelectorItem
       value={model.id}
-      effortLevels={effortLevels(model)}
+      effortLevels={effortLevels(model, t)}
       defaultEffort={model.defaultEffort}
     >
       <ModelSelectorItemIcon>
@@ -130,18 +120,21 @@ function ModelRow({ model }: { model: ChatModel }) {
             <ModelSelectorDetailName>{model.name}</ModelSelectorDetailName>
           </ModelSelectorDetailTitle>
           <ModelSelectorDetailDescription>
-            {model.description}
+            {t(`descriptions.${model.id}`)}
           </ModelSelectorDetailDescription>
         </ModelSelectorDetailHeader>
         <ModelSelectorDetailStats>
           <ModelSelectorDetailRating value={rating.intelligence}>
-            Intelligence
+            {t("intelligence")}
           </ModelSelectorDetailRating>
           <ModelSelectorDetailRating value={rating.speed}>
-            Speed
+            {t("speed")}
           </ModelSelectorDetailRating>
           <ModelSelectorDetailContext>
-            <strong>{contextLabel(model.contextWindow)}</strong> context window
+            {t.rich("contextWindow", {
+              size: contextLabel(model.contextWindow, t),
+              strong: (chunks) => <strong>{chunks}</strong>,
+            })}
           </ModelSelectorDetailContext>
         </ModelSelectorDetailStats>
       </ModelSelectorItemDetail>
@@ -160,6 +153,7 @@ export function ModelPicker({
   onChange: (next: { model: ModelId; effort: Effort }) => void;
   disabled?: boolean;
 }) {
+  const t = useTranslations("chat.models");
   return (
     <ModelSelector
       value={model}
@@ -200,7 +194,7 @@ export function ModelPicker({
         </ModelSelectorValue>
       </ModelSelectorTrigger>
       <ModelSelectorPopover>
-        <ModelSelectorTitle>Models</ModelSelectorTitle>
+        <ModelSelectorTitle>{t("title")}</ModelSelectorTitle>
         <ModelSelectorList>
           {MODEL_LIST.map((item) => (
             <ModelRow key={item.id} model={item} />
@@ -208,13 +202,13 @@ export function ModelPicker({
         </ModelSelectorList>
         <ModelSelectorEffort>
           <ModelSelectorEffortHeader>
-            <ModelSelectorEffortLabel>Effort</ModelSelectorEffortLabel>
+            <ModelSelectorEffortLabel>{t("effort")}</ModelSelectorEffortLabel>
             <ModelSelectorEffortValue />
           </ModelSelectorEffortHeader>
           <ModelSelectorEffortTrack />
           <ModelSelectorEffortEnds>
-            <span>Faster</span>
-            <span>Smarter</span>
+            <span>{t("faster")}</span>
+            <span>{t("smarter")}</span>
           </ModelSelectorEffortEnds>
           <ModelSelectorEffortHint />
         </ModelSelectorEffort>

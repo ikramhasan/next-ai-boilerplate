@@ -3,6 +3,7 @@
 import { Avatar as AvatarPrimitive } from "@base-ui/react/avatar";
 import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "cn";
+import { useTranslations } from "next-intl";
 import * as React from "react";
 
 type AvatarSize = "sm" | "default" | "lg";
@@ -249,6 +250,7 @@ function AvatarGroup({
     grid?: boolean;
     max?: number;
   }) {
+  const t = useTranslations("ui.avatar");
   const items = React.Children.toArray(children);
   const hasCount = items.some(
     (child) => React.isValidElement(child) && child.type === AvatarGroupCount,
@@ -279,7 +281,9 @@ function AvatarGroup({
     >
       <AvatarGroupContext.Provider value={{ size, color, variant }}>
         {visible}
-        {hidden > 0 && <AvatarGroupCount>+{hidden}</AvatarGroupCount>}
+        {hidden > 0 && (
+          <AvatarGroupCount>{t("more", { count: hidden })}</AvatarGroupCount>
+        )}
       </AvatarGroupContext.Provider>
     </div>
   );

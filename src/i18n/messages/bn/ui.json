@@ -1,0 +1,261 @@
+{
+  "agentProgress": {
+    "run": {
+      "planning": "পরিকল্পনা হচ্ছে",
+      "running": "চলছে",
+      "awaitingInput": "আপনার উত্তর দরকার",
+      "complete": "সম্পন্ন",
+      "stopped": "থামানো হয়েছে",
+      "error": "আবার চেষ্টা করতে হবে"
+    },
+    "task": {
+      "pending": "শুরু হয়নি",
+      "active": "চলছে",
+      "complete": "সম্পন্ন হয়েছে",
+      "error": "ব্যর্থ",
+      "skipped": "বাদ দেওয়া হয়েছে",
+      "requiresAction": "অনুমোদন দরকার",
+      "interrupted": "শেষ হয়নি"
+    },
+    "announcement": "{title}, {status}"
+  },
+  "audioPlayer": {
+    "play": "চালান",
+    "pause": "থামান",
+    "retry": "আবার চেষ্টা করুন",
+    "mute": "শব্দ বন্ধ করুন",
+    "unmute": "শব্দ চালু করুন",
+    "speed": "চালানোর গতি",
+    "rate": "{rate, number}x",
+    "errorTitle": "অডিও পাওয়া যাচ্ছে না",
+    "errorDescription": "ফাইলটি লোড করা যায়নি।"
+  },
+  "avatar": {
+    "more": "+{count, number}"
+  },
+  "branchNavigator": {
+    "label": "উত্তরের সংস্করণ",
+    "previous": "আগের সংস্করণ",
+    "next": "পরের সংস্করণ",
+    "position": "{count, number}টির মধ্যে {current, number} নম্বর সংস্করণ"
+  },
+  "breadcrumb": {
+    "label": "ব্রেডক্রাম্ব",
+    "more": "আরও"
+  },
+  "carousel": {
+    "carousel": "ক্যারোসেল",
+    "slide": "স্লাইড",
+    "previous": "আগের স্লাইড",
+    "next": "পরের স্লাইড",
+    "indicators": "স্লাইড নির্দেশক",
+    "thumbnails": "স্লাইডের থাম্বনেইল",
+    "goTo": "{slide, number} নম্বর স্লাইডে যান"
+  },
+  "chatError": {
+    "rateLimited": {
+      "title": "আপনি খুব দ্রুত বার্তা পাঠাচ্ছেন",
+      "description": "একটু অপেক্ষা করুন, তারপর আবার চেষ্টা করুন।"
+    },
+    "overloaded": {
+      "title": "মডেলটি এখন ব্যস্ত",
+      "description": "প্রোভাইডার যত অনুরোধ সামলাতে পারে, তার চেয়ে বেশি পাচ্ছে। আবার চেষ্টা করলে সাধারণত কাজ হয়।"
+    },
+    "refused": {
+      "title": "মডেলটি উত্তর দিতে রাজি হয়নি",
+      "description": "এই অনুরোধের উত্তর সে দেবে না। অন্যভাবে লিখুন বা অন্য মডেল ব্যবহার করুন।"
+    },
+    "contextLength": {
+      "title": "কথোপকথনটি অনেক লম্বা হয়ে গেছে",
+      "description": "এটি আর মডেলের কনটেক্সট উইন্ডোতে ধরছে না। নতুন চ্যাট শুরু করুন বা কিছু সংযুক্তি সরিয়ে দিন।"
+    },
+    "network": {
+      "title": "সংযোগ বিচ্ছিন্ন হয়েছে",
+      "description": "উত্তর শেষ হওয়ার আগেই থেমে গেছে। আপনার সংযোগ পরীক্ষা করুন।"
+    },
+    "spendLimit": {
+      "title": "আজকের সীমায় পৌঁছে গেছেন",
+      "description": "দৈনিক সীমা ০০:০০ UTC-তে আবার শুরু হয়। তখন আবার চ্যাট করতে পারবেন।"
+    },
+    "outOfCredits": {
+      "title": "আপনার ক্রেডিট শেষ",
+      "description": "আপনার প্ল্যানের সব ক্রেডিট ব্যবহার হয়ে গেছে, তাই নতুন উত্তর লেখা যাবে না।"
+    },
+    "paused": {
+      "title": "চ্যাট বিরতিতে আছে",
+      "description": "আপাতত সবার জন্য নতুন বার্তা বন্ধ রাখা হয়েছে। পরে আবার চেষ্টা করুন।"
+    },
+    "generic": {
+      "title": "কিছু একটা সমস্যা হয়েছে",
+      "description": "উত্তর তৈরি করা যায়নি।"
+    },
+    "retryIn": "{seconds, number} সেকেন্ড পরে আবার চেষ্টা করুন",
+    "retryAvailableIn": "<label></label>, {seconds, number} সেকেন্ড পরে করা যাবে",
+    "retryReady": "এখন আবার চেষ্টা করতে পারেন।",
+    "details": "বিস্তারিত"
+  },
+  "chatSource": {
+    "showLess": "কম দেখান",
+    "more": "আরও +{count, number}<sr>টি উৎস</sr>"
+  },
+  "command": {
+    "title": "কমান্ড প্যালেট",
+    "description": "চালানোর জন্য একটি কমান্ড খুঁজুন..."
+  },
+  "connectionStatus": {
+    "reconnecting": "আবার সংযোগ করা হচ্ছে",
+    "reconnectingAttempt": "আবার সংযোগ করা হচ্ছে<separator> · </separator><sr>, </sr>চেষ্টা <number>{attempt, number}</number>",
+    "offline": "আপনি অফলাইনে আছেন",
+    "resumed": "আবার অনলাইনে",
+    "completedAway": "আপনার অনুপস্থিতিতে শেষ হয়েছে"
+  },
+  "contextMeter": {
+    "label": "কনটেক্সট",
+    "unknown": "অজানা",
+    "limitUnknown": "সীমা জানা নেই",
+    "full": "কনটেক্সট পূর্ণ হয়ে গেছে",
+    "left": "{amount} বাকি",
+    "heading": "{label} · {percent} ব্যবহৃত",
+    "ariaLabel": "{label}: {percent} ব্যবহৃত, {figures}",
+    "ariaLabelNoLimit": "{label}: {figures} ব্যবহৃত, সীমা জানা নেই",
+    "ariaLabelPercent": "{label}: {percent} ব্যবহৃত"
+  },
+  "dropZone": {
+    "fileType": "এই ধরনের ফাইল গ্রহণযোগ্য নয়",
+    "fileSize": "{size}-এর চেয়ে বড়",
+    "tooManyFiles": "{limit, plural, one {শুধু একটি ফাইল দেওয়া যাবে} other {#টির বেশি ফাইল}}",
+    "area": "ফাইল ছাড়ার জায়গা",
+    "selectFiles": "ফাইল বেছে নিন",
+    "uploadProgress": "আপলোডের অগ্রগতি",
+    "retry": "আবার চেষ্টা করুন",
+    "removeFile": "ফাইল সরিয়ে দিন"
+  },
+  "loader": {
+    "loading": "লোড হচ্ছে"
+  },
+  "markdown": {
+    "table": "টেবিল"
+  },
+  "messageAttachment": {
+    "expired": "মেয়াদ শেষ",
+    "imageError": "ছবি লোড করা যায়নি",
+    "fileError": "ফাইল লোড করা যায়নি",
+    "uploading": "আপলোড হচ্ছে",
+    "open": "{name} খুলুন",
+    "openWithMore": "{name}, এবং আরও {count, plural, one {#টি ছবি} other {#টি ছবি}}",
+    "moreCount": "+{count, number}",
+    "position": "{count, number}টির মধ্যে {current, number}",
+    "previousImage": "আগের ছবি",
+    "nextImage": "পরের ছবি",
+    "kinds": {
+      "image": "ছবি",
+      "presentation": "প্রেজেন্টেশন",
+      "spreadsheet": "স্প্রেডশিট",
+      "archive": "আর্কাইভ",
+      "code": "কোড",
+      "audio": "অডিও",
+      "video": "ভিডিও",
+      "text": "টেক্সট",
+      "document": "ডকুমেন্ট",
+      "file": "ফাইল"
+    }
+  },
+  "messageCredits": {
+    "used": "<sr>এই উত্তরে খরচ হয়েছে </sr>{amount} ক্রেডিট"
+  },
+  "messageScroller": {
+    "scrollToEnd": "একেবারে নিচে যান",
+    "scrollToStart": "একেবারে উপরে যান"
+  },
+  "micSelector": {
+    "microphone": "মাইক্রোফোন",
+    "unnamed": "মাইক্রোফোন {number, number}",
+    "switchedTo": "{name}-এ বদলানো হয়েছে",
+    "muteMicrophone": "মাইক্রোফোন মিউট করুন",
+    "inputLevel": "ইনপুটের মাত্রা",
+    "clipping": "শব্দ ফেটে যাচ্ছে",
+    "muted": "মিউট করা"
+  },
+  "modelSelector": {
+    "trigger": "মডেল",
+    "searchPlaceholder": "মডেল খুঁজুন",
+    "clearSearch": "অনুসন্ধান মুছুন",
+    "ratingValue": "{max, number}-এর মধ্যে {value, number}"
+  },
+  "pagination": {
+    "label": "পেজিনেশন",
+    "previous": "আগের",
+    "next": "পরের",
+    "previousPage": "আগের পৃষ্ঠায় যান",
+    "nextPage": "পরের পৃষ্ঠায় যান",
+    "morePages": "আরও পৃষ্ঠা"
+  },
+  "promptInput": {
+    "placeholder": "আপনি কী জানতে চান?",
+    "messageInput": "বার্তা লিখুন",
+    "attach": "ফাইল সংযুক্ত করুন",
+    "stop": "থামান",
+    "send": "বার্তা পাঠান",
+    "reorderQueued": "সারিতে থাকা প্রম্পটের ক্রম বদলান",
+    "removeQueued": "সারিতে থাকা প্রম্পট সরান",
+    "moreQueueActions": "সারির আরও অপশন",
+    "suggestions": "পরামর্শ"
+  },
+  "questionnaire": {
+    "previous": "আগের",
+    "skip": "এড়িয়ে যান",
+    "next": "পরবর্তী",
+    "submit": "জমা দিন",
+    "progressLabel": "প্রশ্নাবলির অগ্রগতি",
+    "progressValue": "{total, number}টির মধ্যে {current, number} নম্বর প্রশ্ন",
+    "errorRequired": "এগিয়ে যেতে একটি উত্তর বেছে নিন।",
+    "errorOptional": "একটি উত্তর বেছে নিন অথবা প্রশ্নটি এড়িয়ে যান।"
+  },
+  "reasoning": {
+    "thinking": "ভাবছে",
+    "stoppedAfter": "<duration></duration> পরে থেমেছে",
+    "stopped": "ভাবনা থামানো হয়েছে",
+    "error": "ভাবনা শেষ করা যায়নি",
+    "thoughtFor": "<duration></duration> ভেবেছে",
+    "thoughtForAFewSeconds": "কয়েক সেকেন্ড ভেবেছে"
+  },
+  "sidebar": {
+    "title": "সাইডবার",
+    "description": "মোবাইলের সাইডবার দেখায়।",
+    "toggle": "সাইডবার খুলুন বা বন্ধ করুন"
+  },
+  "speechInput": {
+    "transcribingStatus": "লেখায় রূপান্তর হচ্ছে…",
+    "denied": "মাইক্রোফোনের অনুমতি বন্ধ আছে",
+    "noSpeech": "কোনো কথা শোনা যায়নি",
+    "unavailable": "মাইক্রোফোন পাওয়া যাচ্ছে না",
+    "recording": "রেকর্ড হচ্ছে",
+    "transcribing": "লেখায় রূপান্তর হচ্ছে",
+    "ready": "প্রস্তুত",
+    "stoppingIn": "{countdown, number} সেকেন্ডে থামবে",
+    "dictate": "বলে লিখুন",
+    "allowMicrophone": "মাইক্রোফোনের অনুমতি দিন",
+    "dismiss": "বন্ধ করুন",
+    "cancelDictation": "বলে লেখা বাতিল করুন",
+    "stopRecording": "রেকর্ডিং থামান"
+  },
+  "spinner": {
+    "loading": "লোড হচ্ছে"
+  },
+  "toast": {
+    "close": "নোটিফিকেশন বন্ধ করুন"
+  },
+  "voiceVisualizer": {
+    "status": {
+      "connecting": "সংযোগ হচ্ছে",
+      "listening": "শুনছে",
+      "thinking": "ভাবছে",
+      "speaking": "বলছে"
+    }
+  },
+  "waveform": {
+    "position": "{total}-এর মধ্যে {current}",
+    "playbackPosition": "চালানোর অবস্থান",
+    "microphoneLevel": "মাইক্রোফোনের মাত্রা"
+  }
+}

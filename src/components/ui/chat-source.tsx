@@ -5,6 +5,7 @@ import { mergeProps } from "@base-ui/react/merge-props";
 import type { PreviewCard as PreviewCardPrimitive } from "@base-ui/react/preview-card";
 import { useRender } from "@base-ui/react/use-render";
 import { cn } from "cn";
+import { useTranslations } from "next-intl";
 import {
   Children,
   type ComponentProps,
@@ -415,6 +416,7 @@ function ChatSourcesMore({
   ...props
 }: ComponentProps<"button">) {
   const { hiddenCount, showAll, setShowAll } = useChatSourcesList();
+  const t = useTranslations("ui.chatSource");
   if (hiddenCount === 0) return null;
   return (
     <button
@@ -432,13 +434,12 @@ function ChatSourcesMore({
       {...props}
     >
       {children ??
-        (showAll ? (
-          "Show less"
-        ) : (
-          <>
-            +{hiddenCount} more<span className="sr-only"> sources</span>
-          </>
-        ))}
+        (showAll
+          ? t("showLess")
+          : t.rich("more", {
+              count: hiddenCount,
+              sr: (chunks) => <span className="sr-only">{chunks}</span>,
+            }))}
     </button>
   );
 }

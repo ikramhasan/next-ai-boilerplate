@@ -1,6 +1,7 @@
 "use client";
 
 import { MailIcon } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { type FormEvent, type ReactNode, useEffect, useState } from "react";
 import { AuthCard, AuthLink } from "@/components/auth/auth-card";
 import { FormMessage, type SubmitResult } from "@/components/auth/form-parts";
@@ -10,6 +11,8 @@ import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 
 const COOLDOWN_SECONDS = 60;
+/** How long a confirmation link works (`VERIFY_EMAIL_TTL` in auth.ts). */
+const LINK_MINUTES = 60;
 
 export type CheckEmailViewProps = {
   /** The address we sent to, if this tab knows it. */
@@ -28,6 +31,8 @@ export function CheckEmailView({
   defaultCooldown = 0,
   onResend,
 }: CheckEmailViewProps) {
+  const t = useTranslations("auth.checkEmail");
+  const tCommon = useTranslations("auth.common");
   const [address, setAddress] = useState(email ?? "");
   const [pending, setPending] = useState(false);
   const [cooldown, setCooldown] = useState(defaultCooldown);
@@ -54,13 +59,13 @@ export function CheckEmailView({
         setCooldown(COOLDOWN_SECONDS);
         setMessage({
           tone: "success",
-          text: "If that address has an unconfirmed account, a new link is on its way.",
+          text: t("resent"),
         });
       } else {
         setMessage({ tone: "error", text: result.error });
       }
     } catch {
-      setMessage({ tone: "error", text: "Something went wrong. Try again." });
+      setMessage({ tone: "error", text: tCommon("genericError") });
     } finally {
       setPending(false);
     }
@@ -68,26 +73,27 @@ export function CheckEmailView({
 
   return (
     <AuthCard
-      title="Check your inbox"
+      title={t("title")}
       description={
         reason === "unverified"
-          ? "Confirm your email address before signing in. We just sent you a new link."
-          : "We sent you a link to confirm your email address. It expires in 60 minutes."
+          ? t("descriptionUnverified")
+          : t("descriptionSignUp", { minutes: LINK_MINUTES })
       }
-      footer={<AuthLink href="/sign-in">Back to sign in</AuthLink>}
+      footer={<AuthLink href="/sign-in">{tCommon("backToSignIn")}</AuthLink>}
     >
       <div className="flex items-center gap-3 rounded-2xl bg-surface-secondary p-3">
         <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-default">
           <MailIcon aria-hidden className="size-5" />
         </span>
         <p className="min-w-0 text-pretty text-sm">
-          {email ? (
-            <>
-              Sent to <span className="break-all font-medium">{email}</span>
-            </>
-          ) : (
-            "Open the email and follow the link. Check your spam folder if it is not there."
-          )}
+          {email
+            ? tCommon.rich("sentTo", {
+                email,
+                strong: (chunks) => (
+                  <span className="break-all font-medium">{chunks}</span>
+                ),
+              })
+            : t("openHint")}
         </p>
       </div>
       {message ? (
@@ -96,7 +102,9 @@ export function CheckEmailView({
       <form className="flex flex-col gap-4" onSubmit={resend} noValidate>
         {email ? null : (
           <Field>
-            <FieldLabel htmlFor="check-email-address">Email</FieldLabel>
+            <FieldLabel htmlFor="check-email-address">
+              {tCommon("email")}
+            </FieldLabel>
             <Input
               id="check-email-address"
               type="email"
@@ -118,9 +126,11 @@ export function CheckEmailView({
         >
           {pending ? <Spinner /> : null}
           {cooldown > 0 ? (
-            <span className="tabular-nums">Resend in {cooldown}s</span>
+            <span className="tabular-nums">
+              {t("resendIn", { seconds: cooldown })}
+            </span>
           ) : (
-            "Resend the link"
+            t("resend")
           )}
         </Button>
       </form>

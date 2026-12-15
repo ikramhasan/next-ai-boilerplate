@@ -10,6 +10,7 @@ import {
   MicOffIcon,
   XIcon,
 } from "lucide-react";
+import { useLocale, useTranslations } from "next-intl";
 import {
   type ComponentProps,
   createContext,
@@ -30,6 +31,7 @@ import {
   type WaveformProps,
 } from "@/components/ui/waveform";
 import { useAudioLevels } from "@/hooks/use-audio-levels";
+import { intlLocale, type Locale } from "@/i18n/config";
 
 // HeroUI Pro SpeechInput: voice dictation, as a floating capsule or inside
 // PromptInput. It records the microphone with MediaRecorder and hands the
@@ -155,37 +157,83 @@ function isActiveStatus(status: SpeechInputState) {
   );
 }
 
-const STATUS_TEXT: Record<SpeechInputState, string> = {
-  idle: "",
-  requesting: "",
-  recording: "",
-  transcribing: "Transcribing…",
-  ready: "",
-  denied: "Microphone access is off",
-  "no-speech": "No speech detected",
-  unavailable: "Microphone unavailable",
+type SpeechInputTranslator = ReturnType<
+  typeof useTranslations<"ui.speechInput">
+>;
+
+type NoticeKey = "denied" | "noSpeech" | "unavailable";
+
+// The visible status text (`ui.speechInput.*`); empty for the other states.
+const STATUS_TEXT: Record<
+  SpeechInputState,
+  "transcribingStatus" | NoticeKey | null
+> = {
+  idle: null,
+  requesting: null,
+  recording: null,
+  transcribing: "transcribingStatus",
+  ready: null,
+  denied: "denied",
+  "no-speech": "noSpeech",
+  unavailable: "unavailable",
 };
 
-const ANNOUNCEMENT: Record<SpeechInputState, string> = {
-  idle: "",
-  requesting: "",
-  recording: "Recording",
-  transcribing: "Transcribing",
-  ready: "Ready",
-  denied: STATUS_TEXT.denied,
-  "no-speech": STATUS_TEXT["no-speech"],
-  unavailable: STATUS_TEXT.unavailable,
+// What the status region announces when the state changes.
+const ANNOUNCEMENT: Record<
+  SpeechInputState,
+  "recording" | "transcribing" | "ready" | NoticeKey | null
+> = {
+  idle: null,
+  requesting: null,
+  recording: "recording",
+  transcribing: "transcribing",
+  ready: "ready",
+  denied: "denied",
+  "no-speech": "noSpeech",
+  unavailable: "unavailable",
 };
 
-/** Seconds as `0:42`, or `1:02:03` from an hour. */
-function formatTime(seconds: number) {
+function statusText(t: SpeechInputTranslator, status: SpeechInputState) {
+  const key = STATUS_TEXT[status];
+  return key ? t(key) : "";
+}
+
+function announcementText(t: SpeechInputTranslator, status: SpeechInputState) {
+  const key = ANNOUNCEMENT[status];
+  return key ? t(key) : "";
+}
+
+type ClockDigits = { plain: Intl.NumberFormat; padded: Intl.NumberFormat };
+
+const clockDigitsByLocale = new Map<Locale, ClockDigits>();
+
+// The locale's digits (Bengali ০-৯ in `bn`), without grouping.
+function clockDigits(locale: Locale): ClockDigits {
+  let digits = clockDigitsByLocale.get(locale);
+  if (!digits) {
+    const tag = intlLocale(locale);
+    digits = {
+      plain: new Intl.NumberFormat(tag, { useGrouping: false }),
+      padded: new Intl.NumberFormat(tag, {
+        useGrouping: false,
+        minimumIntegerDigits: 2,
+      }),
+    };
+    clockDigitsByLocale.set(locale, digits);
+  }
+  return digits;
+}
+
+/** Seconds as `0:42`, or `1:02:03` from an hour, in the locale's digits. */
+function formatTime(seconds: number, locale: Locale) {
+  const { plain, padded } = clockDigits(locale);
   const whole = Math.max(0, Math.floor(seconds));
   const hours = Math.floor(whole / 3600);
   const minutes = Math.floor((whole % 3600) / 60);
-  const rest = String(whole % 60).padStart(2, "0");
+  const rest = padded.format(whole % 60);
   return hours > 0
-    ? `${hours}:${String(minutes).padStart(2, "0")}:${rest}`
-    : `${minutes}:${rest}`;
+    ? `${plain.format(hours)}:${padded.format(minutes)}:${rest}`
+    : `${plain.format(minutes)}:${rest}`;
 }
 
 function openMicrophone() {
@@ -349,6 +397,7 @@ function SpeechInput({
   /** The parts, or a function of the status. */
   children?: ReactNode | ((values: SpeechInputRenderProps) => ReactNode);
 }) {
+  const t = useTranslations("ui.speechInput");
   const [ownStatus, setOwnStatus] = useState<SpeechInputState>("idle");
   const status = statusProp ?? ownStatus;
   const active = isActiveStatus(status);
@@ -696,7 +745,7 @@ function SpeechInput({
     if (changed) notifyStatus(status);
   }, [status, changed]);
 
-  const defaultAnnouncement = changed ? ANNOUNCEMENT[status] : "";
+  const defaultAnnouncement = changed ? announcementText(t, status) : "";
   const announcement = statusLabel
     ? statusLabel({ status, countdown, defaultLabel: defaultAnnouncement }) ||
       defaultAnnouncement
@@ -959,6 +1008,7 @@ function SpeechInputTrigger({
   shortcut?: string;
 }) {
   const context = useSpeechInput();
+  const t = useTranslations("ui.speechInput");
   const { status, mode, variant, disabled } = context;
   const hold = mode === "hold";
   // A press already handled as a hold, so its click is ignored.
@@ -996,7 +1046,9 @@ function SpeechInputTrigger({
       size={children === undefined ? "icon" : "default"}
       pressed={hold ? status === "recording" || status === "requesting" : false}
       disabled={disabled}
-      aria-label={ariaLabel ?? (children === undefined ? "Dictate" : undefined)}
+      aria-label={
+        ariaLabel ?? (children === undefined ? t("dictate") : undefined)
+      }
       aria-keyshortcuts={keyshortcuts}
       tabIndex={hidden ? -1 : undefined}
       className={cn(
@@ -1175,6 +1227,7 @@ function SpeechInputTimer({
   ...props
 }: ComponentProps<"span">) {
   const context = useSpeechInput();
+  const locale = useLocale();
   const status = usePartStatus();
   const { startedAt, maxDuration } = context;
   const [now, setNow] = useState(0);
@@ -1207,13 +1260,13 @@ function SpeechInputTimer({
     >
       {children ?? (
         <>
-          {formatTime(elapsed)}
+          {formatTime(elapsed, locale)}
           {limit && maxDuration !== undefined ? (
             <span
               data-slot="speech-input-timer-limit"
               className="text-muted-foreground"
             >
-              {` / ${formatTime(maxDuration)}`}
+              {` / ${formatTime(maxDuration, locale)}`}
             </span>
           ) : null}
         </>
@@ -1233,9 +1286,10 @@ function SpeechInputStatus({
 }) {
   const context = useSpeechInput();
   const status = usePartStatus();
+  const t = useTranslations("ui.speechInput");
   const countdown = status === "recording" ? context.countdown : null;
   const defaultLabel =
-    countdown !== null ? `Stopping in ${countdown}` : STATUS_TEXT[status];
+    countdown !== null ? t("stoppingIn", { countdown }) : statusText(t, status);
   const statusLabel = statusLabelProp ?? context.statusLabel;
   const label =
     (statusLabel && statusLabel({ status, countdown, defaultLabel })) ||
@@ -1290,6 +1344,8 @@ function SpeechInputRetryButton({
   ...props
 }: ComponentProps<typeof Button>) {
   const context = useSpeechInput();
+  const t = useTranslations("ui.speechInput");
+  const tActions = useTranslations("common.actions");
   const status = usePartStatus();
   return (
     <Button
@@ -1305,7 +1361,8 @@ function SpeechInputRetryButton({
       }}
       {...props}
     >
-      {children ?? (status === "denied" ? "Allow microphone" : "Try again")}
+      {children ??
+        (status === "denied" ? t("allowMicrophone") : tActions("retry"))}
     </Button>
   );
 }
@@ -1318,6 +1375,7 @@ function SpeechInputCancelButton({
   ...props
 }: ComponentProps<typeof Button>) {
   const context = useSpeechInput();
+  const t = useTranslations("ui.speechInput");
   const status = usePartStatus();
   const notice = isNotice(status);
   const shown =
@@ -1330,7 +1388,7 @@ function SpeechInputCancelButton({
       data-hidden={!shown || undefined}
       variant="ghost"
       size="icon"
-      aria-label={ariaLabel ?? (notice ? "Dismiss" : "Cancel dictation")}
+      aria-label={ariaLabel ?? (notice ? t("dismiss") : t("cancelDictation"))}
       className={cn("shrink-0 text-muted-foreground", className)}
       onClick={(event) => {
         onClick?.(event);
@@ -1362,6 +1420,7 @@ function SpeechInputConfirmButton({
   ...props
 }: ComponentProps<typeof Button>) {
   const context = useSpeechInput();
+  const t = useTranslations("ui.speechInput");
   const status = usePartStatus();
   const counting = status === "recording" && context.countdown !== null;
   return (
@@ -1371,7 +1430,7 @@ function SpeechInputConfirmButton({
       data-hidden={status !== "recording" || undefined}
       data-countdown={counting || undefined}
       size="icon"
-      aria-label={ariaLabel ?? "Stop recording"}
+      aria-label={ariaLabel ?? t("stopRecording")}
       className={cn(
         "grid shrink-0 grid-flow-col place-items-center",
         className,

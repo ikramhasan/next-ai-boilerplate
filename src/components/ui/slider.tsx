@@ -1,6 +1,8 @@
 import { Slider as SliderPrimitive } from "@base-ui/react/slider";
 import { cn } from "cn";
+import { useLocale } from "next-intl";
 import type * as React from "react";
+import { intlLocale } from "@/i18n/config";
 
 type SliderMark = { value: number; label?: React.ReactNode };
 
@@ -20,6 +22,7 @@ function Slider({
   steps = false,
   marks,
   formatMark,
+  locale,
   ...props
 }: SliderPrimitive.Root.Props & {
   /** Show a dot at every step. */
@@ -35,6 +38,9 @@ function Slider({
       ? defaultValue
       : [typeof value === "number" ? value : (defaultValue ?? min)];
   const vertical = orientation === "vertical";
+  // Values (and the thumb's aria-valuetext) in the page's language.
+  const appLocale = useLocale();
+  const numberLocale = locale ?? intlLocale(appLocale);
   const range = max - min;
   const stepValues =
     steps && step > 0 && range > 0 && range / step <= 1000
@@ -111,7 +117,9 @@ function Slider({
                 : { insetInlineStart: `${percent(mark.value)}%` }
             }
           >
-            {mark.label ?? formatMark?.(mark.value) ?? mark.value}
+            {mark.label ??
+              formatMark?.(mark.value) ??
+              mark.value.toLocaleString(numberLocale)}
           </div>
         ))}
       </div>
@@ -133,6 +141,7 @@ function Slider({
       max={max}
       step={step}
       orientation={orientation}
+      locale={numberLocale}
       {...props}
     >
       {children}

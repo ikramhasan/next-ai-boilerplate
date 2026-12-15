@@ -12,6 +12,7 @@ import {
   Trash2Icon,
   XIcon,
 } from "lucide-react";
+import { useTranslations } from "next-intl";
 import {
   type ComponentProps,
   createContext,
@@ -446,16 +447,19 @@ function syncExpanded(
 function PromptInputTextarea({
   className,
   disableAutosize = false,
-  placeholder = "What do you want to know?",
+  placeholder: placeholderProp,
   disabled,
   onKeyDown,
   onChange,
-  "aria-label": ariaLabel = "Message input",
+  "aria-label": ariaLabelProp,
   ...props
 }: Omit<ComponentProps<"textarea">, "value" | "defaultValue"> & {
   /** Keep the field at its minimum height and scroll instead of growing. */
   disableAutosize?: boolean;
 }) {
+  const t = useTranslations("ui.promptInput");
+  const placeholder = placeholderProp ?? t("placeholder");
+  const ariaLabel = ariaLabelProp ?? t("messageInput");
   const context = usePromptInput();
   const ref = useRef<HTMLTextAreaElement>(null);
   const { value, layout, expanded, hasAttachments, maxHeight } = context;
@@ -630,10 +634,11 @@ function PromptInputAttach({
   onClick,
   ...props
 }: ComponentProps<typeof PromptInputAction>) {
+  const t = useTranslations("ui.promptInput");
   const context = usePromptInput();
   return (
     <PromptInputAction
-      aria-label="Attach file"
+      aria-label={t("attach")}
       onClick={(event) => {
         onClick?.(event);
         context.openFilePicker();
@@ -667,6 +672,7 @@ function PromptInputSend({
   status?: PromptInputStatus;
   onStop?: () => void;
 }) {
+  const t = useTranslations("ui.promptInput");
   const context = usePromptInput();
   const status = statusProp ?? context.status;
   const onStop = onStopProp ?? context.onStop;
@@ -691,7 +697,7 @@ function PromptInputSend({
     <Button
       data-slot="prompt-input-send"
       data-status={status}
-      aria-label={ariaLabel ?? (stoppable ? "Stop" : "Send message")}
+      aria-label={ariaLabel ?? (stoppable ? t("stop") : t("send"))}
       variant={status === "error" ? "destructive" : "default"}
       size={button.size}
       disabled={isDisabled}
@@ -902,9 +908,11 @@ function PromptInputQueueItemHandle({
   children,
   onKeyDown,
   onPointerDown,
-  "aria-label": ariaLabel = "Reorder queued prompt",
+  "aria-label": ariaLabelProp,
   ...props
 }: ComponentProps<typeof Button>) {
+  const t = useTranslations("ui.promptInput");
+  const ariaLabel = ariaLabelProp ?? t("reorderQueued");
   const list = use(QueueListContext);
   const { value } = use(QueueItemContext);
   const enabled =
@@ -1101,9 +1109,11 @@ function PromptInputQueueItemAction({
 
 function PromptInputQueueItemRemove({
   children,
-  "aria-label": ariaLabel = "Remove queued prompt",
+  "aria-label": ariaLabelProp,
   ...props
 }: ComponentProps<typeof Button>) {
+  const t = useTranslations("ui.promptInput");
+  const ariaLabel = ariaLabelProp ?? t("removeQueued");
   return (
     <PromptInputQueueItemAction
       data-slot="prompt-input-queue-item-remove"
@@ -1119,9 +1129,11 @@ function PromptInputQueueItemRemove({
 // `<DropdownMenuTrigger render={<PromptInputQueueItemMore />} />`.
 function PromptInputQueueItemMore({
   children,
-  "aria-label": ariaLabel = "More queue actions",
+  "aria-label": ariaLabelProp,
   ...props
 }: ComponentProps<typeof Button>) {
+  const t = useTranslations("ui.promptInput");
+  const ariaLabel = ariaLabelProp ?? t("moreQueueActions");
   return (
     <PromptInputQueueItemAction
       data-slot="prompt-input-queue-item-more"
@@ -1528,7 +1540,7 @@ function usePromptInputTokens({
 // leave `value` on PromptInput unset.
 function PromptInputTokenInput({
   tokens,
-  placeholder = "What do you want to know?",
+  placeholder: placeholderProp,
   allowsNewlines = true,
   readOnly = false,
   disabled,
@@ -1536,7 +1548,7 @@ function PromptInputTokenInput({
   onKeyDown,
   onInput,
   onBlur,
-  "aria-label": ariaLabel = "Message input",
+  "aria-label": ariaLabelProp,
   ...props
 }: Omit<
   ComponentProps<"div">,
@@ -1549,6 +1561,9 @@ function PromptInputTokenInput({
   readOnly?: boolean;
   disabled?: boolean;
 }) {
+  const t = useTranslations("ui.promptInput");
+  const placeholder = placeholderProp ?? t("placeholder");
+  const ariaLabel = ariaLabelProp ?? t("messageInput");
   const context = usePromptInput();
   const text = tokensToString(tokens.value);
   const isDisabled =
@@ -1662,6 +1677,7 @@ function TokenSuggestionList({
   className,
   ...props
 }: ComponentProps<"div"> & { tokens: PromptInputTokenState }) {
+  const t = useTranslations("ui.promptInput");
   const resetKey = `${tokens.trigger ?? ""}${tokens.query}`;
   const lastKey = useRef<string | null>(null);
 
@@ -1680,7 +1696,7 @@ function TokenSuggestionList({
     <div
       role="listbox"
       id={tokens.listboxId}
-      aria-label="Suggestions"
+      aria-label={t("suggestions")}
       className={cn("flex flex-col gap-1 p-1 outline-none", className)}
       {...props}
     />

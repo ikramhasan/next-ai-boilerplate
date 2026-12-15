@@ -3,6 +3,8 @@
 import { Progress as ProgressPrimitive } from "@base-ui/react/progress";
 import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "cn";
+import { useLocale } from "next-intl";
+import { intlLocale } from "@/i18n/config";
 
 // HeroUI ProgressBar (and Meter, which looks the same): label and value on one
 // row above a default-colored track. The fill eases its width over 300ms; with
@@ -37,12 +39,16 @@ function Progress({
   value,
   size = "default",
   color = "primary",
+  locale,
   ...props
 }: Omit<ProgressPrimitive.Root.Props, "color"> &
   VariantProps<typeof progressVariants>) {
+  // The value text (and aria-valuetext) in the page's language.
+  const appLocale = useLocale();
   return (
     <ProgressPrimitive.Root
       value={value}
+      locale={locale ?? intlLocale(appLocale)}
       data-slot="progress"
       data-size={size}
       className={cn(progressVariants({ size, color }), className)}

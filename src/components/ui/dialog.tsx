@@ -3,6 +3,7 @@
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "cn";
+import { useTranslations } from "next-intl";
 import type * as React from "react";
 import { Button } from "@/components/ui/button";
 
@@ -168,6 +169,7 @@ function DialogContent({
     showCloseButton?: boolean;
     backdrop?: VariantProps<typeof dialogOverlayVariants>["variant"];
   }) {
+  const t = useTranslations("common.actions");
   const popup = (
     <DialogPrimitive.Popup
       data-slot="dialog-content"
@@ -183,7 +185,7 @@ function DialogContent({
       {showCloseButton && (
         <DialogPrimitive.Close
           data-slot="dialog-close"
-          aria-label="Close"
+          aria-label={t("close")}
           className={dialogCloseButtonClassName}
         >
           <DialogCloseIcon />

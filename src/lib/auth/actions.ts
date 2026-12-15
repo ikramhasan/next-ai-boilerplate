@@ -2,6 +2,7 @@
 
 import { isAPIError } from "better-auth/api";
 import { z } from "zod";
+import { messageKey } from "@/i18n/keys";
 import { ActionError, type ActionResult, runAction } from "@/lib/auth/action";
 import { recordAuthEvent } from "@/lib/auth/audit";
 import { getAuth } from "@/lib/auth/auth";
@@ -33,7 +34,10 @@ export async function signOut(): Promise<void> {
 }
 
 const passwordSchema = z.object({
-  password: z.string().min(1, "Enter your password.").max(256),
+  password: z
+    .string()
+    .min(1, messageKey("settings.errors.enterPassword"))
+    .max(256),
 });
 
 /**
@@ -50,7 +54,7 @@ export async function confirmPassword(input: unknown): Promise<ActionResult> {
         await getAuth().api.verifyPassword({ body: { password }, headers });
       } catch (error) {
         if (isAPIError(error)) {
-          throw new ActionError(400, "That password is not correct.");
+          throw new ActionError(400, "settings.errors.wrongPassword");
         }
         throw error;
       }
@@ -61,7 +65,7 @@ export async function confirmPassword(input: unknown): Promise<ActionResult> {
           (await markSessionReauthenticated(user.id, current.session.id))
         )
       ) {
-        throw new ActionError(403, "Your session has ended.");
+        throw new ActionError(403, "errors.sessionEnded");
       }
       await recordAuthEvent({
         type: "reauthenticated",
@@ -84,10 +88,10 @@ export async function revokeSession(input: unknown): Promise<ActionResult> {
     async ({ sessionId }, user) => {
       const current = await getCurrentSession();
       if (current?.session.id === sessionId) {
-        throw new ActionError(400, "Use Sign out to end this session.");
+        throw new ActionError(400, "settings.errors.useSignOut");
       }
       if (!(await revokeUserSession(user.id, sessionId))) {
-        throw new ActionError(400, "That session has already ended.");
+        throw new ActionError(400, "settings.errors.sessionAlreadyEnded");
       }
       await recordAuthEvent({
         type: "session_revoked",
@@ -110,7 +114,7 @@ export async function revokeOtherSessions(
     async (_data, user) => {
       const current = await getCurrentSession();
       if (!current) {
-        throw new ActionError(403, "Your session has ended.");
+        throw new ActionError(403, "errors.sessionEnded");
       }
       const revoked = await revokeOtherUserSessions(
         user.id,

@@ -8,6 +8,7 @@ import {
 } from "@shadcn/react/message-scroller";
 import { cn } from "cn";
 import { ChevronDownIcon } from "lucide-react";
+import { useTranslations } from "next-intl";
 import * as React from "react";
 import { Button } from "@/components/ui/button";
 
@@ -100,6 +101,7 @@ function MessageScrollerButton({
   ...props
 }: React.ComponentProps<typeof MessageScrollerPrimitive.Button> &
   Pick<React.ComponentProps<typeof Button>, "variant" | "size">) {
+  const t = useTranslations("ui.messageScroller");
   return (
     <MessageScrollerPrimitive.Button
       data-slot="message-scroller-button"
@@ -118,7 +120,7 @@ function MessageScrollerButton({
         <>
           <ChevronDownIcon />
           <span className="sr-only">
-            {direction === "end" ? "Scroll to end" : "Scroll to start"}
+            {direction === "end" ? t("scrollToEnd") : t("scrollToStart")}
           </span>
         </>
       )}

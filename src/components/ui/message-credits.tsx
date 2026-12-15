@@ -1,5 +1,6 @@
 import { cn } from "cn";
 import { CoinsIcon } from "lucide-react";
+import { useLocale, useTranslations } from "next-intl";
 import type { ComponentProps } from "react";
 import { formatCredits } from "@/lib/credits/format";
 
@@ -8,7 +9,8 @@ import { formatCredits } from "@/lib/credits/format";
 // muted tabular figures beside a 14px coin, 32px tall and padded like the
 // row's icon buttons so it sits on their baseline and dims with them.
 // Screen readers hear "This answer used 0.42 credits". The figure comes
-// from `formatCredits` (fixed en-US, so the server and the browser agree).
+// from `formatCredits` in the page's locale (never the browser's, so the
+// server and the browser agree).
 //
 //   <MessageCredits micros={420_000} />
 
@@ -20,7 +22,9 @@ function MessageCredits({
   /** Credits the answer used, in micro-credits. */
   micros: number;
 }) {
-  const amount = formatCredits(micros);
+  const locale = useLocale();
+  const t = useTranslations("ui.messageCredits");
+  const amount = formatCredits(micros, locale);
   return (
     <span
       data-slot="message-credits"
@@ -32,8 +36,10 @@ function MessageCredits({
     >
       <CoinsIcon aria-hidden="true" className="size-3.5 shrink-0" />
       <span>
-        <span className="sr-only">This answer used </span>
-        {amount} credits
+        {t.rich("used", {
+          amount,
+          sr: (chunks) => <span className="sr-only">{chunks}</span>,
+        })}
       </span>
     </span>
   );

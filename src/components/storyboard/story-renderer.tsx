@@ -1,10 +1,10 @@
 "use client";
 
-import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { StoryFrame } from "@/components/storyboard/story-frame";
 import { StoryPanel } from "@/components/storyboard/story-panel";
 import { storySlug } from "@/components/storyboard/types";
+import { Link } from "@/i18n/navigation";
 import { findManifestEntry } from "@/stories/manifest";
 import { storyFiles } from "@/stories/registry";
 

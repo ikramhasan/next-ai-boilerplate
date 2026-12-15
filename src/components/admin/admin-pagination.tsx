@@ -1,6 +1,7 @@
 "use client";
 
 import { cn } from "cn";
+import { useTranslations } from "next-intl";
 import type { MouseEvent } from "react";
 import {
   NativeSelect,
@@ -16,7 +17,7 @@ import {
   PaginationPrevious,
   PaginationSummary,
 } from "@/components/ui/pagination";
-import { formatCount } from "@/components/usage/usage-format";
+import { useAdminFormat } from "./use-admin-format";
 import { useAdminUrl } from "./use-admin-url";
 
 /*
@@ -42,6 +43,14 @@ function pageWindow(page: number, pageCount: number): (number | "gap")[] {
   }
   return result;
 }
+
+/** `admin.pagination.range`'s `noun`. */
+export type AdminPaginationNoun =
+  | "results"
+  | "users"
+  | "entries"
+  | "runs"
+  | "events";
 
 function plainClick(event: MouseEvent) {
   return !(
@@ -70,8 +79,8 @@ export function AdminPagination({
   pageCount: number;
   pageSize: number;
   total: number;
-  /** Plural noun for the summary: "users". */
-  noun?: string;
+  /** What the list counts, for the summary ("1–25 of 300 users"). */
+  noun?: AdminPaginationNoun;
   hrefFor: (page: number) => string;
   onPage: (page: number) => void;
   /** Offer a page size menu (omit for fixed-size lists). */
@@ -79,6 +88,8 @@ export function AdminPagination({
   onPageSize?: (size: number) => void;
   className?: string;
 }) {
+  const t = useTranslations("admin.pagination");
+  const format = useAdminFormat();
   const first = total === 0 ? 0 : (page - 1) * pageSize + 1;
   const last = Math.min(total, page * pageSize);
   const link = (target: number) => ({
@@ -92,38 +103,39 @@ export function AdminPagination({
   });
   return (
     <Pagination
-      aria-label="Pages"
+      aria-label={t("label")}
       size="sm"
       className={cn("gap-3 sm:gap-4", className)}
     >
       <PaginationSummary className="flex-wrap tabular-nums">
         <span>
-          {first > last ? (
-            <>
-              Page {formatCount(page)} of {formatCount(pageCount)}
-            </>
-          ) : (
-            <>
-              {formatCount(first)}–{formatCount(last)} of {formatCount(total)}{" "}
-              {noun}
-            </>
-          )}
+          {first > last
+            ? t("pageOf", {
+                page: format.count(page),
+                pageCount: format.count(pageCount),
+              })
+            : t("range", {
+                first: format.count(first),
+                last: format.count(last),
+                total,
+                noun,
+              })}
         </span>
         {pageSizes && onPageSize ? (
           <span className="flex items-center gap-2">
             <span aria-hidden className="max-sm:hidden">
-              Rows
+              {t("rows")}
             </span>
             <NativeSelect
               size="sm"
-              aria-label="Rows per page"
+              aria-label={t("rowsPerPage")}
               value={String(pageSize)}
               onChange={(event) => onPageSize(Number(event.target.value))}
               className="w-[4.5rem] [&>select]:text-base sm:[&>select]:text-sm"
             >
               {pageSizes.map((size) => (
                 <NativeSelectOption key={size} value={String(size)}>
-                  {size}
+                  {format.count(size)}
                 </NativeSelectOption>
               ))}
             </NativeSelect>
@@ -134,10 +146,10 @@ export function AdminPagination({
         <PaginationContent>
           <PaginationItem>
             {page > 1 ? (
-              <PaginationPrevious {...link(page - 1)} text="Prev" />
+              <PaginationPrevious {...link(page - 1)} text={t("prev")} />
             ) : (
               <PaginationPrevious
-                text="Prev"
+                text={t("prev")}
                 aria-disabled="true"
                 className="pointer-events-none opacity-50"
               />
@@ -165,19 +177,20 @@ export function AdminPagination({
                 <PaginationLink
                   {...link(entry)}
                   isActive={entry === page}
-                  aria-label={`Page ${entry}`}
+                  aria-label={t("page", { page: format.count(entry) })}
                   className="w-auto min-w-8 px-1.5 tabular-nums md:min-w-7"
                 >
-                  {formatCount(entry)}
+                  {format.count(entry)}
                 </PaginationLink>
               </PaginationItem>
             ),
           )}
           <PaginationItem>
             {page < pageCount ? (
-              <PaginationNext {...link(page + 1)} />
+              <PaginationNext {...link(page + 1)} text={t("next")} />
             ) : (
               <PaginationNext
+                text={t("next")}
                 aria-disabled="true"
                 className="pointer-events-none opacity-50"
               />
@@ -206,7 +219,7 @@ export function AdminQueryPagination({
   pageCount: number;
   pageSize: number;
   total: number;
-  noun: string;
+  noun: AdminPaginationNoun;
 }) {
   const { hrefWith, navigate, pending } = useAdminUrl([param]);
   const params = (target: number) =>

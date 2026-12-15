@@ -21,7 +21,10 @@ interface DocumentType {
   mediaType: string;
   /** Lower-case file extensions, the canonical one first. */
   extensions: readonly [string, ...string[]];
-  /** Short name for the composer card: "Word · 2.4 MB". */
+  /**
+   * The type's short name in English ("Word"). The composer card says it
+   * in the viewer's language: `chat.attachment.types.<format>`.
+   */
   label: string;
   reads: ModelMediaType;
 }
@@ -167,14 +170,20 @@ export function isAcceptedUpload(file: { name: string; type: string }) {
   );
 }
 
-/** "Image", "PDF", "Word"…: the short type name on a composer card. */
-export function uploadTypeLabel(file: { name: string; type: string }): string {
+/**
+ * The upload's type for its short name on a composer card ("Image", "PDF",
+ * "Word"…: `chat.attachment.types.<type>` in the messages).
+ */
+export function uploadTypeOf(file: {
+  name: string;
+  type: string;
+}): DocumentFormat | "pdf" | "image" {
   const format =
     documentFormatOfMediaType(file.type) ?? documentFormatOfName(file.name);
   if (format) {
-    return DOCUMENT_TYPES[format].label;
+    return format;
   }
-  return file.type === PDF_MEDIA_TYPE ? "PDF" : "Image";
+  return file.type === PDF_MEDIA_TYPE ? "pdf" : "image";
 }
 
 /** True when the upload is converted to a PDF on the server (takes longer). */
@@ -183,7 +192,3 @@ export function isConvertedUpload(file: { name: string; type: string }) {
     documentFormatOfMediaType(file.type) ?? documentFormatOfName(file.name);
   return format !== null && DOCUMENT_TYPES[format].reads === PDF_MEDIA_TYPE;
 }
-
-/** What the composer says it takes, in one phrase. */
-export const UPLOAD_TYPES_PHRASE =
-  "images, PDFs, Word, PowerPoint, Excel, CSV and text files";

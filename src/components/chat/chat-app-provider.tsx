@@ -1,6 +1,5 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import {
   createContext,
   type ReactNode,
@@ -10,6 +9,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import { useAppRouter } from "@/i18n/use-app-router";
 import { markChatReadAction } from "@/lib/ai/chat/actions";
 import type { ChatUIMessage } from "@/lib/ai/chat/types";
 import { ChatRegistry, type ChatSession } from "@/lib/chat-ui/chat-session";
@@ -134,7 +134,7 @@ export function ChatAppProvider({
   mock: boolean;
   children: ReactNode;
 }) {
-  const router = useRouter();
+  const router = useAppRouter();
   const [machinery] = useState(createMachinery);
   const { registry, list, archived, viewed, credits } = machinery;
   const [newChatKey, setNewChatKey] = useState(0);

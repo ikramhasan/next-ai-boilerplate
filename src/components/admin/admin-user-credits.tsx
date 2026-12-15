@@ -9,6 +9,7 @@ import {
   PlusIcon,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
+import { useTranslations } from "next-intl";
 import { type FormEvent, useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -55,8 +56,8 @@ import {
   MAX_CREDIT_ADJUSTMENT_CREDITS,
   MICRO_CREDITS_PER_CREDIT,
 } from "@/lib/ai/limits";
-import { formatCredits } from "@/lib/credits/format";
-import { formatDateTime, formatRelative } from "./admin-format";
+import { toAsciiDigits } from "./admin-format";
+import { type AdminFormat, useAdminFormat } from "./use-admin-format";
 import { type ConfirmPassword, useAdminSudo } from "./use-admin-sudo";
 
 /*
@@ -75,13 +76,22 @@ export interface AdminUserCreditsHandlers {
 
 const SERVER_ACTIONS: AdminUserCreditsHandlers = { adjustUserCredits };
 
-function creditsLabel(micros: number): string {
-  return `${formatCredits(micros)} ${Math.abs(micros) === MICRO_CREDITS_PER_CREDIT ? "credit" : "credits"}`;
+type CreditsT = ReturnType<typeof useTranslations<"admin.userCredits">>;
+
+/** Nano-dollars in one credit, for "1 credit is $0.01". */
+const NANO_USD_PER_CREDIT = 10_000_000;
+
+/** `250 credits`, `1 credit`. */
+function creditsLabel(t: CreditsT, format: AdminFormat, micros: number) {
+  return t("amount", {
+    amount: format.credits(micros),
+    count: Math.abs(micros) / MICRO_CREDITS_PER_CREDIT,
+  });
 }
 
 /** A signed amount: `+500`, `−250` (`formatCredits`' minus), `0`. */
-function signed(micros: number): string {
-  return micros > 0 ? `+${formatCredits(micros)}` : formatCredits(micros);
+function signed(format: AdminFormat, micros: number): string {
+  return micros > 0 ? `+${format.credits(micros)}` : format.credits(micros);
 }
 
 export function AdminUserCreditsPanel({
@@ -103,6 +113,9 @@ export function AdminUserCreditsPanel({
   now: Date | number;
   handlers?: AdminUserCreditsHandlers;
 }) {
+  const t = useTranslations("admin.userCredits");
+  const tErrors = useTranslations("errors");
+  const format = useAdminFormat();
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const { runSudo, dialog } = useAdminSudo({
@@ -128,20 +141,26 @@ export function AdminUserCreditsPanel({
       if (!result.ok) {
         return "cancelled" in result ? null : result.error;
       }
-      const amount = creditsLabel(Math.abs(result.data.amountMicros));
+      const amount = creditsLabel(
+        t,
+        format,
+        Math.abs(result.data.amountMicros),
+      );
       toast.add({
         type: "success",
         title:
           result.data.amountMicros > 0
-            ? `Added ${amount} for ${who}`
-            : `Removed ${amount} from ${who}`,
-        description: `Remaining: ${creditsLabel(result.data.remainingMicros)}.`,
+            ? t("addedToast", { amount, who })
+            : t("removedToast", { amount, who }),
+        description: t("remainingToast", {
+          amount: creditsLabel(t, format, result.data.remainingMicros),
+        }),
       });
       setOpen(false);
       router.refresh();
       return null;
     } catch {
-      return "Something went wrong. Try again.";
+      return tErrors("generic");
     }
   }
 
@@ -149,13 +168,17 @@ export function AdminUserCreditsPanel({
     <div className="flex flex-col gap-4">
       <Widget data-testid="admin-user-credits">
         <WidgetHeader>
-          <WidgetTitle>Balance</WidgetTitle>
-          <WidgetDescription>1 credit is $0.01</WidgetDescription>
+          <WidgetTitle>{t("balance")}</WidgetTitle>
+          <WidgetDescription>
+            {t("oneCredit", { cent: format.cost(NANO_USD_PER_CREDIT) })}
+          </WidgetDescription>
         </WidgetHeader>
         <WidgetContent className="flex flex-col gap-5">
           <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
             <div className="flex min-w-0 flex-col gap-1">
-              <span className="text-muted-foreground text-xs">Remaining</span>
+              <span className="text-muted-foreground text-xs">
+                {t("remaining")}
+              </span>
               <span
                 className={cn(
                   "font-semibold text-4xl tabular-nums tracking-tight [overflow-wrap:anywhere]",
@@ -163,14 +186,14 @@ export function AdminUserCreditsPanel({
                 )}
                 data-testid="admin-credits-remaining"
               >
-                {formatCredits(balance.remainingMicros)}
+                {format.credits(balance.remainingMicros)}
               </span>
               {empty ? (
                 <span className="text-pretty text-danger-soft-foreground text-xs">
-                  {balance.remainingMicros < 0 ? "Below zero." : "None left."}{" "}
-                  {target.admin
-                    ? "Admins are metered but never stopped for credits."
-                    : "They cannot start an answer until credits are added."}
+                  {t("emptyNote", {
+                    state: balance.remainingMicros < 0 ? "below" : "none",
+                    admin: target.admin ? "yes" : "no",
+                  })}
                 </span>
               ) : null}
             </div>
@@ -181,7 +204,7 @@ export function AdminUserCreditsPanel({
                 onClick={() => setOpen(true)}
               >
                 <CoinsIcon aria-hidden />
-                Adjust credits
+                {t("adjust")}
               </Button>
               {disabledReason ? (
                 <p className="max-w-xs text-pretty text-muted-foreground text-xs sm:text-end">
@@ -192,15 +215,15 @@ export function AdminUserCreditsPanel({
           </div>
           <dl className="grid grid-cols-2 gap-x-4 gap-y-3 border-separator border-t pt-4">
             <div className="flex min-w-0 flex-col gap-0.5">
-              <dt className="text-muted-foreground text-xs">Granted</dt>
+              <dt className="text-muted-foreground text-xs">{t("granted")}</dt>
               <dd className="font-semibold text-foreground text-xl tabular-nums tracking-tight [overflow-wrap:anywhere]">
-                {formatCredits(balance.grantedMicros)}
+                {format.credits(balance.grantedMicros)}
               </dd>
             </div>
             <div className="flex min-w-0 flex-col gap-0.5">
-              <dt className="text-muted-foreground text-xs">Used</dt>
+              <dt className="text-muted-foreground text-xs">{t("used")}</dt>
               <dd className="font-semibold text-foreground text-xl tabular-nums tracking-tight [overflow-wrap:anywhere]">
-                {formatCredits(balance.usedMicros)}
+                {format.credits(balance.usedMicros)}
               </dd>
             </div>
           </dl>
@@ -214,13 +237,14 @@ export function AdminUserCreditsPanel({
                 className="mt-0.5 size-4 shrink-0 text-muted-foreground"
               />
               <p className="text-pretty text-muted-foreground">
-                <span className="font-medium text-foreground">
-                  Sign-up credits not given yet.
-                </span>{" "}
-                This account has not used the chat since credits were added. It
-                gets the sign-up credits in force then (now{" "}
-                {creditsLabel(signupCreditMicros)}) the first time it does,
-                unless its email address had them already.
+                {t.rich("noSignupGrant", {
+                  amount: creditsLabel(t, format, signupCreditMicros),
+                  strong: (chunks) => (
+                    <span className="font-medium text-foreground">
+                      {chunks}
+                    </span>
+                  ),
+                })}
               </p>
             </div>
           )}
@@ -228,24 +252,23 @@ export function AdminUserCreditsPanel({
       </Widget>
       <Widget>
         <WidgetHeader>
-          <WidgetTitle>Grants</WidgetTitle>
+          <WidgetTitle>{t("grants")}</WidgetTitle>
           <WidgetDescription className="tabular-nums">
-            {credits.grantsTotal.toLocaleString("en-US")}{" "}
-            {credits.grantsTotal === 1 ? "grant" : "grants"}
+            {t("grantsCount", { count: credits.grantsTotal })}
           </WidgetDescription>
         </WidgetHeader>
         <WidgetContent className="p-0">
           {credits.grants.length === 0 ? (
             <Empty size="sm">
               <EmptyHeader>
-                <EmptyTitle>No credits given yet</EmptyTitle>
+                <EmptyTitle>{t("grantsEmptyTitle")}</EmptyTitle>
                 <EmptyDescription>
-                  The sign-up credits and every change an admin makes show here.
+                  {t("grantsEmptyDescription")}
                 </EmptyDescription>
               </EmptyHeader>
             </Empty>
           ) : (
-            <ol className="flex flex-col" aria-label="Credit grants">
+            <ol className="flex flex-col" aria-label={t("grantsLabel")}>
               {credits.grants.map((grant) => (
                 <GrantRow key={grant.id} grant={grant} now={now} />
               ))}
@@ -254,7 +277,7 @@ export function AdminUserCreditsPanel({
         </WidgetContent>
         {credits.grantsTotal > credits.grants.length ? (
           <p className="px-4 pt-1 pb-3 text-muted-foreground text-xs">
-            Showing the {credits.grants.length} most recent.
+            {t("showingRecent", { count: credits.grants.length })}
           </p>
         ) : null}
       </Widget>
@@ -273,26 +296,40 @@ export function AdminUserCreditsPanel({
 
 /** What the adjustment does to the balance, in words. */
 function adjustEffect(
+  t: CreditsT,
+  format: AdminFormat,
   direction: "add" | "remove",
   micros: number,
   who: string,
   remainingMicros: number,
 ): string {
-  const amount = creditsLabel(micros);
   const after =
     direction === "add" ? remainingMicros + micros : remainingMicros - micros;
-  const change =
-    direction === "add"
-      ? `Adds ${amount} to ${who}'s balance`
-      : `Removes ${amount} from ${who}'s balance`;
-  const sentence = `${change}: remaining goes from ${formatCredits(remainingMicros)} to ${formatCredits(after)}.`;
+  const values = {
+    amount: creditsLabel(t, format, micros),
+    who,
+    from: format.credits(remainingMicros),
+    to: format.credits(after),
+  };
   if (direction === "add") {
-    return sentence;
+    return t("effectAdd", values);
   }
-  if (after <= 0) {
-    return `${sentence} ${after < 0 ? "Below" : "At"} zero they cannot start an answer until credits are added again.`;
+  if (after < 0) {
+    return t("effectRemoveBelow", values);
   }
-  return `${sentence} A removal can take the balance below zero.`;
+  return after === 0 ? t("effectRemoveAt", values) : t("effectRemove", values);
+}
+
+/** The adjust button: "Add 250 credits", or "Add credits" before a number. */
+function submitLabel(
+  t: CreditsT,
+  direction: "add" | "remove",
+  amount: string | null,
+): string {
+  if (amount === null) {
+    return t(direction === "add" ? "submitAddAny" : "submitRemoveAny");
+  }
+  return t(direction === "add" ? "submitAdd" : "submitRemove", { amount });
 }
 
 type Grant = AdminUserCredits["grants"][number];
@@ -310,6 +347,8 @@ function grantLook(grant: Grant) {
 }
 
 function GrantRow({ grant, now }: { grant: Grant; now: Date | number }) {
+  const t = useTranslations("admin.userCredits");
+  const format = useAdminFormat();
   const { Icon, tone } = grantLook(grant);
   return (
     <li className="flex items-start gap-3 border-separator-tertiary/50 border-b px-4 py-3 last:border-b-0">
@@ -329,15 +368,15 @@ function GrantRow({ grant, now }: { grant: Grant; now: Date | number }) {
           <p className="min-w-0 text-pretty text-muted-foreground text-sm [overflow-wrap:anywhere]">
             {grant.kind === "signup" ? (
               <span className="font-medium text-foreground">
-                Sign-up credits
+                {t("signupGrant")}
               </span>
             ) : (
-              <>
-                {grant.amountMicros < 0 ? "Removed by" : "Added by"}{" "}
-                <span className="font-medium text-foreground">
-                  {grant.createdByEmail ?? "a deleted admin"}
-                </span>
-              </>
+              t.rich(grant.amountMicros < 0 ? "removedBy" : "addedBy", {
+                email: grant.createdByEmail ?? t("deletedAdmin"),
+                strong: (chunks) => (
+                  <span className="font-medium text-foreground">{chunks}</span>
+                ),
+              })
             )}
           </p>
           <span
@@ -348,8 +387,8 @@ function GrantRow({ grant, now }: { grant: Grant; now: Date | number }) {
                 : "text-foreground",
             )}
           >
-            {signed(grant.amountMicros)}
-            <span className="sr-only"> credits</span>
+            {signed(format, grant.amountMicros)}
+            <span className="sr-only"> {t("unit")}</span>
           </span>
         </div>
         {grant.note ? (
@@ -359,10 +398,10 @@ function GrantRow({ grant, now }: { grant: Grant; now: Date | number }) {
         ) : null}
         <time
           dateTime={new Date(grant.createdAt).toISOString()}
-          title={formatDateTime(grant.createdAt)}
+          title={format.dateTime(grant.createdAt)}
           className="text-muted-foreground text-xs"
         >
-          {formatRelative(grant.createdAt, now)}
+          {format.relative(grant.createdAt, now)}
         </time>
       </div>
     </li>
@@ -374,7 +413,7 @@ const REASON_MAX = 500;
 
 /** Whole credits from 1 to the bound ("1,000" allowed), else null. */
 function parseAmount(text: string): number | null {
-  const typed = text.trim().replaceAll(",", "");
+  const typed = toAsciiDigits(text).trim().replaceAll(",", "");
   if (!AMOUNT_PATTERN.test(typed)) {
     return null;
   }
@@ -397,6 +436,9 @@ function AdjustDialog({
   remainingMicros: number;
   onAdjust: (credits: number, reason: string) => Promise<string | null>;
 }) {
+  const t = useTranslations("admin.userCredits");
+  const tCommon = useTranslations("common");
+  const format = useAdminFormat();
   const id = useId();
   const [direction, setDirection] = useState<"add" | "remove">("add");
   const [amount, setAmount] = useState("");
@@ -415,11 +457,11 @@ function AdjustDialog({
   }
   const credits = parseAmount(amount);
   const delta = credits === null ? null : credits * MICRO_CREDITS_PER_CREDIT;
-  const amountText = delta === null ? null : creditsLabel(delta);
+  const amountText = delta === null ? null : creditsLabel(t, format, delta);
   const effect =
     delta === null
       ? null
-      : adjustEffect(direction, delta, who, remainingMicros);
+      : adjustEffect(t, format, direction, delta, who, remainingMicros);
   const amountInvalid = error !== null && credits === null ? true : undefined;
   const reasonInvalid =
     error !== null && credits !== null && reason.trim() === ""
@@ -436,12 +478,14 @@ function AdjustDialog({
     event.preventDefault();
     if (credits === null) {
       setError(
-        `Enter whole credits from 1 to ${MAX_CREDIT_ADJUSTMENT_CREDITS.toLocaleString("en-US")}.`,
+        t("invalidAmount", {
+          max: format.count(MAX_CREDIT_ADJUSTMENT_CREDITS),
+        }),
       );
       return;
     }
     if (reason.trim() === "") {
-      setError("Give a reason (only admins see it).");
+      setError(t("reasonMissing"));
       return;
     }
     setPending(true);
@@ -465,15 +509,18 @@ function AdjustDialog({
               <CoinsIcon />
             </DialogIcon>
             <DialogTitle className="[overflow-wrap:anywhere]">
-              Adjust credits for {who}
+              {t("adjustTitle", { who })}
             </DialogTitle>
             <DialogDescription className="[overflow-wrap:anywhere]">
-              {email} · {formatCredits(remainingMicros)} remaining
+              {t("adjustDescription", {
+                email,
+                amount: format.credits(remainingMicros),
+              })}
             </DialogDescription>
           </DialogHeader>
           <DialogBody className="flex flex-col gap-5">
             <ToggleGroup
-              aria-label="Add or remove"
+              aria-label={t("direction")}
               value={[direction]}
               onValueChange={(values: unknown[]) => {
                 if (values.includes("remove")) {
@@ -488,22 +535,24 @@ function AdjustDialog({
             >
               <ToggleGroupItem value="add">
                 <PlusIcon aria-hidden />
-                Add
+                {t("add")}
               </ToggleGroupItem>
               <ToggleGroupItem value="remove">
                 <MinusIcon aria-hidden />
-                Remove
+                {t("remove")}
               </ToggleGroupItem>
             </ToggleGroup>
             <Field data-invalid={amountInvalid}>
-              <FieldLabel htmlFor={`${id}-amount`}>Amount</FieldLabel>
+              <FieldLabel htmlFor={`${id}-amount`}>
+                {t("amountLabel")}
+              </FieldLabel>
               <InputGroup>
                 <InputGroupInput
                   id={`${id}-amount`}
                   inputMode="numeric"
                   autoComplete="off"
                   autoFocus
-                  placeholder="100"
+                  placeholder={format.count(100)}
                   value={amount}
                   onChange={(event) => {
                     setAmount(event.target.value);
@@ -512,16 +561,21 @@ function AdjustDialog({
                   aria-invalid={amountInvalid}
                   className="tabular-nums"
                 />
-                <InputGroupAddon align="inline-end">credits</InputGroupAddon>
+                <InputGroupAddon align="inline-end">
+                  {t("unit")}
+                </InputGroupAddon>
               </InputGroup>
               <FieldDescription>
-                Whole credits, at most{" "}
-                {MAX_CREDIT_ADJUSTMENT_CREDITS.toLocaleString("en-US")} at a
-                time. 1 credit is $0.01.
+                {t("amountHint", {
+                  max: format.count(MAX_CREDIT_ADJUSTMENT_CREDITS),
+                  cent: format.cost(NANO_USD_PER_CREDIT),
+                })}
               </FieldDescription>
             </Field>
             <Field data-invalid={reasonInvalid}>
-              <FieldLabel htmlFor={`${id}-reason`}>Reason</FieldLabel>
+              <FieldLabel htmlFor={`${id}-reason`}>
+                {t("reasonLabel")}
+              </FieldLabel>
               <Textarea
                 id={`${id}-reason`}
                 required
@@ -532,14 +586,17 @@ function AdjustDialog({
                   setReason(event.target.value);
                   setError(null);
                 }}
-                placeholder="e.g. Refund for the outage on Dec 12"
+                placeholder={t("reasonPlaceholder")}
                 aria-invalid={reasonInvalid}
               />
               <FieldDescription>
-                Only admins see it, here and in the audit log.{" "}
-                <span className="tabular-nums">
-                  {reason.length}/{REASON_MAX}
-                </span>
+                {t.rich("reasonHint", {
+                  length: reason.length,
+                  max: REASON_MAX,
+                  count: (chunks) => (
+                    <span className="tabular-nums">{chunks}</span>
+                  ),
+                })}
               </FieldDescription>
             </Field>
             <p
@@ -558,7 +615,7 @@ function AdjustDialog({
               disabled={pending}
               onClick={() => close(false)}
             >
-              Cancel
+              {tCommon("actions.cancel")}
             </Button>
             <Button
               type="submit"
@@ -566,8 +623,7 @@ function AdjustDialog({
               disabled={pending}
             >
               {pending ? <Spinner /> : null}
-              {direction === "add" ? "Add" : "Remove"}
-              {amountText ? ` ${amountText}` : " credits"}
+              {submitLabel(t, direction, amountText)}
             </Button>
           </DialogFooter>
         </form>

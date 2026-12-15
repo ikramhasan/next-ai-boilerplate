@@ -1,6 +1,5 @@
-import type { Route } from "next";
-import Link from "next/link";
 import type { ReactNode } from "react";
+import { LanguageMenu } from "@/components/language-menu";
 import { ThemeToggle } from "@/components/theme-toggle";
 import {
   Card,
@@ -10,10 +9,13 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { siteConfig } from "@/config/site";
+import type { AppHref } from "@/i18n/navigation";
+import { Link } from "@/i18n/navigation";
 
 /**
- * The frame every signed-out page shares: the product name, one card, and an
- * optional line of links under it. Presentational; safe in stories.
+ * The frame every signed-out page shares: the product name, one card, an
+ * optional line of links under it, and the language menu, so a visitor can
+ * pick a language before signing in. Presentational; safe in stories.
  */
 export function AuthCard({
   title,
@@ -54,6 +56,9 @@ export function AuthCard({
         {footer ? (
           <p className="text-center text-muted-foreground text-sm">{footer}</p>
         ) : null}
+        <div className="-mt-2 flex justify-center">
+          <LanguageMenu />
+        </div>
       </div>
     </main>
   );
@@ -64,7 +69,7 @@ export function AuthLink({
   href,
   children,
 }: {
-  href: Route;
+  href: AppHref;
   children: ReactNode;
 }) {
   return (

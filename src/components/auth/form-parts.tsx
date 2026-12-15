@@ -2,6 +2,7 @@
 
 import { cn } from "cn";
 import { EyeIcon, EyeOffIcon } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { type ComponentProps, type ReactNode, useState } from "react";
 import { Alert, AlertDescription, AlertIndicator } from "@/components/ui/alert";
 import { Input } from "@/components/ui/input";
@@ -16,6 +17,7 @@ export function PasswordInput({
   className,
   ...props
 }: Omit<ComponentProps<typeof Input>, "type">) {
+  const t = useTranslations("auth.passwordInput");
   const [visible, setVisible] = useState(false);
   return (
     <div className="relative">
@@ -30,7 +32,7 @@ export function PasswordInput({
       <button
         type="button"
         onClick={() => setVisible((value) => !value)}
-        aria-label={visible ? "Hide password" : "Show password"}
+        aria-label={visible ? t("hide") : t("show")}
         aria-pressed={visible}
         // Keep the caret in the field when toggling with a pointer.
         onMouseDown={(event) => event.preventDefault()}
@@ -95,10 +97,11 @@ export function FormMessage({
  * no network.
  */
 export function CaptchaPlaceholder() {
+  const t = useTranslations("auth.common");
   return (
     <div className="flex h-[65px] w-full items-center gap-3 rounded-xl bg-surface-secondary px-4 text-muted-foreground text-sm">
       <span className="size-5 rounded-md bg-success/80" aria-hidden />
-      Human check passed
+      {t("captchaPassed")}
     </div>
   );
 }

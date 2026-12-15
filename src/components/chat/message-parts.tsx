@@ -1,5 +1,6 @@
 "use client";
 
+import { useTranslations } from "next-intl";
 import { createContext, type ReactNode, use } from "react";
 import {
   MessageAttachmentFile,
@@ -82,6 +83,7 @@ function thumbnailOf(url: string): string {
 }
 
 export function FileParts({ files }: { files: readonly FilePartData[] }) {
+  const t = useTranslations("chat.message");
   const safe = files.filter((file) => isSafeAttachmentUrl(file.url));
   if (safe.length === 0) {
     return null;
@@ -93,7 +95,7 @@ export function FileParts({ files }: { files: readonly FilePartData[] }) {
       return {
         src: thumbnailOf(file.url),
         previewSrc: file.url,
-        alt: file.filename ?? "Attached image",
+        alt: file.filename ?? t("attachedImage"),
         width: known?.width,
         height: known?.height,
       };
@@ -107,7 +109,7 @@ export function FileParts({ files }: { files: readonly FilePartData[] }) {
           {documents.map((file) => (
             <MessageAttachmentFile
               key={file.url}
-              name={file.filename ?? "Document"}
+              name={file.filename ?? t("document")}
               type={file.mediaType}
               size={attachmentDimensions.get(file.url)?.size}
               href={attachmentIdFromUrl(file.url) ? file.url : undefined}

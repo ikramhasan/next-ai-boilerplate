@@ -3,6 +3,7 @@
 import { Chat, useChat } from "@ai-sdk/react";
 import type { FileUIPart } from "ai";
 import { useSearchParams } from "next/navigation";
+import { useTranslations } from "next-intl";
 import {
   useEffect,
   useEffectEvent,
@@ -248,6 +249,7 @@ function useTurnEnd(
   onEnd: () => void,
 ) {
   const app = useChatApp();
+  const t = useTranslations("chat.screen");
   const previous = useRef(status);
   const changed = useEffectEvent((next: string) => {
     const was = previous.current;
@@ -255,7 +257,7 @@ function useTurnEnd(
     if ((was === "streaming" || was === "submitted") && next !== was) {
       onEnd();
       if (next === "ready") {
-        app.announce("The answer is complete.");
+        app.announce(t("answerComplete"));
       }
       if (saved) {
         // Now, and once more after the run's last save and the title.
@@ -444,6 +446,7 @@ function useChatUrl(chatId: string | null, saved: boolean) {
 }
 
 export function ChatScreen(props: ChatScreenProps) {
+  const t = useTranslations("chat.screen");
   const app = useChatApp();
   const { session, setSession, chat } = useSession(props);
   const {
@@ -573,7 +576,7 @@ export function ChatScreen(props: ChatScreenProps) {
                 data-slot="chat-title"
                 className="transition-opacity duration-200"
               >
-                {title ?? "New chat"}
+                {title ?? t("untitled")}
               </span>
             ) : null
           }
@@ -663,7 +666,7 @@ export function ChatScreen(props: ChatScreenProps) {
             onReconnect={() => {
               reload();
             }}
-            footer="AI can make mistakes. Check important information."
+            footer={t("disclaimer")}
           />
         </div>
       </FileDropArea>

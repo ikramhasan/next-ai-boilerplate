@@ -13,6 +13,7 @@ import {
   stepStateOf,
   type ToolStep,
   toolNameOf,
+  useToolWords,
 } from "./tool-presentation";
 
 /*
@@ -47,12 +48,14 @@ function RequestCard({
   disabled: boolean;
   onApproval?: (approvalId: string, approved: boolean) => void;
 }) {
+  const words = useToolWords();
+  const { t } = words;
   const name = toolNameOf(part);
   const presentation = presentationOf(name);
   const step = stepOf(part);
-  const title = presentation.approval?.title(step) ?? "Approve this?";
+  const title = presentation.approval?.title(step, words) ?? t("approveThis");
   const description = presentation.approval?.description?.(step);
-  const preview = presentation.preview?.(step);
+  const preview = presentation.preview?.(step, words);
   return (
     <section
       data-tool={name}
@@ -87,14 +90,14 @@ function RequestCard({
           disabled={disabled}
           onClick={() => onApproval?.(approvalId, false)}
         >
-          Decline
+          {t("decline")}
         </Button>
         <Button
           size="sm"
           disabled={disabled}
           onClick={() => onApproval?.(approvalId, true)}
         >
-          {presentation.approval?.approve ?? "Approve"}
+          {presentation.approval?.approve(words) ?? t("approve")}
         </Button>
       </div>
     </section>
@@ -114,6 +117,8 @@ export function ApprovalPart({
   disabled?: boolean;
   onApproval?: (approvalId: string, approved: boolean) => void;
 }) {
+  const words = useToolWords();
+  const { t } = words;
   const name = toolNameOf(part);
   const presentation = presentationOf(name);
   const Icon = presentation.icon;
@@ -126,7 +131,7 @@ export function ApprovalPart({
           <ChatToolStatusIcon>
             <Icon />
           </ChatToolStatusIcon>
-          <span className="min-w-0 truncate">Preparing a request</span>
+          <span className="min-w-0 truncate">{t("preparingRequest")}</span>
         </ChatToolTrigger>
       </ChatTool>
     );
@@ -150,7 +155,9 @@ export function ApprovalPart({
     part.state === "output-denied" ||
     part.state === "approval-requested" ||
     part.approval?.approved === false;
-  const title = presentation.approval?.title(step) ?? presentation.label(step);
+  const title =
+    presentation.approval?.title(step, words) ??
+    presentation.label(step, words);
   return (
     <AnswerCard
       tool={name}
@@ -160,8 +167,8 @@ export function ApprovalPart({
           key: part.toolCallId,
           question: title,
           answer:
-            presentation.approval?.outcome({ ...step, declined }) ??
-            (declined ? "Declined" : "Approved"),
+            presentation.approval?.outcome({ ...step, declined }, words) ??
+            (declined ? t("declined") : t("approved")),
           muted: declined,
         },
       ]}

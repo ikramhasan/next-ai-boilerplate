@@ -1,4 +1,5 @@
 import { cn } from "cn";
+import { useTranslations } from "next-intl";
 import {
   Table,
   TableBody,
@@ -16,9 +17,8 @@ import {
 } from "@/components/ui/widget";
 import type { UsageTotals } from "@/lib/ai/chat/data";
 import { isModelId, MODELS } from "@/lib/ai/models";
-import { formatCost, formatTokens } from "@/lib/ai/pricing/format";
-import { formatCount, formatShare, plural } from "./usage-format";
 import { COST_COLOR, TOKEN_SERIES } from "./usage-series";
+import { useUsageFormat } from "./use-usage-format";
 
 const NUMERIC = "text-end tabular-nums whitespace-nowrap";
 
@@ -42,27 +42,33 @@ export function UsageModelTable({
   totalCostNanoUsd: number;
   className?: string;
 }) {
+  const t = useTranslations("usage");
+  const format = useUsageFormat();
   return (
     <Widget className={className}>
       <WidgetHeader>
-        <WidgetTitle>By model</WidgetTitle>
+        <WidgetTitle>{t("models.title")}</WidgetTitle>
         <WidgetDescription>
-          {plural(models.length, "model", "models")}
+          {t("models.count", { count: models.length })}
         </WidgetDescription>
       </WidgetHeader>
       <WidgetContent className="p-0">
-        <Table variant="secondary" aria-label="Usage by model">
+        <Table variant="secondary" aria-label={t("models.tableLabel")}>
           <TableHeader>
             <TableRow>
-              <TableHead className="sticky start-0 z-10">Model</TableHead>
-              <TableHead className={NUMERIC}>Calls</TableHead>
+              <TableHead className="sticky start-0 z-10">
+                {t("models.model")}
+              </TableHead>
+              <TableHead className={NUMERIC}>{t("table.calls")}</TableHead>
               {TOKEN_SERIES.map((series) => (
                 <TableHead key={series.key} className={NUMERIC}>
-                  {series.label}
+                  {t(`series.${series.key}`)}
                 </TableHead>
               ))}
-              <TableHead className={NUMERIC}>Cost</TableHead>
-              <TableHead className="min-w-32 text-end">Share of cost</TableHead>
+              <TableHead className={NUMERIC}>{t("table.cost")}</TableHead>
+              <TableHead className="min-w-32 text-end">
+                {t("models.shareOfCost")}
+              </TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -78,20 +84,24 @@ export function UsageModelTable({
                     </span>
                   </TableCell>
                   <TableCell className={NUMERIC}>
-                    {formatCount(row.modelCalls)}
+                    {format.count(row.modelCalls)}
                   </TableCell>
                   {TOKEN_SERIES.map((series) => (
                     <TableCell key={series.key} className={NUMERIC}>
-                      <span title={formatCount(row[series.key])}>
-                        {formatTokens(row[series.key])}
+                      <span title={format.count(row[series.key])}>
+                        {format.tokens(row[series.key])}
                       </span>
                     </TableCell>
                   ))}
                   <TableCell className={NUMERIC}>
-                    {priced > 0 ? formatCost(row.costNanoUsd) : "Unknown"}
+                    {priced > 0
+                      ? format.cost(row.costNanoUsd)
+                      : t("models.unknown")}
                     {row.unpricedCalls > 0 && priced > 0 ? (
                       <span className="block text-xs text-muted-foreground">
-                        +{formatCount(row.unpricedCalls)} unpriced
+                        {t("table.unpriced", {
+                          count: format.count(row.unpricedCalls),
+                        })}
                       </span>
                     ) : null}
                   </TableCell>
@@ -113,7 +123,7 @@ export function UsageModelTable({
                         />
                       </span>
                       <span className="w-9 text-sm tabular-nums">
-                        {totalCostNanoUsd > 0 ? formatShare(share) : "–"}
+                        {totalCostNanoUsd > 0 ? format.share(share) : "–"}
                       </span>
                     </div>
                   </TableCell>

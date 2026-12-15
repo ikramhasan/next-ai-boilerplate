@@ -2,6 +2,7 @@
 
 import { cn } from "cn";
 import { CheckIcon, CopyIcon } from "lucide-react";
+import { useTranslations } from "next-intl";
 import * as React from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -77,7 +78,7 @@ function ChatMessageCopyAction({
   value,
   icon = <CopyIcon />,
   copiedIcon = <CheckIcon />,
-  "aria-label": ariaLabel = "Copy",
+  "aria-label": ariaLabelProp,
   className,
   onClick,
   ...props
@@ -89,6 +90,8 @@ function ChatMessageCopyAction({
   /** Icon shown for 2s after copying. */
   copiedIcon?: React.ReactNode;
 }) {
+  const t = useTranslations("common.actions");
+  const ariaLabel = ariaLabelProp ?? t("copy");
   const [copied, setCopied] = React.useState(false);
 
   React.useEffect(() => {
@@ -126,7 +129,7 @@ function ChatMessageCopyAction({
         </span>
       </ChatMessageAction>
       <span aria-live="polite" className="sr-only">
-        {copied ? "Copied" : ""}
+        {copied ? t("copied") : ""}
       </span>
     </>
   );

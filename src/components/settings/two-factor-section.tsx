@@ -1,6 +1,7 @@
 "use client";
 
 import { CheckIcon, CopyIcon, DownloadIcon } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { type FormEvent, useState } from "react";
 import { FormMessage, type SubmitResult } from "@/components/auth/form-parts";
 import { PasswordDialog } from "@/components/settings/password-dialog";
@@ -63,6 +64,8 @@ function groupSecret(secret: string): string {
 }
 
 function BackupCodes({ codes }: { codes: string[] }) {
+  const t = useTranslations("settings.twoFactor.backupCodes");
+  const tActions = useTranslations("common.actions");
   const [copied, setCopied] = useState(false);
   const text = codes.join("\n");
   return (
@@ -87,7 +90,7 @@ function BackupCodes({ codes }: { codes: string[] }) {
           }}
         >
           {copied ? <CheckIcon /> : <CopyIcon />}
-          {copied ? "Copied" : "Copy"}
+          {copied ? tActions("copied") : tActions("copy")}
         </Button>
         <Button
           type="button"
@@ -95,9 +98,10 @@ function BackupCodes({ codes }: { codes: string[] }) {
           variant="secondary"
           onClick={() => {
             const url = URL.createObjectURL(
-              new Blob([`${siteConfig.name} backup codes\n\n${text}\n`], {
-                type: "text/plain",
-              }),
+              new Blob(
+                [`${t("fileHeading", { app: siteConfig.name })}\n\n${text}\n`],
+                { type: "text/plain" },
+              ),
             );
             const link = document.createElement("a");
             link.href = url;
@@ -107,7 +111,7 @@ function BackupCodes({ codes }: { codes: string[] }) {
           }}
         >
           <DownloadIcon />
-          Download
+          {t("download")}
         </Button>
       </div>
     </div>
@@ -123,6 +127,9 @@ function ScanStep({
   onVerify: (code: string) => Promise<SubmitResult>;
   onCancel: () => void;
 }) {
+  const t = useTranslations("settings.twoFactor.scan");
+  const tActions = useTranslations("common.actions");
+  const tErrors = useTranslations("errors");
   const [code, setCode] = useState("");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -136,7 +143,7 @@ function ScanStep({
     setError(null);
     const result = await onVerify(value).catch(() => ({
       ok: false as const,
-      error: "Something went wrong. Try again.",
+      error: tErrors("generic"),
     }));
     setPending(false);
     if (!result.ok) {
@@ -153,21 +160,18 @@ function ScanStep({
   return (
     <form onSubmit={submit} className="contents">
       <DialogHeader>
-        <DialogTitle>Scan with your authenticator app</DialogTitle>
-        <DialogDescription>
-          Use an app like 1Password, Google Authenticator or Authy, then enter
-          the 6-digit code it shows.
-        </DialogDescription>
+        <DialogTitle>{t("title")}</DialogTitle>
+        <DialogDescription>{t("description")}</DialogDescription>
       </DialogHeader>
       <DialogBody className="flex flex-col items-center gap-4">
         <QrCode
           value={totpURI}
-          label="QR code for your authenticator app"
+          label={t("qrLabel")}
           className="size-44 rounded-xl"
         />
         <details className="w-full text-sm">
           <summary className="cursor-pointer rounded text-muted-foreground outline-none focus-visible:focus-ring">
-            Can't scan? Enter the key instead
+            {t("manual")}
           </summary>
           <code className="mt-2 block select-all break-all rounded-xl bg-surface-secondary p-3 font-mono text-xs">
             {groupSecret(secret)}
@@ -175,7 +179,7 @@ function ScanStep({
         </details>
         {error ? <FormMessage>{error}</FormMessage> : null}
         <Field className="w-full">
-          <FieldLabel htmlFor="totp-enroll-code">Code from the app</FieldLabel>
+          <FieldLabel htmlFor="totp-enroll-code">{t("code")}</FieldLabel>
           <InputOTP
             id="totp-enroll-code"
             maxLength={6}
@@ -198,39 +202,19 @@ function ScanStep({
       </DialogBody>
       <DialogFooter>
         <Button type="button" variant="tertiary" onClick={onCancel}>
-          Cancel
+          {tActions("cancel")}
         </Button>
         <Button type="submit" disabled={pending || code.length !== 6}>
           {pending ? <Spinner /> : null}
-          Turn on
+          {t("turnOn")}
         </Button>
       </DialogFooter>
     </form>
   );
 }
 
+/** Each purpose's password dialog: `settings.twoFactor.<purpose>.*`. */
 type Purpose = "enable" | "disable" | "codes";
-
-const PASSWORD_COPY: Record<
-  Purpose,
-  { title: string; description: string; confirm: string }
-> = {
-  enable: {
-    title: "Set up two-factor authentication",
-    description: "Confirm your password to continue.",
-    confirm: "Continue",
-  },
-  disable: {
-    title: "Turn off two-factor authentication?",
-    description: "Your account will be protected by your password alone.",
-    confirm: "Turn off",
-  },
-  codes: {
-    title: "Create new backup codes",
-    description: "Your current backup codes will stop working.",
-    confirm: "Create codes",
-  },
-};
 
 function CodesStep({
   codes,
@@ -241,23 +225,19 @@ function CodesStep({
   fresh: boolean;
   onDone: () => void;
 }) {
+  const t = useTranslations("settings.twoFactor.backupCodes");
   return (
     <>
       <DialogHeader>
-        <DialogTitle>
-          {fresh ? "Two-factor authentication is on" : "Your new backup codes"}
-        </DialogTitle>
-        <DialogDescription>
-          Save these codes somewhere safe. Each one signs you in once if you
-          lose your authenticator app. This is the only time they are shown.
-        </DialogDescription>
+        <DialogTitle>{fresh ? t("freshTitle") : t("newTitle")}</DialogTitle>
+        <DialogDescription>{t("description")}</DialogDescription>
       </DialogHeader>
       <DialogBody>
         <BackupCodes codes={codes} />
       </DialogBody>
       <DialogFooter>
         <Button className="w-full sm:w-auto" onClick={onDone}>
-          I saved them
+          {t("done")}
         </Button>
       </DialogFooter>
     </>
@@ -271,24 +251,25 @@ function SectionActions({
   enabled: boolean;
   onPick: (purpose: Purpose) => void;
 }) {
+  const t = useTranslations("settings.twoFactor");
   if (!enabled) {
     return (
       <Button size="sm" onClick={() => onPick("enable")}>
-        Set up
+        {t("setUp")}
       </Button>
     );
   }
   return (
     <>
       <Button variant="secondary" size="sm" onClick={() => onPick("codes")}>
-        New backup codes
+        {t("newCodes")}
       </Button>
       <Button
         variant="destructive-soft"
         size="sm"
         onClick={() => onPick("disable")}
       >
-        Turn off
+        {t("turnOff")}
       </Button>
     </>
   );
@@ -302,9 +283,9 @@ export function TwoFactorSection({
   onDisable,
   onRegenerateBackupCodes,
 }: TwoFactorSectionProps) {
+  const t = useTranslations("settings.twoFactor");
   const [step, setStep] = useState<Step>({ name: "idle" });
   const purpose: Purpose = step.name === "password" ? step.purpose : "enable";
-  const copy = PASSWORD_COPY[purpose];
   const close = () => setStep({ name: "idle" });
 
   async function disable(password: string): Promise<SubmitResult> {
@@ -361,21 +342,17 @@ export function TwoFactorSection({
       id="two-factor"
       title={
         <span className="flex items-center gap-2">
-          Two-factor authentication
+          {t("title")}
           <Badge
             variant="soft"
             color={enabled ? "success" : "default"}
             size="sm"
           >
-            {enabled ? "On" : "Off"}
+            {enabled ? t("on") : t("off")}
           </Badge>
         </span>
       }
-      description={
-        enabled
-          ? "Signing in with your password also asks for a code from your authenticator app."
-          : "Add a code from an authenticator app to every password sign-in."
-      }
+      description={enabled ? t("descriptionOn") : t("descriptionOff")}
     >
       <div className="flex flex-wrap gap-2">
         <SectionActions
@@ -396,9 +373,9 @@ export function TwoFactorSection({
           }
         }}
         email={email}
-        title={copy.title}
-        description={copy.description}
-        confirmLabel={copy.confirm}
+        title={t(`${purpose}.title`)}
+        description={t(`${purpose}.description`)}
+        confirmLabel={t(`${purpose}.confirm`)}
         destructive={purpose === "disable"}
         onSubmit={submitPassword}
       />

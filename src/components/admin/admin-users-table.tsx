@@ -8,9 +8,7 @@ import {
   SearchXIcon,
   UsersIcon,
 } from "lucide-react";
-import type { Route } from "next";
-import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useTranslations } from "next-intl";
 import { type MouseEvent, useOptimistic } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -30,7 +28,8 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { formatCount } from "@/components/usage/usage-format";
+import { type AppHref, Link } from "@/i18n/navigation";
+import { useAppRouter } from "@/i18n/use-app-router";
 import {
   type AdminUserFilters,
   type AdminUserSort,
@@ -41,8 +40,6 @@ import {
 } from "@/lib/admin/filters";
 import type { AdminUserRow } from "@/lib/admin/users";
 import { DAILY_SPEND_CAP_NANO_USD } from "@/lib/ai/limits";
-import { formatCost, formatTokens } from "@/lib/ai/pricing/format";
-import { formatDate, formatDateTime, formatRelative } from "./admin-format";
 import { AdminPagination } from "./admin-pagination";
 import {
   AdminPeriodToggle,
@@ -51,9 +48,10 @@ import {
   AdminUserSearch,
   activeFilterCount,
   clearedFilters,
-  SPEND_PERIOD_LABELS,
+  SPEND_PERIOD_KEYS,
 } from "./admin-user-filters";
 import { AdminUserBadges, AdminUserIdentity } from "./admin-user-identity";
+import { useAdminFormat } from "./use-admin-format";
 import { useAdminUrl } from "./use-admin-url";
 
 /*
@@ -129,7 +127,13 @@ function SortHeader({
   className?: string;
   numeric?: boolean;
 }) {
+  const t = useTranslations("admin.users");
   const { active, next, Icon, ariaSort } = sortState(sort, filters);
+  let sortNote = "";
+  if (active) {
+    sortNote =
+      filters.dir === "asc" ? t("sortedAscending") : t("sortedDescending");
+  }
   return (
     <TableHead
       aria-sort={ariaSort}
@@ -153,42 +157,44 @@ function SortHeader({
               "opacity-0 transition-opacity duration-150 group-hover/sort:opacity-60 group-focus-visible/sort:opacity-60",
           )}
         />
-        <span className="sr-only">
-          {active
-            ? `, sorted ${filters.dir === "asc" ? "ascending" : "descending"}`
-            : ""}
-        </span>
+        <span className="sr-only">{sortNote}</span>
       </button>
     </TableHead>
   );
 }
 
 function When({ value, now }: { value: Date | string | null; now: number }) {
+  const t = useTranslations("admin.users");
+  const format = useAdminFormat();
   if (!value) {
-    return <span className="text-muted-foreground">Never</span>;
+    return <span className="text-muted-foreground">{t("never")}</span>;
   }
   return (
     <time
       dateTime={new Date(value).toISOString()}
-      title={formatDateTime(value)}
+      title={format.dateTime(value)}
     >
-      {formatRelative(value, now)}
+      {format.relative(value, now)}
     </time>
   );
 }
 
 function TodayCell({ row }: { row: AdminUserRow }) {
+  const t = useTranslations("admin.users");
+  const format = useAdminFormat();
   const cap = row.customCapNanoUsd ?? DAILY_SPEND_CAP_NANO_USD;
   const share = cap > 0 ? row.spendTodayNanoUsd / cap : 1;
   return (
     <span className="flex flex-col items-end gap-1">
       <span>
-        {formatCost(row.spendTodayNanoUsd)}
-        <span className="text-muted-foreground">
-          {" "}
-          / {formatCost(cap)}
-          {row.customCapNanoUsd !== null ? "*" : ""}
-        </span>
+        {t.rich("todayOfCap", {
+          spent: format.cost(row.spendTodayNanoUsd),
+          cap: format.cost(cap),
+          custom: row.customCapNanoUsd !== null ? "yes" : "no",
+          muted: (chunks) => (
+            <span className="text-muted-foreground">{chunks}</span>
+          ),
+        })}
       </span>
       <span
         aria-hidden
@@ -225,9 +231,12 @@ export function AdminUsersTable({
   /** Under the "no users yet" title. */
   emptyHint?: string;
 }) {
-  const router = useRouter();
+  const t = useTranslations("admin.users");
+  const tFilters = useTranslations("admin.filters");
+  const format = useAdminFormat();
+  const router = useAppRouter();
   const narrowed = activeFilterCount(filters) > 0 || filters.q !== undefined;
-  const period = SPEND_PERIOD_LABELS[filters.period];
+  const period = tFilters(`periods.${SPEND_PERIOD_KEYS[filters.period]}`);
   const sort = (next: AdminUserSort, dir: "asc" | "desc") =>
     onChange({ ...filters, sort: next, dir, page: 1 });
   const openRow = (event: MouseEvent<HTMLTableRowElement>, id: string) => {
@@ -238,7 +247,7 @@ export function AdminUsersTable({
     ) {
       return;
     }
-    const href = `/admin/users/${id}` as Route;
+    const href: AppHref = `/admin/users/${id}`;
     if (event.metaKey || event.ctrlKey) {
       window.open(href, "_blank", "noopener");
       return;
@@ -250,7 +259,7 @@ export function AdminUsersTable({
     <TableHeader>
       <TableRow>
         <SortHeader
-          label="User"
+          label={t("columns.user")}
           sort="name"
           filters={filters}
           onSort={sort}
@@ -258,21 +267,21 @@ export function AdminUsersTable({
         />
         {columns === "accounts" ? (
           <>
-            <TableHead>Status</TableHead>
+            <TableHead>{t("columns.status")}</TableHead>
             <SortHeader
-              label="Joined"
+              label={t("columns.joined")}
               sort="joined"
               filters={filters}
               onSort={sort}
             />
             <SortHeader
-              label="Last active"
+              label={t("columns.lastActive")}
               sort="lastActive"
               filters={filters}
               onSort={sort}
             />
             <SortHeader
-              label={`Spend · ${period}`}
+              label={t("columns.spend", { period })}
               sort="spend"
               filters={filters}
               onSort={sort}
@@ -282,29 +291,29 @@ export function AdminUsersTable({
         ) : (
           <>
             <SortHeader
-              label={`Turns · ${period}`}
+              label={t("columns.turns", { period })}
               sort="turns"
               filters={filters}
               onSort={sort}
               numeric
             />
             <SortHeader
-              label="Tokens"
+              label={t("columns.tokens")}
               sort="tokens"
               filters={filters}
               onSort={sort}
               numeric
             />
             <SortHeader
-              label={`Spend · ${period}`}
+              label={t("columns.spend", { period })}
               sort="spend"
               filters={filters}
               onSort={sort}
               numeric
             />
-            <TableHead className="text-end">Today / cap</TableHead>
+            <TableHead className="text-end">{t("columns.todayCap")}</TableHead>
             <SortHeader
-              label="Last active"
+              label={t("columns.lastActive")}
               sort="lastActive"
               filters={filters}
               onSort={sort}
@@ -340,13 +349,15 @@ export function AdminUsersTable({
         data-testid="admin-users-count"
       >
         <span>
-          {formatCount(list.total)} {list.total === 1 ? "user" : "users"}
-          {narrowed ? " match" : ""}
+          {t("count", {
+            count: list.total,
+            narrowed: narrowed ? "yes" : "no",
+          })}
         </span>
         {pending ? (
           <>
             <Spinner size="sm" />
-            <span className="sr-only">Updating</span>
+            <span className="sr-only">{t("updating")}</span>
           </>
         ) : null}
       </p>
@@ -366,7 +377,7 @@ export function AdminUsersTable({
             onFirstPage={() => onChange({ ...filters, page: 1 })}
           />
         ) : (
-          <Table aria-label="Users" aria-rowcount={list.total + 1}>
+          <Table aria-label={t("tableLabel")} aria-rowcount={list.total + 1}>
             {header}
             <TableBody>
               {list.rows.map((row, index) => (
@@ -378,7 +389,7 @@ export function AdminUsersTable({
                 >
                   <TableCell className="sticky start-0 z-10 max-w-44 py-2.5 sm:max-w-72 group-hover/row:bg-[color-mix(in_oklab,var(--surface),var(--surface-secondary)_40%)]">
                     <Link
-                      href={`/admin/users/${row.id}` as Route}
+                      href={`/admin/users/${row.id}`}
                       // Account pages are heavy and per request: open on click.
                       prefetch={false}
                       className="-m-1 block rounded-lg p-1 outline-none focus-visible:focus-ring"
@@ -402,30 +413,30 @@ export function AdminUsersTable({
                       <TableCell className="whitespace-nowrap tabular-nums">
                         <time
                           dateTime={new Date(row.createdAt).toISOString()}
-                          title={formatDateTime(row.createdAt)}
+                          title={format.dateTime(row.createdAt)}
                         >
-                          {formatDate(row.createdAt)}
+                          {format.date(row.createdAt)}
                         </time>
                       </TableCell>
                       <TableCell className="whitespace-nowrap">
                         <When value={row.lastActiveAt} now={now} />
                       </TableCell>
                       <TableCell className={NUMERIC}>
-                        {formatCost(row.spendNanoUsd)}
+                        {format.cost(row.spendNanoUsd)}
                       </TableCell>
                     </>
                   ) : (
                     <>
                       <TableCell className={NUMERIC}>
-                        {formatCount(row.turns)}
+                        {format.count(row.turns)}
                       </TableCell>
                       <TableCell className={NUMERIC}>
-                        <span title={formatCount(row.tokens)}>
-                          {formatTokens(row.tokens)}
+                        <span title={format.count(row.tokens)}>
+                          {format.tokens(row.tokens)}
                         </span>
                       </TableCell>
                       <TableCell className={cn(NUMERIC, "font-medium")}>
-                        {formatCost(row.spendNanoUsd)}
+                        {format.cost(row.spendNanoUsd)}
                       </TableCell>
                       <TableCell className={NUMERIC}>
                         <TodayCell row={row} />
@@ -447,7 +458,7 @@ export function AdminUsersTable({
           pageCount={list.pageCount}
           pageSize={list.pageSize}
           total={list.total}
-          noun={list.total === 1 ? "user" : "users"}
+          noun="users"
           hrefFor={(page) => hrefFor({ ...filters, page })}
           onPage={(page) => onChange({ ...filters, page })}
           pageSizes={PAGE_SIZES}
@@ -456,9 +467,7 @@ export function AdminUsersTable({
       ) : null}
       {columns === "usage" &&
       list.rows.some((row) => row.customCapNanoUsd !== null) ? (
-        <p className="text-muted-foreground text-xs">
-          * A custom daily cap set by an admin. Today is the UTC day.
-        </p>
+        <p className="text-muted-foreground text-xs">{t("customCapNote")}</p>
       ) : null}
     </div>
   );
@@ -477,18 +486,22 @@ function NoRows({
   onClear: () => void;
   onFirstPage: () => void;
 }) {
+  const t = useTranslations("admin.users.empty");
+  const format = useAdminFormat();
   if (list.total > 0) {
     return (
       <Empty className="rounded-3xl bg-surface-secondary">
         <EmptyHeader>
-          <EmptyTitle>Nothing on page {formatCount(list.page)}</EmptyTitle>
+          <EmptyTitle>
+            {t("pageTitle", { page: format.count(list.page) })}
+          </EmptyTitle>
           <EmptyDescription>
-            There are {formatCount(list.pageCount)} pages of results.
+            {t("pageDescription", { pages: format.count(list.pageCount) })}
           </EmptyDescription>
         </EmptyHeader>
         <EmptyContent>
           <Button variant="tertiary" onClick={onFirstPage}>
-            Go to the first page
+            {t("firstPage")}
           </Button>
         </EmptyContent>
       </Empty>
@@ -504,14 +517,12 @@ function NoRows({
           <EmptyMedia variant="icon">
             <SearchXIcon />
           </EmptyMedia>
-          <EmptyTitle>No users match</EmptyTitle>
-          <EmptyDescription>
-            Try a shorter search or remove a filter.
-          </EmptyDescription>
+          <EmptyTitle>{t("noMatchTitle")}</EmptyTitle>
+          <EmptyDescription>{t("noMatchDescription")}</EmptyDescription>
         </EmptyHeader>
         <EmptyContent>
           <Button variant="tertiary" onClick={onClear}>
-            Clear search and filters
+            {t("clear")}
           </Button>
         </EmptyContent>
       </Empty>
@@ -523,10 +534,8 @@ function NoRows({
         <EmptyMedia variant="icon">
           <UsersIcon />
         </EmptyMedia>
-        <EmptyTitle>No users yet</EmptyTitle>
-        <EmptyDescription>
-          {emptyHint ?? "People who sign up will be listed here."}
-        </EmptyDescription>
+        <EmptyTitle>{t("noneTitle")}</EmptyTitle>
+        <EmptyDescription>{emptyHint ?? t("noneDescription")}</EmptyDescription>
       </EmptyHeader>
     </Empty>
   );

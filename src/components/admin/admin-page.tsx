@@ -1,9 +1,10 @@
 import { cn } from "cn";
 import { ChevronRightIcon } from "lucide-react";
-import type { Route } from "next";
-import Link from "next/link";
+import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 import { AppHeader } from "@/components/app-shell/app-header";
+import type { AppHref } from "@/i18n/navigation";
+import { Link } from "@/i18n/navigation";
 
 /*
  * One admin page inside the admin shell: the slim header bar (the sidebar
@@ -13,7 +14,7 @@ import { AppHeader } from "@/components/app-shell/app-header";
 
 export interface AdminCrumb {
   label: string;
-  href?: Route;
+  href?: AppHref;
 }
 
 export function AdminPage({
@@ -74,8 +75,9 @@ function AdminCrumbs({
   crumbs?: readonly AdminCrumb[];
   current: ReactNode;
 }) {
+  const t = useTranslations("admin.page");
   return (
-    <nav aria-label="Breadcrumb" className="min-w-0">
+    <nav aria-label={t("breadcrumb")} className="min-w-0">
       <ol className="flex min-w-0 items-center gap-1 text-sm">
         <li className="shrink-0 text-muted-foreground max-sm:sr-only">
           <Link
@@ -83,7 +85,7 @@ function AdminCrumbs({
             prefetch={false}
             className="rounded-md outline-none hover:text-foreground focus-visible:focus-ring"
           >
-            Admin
+            {t("admin")}
           </Link>
         </li>
         {crumbs.map((crumb, index) => (

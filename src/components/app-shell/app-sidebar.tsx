@@ -1,7 +1,7 @@
 "use client";
 
 import { SearchIcon, SparklesIcon, SquarePenIcon } from "lucide-react";
-import Link from "next/link";
+import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 import { Kbd, KbdGroup } from "@/components/ui/kbd";
 import {
@@ -16,6 +16,7 @@ import {
   SidebarTrigger,
 } from "@/components/ui/sidebar";
 import { siteConfig } from "@/config/site";
+import { Link } from "@/i18n/navigation";
 import { useIsMac } from "./shortcuts";
 import { SidebarStateScript } from "./sidebar-state";
 
@@ -41,6 +42,7 @@ export function AppSidebar({
   onNewChat: () => void;
   onSearch: () => void;
 }) {
+  const t = useTranslations("shell.sidebar");
   const mac = useIsMac();
   const mod = mac ? "⌘" : "Ctrl";
   return (
@@ -61,16 +63,13 @@ export function AppSidebar({
             </span>
             <span className="truncate">{siteConfig.name}</span>
           </Link>
-          <SidebarTrigger
-            className="max-md:hidden"
-            aria-label="Toggle sidebar"
-          />
+          <SidebarTrigger className="max-md:hidden" aria-label={t("toggle")} />
         </div>
         <SidebarMenu>
           <SidebarMenuItem>
-            <SidebarMenuButton tooltip="New chat" onClick={onNewChat}>
+            <SidebarMenuButton tooltip={t("newChat")} onClick={onNewChat}>
               <SquarePenIcon />
-              <span>New chat</span>
+              <span>{t("newChat")}</span>
               <KbdGroup className="ms-auto max-md:hidden" aria-hidden="true">
                 <Kbd variant="light" className="h-5 px-1 text-xs">
                   {mod}
@@ -85,9 +84,9 @@ export function AppSidebar({
             </SidebarMenuButton>
           </SidebarMenuItem>
           <SidebarMenuItem>
-            <SidebarMenuButton tooltip="Search chats" onClick={onSearch}>
+            <SidebarMenuButton tooltip={t("search")} onClick={onSearch}>
               <SearchIcon />
-              <span>Search chats</span>
+              <span>{t("search")}</span>
               <KbdGroup className="ms-auto max-md:hidden" aria-hidden="true">
                 <Kbd variant="light" className="h-5 px-1 text-xs">
                   {mod}

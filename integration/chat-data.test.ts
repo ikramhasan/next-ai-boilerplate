@@ -529,7 +529,7 @@ describe("changes", () => {
 
 describe("run inspector", () => {
   it("shapes a run as RunData", async () => {
-    const trace = await getRunTrace(alice.id, main.run1);
+    const trace = await getRunTrace(alice.id, main.run1, "en");
     expect(trace?.requestedModel).toBeUndefined();
     expect(trace).toMatchObject({
       model: "claude-opus-5-5",
@@ -563,11 +563,11 @@ describe("run inspector", () => {
   });
 
   it("merges the runs of one message, and hides another user's", async () => {
-    expect((await getMessageTrace(alice.id, main.answer1))?.steps.length).toBe(
-      4,
-    );
-    expect(await getRunTrace(bob.id, main.run1)).toBeNull();
-    expect(await getMessageTrace(bob.id, main.answer1)).toBeNull();
+    expect(
+      (await getMessageTrace(alice.id, main.answer1, "en"))?.steps.length,
+    ).toBe(4);
+    expect(await getRunTrace(bob.id, main.run1, "en")).toBeNull();
+    expect(await getMessageTrace(bob.id, main.answer1, "en")).toBeNull();
   });
 });
 

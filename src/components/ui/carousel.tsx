@@ -5,6 +5,7 @@ import useEmblaCarousel, {
   type UseEmblaCarouselType,
 } from "embla-carousel-react";
 import { ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
+import { useTranslations } from "next-intl";
 import * as React from "react";
 import { Button } from "@/components/ui/button";
 
@@ -124,6 +125,8 @@ function Carousel({
     };
   }, [api, onSelect]);
 
+  const t = useTranslations("ui.carousel");
+
   return (
     <CarouselContext.Provider
       value={{
@@ -153,7 +156,7 @@ function Carousel({
           className,
         )}
         role="region"
-        aria-roledescription="carousel"
+        aria-roledescription={t("carousel")}
         data-slot="carousel"
         data-type={type}
         tabIndex={0}
@@ -188,11 +191,12 @@ function CarouselContent({ className, ...props }: React.ComponentProps<"div">) {
 
 function CarouselItem({ className, ...props }: React.ComponentProps<"div">) {
   const { orientation } = useCarousel();
+  const t = useTranslations("ui.carousel");
 
   return (
     <div
       role="group"
-      aria-roledescription="slide"
+      aria-roledescription={t("slide")}
       data-slot="carousel-item"
       className={cn(
         "relative min-w-0 shrink-0 grow-0 basis-full",
@@ -241,6 +245,7 @@ function CarouselPrevious({
   ...props
 }: React.ComponentProps<typeof Button>) {
   const { orientation, type, scrollPrev, canScrollPrev } = useCarousel();
+  const t = useTranslations("ui.carousel");
 
   return (
     <Button
@@ -257,7 +262,7 @@ function CarouselPrevious({
       {...props}
     >
       <ChevronLeftIcon />
-      <span className="sr-only">Previous slide</span>
+      <span className="sr-only">{t("previous")}</span>
     </Button>
   );
 }
@@ -269,6 +274,7 @@ function CarouselNext({
   ...props
 }: React.ComponentProps<typeof Button>) {
   const { orientation, type, scrollNext, canScrollNext } = useCarousel();
+  const t = useTranslations("ui.carousel");
 
   return (
     <Button
@@ -285,7 +291,7 @@ function CarouselNext({
       {...props}
     >
       <ChevronRightIcon />
-      <span className="sr-only">Next slide</span>
+      <span className="sr-only">{t("next")}</span>
     </Button>
   );
 }
@@ -293,6 +299,7 @@ function CarouselNext({
 // HeroUI dots: 8px, default fill, primary when selected. Hidden with one snap.
 function CarouselDots({ className, ...props }: React.ComponentProps<"div">) {
   const { scrollSnapCount, selectedIndex, scrollTo } = useCarousel();
+  const t = useTranslations("ui.carousel");
 
   if (scrollSnapCount <= 1) {
     return null;
@@ -301,7 +308,7 @@ function CarouselDots({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       role="tablist"
-      aria-label="Slide indicators"
+      aria-label={t("indicators")}
       data-slot="carousel-dots"
       className={cn("mt-4 flex items-center justify-center gap-2", className)}
       {...props}
@@ -314,7 +321,7 @@ function CarouselDots({ className, ...props }: React.ComponentProps<"div">) {
           type="button"
           role="tab"
           aria-selected={index === selectedIndex}
-          aria-label={`Go to slide ${index + 1}`}
+          aria-label={t("goTo", { slide: index + 1 })}
           data-slot="carousel-dot"
           data-selected={index === selectedIndex ? "true" : undefined}
           className="size-2 rounded-full bg-default outline-none no-highlight [transition:background-color_200ms] hover:bg-default-hover focus-visible:focus-ring data-selected:bg-primary motion-reduce:transition-none"
@@ -329,10 +336,11 @@ function CarouselThumbnails({
   className,
   ...props
 }: React.ComponentProps<"div">) {
+  const t = useTranslations("ui.carousel");
   return (
     <div
       role="tablist"
-      aria-label="Slide thumbnails"
+      aria-label={t("thumbnails")}
       data-slot="carousel-thumbnails"
       className={cn(
         "-mx-1 mt-4 flex items-center gap-3 overflow-x-auto p-1 scrollbar-none",
@@ -358,6 +366,7 @@ function CarouselThumbnail({
   alt?: string;
 }) {
   const { selectedIndex, scrollTo } = useCarousel();
+  const t = useTranslations("ui.carousel");
   const selected = index === selectedIndex;
 
   return (
@@ -365,7 +374,7 @@ function CarouselThumbnail({
       type="button"
       role="tab"
       aria-selected={selected}
-      aria-label={`Go to slide ${index + 1}`}
+      aria-label={t("goTo", { slide: index + 1 })}
       data-slot="carousel-thumbnail"
       data-selected={selected ? "true" : undefined}
       className={cn(

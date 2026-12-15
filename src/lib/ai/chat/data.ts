@@ -21,10 +21,13 @@ import type {
 } from "@/components/ui/run-inspector";
 import { db } from "@/db/client";
 import { chat, message, modelCall, run, toolCall } from "@/db/schema/chat";
+import type { Locale } from "@/i18n/config";
+import { getServerTranslator } from "@/i18n/server";
 import { dailySpendCapFor } from "@/lib/admin/enforcement";
 import { GLOBAL_DAILY_SPEND_CAP_NANO_USD, utcDayStart } from "@/lib/ai/limits";
 import type { Effort, ModelId } from "@/lib/ai/models";
 import { deleteChatAttachments } from "@/lib/attachments/model";
+import { chatErrorText } from "@/lib/chat-ui/errors";
 import { findOwnedChat, messagePath, toUIMessage } from "./chat-store";
 import { type ChatControl, chatHookToken } from "./control";
 import type { ChatErrorInfo, ChatMessageStatus, ChatUIMessage } from "./types";
@@ -473,7 +476,13 @@ const TOOL_STATUS: Record<ToolCallRow["status"], RunStepStatus> = {
   unanswered: "error",
 };
 
-function toolStep(call: ToolCallRow, origin: number): RunToolStep {
+type ChatTranslator = ReturnType<typeof getServerTranslator<"chat">>;
+
+function toolStep(
+  call: ToolCallRow,
+  origin: number,
+  t: ChatTranslator,
+): RunToolStep {
   const step: RunToolStep = {
     type: "tool",
     id: call.id,
@@ -493,20 +502,24 @@ function toolStep(call: ToolCallRow, origin: number): RunToolStep {
   if (call.error) {
     step.error = call.error;
   } else if (call.status === "denied") {
-    step.error = "Denied by the user.";
+    step.error = t("trace.denied");
   } else if (call.status === "awaiting-approval") {
-    step.error = "Waiting for approval.";
+    step.error = t("trace.awaitingApproval");
   } else if (call.status === "awaiting-input") {
-    step.error = "Waiting for the user's answers.";
+    step.error = t("trace.awaitingInput");
   } else if (call.status === "unanswered") {
-    step.error = "Not answered: the user moved on.";
+    step.error = t("trace.unanswered");
   } else if (call.status === "input-available") {
-    step.error = "Not run.";
+    step.error = t("trace.notRun");
   }
   return step;
 }
 
-function errorStep(row: RunRow, origin: number): RunModelStep | null {
+function errorStep(
+  row: RunRow,
+  origin: number,
+  t: ChatTranslator,
+): RunModelStep | null {
   const error = row.error as (ChatErrorInfo & { detail?: string }) | null;
   if (!error || row.status === "refused") {
     return null;
@@ -517,11 +530,16 @@ function errorStep(row: RunRow, origin: number): RunModelStep | null {
     model: row.requestedModelId,
     status: "error",
     offsetMs: Math.max(0, (row.finishedAt ?? row.startedAt).getTime() - origin),
-    error: error.message,
+    // The kind's sentence in the viewer's language (the stored `message`
+    // is the English one).
+    error: error.kind ? chatErrorText(t, error) : error.message,
   };
 }
 
-async function traceOf(runs: RunRow[]): Promise<RunData | null> {
+async function traceOf(
+  runs: RunRow[],
+  locale: Locale,
+): Promise<RunData | null> {
   const first = runs[0];
   if (!first) {
     return null;
@@ -540,11 +558,12 @@ async function traceOf(runs: RunRow[]): Promise<RunData | null> {
       .orderBy(asc(toolCall.createdAt)),
   ]);
   const origin = first.startedAt.getTime();
+  const t = getServerTranslator(locale, "chat");
   const steps: RunStep[] = [
     ...calls.map((call) => modelStep(call, origin)),
-    ...tools.map((call) => toolStep(call, origin)),
+    ...tools.map((call) => toolStep(call, origin, t)),
     ...runs
-      .map((row) => errorStep(row, origin))
+      .map((row) => errorStep(row, origin, t))
       .filter((step): step is RunModelStep => step !== null),
   ].sort((a, b) => (a.offsetMs ?? 0) - (b.offsetMs ?? 0));
   const lastChat = calls.filter((call) => call.purpose === "chat").at(-1);
@@ -578,12 +597,13 @@ async function traceOf(runs: RunRow[]): Promise<RunData | null> {
 export async function getRunTrace(
   userId: string,
   runId: string,
+  locale: Locale,
 ): Promise<RunData | null> {
   const rows = await db
     .select()
     .from(run)
     .where(and(eq(run.id, runId), eq(run.userId, userId)));
-  return traceOf(rows);
+  return traceOf(rows, locale);
 }
 
 /**
@@ -593,6 +613,7 @@ export async function getRunTrace(
 export async function getMessageTrace(
   userId: string,
   messageId: string,
+  locale: Locale,
 ): Promise<RunData | null> {
   if (!isUuid(messageId)) {
     return null;
@@ -607,7 +628,7 @@ export async function getMessageTrace(
       ),
     )
     .orderBy(asc(run.startedAt));
-  return traceOf(rows);
+  return traceOf(rows, locale);
 }
 
 // --- Usage ----------------------------------------------------------------------------

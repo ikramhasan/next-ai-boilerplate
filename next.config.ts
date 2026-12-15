@@ -1,4 +1,5 @@
 import type { NextConfig } from "next";
+import createNextIntlPlugin from "next-intl/plugin";
 import { withWorkflow } from "workflow/next";
 // Validate env vars at build time: a misconfigured deploy fails fast.
 import { env } from "./src/env";
@@ -151,7 +152,11 @@ const nextConfig: NextConfig = {
   },
 };
 
+// Points `next-intl` at the per-request language config
+// (src/i18n/request.ts).
+const withNextIntl = createNextIntlPlugin("./src/i18n/request.ts");
+
 // Compiles "use workflow" / "use step" code (the durable chat turn in
 // src/workflows/) and serves the SDK's internal routes under
 // /.well-known/workflow/.
-export default withWorkflow(nextConfig);
+export default withWorkflow(withNextIntl(nextConfig));

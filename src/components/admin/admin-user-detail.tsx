@@ -5,6 +5,7 @@ import {
   KeyRoundIcon,
   MonitorSmartphoneIcon,
 } from "lucide-react";
+import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -28,7 +29,6 @@ import {
   WidgetHeader,
   WidgetTitle,
 } from "@/components/ui/widget";
-import { formatCount, plural } from "@/components/usage/usage-format";
 import type {
   AdminAuthEventRow,
   AdminRunRow,
@@ -37,17 +37,9 @@ import type {
   Paged,
 } from "@/lib/admin/user-detail";
 import { isModelId, MODELS } from "@/lib/ai/models";
-import { formatCost, formatTokens } from "@/lib/ai/pricing/format";
-import { formatCredits } from "@/lib/credits/format";
-import {
-  describeUserAgent,
-  formatDate,
-  formatDateTime,
-  formatDuration,
-  formatRelative,
-} from "./admin-format";
 import { AdminQueryPagination } from "./admin-pagination";
 import { AdminUserAvatar, AdminUserBadges } from "./admin-user-identity";
+import { useAdminFormat } from "./use-admin-format";
 
 /*
  * The parts of one account's page: who they are and their state, their
@@ -65,21 +57,21 @@ function modelName(id: string | null): string {
 function When({
   value,
   now,
-  fallback = "Never",
 }: {
   value: Date | string | null;
   now: Date | number;
-  fallback?: string;
 }) {
+  const t = useTranslations("admin.userDetail");
+  const format = useAdminFormat();
   if (!value) {
-    return <span className="text-muted-foreground">{fallback}</span>;
+    return <span className="text-muted-foreground">{t("never")}</span>;
   }
   return (
     <time
       dateTime={new Date(value).toISOString()}
-      title={formatDateTime(value)}
+      title={format.dateTime(value)}
     >
-      {formatRelative(value, now)}
+      {format.relative(value, now)}
     </time>
   );
 }
@@ -103,6 +95,8 @@ export function AdminUserProfile({
   detail: AdminUserDetail;
   now: Date | number;
 }) {
+  const t = useTranslations("admin.userDetail");
+  const format = useAdminFormat();
   const { user } = detail;
   const capShare =
     detail.effectiveCapNanoUsd > 0
@@ -144,74 +138,77 @@ export function AdminUserProfile({
             />
             <div className="flex min-w-0 flex-col gap-0.5">
               <p className="font-medium text-danger-soft-foreground">
-                Banned{" "}
-                {user.ban.expiresAt ? (
-                  <>until {formatDateTime(user.ban.expiresAt)}</>
-                ) : (
-                  "until an admin lifts it"
-                )}
+                {user.ban.expiresAt
+                  ? t("bannedUntil", {
+                      date: format.dateTime(user.ban.expiresAt),
+                    })
+                  : t("bannedUntilLifted")}
               </p>
               <p className="text-pretty text-foreground [overflow-wrap:anywhere]">
                 {user.ban.reason}
               </p>
               <p className="text-muted-foreground text-xs">
-                Since {formatDateTime(user.ban.createdAt)}
+                {t("bannedSince", {
+                  date: format.dateTime(user.ban.createdAt),
+                })}
               </p>
             </div>
           </div>
         ) : null}
       </WidgetContent>
       <dl className="grid grid-cols-2 gap-x-4 gap-y-4 px-4 pt-3 pb-4 sm:grid-cols-4 sm:px-5">
-        <Fact label="Joined">
+        <Fact label={t("joined")}>
           <time
             dateTime={new Date(user.createdAt).toISOString()}
-            title={formatDateTime(user.createdAt)}
+            title={format.dateTime(user.createdAt)}
           >
-            {formatDate(user.createdAt)}
+            {format.date(user.createdAt)}
           </time>
         </Fact>
-        <Fact label="Last active">
+        <Fact label={t("lastActive")}>
           <When value={user.lastActiveAt} now={now} />
         </Fact>
-        <Fact label="Last sign-in">
+        <Fact label={t("lastSignIn")}>
           <When value={user.lastSignInAt} now={now} />
         </Fact>
-        <Fact label="Signed in on">
-          {plural(detail.sessions.active, "device", "devices")}
+        <Fact label={t("signedInOn")}>
+          {t("devices", { count: detail.sessions.active })}
         </Fact>
-        <Fact label="Spent today">
-          <span className={cn(capShare >= 1 && "text-danger-soft-foreground")}>
-            {formatCost(user.spendTodayNanoUsd)}
-          </span>{" "}
-          <span className="text-muted-foreground">
-            of {formatCost(detail.effectiveCapNanoUsd)}
-          </span>
-        </Fact>
-        <Fact label="Daily cap">
-          {user.customCapNanoUsd === null ? (
-            <>
-              Default{" "}
-              <span className="text-muted-foreground">
-                {formatCost(detail.defaultCapNanoUsd)}
+        <Fact label={t("spentToday")}>
+          {t.rich("spentOfCap", {
+            spent: format.cost(user.spendTodayNanoUsd),
+            cap: format.cost(detail.effectiveCapNanoUsd),
+            figure: (chunks) => (
+              <span
+                className={cn(capShare >= 1 && "text-danger-soft-foreground")}
+              >
+                {chunks}
               </span>
-            </>
-          ) : (
-            <>
-              {formatCost(user.customCapNanoUsd)}{" "}
-              <span className="text-muted-foreground">custom</span>
-            </>
-          )}
+            ),
+            muted: (chunks) => (
+              <span className="text-muted-foreground">{chunks}</span>
+            ),
+          })}
         </Fact>
-        <Fact label="All-time spend">{formatCost(user.spendNanoUsd)}</Fact>
-        <Fact label="Sign-in methods">
-          Password
-          {user.twoFactorEnabled ? " + two-step" : ""}
-          {detail.passkeys > 0
-            ? ` · ${plural(detail.passkeys, "passkey", "passkeys")}`
-            : ""}
+        <Fact label={t("dailyCap")}>
+          {t.rich(user.customCapNanoUsd === null ? "capDefault" : "capCustom", {
+            cap: format.cost(user.customCapNanoUsd ?? detail.defaultCapNanoUsd),
+            muted: (chunks) => (
+              <span className="text-muted-foreground">{chunks}</span>
+            ),
+          })}
+        </Fact>
+        <Fact label={t("allTimeSpend")}>{format.cost(user.spendNanoUsd)}</Fact>
+        <Fact label={t("signInMethods")}>
+          {t("methods", {
+            twoFactor: user.twoFactorEnabled ? "yes" : "no",
+            passkeys: detail.passkeys,
+          })}
         </Fact>
         {detail.adminGrantedAt ? (
-          <Fact label="Admin since">{formatDate(detail.adminGrantedAt)}</Fact>
+          <Fact label={t("adminSince")}>
+            {format.date(detail.adminGrantedAt)}
+          </Fact>
         ) : null}
       </dl>
     </Widget>
@@ -231,29 +228,21 @@ const STATUS_TONE: Record<
   "awaiting-input": "accent",
 };
 
-const STATUS_LABEL: Record<string, string> = {
-  completed: "Completed",
-  failed: "Failed",
-  refused: "Refused",
-  stopped: "Stopped",
-  running: "Running",
-  "awaiting-approval": "Awaiting approval",
-  "awaiting-input": "Awaiting answers",
-};
-
-const ERROR_LABEL: Record<string, string> = {
-  "rate-limited": "Rate limited",
-  overloaded: "Overloaded",
-  refused: "Refused",
-  "context-length": "Context too long",
-  network: "Network",
-  "spend-limit": "Spend limit",
-  "out-of-credits": "Out of credits",
-  paused: "Chat paused",
-  generic: "Error",
-};
+/*
+ * Stored values (run status, error kind, trigger, effort, auth event type)
+ * are shown through `admin.runs.*` / `admin.security.events.*`; one this
+ * version does not know shows as stored. Message keys cannot hold "-", so
+ * stored names are camel-cased first.
+ */
+function messageName(value: string): string {
+  return value.replace(/[-_](\w)/g, (_, letter: string) =>
+    letter.toUpperCase(),
+  );
+}
 
 function AdminRunStatus({ status }: { status: string }) {
+  const t = useTranslations("admin.runs.statuses");
+  const key = messageName(status);
   const tone = STATUS_TONE[status] ?? "default";
   return (
     <Badge
@@ -261,7 +250,7 @@ function AdminRunStatus({ status }: { status: string }) {
       color={tone}
       size="sm"
     >
-      {STATUS_LABEL[status] ?? status}
+      {t.has(key as "completed") ? t(key as "completed") : status}
     </Badge>
   );
 }
@@ -276,15 +265,24 @@ export function AdminRunsTable({
   runs: Paged<AdminRunRow>;
   now: Date | number;
 }) {
+  const t = useTranslations("admin.runs");
+  const format = useAdminFormat();
+  const label = (group: "errors" | "triggers", value: string) => {
+    const key = `${group}.${messageName(value)}`;
+    return t.has(key as "errors.generic") ? t(key as "errors.generic") : value;
+  };
+  const effort = (value: string) => {
+    const key = `efforts.${messageName(value)}`;
+    return t.has(key as "efforts.low")
+      ? t(key as "efforts.low")
+      : t("efforts.other", { effort: value });
+  };
   if (runs.total === 0) {
     return (
       <Empty className="rounded-3xl bg-surface-secondary">
         <EmptyHeader>
-          <EmptyTitle>No runs yet</EmptyTitle>
-          <EmptyDescription>
-            Every answer they ask for (a turn) shows here with its model, cost,
-            credits charged and outcome.
-          </EmptyDescription>
+          <EmptyTitle>{t("emptyTitle")}</EmptyTitle>
+          <EmptyDescription>{t("emptyDescription")}</EmptyDescription>
         </EmptyHeader>
       </Empty>
     );
@@ -294,25 +292,27 @@ export function AdminRunsTable({
       {runs.rows.length === 0 ? (
         <Empty className="rounded-3xl bg-surface-secondary">
           <EmptyHeader>
-            <EmptyTitle>Nothing on this page</EmptyTitle>
+            <EmptyTitle>{t("pageEmpty")}</EmptyTitle>
           </EmptyHeader>
         </Empty>
       ) : (
-        <Table aria-label="Runs">
+        <Table aria-label={t("tableLabel")}>
           <TableHeader>
             <TableRow>
               <TableHead className="sticky start-0 z-10 bg-surface-secondary">
-                Started
+                {t("columns.started")}
               </TableHead>
-              <TableHead>Model</TableHead>
-              <TableHead>Status</TableHead>
-              <TableHead className={NUMERIC}>Tokens</TableHead>
-              <TableHead className={NUMERIC}>Cost</TableHead>
-              <TableHead className={NUMERIC}>Credits</TableHead>
-              <TableHead className={NUMERIC}>Duration</TableHead>
-              <TableHead className={NUMERIC}>First token</TableHead>
-              <TableHead className={NUMERIC}>Steps</TableHead>
-              <TableHead className={NUMERIC}>Tools</TableHead>
+              <TableHead>{t("columns.model")}</TableHead>
+              <TableHead>{t("columns.status")}</TableHead>
+              <TableHead className={NUMERIC}>{t("columns.tokens")}</TableHead>
+              <TableHead className={NUMERIC}>{t("columns.cost")}</TableHead>
+              <TableHead className={NUMERIC}>{t("columns.credits")}</TableHead>
+              <TableHead className={NUMERIC}>{t("columns.duration")}</TableHead>
+              <TableHead className={NUMERIC}>
+                {t("columns.firstToken")}
+              </TableHead>
+              <TableHead className={NUMERIC}>{t("columns.steps")}</TableHead>
+              <TableHead className={NUMERIC}>{t("columns.tools")}</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -324,8 +324,8 @@ export function AdminRunsTable({
                 <TableRow key={run.id}>
                   <TableCell className="sticky start-0 z-10 whitespace-nowrap">
                     <When value={run.startedAt} now={now} />
-                    <span className="block text-muted-foreground text-xs capitalize">
-                      {run.trigger}
+                    <span className="block text-muted-foreground text-xs">
+                      {label("triggers", run.trigger)}
                     </span>
                   </TableCell>
                   <TableCell className="whitespace-nowrap">
@@ -335,15 +335,17 @@ export function AdminRunsTable({
                     {fallback ? (
                       <span
                         className="flex items-center gap-1 text-muted-foreground text-xs"
-                        title={`Served by ${run.servedModel}`}
+                        title={t("servedByTitle", {
+                          model: run.servedModel ?? "",
+                        })}
                       >
                         <ArrowRightIcon aria-hidden className="size-3" />
-                        <span className="sr-only">served by </span>
+                        <span className="sr-only">{t("servedBy")} </span>
                         {modelName(run.servedModel)}
                       </span>
                     ) : (
                       <span className="block text-muted-foreground text-xs">
-                        {run.effort} effort
+                        {effort(run.effort)}
                       </span>
                     )}
                   </TableCell>
@@ -352,43 +354,45 @@ export function AdminRunsTable({
                       <AdminRunStatus status={run.status} />
                       {run.errorKind ? (
                         <span className="text-muted-foreground text-xs">
-                          {ERROR_LABEL[run.errorKind] ?? run.errorKind}
+                          {label("errors", run.errorKind)}
                         </span>
                       ) : null}
                     </span>
                   </TableCell>
                   <TableCell className={NUMERIC}>
-                    <span title={formatCount(run.totalTokens)}>
-                      {formatTokens(run.totalTokens)}
+                    <span title={format.count(run.totalTokens)}>
+                      {format.tokens(run.totalTokens)}
                     </span>
                   </TableCell>
                   <TableCell className={NUMERIC}>
-                    {formatCost(run.costNanoUsd)}
+                    {format.cost(run.costNanoUsd)}
                     {run.unpricedCalls > 0 ? (
                       <span
                         className="block text-muted-foreground text-xs"
-                        title="Calls with no known price count tokens but no cost"
+                        title={t("unpricedTitle")}
                       >
-                        +{run.unpricedCalls} unpriced
+                        {t("unpriced", {
+                          count: format.count(run.unpricedCalls),
+                        })}
                       </span>
                     ) : null}
                   </TableCell>
                   <TableCell className={NUMERIC}>
-                    <span title="What the user was charged">
-                      {formatCredits(run.creditMicros)}
+                    <span title={t("creditsTitle")}>
+                      {format.credits(run.creditMicros)}
                     </span>
                   </TableCell>
                   <TableCell className={NUMERIC}>
-                    {formatDuration(run.durationMs)}
+                    {format.duration(run.durationMs)}
                   </TableCell>
                   <TableCell className={NUMERIC}>
-                    {formatDuration(run.timeToFirstTokenMs)}
+                    {format.duration(run.timeToFirstTokenMs)}
                   </TableCell>
                   <TableCell className={NUMERIC}>
-                    {formatCount(run.modelCalls)}
+                    {format.count(run.modelCalls)}
                   </TableCell>
                   <TableCell className={NUMERIC}>
-                    {formatCount(run.toolCalls)}
+                    {format.count(run.toolCalls)}
                   </TableCell>
                 </TableRow>
               );
@@ -402,32 +406,11 @@ export function AdminRunsTable({
         pageCount={runs.pageCount}
         pageSize={runs.pageSize}
         total={runs.total}
-        noun={runs.total === 1 ? "run" : "runs"}
+        noun="runs"
       />
     </div>
   );
 }
-
-const AUTH_EVENT_LABEL: Record<string, string> = {
-  sign_up: "Signed up",
-  sign_in: "Signed in",
-  sign_in_failed: "Failed sign-in",
-  sign_out: "Signed out",
-  two_factor_failed: "Wrong two-step code",
-  password_changed: "Changed password",
-  password_reset: "Reset password",
-  email_verified: "Verified email",
-  two_factor_enabled: "Turned on two-step",
-  two_factor_disabled: "Turned off two-step",
-  backup_codes_regenerated: "New backup codes",
-  passkey_added: "Added a passkey",
-  passkey_removed: "Removed a passkey",
-  session_revoked: "Ended a session",
-  sessions_revoked: "Ended other sessions",
-  reauthenticated: "Confirmed password",
-  avatar_changed: "Changed avatar",
-  account_deleted: "Deleted account",
-};
 
 const ALARMING = new Set([
   "sign_in_failed",
@@ -436,16 +419,18 @@ const ALARMING = new Set([
 ]);
 
 function Device({ ip, agent }: { ip: string | null; agent: string | null }) {
+  const t = useTranslations("admin.security");
+  const format = useAdminFormat();
   return (
     <span className="flex min-w-0 flex-col">
       <span className="truncate" title={agent ?? undefined}>
-        {describeUserAgent(agent)}
+        {format.userAgent(agent)}
       </span>
       <span
         className="truncate font-mono text-muted-foreground text-xs"
         title={ip ?? undefined}
       >
-        {ip ?? "IP unknown"}
+        {ip ?? t("ipUnknown")}
       </span>
     </span>
   );
@@ -461,22 +446,28 @@ export function AdminUserSecurity({
   events: Paged<AdminAuthEventRow>;
   now: Date | number;
 }) {
+  const t = useTranslations("admin.security");
+  const format = useAdminFormat();
+  const eventLabel = (type: string) => {
+    const key = `events.${messageName(type)}`;
+    return t.has(key as "events.signUp") ? t(key as "events.signUp") : type;
+  };
   return (
     <div className="flex flex-col gap-4">
       <Widget>
         <WidgetHeader>
-          <WidgetTitle>Signed-in devices</WidgetTitle>
+          <WidgetTitle>{t("devicesTitle")}</WidgetTitle>
           <WidgetDescription className="tabular-nums">
-            {plural(sessions.active, "session", "sessions")}
+            {t("sessions", { count: sessions.active })}
           </WidgetDescription>
         </WidgetHeader>
         <WidgetContent className="p-0">
           {sessions.list.length === 0 ? (
             <Empty size="sm">
               <EmptyHeader>
-                <EmptyTitle>Not signed in anywhere</EmptyTitle>
+                <EmptyTitle>{t("noSessionsTitle")}</EmptyTitle>
                 <EmptyDescription>
-                  They need to sign in again to use the app.
+                  {t("noSessionsDescription")}
                 </EmptyDescription>
               </EmptyHeader>
             </Empty>
@@ -500,7 +491,7 @@ export function AdminUserSecurity({
                       <When value={session.lastActiveAt} now={now} />
                     </span>
                     <span className="text-muted-foreground">
-                      since {formatDate(session.createdAt)}
+                      {t("since", { date: format.date(session.createdAt) })}
                     </span>
                   </span>
                 </li>
@@ -510,22 +501,22 @@ export function AdminUserSecurity({
         </WidgetContent>
         {sessions.active > sessions.list.length ? (
           <p className="px-4 pb-3 text-muted-foreground text-xs">
-            Showing the {sessions.list.length} most recent.
+            {t("showingRecent", { count: sessions.list.length })}
           </p>
         ) : null}
       </Widget>
       <Widget>
         <WidgetHeader>
-          <WidgetTitle>Account events</WidgetTitle>
+          <WidgetTitle>{t("eventsTitle")}</WidgetTitle>
           <WidgetDescription className="tabular-nums">
-            {plural(events.total, "event", "events")}
+            {t("eventsCount", { count: events.total })}
           </WidgetDescription>
         </WidgetHeader>
         <WidgetContent className="p-0">
           {events.rows.length === 0 ? (
             <Empty size="sm">
               <EmptyHeader>
-                <EmptyTitle>No events</EmptyTitle>
+                <EmptyTitle>{t("noEvents")}</EmptyTitle>
               </EmptyHeader>
             </Empty>
           ) : (
@@ -545,7 +536,7 @@ export function AdminUserSecurity({
                       aria-hidden
                       className="size-3.5 shrink-0 opacity-60"
                     />
-                    {AUTH_EVENT_LABEL[event.type] ?? event.type}
+                    {eventLabel(event.type)}
                   </span>
                   <span className="col-span-2 row-start-2 min-w-0 text-sm sm:col-span-1 sm:row-start-auto">
                     <Device ip={event.ipAddress} agent={event.userAgent} />

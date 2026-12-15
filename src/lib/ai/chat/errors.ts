@@ -11,7 +11,8 @@ import type { ChatErrorInfo, ChatErrorKind } from "./types";
  * `instanceof`. Pure; runs in workflow context too.
  *
  * Only `kind`, a fixed user-safe `message` and `retryAfter` reach the
- * browser. `detail` goes to the run row, which admins see: for a provider
+ * browser. The message is English, stored with the turn for API clients;
+ * the UI says `chat.errors.<kind>` in the viewer's language instead. `detail` goes to the run row, which admins see: for a provider
  * error it is only the HTTP status, the host and Anthropic's error type,
  * never the provider's message (a validation error can quote the request).
  * The message goes to the server log only (`modelErrorLogLine`).
