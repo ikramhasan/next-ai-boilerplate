@@ -254,6 +254,10 @@ export function AdminUserSkeleton() {
           ))}
         </div>
       </Widget>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Line className="h-19 w-full rounded-3xl" />
+        <Line className="h-19 w-full rounded-3xl" />
+      </div>
       <Line className="h-10 w-full rounded-2xl sm:w-[34rem]" />
       <BlockWidget bodyClassName="flex flex-col gap-3">
         <Line className="h-60 w-full rounded-lg" />
@@ -262,10 +266,102 @@ export function AdminUserSkeleton() {
   );
 }
 
+/** A user's chats: the table and its pages (no toolbar). */
+export function AdminUserChatsSkeleton() {
+  return (
+    <PageFrame>
+      <div className="flex flex-col gap-3">
+        <div className="flex flex-col gap-1 rounded-[min(32px,calc(var(--radius)*2.5))] bg-surface-secondary px-1 pb-1">
+          <div className="flex h-10 items-center px-3">
+            <Line className="h-3 w-full" />
+          </div>
+          <div className="flex flex-col rounded-2xl bg-surface">
+            {Array.from({ length: 10 }, (_, index) => (
+              <div
+                // biome-ignore lint/suspicious/noArrayIndexKey: static placeholders.
+                key={index}
+                className="flex h-[53px] items-center gap-6 border-separator-tertiary/50 border-b px-4 last:border-b-0"
+              >
+                <Line className="h-3.5 w-56 max-w-[40%]" />
+                <Line className="ms-auto h-3.5 w-20" />
+                <Line className="h-3.5 w-20 max-sm:hidden" />
+                <Line className="h-3.5 w-10 max-sm:hidden" />
+              </div>
+            ))}
+          </div>
+        </div>
+        <div className="flex items-center justify-between">
+          <Line className="h-4 w-32" />
+          <Line className="h-9 w-48 rounded-3xl" />
+        </div>
+      </div>
+    </PageFrame>
+  );
+}
+
+/** One chat: the note, then alternating questions and answers. */
+export function AdminChatSkeleton() {
+  return (
+    <PageFrame>
+      <div className="mx-auto flex w-full max-w-3xl flex-col gap-6">
+        <Line className="h-12 w-full rounded-2xl" />
+        {[0, 1, 2].map((turn) => (
+          <div key={turn} className="flex flex-col gap-6">
+            <Line className="ms-auto h-10 w-2/5 rounded-3xl" />
+            <div className="flex flex-col gap-2">
+              <Line className="h-4 w-full" />
+              <Line className="h-4 w-11/12" />
+              <Line className="h-4 w-3/5" />
+            </div>
+          </div>
+        ))}
+      </div>
+    </PageFrame>
+  );
+}
+
 export function AdminAuditSkeleton() {
   return (
     <PageFrame>
       <AdminTableSkeleton rows={10} />
+    </PageFrame>
+  );
+}
+
+/** The feedback list: search and toggles, the count, then the rows. */
+export function AdminFeedbackSkeleton() {
+  return (
+    <PageFrame>
+      <div className="flex flex-col gap-3">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+          <Line className="h-9 w-full rounded-3xl sm:w-72" />
+          <Line className="h-8 w-full rounded-3xl sm:w-60" />
+          <Line className="h-8 w-full rounded-3xl sm:w-48" />
+        </div>
+        <Line className="my-0.5 h-4 w-24" />
+        <div className="flex flex-col rounded-3xl bg-surface shadow-surface">
+          {Array.from({ length: 8 }, (_, index) => (
+            <div
+              // biome-ignore lint/suspicious/noArrayIndexKey: static placeholders.
+              key={index}
+              className="flex flex-col gap-2.5 border-separator-tertiary/50 border-b px-4 py-3.5 last:border-b-0 sm:flex-row sm:gap-5 sm:px-5"
+            >
+              <div className="flex items-center gap-3 sm:w-64">
+                <Line className="size-8 shrink-0 rounded-full" />
+                <div className="flex flex-1 flex-col gap-1.5">
+                  <Line className="h-3.5 w-28" />
+                  <Line className="h-3 w-40" />
+                </div>
+              </div>
+              <div className="flex flex-1 flex-col gap-2">
+                <Line className="h-5 w-40" />
+                <Line className="h-3.5 w-full" />
+                <Line className="h-3.5 w-3/5" />
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
     </PageFrame>
   );
 }

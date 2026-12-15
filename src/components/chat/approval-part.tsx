@@ -1,5 +1,6 @@
 "use client";
 
+import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import {
   ChatTool,
@@ -23,7 +24,9 @@ import {
  * on the questionnaire's surface card (title, what it changes, Decline and
  * Approve); once answered, or once the chat moved on, the answer card with
  * the request and its outcome. The wording comes from the presentation; the
- * model's text is only ever rendered as text.
+ * model's text is only ever rendered as text. Read by someone else
+ * (`readOnly`), a request still waiting says it waits for the user, with no
+ * buttons.
  */
 
 function stepOf(part: ToolPartData): ToolStep<unknown, unknown> {
@@ -109,6 +112,7 @@ export function ApprovalPart({
   waiting,
   disabled = false,
   onApproval,
+  readOnly = false,
 }: {
   part: ToolPartData;
   /** The message waits for the user (the chat's latest turn). */
@@ -116,9 +120,12 @@ export function ApprovalPart({
   /** No answers while another request is in flight. */
   disabled?: boolean;
   onApproval?: (approvalId: string, approved: boolean) => void;
+  /** Someone else's chat: a waiting request is shown, never answerable. */
+  readOnly?: boolean;
 }) {
   const words = useToolWords();
   const { t } = words;
+  const tReadOnly = useTranslations("chat.readOnly");
   const name = toolNameOf(part);
   const presentation = presentationOf(name);
   const Icon = presentation.icon;
@@ -137,7 +144,29 @@ export function ApprovalPart({
     );
   }
 
-  if (part.state === "approval-requested" && approvalId && waiting) {
+  const pending = part.state === "approval-requested" && waiting;
+  if (pending && readOnly) {
+    const step = stepOf(part);
+    const title =
+      presentation.approval?.title(step, words) ??
+      presentation.label(step, words);
+    return (
+      <AnswerCard
+        tool={name}
+        label={title}
+        items={[
+          {
+            key: part.toolCallId,
+            question: title,
+            answer: tReadOnly("awaitingApproval"),
+            muted: true,
+          },
+        ]}
+      />
+    );
+  }
+
+  if (pending && approvalId) {
     return (
       <RequestCard
         part={part}

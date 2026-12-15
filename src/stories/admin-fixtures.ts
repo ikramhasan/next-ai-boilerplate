@@ -1,5 +1,6 @@
 import type { AdminCreditSettingsHandlers } from "@/components/admin/admin-credit-settings";
 import type { AdminEventView } from "@/components/admin/admin-event";
+import type { AdminFeedbackListRow } from "@/components/admin/admin-feedback";
 import type { AdminUserCreditsHandlers } from "@/components/admin/admin-user-credits";
 import type { AdminUserListData } from "@/components/admin/admin-users-table";
 import type { AdminEventActor } from "@/lib/admin/events";
@@ -429,6 +430,20 @@ export const demoEvents: AdminEventView[] = [
     details: { previous: false, enabled: true },
   }),
   event({
+    createdAt: ago(2 * DAY),
+    action: "chat.view",
+    targetEmail: "ada@example.com",
+    targetUserId: demoRows[0]?.id ?? null,
+    details: { chatId: "6f1c2b9e-1d1a-4c55-9a52-0c3a1f7e5b21" },
+    liveChatId: "6f1c2b9e-1d1a-4c55-9a52-0c3a1f7e5b21",
+  }),
+  event({
+    createdAt: ago(2 * DAY + 60_000),
+    action: "chat.list",
+    targetEmail: "ada@example.com",
+    targetUserId: demoRows[0]?.id ?? null,
+  }),
+  event({
     createdAt: ago(3 * DAY),
     action: "user.revoke_sessions",
     targetEmail: "ada@example.com",
@@ -493,6 +508,18 @@ export const worstEvents: AdminEventView[] = [
   }),
   event({ action: "user.credit_adjust", details: null }),
   event({ action: "user.something_new", details: { weird: [1, 2, 3] } }),
+  event({
+    action: "chat.view",
+    targetEmail:
+      "bartholomew.fitzgerald@northwind-industries-holdings.example.com",
+    details: { chatId: "0b7d7f4e-3c2a-4e7b-8f5d-2a9c6e1b4d30" },
+    liveChatId: null,
+  }),
+  event({
+    action: "chat.list",
+    targetUserId: null,
+    targetEmail: null,
+  }),
   event({ action: "user.ban", details: null }),
 ];
 
@@ -728,10 +755,12 @@ export function detailFor(
       pageSize: 20,
       pageCount: 1,
     },
+    chats: 128,
     adminEvents: demoEvents.slice(0, 2).map((entry) => ({
       ...entry,
       createdAt: new Date(entry.createdAt),
       userAgent: null,
+      liveChatId: entry.liveChatId ?? null,
     })),
     credits: demoCredits,
     ...patch,
@@ -816,3 +845,122 @@ export function fakeUserCreditsHandlers(
     confirmPassword: sudo.confirmPassword,
   };
 }
+
+/* Feedback (`/admin/feedback`): ratings and notes, never the answer. */
+
+const MINUTE = 60 * 1000;
+
+function feedbackId(index: number): string {
+  return `0193b2a4-0000-7000-9000-${String(index).padStart(12, "0")}`;
+}
+
+function feedback(
+  index: number,
+  patch: Partial<AdminFeedbackListRow> = {},
+): AdminFeedbackListRow {
+  return {
+    id: feedbackId(index),
+    rating: "up",
+    comment: null,
+    createdAt: new Date(ADMIN_NOW.getTime() - index * 47 * MINUTE),
+    user: {
+      id: `0193b2a4-0000-7000-8000-${String(index % 4).padStart(12, "0")}`,
+      name: "Ada Lovelace",
+      email: "ada@example.com",
+      image: null,
+    },
+    modelId: "claude-opus-5-5",
+    chatId: feedbackId(1000 + index),
+    messageId: feedbackId(2000 + index),
+    ...patch,
+  };
+}
+
+export const demoFeedback: AdminFeedbackListRow[] = [
+  feedback(1, {
+    rating: "down",
+    comment:
+      "It ignored the budget I gave it and suggested hotels at three times the price.",
+  }),
+  feedback(2, {
+    comment: "Exactly the summary I needed for the board meeting. Thanks!",
+    user: {
+      id: "0193b2a4-0000-7000-8000-000000000002",
+      name: "Grace Hopper",
+      email: "grace@navy.example",
+      image: AVATAR,
+    },
+    modelId: "claude-sonnet-5-5",
+  }),
+  feedback(3),
+  feedback(4, {
+    rating: "down",
+    user: {
+      id: "0193b2a4-0000-7000-8000-000000000003",
+      name: "Alan Turing",
+      email: "alan@bletchley.example",
+      image: null,
+    },
+  }),
+  feedback(5, {
+    comment:
+      "Good start, but the code sample had a bug on line 12: it reads the file twice.\nThe second half of the explanation was clear though.\nCould it show the test as well?\nAnd maybe a shorter version for the README?",
+    modelId: "claude-haiku-5-5",
+  }),
+];
+
+export const worstFeedback: AdminFeedbackListRow[] = [
+  // The longest note the app stores (`MAX_FEEDBACK_COMMENT_CHARS`), no spaces.
+  feedback(1, {
+    rating: "down",
+    comment:
+      `https://northwind-industries-holdings.example.com/support/tickets/${"0123456789abcdef".repeat(120)}`.slice(
+        0,
+        2000,
+      ),
+    user: {
+      id: "0193b2a4-0000-7000-8000-000000000011",
+      name: "Aleksandra Wiśniewska-Kowalczyk von Hohenzollern-Sigmaringen",
+      email: "bartholomew.fitzgerald@northwind-industries-holdings.example.com",
+      image: null,
+    },
+  }),
+  feedback(2, {
+    comment:
+      "回答はとても分かりやすかったです。ただ、最後の表の数字が一つずれていました。来週の会議の資料に使います。",
+    user: {
+      id: "0193b2a4-0000-7000-8000-000000000012",
+      name: "J",
+      email: "j@x.io",
+      image: null,
+    },
+    modelId: "claude-some-retired-model-2024-01-01",
+  }),
+  feedback(3, {
+    rating: "down",
+    comment: "🙄🙄🙄 again?? 👎",
+    user: {
+      id: "0193b2a4-0000-7000-8000-000000000013",
+      name: "🦊",
+      email: "fox@example.com",
+      image: null,
+    },
+    modelId: null,
+  }),
+  feedback(4, {
+    comment: "مرحبا، الإجابة كانت ممتازة وشاملة. شكرا جزيلا!",
+    user: {
+      id: "0193b2a4-0000-7000-8000-000000000014",
+      name: "   ",
+      email: "no-name@example.com",
+      image: null,
+    },
+  }),
+  feedback(5, {
+    rating: "down",
+    comment: "Short.",
+  }),
+  ...Array.from({ length: 20 }, (_, index) =>
+    feedback(index + 6, { rating: index % 3 === 0 ? "down" : "up" }),
+  ),
+];

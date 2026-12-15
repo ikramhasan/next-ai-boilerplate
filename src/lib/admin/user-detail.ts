@@ -5,7 +5,7 @@ import { usageRangeWindow } from "@/components/usage/usage-range";
 import { db } from "@/db/client";
 import { adminEvent, admin as adminTable } from "@/db/schema/admin";
 import { authEvent, passkey, session, user } from "@/db/schema/auth";
-import { run } from "@/db/schema/chat";
+import { chat, run } from "@/db/schema/chat";
 import { creditGrant } from "@/db/schema/credit";
 import {
   getTodaySpend,
@@ -18,14 +18,16 @@ import { DAILY_SPEND_CAP_NANO_USD } from "@/lib/ai/limits";
 import { type AdminContext, assertAdmin } from "@/lib/auth/session";
 import { type CreditBalance, readCreditBalance } from "@/lib/credits/balance";
 import type { AdminEventRow } from "./events";
-import { toAdminEventRow } from "./events";
+import { toAdminEventRow, withLiveChats } from "./events";
 import type { AdminUserDetailOptions } from "./filters";
 import { type AdminUserRow, userRowsByIds } from "./users";
 
 /*
  * One account as an admin sees it: profile, status, sessions, limits,
- * usage, recent runs (metadata only), and the audit trail about it. Never
- * message text, tool inputs or outputs, attachments or chat titles.
+ * usage, recent runs (metadata only), how many chats they have, and the
+ * audit trail about it. No conversation content (message text, tool inputs
+ * or outputs, attachments, chat titles): that is read only through
+ * `chats.ts`, which records every read in the audit log.
  */
 
 /** @public Rows per page of a user's runs and auth events. */
@@ -133,6 +135,8 @@ export interface AdminUserDetail {
   defaultCapNanoUsd: number;
   usage: UsageSummary;
   today: TodaySpend;
+  /** How many chats they have (a count; the list is `chats.ts`). */
+  chats: number;
   runs: Paged<AdminRunRow>;
   authEvents: Paged<AdminAuthEventRow>;
   adminEvents: AdminEventRow[];
@@ -315,6 +319,7 @@ export async function getAdminUser(
     events,
     trail,
     credits,
+    [chats],
   ] = await Promise.all([
     db
       .select({ grantedAt: adminTable.grantedAt })
@@ -333,6 +338,7 @@ export async function getAdminUser(
       .orderBy(desc(adminEvent.createdAt))
       .limit(50),
     creditFacts(id),
+    db.select({ total: count() }).from(chat).where(eq(chat.userId, id)),
   ]);
   return {
     user: row,
@@ -343,9 +349,10 @@ export async function getAdminUser(
     defaultCapNanoUsd: DAILY_SPEND_CAP_NANO_USD,
     usage,
     today,
+    chats: chats?.total ?? 0,
     runs,
     authEvents: events,
-    adminEvents: trail.map(toAdminEventRow),
+    adminEvents: await withLiveChats(trail.map(toAdminEventRow)),
     credits,
   };
 }

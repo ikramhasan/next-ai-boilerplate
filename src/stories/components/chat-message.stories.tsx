@@ -1,10 +1,20 @@
 import { useState } from "react";
-import { AssistantMessage, UserMessage } from "@/components/chat/chat-message";
+import {
+  AssistantMessage,
+  type AssistantMessageProps,
+  UserMessage,
+} from "@/components/chat/chat-message";
+import { FeedbackDialog } from "@/components/chat/feedback-dialog";
 import { ReasoningTimesProvider } from "@/components/chat/message-parts";
 import type { StoryFile } from "@/components/storyboard/types";
 import type { RunData } from "@/components/ui/run-inspector";
 import type { ChatUIMessage } from "@/lib/ai/chat/types";
 import type { AskUserOutput } from "@/lib/ai/tools/schemas";
+import {
+  type MessageFeedbackRating,
+  type MessageFeedbackValue,
+  nextFeedbackValue,
+} from "@/lib/feedback/types";
 import {
   ANSWERED_QUESTION_THREAD,
   APPROVAL_THREAD,
@@ -50,18 +60,89 @@ const RUN: RunData = {
 
 const TIMES = { times: new Map(), measuring: () => false };
 
+/**
+ * Ratings: `interactive` behaves like the chat (thumbs, the note dialog);
+ * `read-only` shows a stored rating as a mark (an admin's view).
+ */
+interface ThreadFeedback {
+  mode: "interactive" | "read-only";
+  initial?: MessageFeedbackValue | null;
+}
+
+/** Ratings by message id; `initial` is the last answer's. */
+function useStoryFeedback(
+  messages: ChatUIMessage[],
+  initial: MessageFeedbackValue | null,
+) {
+  const lastId = messages.findLast(
+    (message) => message.role === "assistant",
+  )?.id;
+  const [values, setValues] = useState<
+    Record<string, MessageFeedbackValue | null>
+  >(() => (lastId && initial ? { [lastId]: initial } : {}));
+  const [dialog, setDialog] = useState<{
+    messageId: string;
+    rating: MessageFeedbackRating;
+    open: boolean;
+  }>({ messageId: "", rating: "up", open: false });
+  return {
+    valueOf: (id: string) => values[id] ?? null,
+    rate: (id: string, rating: MessageFeedbackRating | null) => {
+      setValues((current) => ({
+        ...current,
+        [id]: nextFeedbackValue(current[id] ?? null, rating),
+      }));
+      if (rating) {
+        setDialog({ messageId: id, rating, open: true });
+      }
+    },
+    dialog: (
+      <FeedbackDialog
+        open={dialog.open}
+        rating={dialog.rating}
+        onOpenChange={(open) => setDialog((current) => ({ ...current, open }))}
+        onSend={async (comment) => {
+          setValues((current) => {
+            const value = current[dialog.messageId];
+            return value
+              ? { ...current, [dialog.messageId]: { ...value, comment } }
+              : current;
+          });
+          return true;
+        }}
+      />
+    ),
+  };
+}
+
 function Thread({
   messages,
   streaming = false,
   branch,
+  feedback,
+  readOnly = false,
 }: {
   messages: ChatUIMessage[];
   streaming?: boolean;
   branch?: { count: number };
+  feedback?: ThreadFeedback;
+  /** Someone else's chat (an admin's view): no handlers, neutral wording. */
+  readOnly?: boolean;
 }) {
+  const rating = useStoryFeedback(messages, feedback?.initial ?? null);
   const [index, setIndex] = useState(0);
   const [approved, setApproved] = useState<boolean | null>(null);
   const [answers, setAnswers] = useState<AskUserOutput | null>(null);
+  const handlers: Pick<
+    AssistantMessageProps,
+    "onRegenerate" | "onApproval" | "onAnswer"
+  > = readOnly
+    ? {}
+    : {
+        onRegenerate: () => undefined,
+        onApproval: (_id, ok) => setApproved(ok),
+        onAnswer: (_id, output) => setAnswers(output),
+      };
   return (
     <ReasoningTimesProvider times={TIMES}>
       <div className="mx-auto flex w-full max-w-3xl flex-col gap-6">
@@ -79,14 +160,25 @@ function Thread({
                   ? { index, count: branch.count, onIndexChange: setIndex }
                   : undefined
               }
-              onRegenerate={() => undefined}
-              onApproval={(_id, ok) => setApproved(ok)}
-              onAnswer={(_id, output) => setAnswers(output)}
+              readOnly={readOnly}
+              {...handlers}
               loadTrace={() => Promise.resolve(RUN)}
+              feedback={
+                feedback
+                  ? {
+                      value: rating.valueOf(message.id),
+                      onRate:
+                        feedback.mode === "interactive"
+                          ? (next) => rating.rate(message.id, next)
+                          : undefined,
+                    }
+                  : undefined
+              }
             />
           ),
         )}
       </div>
+      {feedback ? rating.dialog : null}
     </ReasoningTimesProvider>
   );
 }
@@ -154,7 +246,7 @@ const ERROR_THREADS = ERRORS.map(([kind, message, retryAfter]) => ({
 
 export const stories: StoryFile = {
   description:
-    "One message of a conversation rendered from a `ChatUIMessage`: every part through the design system (markdown, reasoning, tools with approvals, attachments), the status pieces (errors with retry, stopped and fallback notices) and the footer (copy, regenerate, versions, run details, usage).",
+    "One message of a conversation rendered from a `ChatUIMessage`: every part through the design system (markdown, reasoning, tools with approvals, attachments), the status pieces (errors with retry, stopped and fallback notices) and the footer (copy, rating, regenerate, versions, run details, usage).",
   layout: "padded",
   stories: [
     {
@@ -225,6 +317,53 @@ export const stories: StoryFile = {
       render: () => <Thread messages={SHORT_THREAD} branch={{ count: 3 }} />,
     },
     { name: "Stopped", render: () => <Thread messages={STOPPED_THREAD} /> },
+    {
+      name: "Rating",
+      description:
+        "Thumbs up or down on a finished answer: the thumb fills at once and the note dialog opens. Press the chosen thumb again to clear the rating; press the other to switch.",
+      render: () => (
+        <Thread messages={SHORT_THREAD} feedback={{ mode: "interactive" }} />
+      ),
+    },
+    {
+      name: "Rated",
+      description: "A rating saved earlier, as it shows after a reload.",
+      render: () => (
+        <Thread
+          messages={STOPPED_THREAD}
+          feedback={{
+            mode: "interactive",
+            initial: { rating: "down", comment: "Cut off too early." },
+          }}
+        />
+      ),
+    },
+    {
+      name: "Rating, read-only",
+      description:
+        "Without a rating handler (an admin's view of someone's chat): the rating is a mark that cannot be pressed; no rating shows nothing.",
+      render: () => (
+        <Thread
+          messages={SHORT_THREAD}
+          feedback={{
+            mode: "read-only",
+            initial: { rating: "up", comment: null },
+          }}
+        />
+      ),
+    },
+    {
+      name: "Read-only",
+      description:
+        "Someone else's chat (`readOnly`, no handlers; an admin's view): a stopped answer says the user stopped it, and an approval or questions still waiting on the latest turn say they wait for the user, with no buttons or fields.",
+      render: () => (
+        <div className="flex flex-col gap-10">
+          <Thread messages={STOPPED_THREAD} readOnly />
+          <Thread messages={APPROVAL_THREAD} readOnly />
+          <Thread messages={QUESTION_THREAD} readOnly />
+        </div>
+      ),
+    },
     {
       name: "Fallback model",
       render: () => <Thread messages={FALLBACK_THREAD} />,

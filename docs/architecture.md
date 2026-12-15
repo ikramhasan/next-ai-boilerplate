@@ -19,7 +19,7 @@ crashes, and where each piece lives. Rules for changing it are in AGENTS.md
 | Worker           | `src/server-startup.ts`                                                                  | The Postgres World's queue worker, in the server process; delivers jobs to `/.well-known/workflow/v1/flow` over loopback.                                                  |
 | Request guard    | `src/request-guard/`                                                                     | Loaded by Node before the server: only the worker's own deliveries (loopback plus a per-process credential) reach the workflow routes; records each request's peer IP.     |
 | Usage visibility | `src/lib/ai/chat/usage-visibility.ts`                                                    | Strips usage from message metadata on its way to a viewer who is not an admin (page, chat JSON, every stream), one chunk out per chunk in. Storage is untouched.           |
-| Admin            | `src/lib/admin/`, `src/app/[locale]/(admin)/admin/`, `scripts/admin.mts`                 | Bans, per-user caps, app switches, the admin's read-only views of accounts and usage. See "Admin" below and AGENTS.md.                                                     |
+| Admin            | `src/lib/admin/`, `src/app/[locale]/(admin)/admin/`, `scripts/admin.mts`                 | Bans, per-user caps, app switches, read-only views of accounts and usage, and (audited) of a user's chats. See "Admin" below and AGENTS.md.                                |
 | Credits          | `src/lib/credits/`, `usage-store.ts`                                                     | Each `model_call` is charged in credits (cost plus markup); a user's balance is grants minus charges, recomputed per read. See "Credits" below.                            |
 | Attachments      | `src/lib/attachments/`, `/api/attachments`                                               | Uploads checked and turned, once, into what the model reads (WebP, PDF or text); the document converter makes PDFs of Word and PowerPoint. See "Attachments" below.        |
 
@@ -27,6 +27,8 @@ crashes, and where each piece lives. Rules for changing it are in AGENTS.md
 
 ```
 user ─┬─ chat ─┬─ message (a tree: parent_id; branches are siblings)
+      │        ├─ message_feedback (the owner's thumbs up/down on an answer,
+      │        │                    optional note; one per message)
       │        └─ run (one workflow run = one assistant turn, or the continuation after an approval or answers)
       │              ├─ model_call  (every provider call: started → completed | interrupted;
       │              │               kept with run_id null when the chat is deleted,
@@ -42,7 +44,8 @@ user ─┬─ chat ─┬─ message (a tree: parent_id; branches are siblings)
       ├─ user_ban    (suspension; expires_at null = until lifted)
       └─ user_limit  (own daily spend cap)
 
-admin_event  (audit log of admin changes and CLI grants; append-only)
+admin_event  (audit log of admin changes, CLI grants and admins' reads of
+              users' chats; append-only)
 signup_credit_claim (HMAC of each email that had sign-up credits; outlives
               the account; no reference to user)
 app_setting  (one row: signups_enabled, chat_enabled, credit markup, sign-up
@@ -169,6 +172,79 @@ What admins change reaches the chat like this:
   `contextTokens`, which never leaves) and `model` / `requestedModel` (the
   fallback notice).
 
+**Reading a user's chats.** An admin can read a user's conversations as the
+user sees them (titles, messages, reasoning, tool cards and run traces,
+question answers, attachments), read-only, starting from that user's page
+(which shows a count of chats only; there is no list of everyone's chats).
+The rules, which AGENTS.md ("Admin") repeats:
+
+1. **One module.** Content reaches an admin only through
+   `src/lib/admin/chats.ts` (`listAdminUserChats`, `getAdminChat`,
+   `getAdminChatAttachment`, `getAdminMessageTrace`) and its pages
+   (`/admin/users/<id>/chats`, `/admin/users/<id>/chats/<chatId>`) and
+   routes (`/api/admin/users/<id>/chats/<chatId>/attachments/<attachmentId>`,
+   `.../messages/<messageId>/trace`). The rest of `src/lib/admin/` is
+   checked by `admin-content.test.ts`: no imports of the tables and loaders
+   that hold content, no `chat.title`, no content columns in raw SQL.
+2. **Recorded first.** Each read writes its audit row before returning
+   anything: `chat.list` for a list (titles are content), `chat.view` for a
+   chat, one of its files or one of its traces, with the user as target and
+   `details.chatId`. The insert runs in its own transaction under an
+   advisory lock on (admin, action, user, chat), which skips the insert if
+   the same admin made the same read in the last
+   `ADMIN_CHAT_AUDIT_WINDOW_MS` (30 minutes), so a page with ten thumbnails
+   is one row and the log stays readable. If it fails, the read fails. The
+   audit log links a `chat.view` to the chat while it exists. Links to these
+   pages never prefetch (`prefetch={false}`): hovering is not reading.
+3. **Read-only.** GET pages and routes only; nothing writes `chat`,
+   `message`, `run` or `attachment`. The page shows the owner's selected
+   branch, or with `?message=<id>` the branch through that message (its
+   newest descendants, as `selectBranch` would pick them, computed by
+   `readChatBranch` without writing), scrolled to and marked; switching
+   versions sets that parameter. `selected_leaf_id` and `last_read_at` never
+   change. An answer being written is shown as stored, with a note; there
+   is no live stream, no composer and no handler (regenerate, approval,
+   answers).
+4. **Scoped by the URL's user.** Every function takes the `AdminContext`
+   (`assertAdmin`); a chat, file or message is found only under the user in
+   the path (`findOwnedChat`, `findServableAttachment` with the chat), and
+   anything else is the ordinary not-found. The message components are
+   shared with every user's screen, so the admin view hands them its file
+   URLs through `AttachmentSourceProvider` (`message-parts.tsx`) instead of
+   the components knowing admin routes. Files are served by the same code as
+   the owner's route (`src/lib/attachments/serve.ts`) with
+   `Cache-Control: private, no-store`.
+
+The deep link for "this chat, at this message" is
+`/admin/users/<userId>/chats/<chatId>?message=<messageId>`.
+
+The view is in the admin's language, the conversation as stored. Its own
+text (the read-only note, the list, the audit sentences) is in `admin`;
+the shared message components' `readOnly` wording is in `chat`, which
+ships with those components to everyone and names no admin route. The
+trace route labels a run's steps in the requester's language
+(`getRequestLocale`), like the owner's own trace route. Titles, message
+text, notes, emails and model ids are stored data and never translated.
+
+**Feedback.** `/admin/feedback` (`src/lib/admin/feedback.ts`) lists every
+rating, newest first: the thumb, the note, the user, the model that
+answered (the served model of the rated message's latest run, else its
+requested model) and when, with the up and down totals under the other
+filters (rating, with a note, a name or email search, `?user=`). A rating
+and its note are feedback the user addressed to the people running the
+app, so reading them writes no audit row; nothing else of the conversation
+is on that page (no title, no message text, no excerpt), and
+`admin-content.test.ts` allows `feedback.ts` the `message_feedback` table
+and nothing more. Each row is a link (`prefetch={false}`) to the deep link
+above, so the answer itself is read in the audited chat view, which shows
+the owner's ratings as the footer mark and a note under its answer
+(`getAdminChat` returns the chat's ratings, all versions). The user page
+links to `?user=<id>` with that account's counts. The chat view renders the
+owner's components with `readOnly`: "The user stopped this response", and
+the latest turn's pending approval or questions say they wait for the user,
+with no controls (an older unanswered one keeps "Declined" / "Not
+answered", which is what the model was told).
+
 **The admin area is hidden.** `src/proxy.ts` asks `canEnterAdminArea`
 (`session.ts`: the same lookup and predicate as `getCurrentSession`) for
 every request to `/admin/*`. Anyone but an admin or a grantee without
@@ -197,9 +273,10 @@ static shell or in anyone else's page. Each page renders per request behind
 its own `<Suspense>`; the fallback is a shapes-only skeleton wrapped in
 `AdminFallback`, which draws nothing outside the admin shell (a non-admin
 sees exactly the ordinary 404). Lists keep their state in the URL: the
-server parses it (`parseAdminUserFilters`, `parseAdminEventFilters`), the
-client writes it back with the inverse (`adminUserFiltersToParams`,
-`adminEventFiltersToParams`) through `useAdminUrl`, which navigates in a
+server parses it (`parseAdminUserFilters`, `parseAdminEventFilters`,
+`parseAdminFeedbackFilters`), the client writes it back with the inverse
+(`adminUserFiltersToParams`, `adminEventFiltersToParams`,
+`adminFeedbackFiltersToParams`) through `useAdminUrl`, which navigates in a
 transition so the current rows stay on screen (dimmed, with the new
 filters already shown via `useOptimistic`) until the next ones arrive.
 Admin actions go through `useAdminSudo`: a `reauthenticate` answer opens the
@@ -359,7 +436,15 @@ result is stored and its SHA-256 is checked each time it is loaded
   and anything appended. The quota counts both objects.
 - **Downloads** (`/api/attachments/<id>`) are served from our origin with a
   type we chose, `nosniff`, a sandboxing CSP, and `Content-Disposition:
-  attachment` for everything but our own WebP images.
+  attachment` for everything but our own WebP images
+  (`src/lib/attachments/serve.ts`). An admin reading the chat gets the same
+  response from `/api/admin/users/<id>/chats/<chatId>/attachments/<id>`
+  (only that user's file, linked to that chat, recorded as a `chat.view`),
+  never cached by the browser. A header set in `next.config.ts` replaces
+  the one a route sets, so its headers rules repeat the sandboxing CSP
+  (`ATTACHMENT_CONTENT_SECURITY_POLICY`) for both paths; a new route that
+  serves uploads needs its path added there (`e2e/security.spec.ts` and
+  `e2e/admin-chats.spec.ts` check the header on the real responses).
 - **What the browser shows** comes from the upload: the message's file part
   carries the upload's media type and name, so a chip says "Word" while the
   model reads a PDF, and the model is sent the file under its original name.
@@ -408,6 +493,24 @@ are refused with "Files can't be opened right now. Try again in a moment."
 (503). Images, Excel and text files do not need it, and attachments already
 stored keep working: the model reads the stored objects, never the
 converter. `/api/health/ready` does not check it.
+
+## Feedback
+
+The owner of a chat rates an answer (`completed` or `stopped`) with a thumb
+up or down and may add a note (`message_feedback`, one row per message;
+`src/lib/feedback/`). Clearing deletes the row; switching drops the note.
+The stored message is never touched. A click saves at once through
+`rateMessageAction`; the note dialog opens without waiting. The footer
+appears when the run's stream ends, which is a moment before `finalizeTurn`
+saves the message as finished (longer after a crash, until the replay): a
+rating of a message still `streaming` answers `pending` and writes nothing,
+and the client retries quietly (`use-message-feedback.ts`, up to 90 s). It
+retries rather than waiting on the server because Next.js dispatches a
+client's server actions one at a time: a waiting action would hold up every
+other one. The chat page reads the ratings with `getChatFeedback`; the
+client keeps its own clicks over them, so the screen's re-syncs (which
+carry no ratings) never undo one. Admins read ratings and notes on
+`/admin/feedback` ("Admin").
 
 ## Search
 

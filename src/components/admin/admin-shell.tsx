@@ -6,6 +6,7 @@ import {
   ChevronsUpDownIcon,
   LayoutDashboardIcon,
   LogOutIcon,
+  MessageSquareHeartIcon,
   MonitorIcon,
   MoonIcon,
   ScrollTextIcon,
@@ -59,9 +60,9 @@ import { AdminShellMarker } from "./admin-fallback";
 import { initialsOf } from "./admin-format";
 
 /*
- * The admin area's frame: its own sidebar (Overview, Users, Usage, Audit
- * log, Settings), a way back to the chat, and the signed-in admin with the
- * theme and sign-out. Same look as the app shell: an icon rail when
+ * The admin area's frame: its own sidebar (Overview, Users, Usage,
+ * Feedback, Audit log, Settings), a way back to the chat, and the
+ * signed-in admin with the theme and sign-out. Same look as the app shell: an icon rail when
  * collapsed on desktop (the collapsed state shares the app's cookie), a
  * sheet on phones opened from each page's header. Rendered only by the
  * admin layout's gate, for an admin, so none of this reaches anyone else.
@@ -77,6 +78,7 @@ const NAV = [
   { href: "/admin", label: "overview", icon: LayoutDashboardIcon },
   { href: "/admin/users", label: "users", icon: UsersIcon },
   { href: "/admin/usage", label: "usage", icon: ChartColumnIcon },
+  { href: "/admin/feedback", label: "feedback", icon: MessageSquareHeartIcon },
   { href: "/admin/audit", label: "audit", icon: ScrollTextIcon },
   { href: "/admin/settings", label: "settings", icon: SettingsIcon },
 ] as const satisfies readonly {

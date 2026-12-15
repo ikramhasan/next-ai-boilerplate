@@ -7,7 +7,8 @@
       "users": "Users",
       "usage": "Usage",
       "audit": "Audit log",
-      "settings": "Settings"
+      "settings": "Settings",
+      "feedback": "Feedback"
     },
     "backToChat": "Back to chat",
     "signedInAs": "Signed in as {name}",
@@ -70,11 +71,11 @@
       "adminAccount": "Admins can't be banned or limited here. Revoke their admin access with pnpm admin:revoke first.",
       "adminCredits": "Admins' credits can't be changed here (they are never stopped for credits).",
       "activityEmptyTitle": "No admin actions",
-      "activityEmptyDescription": "Bans, sign-outs, cap and credit changes on this account will show here."
+      "activityEmptyDescription": "Bans, sign-outs, cap and credit changes on this account, and admins opening its chats, will show here."
     },
     "audit": {
       "title": "Audit log",
-      "description": "Every change an admin or the CLI made, newest first. Entries are never edited or removed."
+      "description": "Every change an admin or the CLI made, and every time an admin opened a user's chats, newest first. Entries are never edited or removed."
     },
     "settings": {
       "title": "Settings",
@@ -94,6 +95,20 @@
       "byUserTitle": "By user",
       "byUserDescription": "Turns, tokens and spend per person over the period you pick.",
       "byUserEmpty": "Usage per person shows here once people chat."
+    },
+    "feedback": {
+      "title": "Feedback",
+      "description": "Thumbs up and down on answers, with the notes users wrote, newest first. Open one to read the chat at that answer; that is recorded in the audit log."
+    },
+    "chats": {
+      "title": "Chats",
+      "description": "Everything {owner} has asked, newest activity first. Opening this list and each chat is recorded in the audit log."
+    },
+    "chat": {
+      "started": "Started {date}",
+      "lastMessage": "last message {when}",
+      "archived": "archived",
+      "running": "an answer is being written"
     }
   },
   "overview": {
@@ -192,7 +207,7 @@
   "pagination": {
     "label": "Pages",
     "pageOf": "Page {page} of {pageCount}",
-    "range": "{first}–{last} of {noun, select, users {{total, plural, one {# user} other {# users}}} entries {{total, plural, one {# entry} other {# entries}}} runs {{total, plural, one {# run} other {# runs}}} events {{total, plural, one {# event} other {# events}}} other {{total, plural, one {# result} other {# results}}}}",
+    "range": "{first}–{last} of {noun, select, users {{total, plural, one {# user} other {# users}}} entries {{total, plural, one {# entry} other {# entries}}} runs {{total, plural, one {# run} other {# runs}}} events {{total, plural, one {# event} other {# events}}} chats {{total, plural, one {# chat} other {# chats}}} ratings {{total, plural, one {# rating} other {# ratings}}} other {{total, plural, one {# result} other {# results}}}}",
     "rows": "Rows",
     "rowsPerPage": "Rows per page",
     "prev": "Prev",
@@ -213,7 +228,9 @@
       "settingsCreditMarkup": "Markup",
       "settingsSignupCredits": "Sign-up credits",
       "adminGrant": "Granted admin",
-      "adminRevoke": "Revoked admin"
+      "adminRevoke": "Revoked admin",
+      "chatList": "Chat list opened",
+      "chatView": "Chat opened"
     },
     "sentences": {
       "ban": "<actor>{name}</actor> banned <target>{email}</target>",
@@ -235,7 +252,9 @@
       "adminGranted": "<actor>{name}</actor> granted admin access to <target>{email}</target>",
       "adminRevoked": "<actor>{name}</actor> revoked admin access from <target>{email}</target>",
       "other": "<actor>{name}</actor> {action}",
-      "otherWithTarget": "<actor>{name}</actor> {action} on <target>{email}</target>"
+      "otherWithTarget": "<actor>{name}</actor> {action} on <target>{email}</target>",
+      "chatList": "<actor>{name}</actor> opened <target>{email}</target>’s chat list",
+      "chatView": "<actor>{name}</actor> opened <chat>a chat</chat> of <target>{email}</target>"
     },
     "facts": {
       "change": "{before} → {after}",
@@ -253,7 +272,8 @@
       "closed": "Closed",
       "running": "Running",
       "paused": "Paused",
-      "grantedBy": "By {by}"
+      "grantedBy": "By {by}",
+      "chatDeleted": "The chat has been deleted"
     }
   },
   "audit": {
@@ -436,7 +456,16 @@
     "allTimeSpend": "All-time spend",
     "signInMethods": "Sign-in methods",
     "methods": "Password{twoFactor, select, yes { + two-step} other {}}{passkeys, plural, =0 {} one { · # passkey} other { · # passkeys}}",
-    "adminSince": "Admin since"
+    "adminSince": "Admin since",
+    "chatsCard": {
+      "title": "Chats",
+      "description": "Read their conversations, read-only. Opening the list or a chat is recorded in the audit log."
+    },
+    "feedbackCard": {
+      "title": "Feedback",
+      "none": "They haven't rated an answer yet.",
+      "counts": "{up, number} liked, {down, number} disliked. Their ratings and notes."
+    }
   },
   "actions": {
     "thisAccount": "this account",
@@ -774,5 +803,66 @@
   },
   "accountMenu": {
     "link": "Admin"
+  },
+  "feedback": {
+    "ratingLabel": "Rating",
+    "ratings": {
+      "all": "All",
+      "up": "Liked",
+      "down": "Disliked"
+    },
+    "note": {
+      "label": "Note",
+      "any": "Any note",
+      "with": "With a note"
+    },
+    "userChip": {
+      "from": "From {name}",
+      "gone": "From an account that no longer exists",
+      "clear": "Show every account"
+    },
+    "showAll": "Show all",
+    "showLess": "Show less",
+    "noNote": "No note",
+    "openChat": "Open chat",
+    "openChatLabel": "Open chat at {name}’s {rating, select, up {liked} other {disliked}} answer",
+    "empty": {
+      "noneTitle": "No feedback yet",
+      "noneDescription": "When someone rates an answer with a thumb up or down, it shows here with their note.",
+      "pageTitle": "Nothing on this page",
+      "pageDescription": "The list is shorter than this page number.",
+      "noMatchTitle": "No ratings match",
+      "noMatchDescription": "Remove a filter or search for someone else.",
+      "showEverything": "Show everything"
+    },
+    "clearFilters": "Clear filters",
+    "count": "{count, plural, one {# rating} other {# ratings}}",
+    "listLabel": "Feedback"
+  },
+  "userChats": {
+    "untitled": "Untitled",
+    "writing": "Writing an answer",
+    "archived": "Archived",
+    "emptyTitle": "No chats",
+    "emptyDescription": "This account hasn’t started a chat, or deleted every one.",
+    "updating": "Updating",
+    "pageEmptyTitle": "Nothing on this page",
+    "pageEmptyDescription": "The list is shorter than this page number.",
+    "tableLabel": "Chats",
+    "columns": {
+      "chat": "Chat",
+      "lastMessage": "Last message",
+      "started": "Started",
+      "messages": "Messages",
+      "model": "Model"
+    }
+  },
+  "chatView": {
+    "noteCaption": "The user’s note on this answer, with a {rating, select, up {thumbs up} other {thumbs down}}",
+    "readOnly": "A read-only view of <name>{owner}</name>’s chat, as they see it. Nothing can be sent or changed here. Opening it was recorded in the audit log.",
+    "emptyTitle": "No messages",
+    "emptyDescription": "This chat has no stored messages on this version.",
+    "conversation": "Conversation",
+    "stillWriting": "This answer was still being written when you opened the chat. Reload to see more of it."
   }
 }

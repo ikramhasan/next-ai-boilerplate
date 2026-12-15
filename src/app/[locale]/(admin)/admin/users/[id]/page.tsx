@@ -8,6 +8,8 @@ import { AdminUserActions } from "@/components/admin/admin-user-actions";
 import { AdminUserCreditsPanel } from "@/components/admin/admin-user-credits";
 import {
   AdminRunsTable,
+  AdminUserChatsLink,
+  AdminUserFeedbackLink,
   AdminUserProfile,
   AdminUserSecurity,
 } from "@/components/admin/admin-user-detail";
@@ -20,6 +22,7 @@ import {
 } from "@/components/ui/empty";
 import { Widget, WidgetContent } from "@/components/ui/widget";
 import { UsageDashboard } from "@/components/usage/usage-dashboard";
+import { countAdminUserFeedback } from "@/lib/admin/feedback";
 import { parseAdminUserDetail, parseAdminUserTab } from "@/lib/admin/filters";
 import { getAppSettings } from "@/lib/admin/settings";
 import { getAdminUser } from "@/lib/admin/user-detail";
@@ -50,9 +53,10 @@ async function AdminUserPageContent({
   const query = await searchParams;
   const options = parseAdminUserDetail(query);
   const now = new Date();
-  const [detail, settings] = await Promise.all([
+  const [detail, settings, feedback] = await Promise.all([
     getAdminUser(admin, id, options, now),
     getAppSettings(admin),
+    countAdminUserFeedback(admin, id),
   ]);
   if (!detail) {
     notFound();
@@ -86,6 +90,14 @@ async function AdminUserPageContent({
       }
     >
       <AdminUserProfile detail={detail} now={now} />
+      <div className="grid gap-3 sm:grid-cols-2">
+        <AdminUserChatsLink userId={user.id} chats={detail.chats} />
+        <AdminUserFeedbackLink
+          userId={user.id}
+          up={feedback.up}
+          down={feedback.down}
+        />
+      </div>
       <AdminUserTabs
         initial={parseAdminUserTab(query.tab)}
         counts={{

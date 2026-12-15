@@ -28,7 +28,12 @@ import { GLOBAL_DAILY_SPEND_CAP_NANO_USD, utcDayStart } from "@/lib/ai/limits";
 import type { Effort, ModelId } from "@/lib/ai/models";
 import { deleteChatAttachments } from "@/lib/attachments/model";
 import { chatErrorText } from "@/lib/chat-ui/errors";
-import { findOwnedChat, messagePath, toUIMessage } from "./chat-store";
+import {
+  findOwnedChat,
+  type MessageRow,
+  messagePath,
+  toUIMessage,
+} from "./chat-store";
 import { type ChatControl, chatHookToken } from "./control";
 import type { ChatErrorInfo, ChatMessageStatus, ChatUIMessage } from "./types";
 import { redactMessage, type UsageViewer } from "./usage-visibility";
@@ -237,6 +242,15 @@ export async function loadChat(
     messagePath(row.id, row.selectedLeafId),
     chatTree(row.id),
   ]);
+  return loadedChatOf(row, path, tree, viewer);
+}
+
+function loadedChatOf(
+  row: ChatRow,
+  path: MessageRow[],
+  tree: TreeNode[],
+  viewer: UsageViewer,
+): LoadedChat {
   const children = childrenByParent(tree);
   const messages = path.map((stored): LoadedMessage => {
     const siblingIds = children.get(stored.parentId) ?? [stored.id];
@@ -256,6 +270,55 @@ export async function loadChat(
     uiMessages: messages.map((loaded) => loaded.message),
     activeRunId: row.activeRunId,
     activeMessageId: row.activeMessageId,
+  };
+}
+
+/**
+ * The newest descendant of `messageId`, following the newest child at every
+ * level (itself when it has none). Bounded by the tree size, so a corrupt
+ * cycle cannot loop forever.
+ */
+function newestLeafUnder(
+  children: Map<string | null, string[]>,
+  messageId: string,
+): string {
+  let leaf = messageId;
+  const seen = new Set<string>();
+  let next = children.get(leaf)?.at(-1);
+  while (next && !seen.has(next)) {
+    seen.add(next);
+    leaf = next;
+    next = children.get(leaf)?.at(-1);
+  }
+  return leaf;
+}
+
+/**
+ * Read-only: an already authorised chat row loaded like `loadChat`, on the
+ * branch through `throughMessageId` (as `selectBranch` would pick it, without
+ * writing anything), or on the owner's selected branch when that is null or
+ * not a message of this chat. Writes nothing: not `selected_leaf_id`, not
+ * `last_read_at`. Only for `src/lib/admin/chats.ts`, which checks the owner
+ * and records the admin's access first.
+ */
+export async function readChatBranch(
+  row: ChatRow,
+  throughMessageId: string | null,
+  viewer: UsageViewer,
+): Promise<LoadedChat & { throughMessageId: string | null }> {
+  const tree = await chatTree(row.id);
+  const target =
+    throughMessageId && isUuid(throughMessageId)
+      ? throughMessageId.toLowerCase()
+      : null;
+  const found = target !== null && tree.some((node) => node.id === target);
+  const leaf = found
+    ? newestLeafUnder(childrenByParent(tree), target)
+    : row.selectedLeafId;
+  const path = await messagePath(row.id, leaf);
+  return {
+    ...loadedChatOf(row, path, tree, viewer),
+    throughMessageId: found ? target : null,
   };
 }
 
@@ -335,16 +398,7 @@ export async function selectBranch(
   if (!tree.some((node) => node.id === target)) {
     return false;
   }
-  const children = childrenByParent(tree);
-  let leaf = target;
-  // Bounded by the tree size, so a corrupt cycle cannot loop forever.
-  const seen = new Set<string>();
-  let next = children.get(leaf)?.at(-1);
-  while (next && !seen.has(next)) {
-    seen.add(next);
-    leaf = next;
-    next = children.get(leaf)?.at(-1);
-  }
+  const leaf = newestLeafUnder(childrenByParent(tree), target);
   return updateOwned(userId, row.id, { selectedLeafId: leaf });
 }
 
@@ -624,6 +678,34 @@ export async function getMessageTrace(
     .where(
       and(
         eq(run.assistantMessageId, messageId.toLowerCase()),
+        eq(run.userId, userId),
+      ),
+    )
+    .orderBy(asc(run.startedAt));
+  return traceOf(rows, locale);
+}
+
+/**
+ * `getMessageTrace` for a message of one chat of `userId`. The trace holds
+ * tool inputs and outputs (conversation content): only
+ * `src/lib/admin/chats.ts` calls this, after recording the access.
+ */
+export async function getChatMessageTrace(
+  userId: string,
+  chatId: string,
+  messageId: string,
+  locale: Locale,
+): Promise<RunData | null> {
+  if (!(isUuid(chatId) && isUuid(messageId))) {
+    return null;
+  }
+  const rows = await db
+    .select()
+    .from(run)
+    .where(
+      and(
+        eq(run.assistantMessageId, messageId.toLowerCase()),
+        eq(run.chatId, chatId.toLowerCase()),
         eq(run.userId, userId),
       ),
     )

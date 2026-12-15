@@ -9,6 +9,7 @@ import { env } from "@/env";
 import { loadChat } from "@/lib/ai/chat/data";
 import { requireUser } from "@/lib/auth/session";
 import { branchesOf } from "@/lib/chat-ui/chat-snapshot";
+import { getChatFeedback } from "@/lib/feedback/store";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("metadata");
@@ -39,6 +40,7 @@ async function Conversation({
   if (!loaded) {
     notFound();
   }
+  const feedback = await getChatFeedback(user.id, loaded.chat.id);
   const screen = (
     <ChatScreen
       key={loaded.chat.id}
@@ -51,6 +53,7 @@ async function Conversation({
       unread={loaded.chat.unread}
       branches={branchesOf(loaded.messages)}
       showUsage={user.isAdmin}
+      initialFeedback={feedback}
     />
   );
   // An admin sees usage figures: their labels are admin text.

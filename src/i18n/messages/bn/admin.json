@@ -7,7 +7,8 @@
       "users": "ব্যবহারকারী",
       "usage": "ব্যবহার",
       "audit": "অডিট লগ",
-      "settings": "সেটিংস"
+      "settings": "সেটিংস",
+      "feedback": "মতামত"
     },
     "backToChat": "চ্যাটে ফিরে যান",
     "signedInAs": "{name} হিসেবে সাইন ইন করা আছে",
@@ -70,11 +71,11 @@
       "adminAccount": "এখানে অ্যাডমিনদের নিষিদ্ধ বা সীমিত করা যায় না। আগে pnpm admin:revoke দিয়ে তাদের অ্যাডমিন অ্যাক্সেস প্রত্যাহার করুন।",
       "adminCredits": "এখানে অ্যাডমিনদের ক্রেডিট বদলানো যায় না (ক্রেডিটের কারণে তাদের কখনো থামানো হয় না)।",
       "activityEmptyTitle": "কোনো অ্যাডমিন কাজ নেই",
-      "activityEmptyDescription": "এই অ্যাকাউন্টে নিষেধাজ্ঞা, সাইন আউট, সীমা ও ক্রেডিটের পরিবর্তন এখানে দেখা যাবে।"
+      "activityEmptyDescription": "এই অ্যাকাউন্টে নিষেধাজ্ঞা, সাইন আউট, সীমা ও ক্রেডিটের পরিবর্তন, আর অ্যাডমিনদের এর চ্যাট খোলা, এখানে দেখা যাবে।"
     },
     "audit": {
       "title": "অডিট লগ",
-      "description": "অ্যাডমিন বা CLI যত পরিবর্তন করেছে, নতুনগুলো আগে। এন্ট্রি কখনো সম্পাদনা বা মুছে ফেলা হয় না।"
+      "description": "অ্যাডমিন বা CLI যত পরিবর্তন করেছে, আর প্রতিবার কোনো অ্যাডমিন কারও চ্যাট খুলেছেন, নতুনগুলো আগে। এন্ট্রি কখনো সম্পাদনা বা মুছে ফেলা হয় না।"
     },
     "settings": {
       "title": "সেটিংস",
@@ -94,6 +95,20 @@
       "byUserTitle": "ব্যবহারকারী অনুযায়ী",
       "byUserDescription": "আপনার বেছে নেওয়া সময়ে প্রত্যেকের টার্ন, টোকেন ও খরচ।",
       "byUserEmpty": "মানুষ চ্যাট শুরু করলে প্রত্যেকের ব্যবহার এখানে দেখা যাবে।"
+    },
+    "feedback": {
+      "title": "মতামত",
+      "description": "উত্তরে থাম্বস আপ আর ডাউন, ব্যবহারকারীদের লেখা নোটসহ, নতুনগুলো আগে। কোনোটি খুললে সেই উত্তরে চ্যাটটি পড়া যায়; তা অডিট লগে লেখা থাকে।"
+    },
+    "chats": {
+      "title": "চ্যাট",
+      "description": "{owner} যা কিছু জিজ্ঞেস করেছেন, সাম্প্রতিক কার্যকলাপ আগে। এই তালিকা আর প্রতিটি চ্যাট খোলা অডিট লগে লেখা থাকে।"
+    },
+    "chat": {
+      "started": "শুরু {date}",
+      "lastMessage": "শেষ বার্তা {when}",
+      "archived": "আর্কাইভ করা",
+      "running": "একটি উত্তর লেখা হচ্ছে"
     }
   },
   "overview": {
@@ -192,7 +207,7 @@
   "pagination": {
     "label": "পেজ",
     "pageOf": "{pageCount}-এর মধ্যে পেজ {page}",
-    "range": "{noun, select, users {{total, plural, other {# জন ব্যবহারকারীর}}} entries {{total, plural, other {#টি এন্ট্রির}}} runs {{total, plural, other {#টি রানের}}} events {{total, plural, other {#টি ঘটনার}}} other {{total, plural, other {#টি ফলাফলের}}}} মধ্যে {first}–{last}",
+    "range": "{noun, select, users {{total, plural, other {# জন ব্যবহারকারীর}}} entries {{total, plural, other {#টি এন্ট্রির}}} runs {{total, plural, other {#টি রানের}}} events {{total, plural, other {#টি ঘটনার}}} chats {{total, plural, other {#টি চ্যাটের}}} ratings {{total, plural, other {#টি রেটিংয়ের}}} other {{total, plural, other {#টি ফলাফলের}}}} মধ্যে {first}–{last}",
     "rows": "সারি",
     "rowsPerPage": "প্রতি পেজে সারি",
     "prev": "আগের",
@@ -213,7 +228,9 @@
       "settingsCreditMarkup": "মার্কআপ",
       "settingsSignupCredits": "সাইন-আপ ক্রেডিট",
       "adminGrant": "অ্যাডমিন করা হয়েছে",
-      "adminRevoke": "অ্যাডমিন প্রত্যাহার"
+      "adminRevoke": "অ্যাডমিন প্রত্যাহার",
+      "chatList": "চ্যাটের তালিকা খোলা",
+      "chatView": "চ্যাট খোলা"
     },
     "sentences": {
       "ban": "<actor>{name}</actor> <target>{email}</target>-কে নিষিদ্ধ করেছেন",
@@ -235,7 +252,9 @@
       "adminGranted": "<actor>{name}</actor> <target>{email}</target>-কে অ্যাডমিন অ্যাক্সেস দিয়েছেন",
       "adminRevoked": "<actor>{name}</actor> <target>{email}</target>-এর অ্যাডমিন অ্যাক্সেস প্রত্যাহার করেছেন",
       "other": "<actor>{name}</actor> {action}",
-      "otherWithTarget": "<actor>{name}</actor> <target>{email}</target>-এর ওপর {action}"
+      "otherWithTarget": "<actor>{name}</actor> <target>{email}</target>-এর ওপর {action}",
+      "chatList": "<actor>{name}</actor> <target>{email}</target>-এর চ্যাটের তালিকা খুলেছেন",
+      "chatView": "<actor>{name}</actor> <target>{email}</target>-এর <chat>একটি চ্যাট</chat> খুলেছেন"
     },
     "facts": {
       "change": "{before} → {after}",
@@ -253,7 +272,8 @@
       "closed": "বন্ধ",
       "running": "চালু",
       "paused": "বিরতিতে",
-      "grantedBy": "{by} দিয়েছেন"
+      "grantedBy": "{by} দিয়েছেন",
+      "chatDeleted": "চ্যাটটি মুছে ফেলা হয়েছে"
     }
   },
   "audit": {
@@ -436,7 +456,16 @@
     "allTimeSpend": "সব সময়ের খরচ",
     "signInMethods": "সাইন ইনের উপায়",
     "methods": "পাসওয়ার্ড{twoFactor, select, yes { + দুই-ধাপ} other {}}{passkeys, plural, =0 {} other { · #টি পাসকি}}",
-    "adminSince": "অ্যাডমিন হয়েছেন"
+    "adminSince": "অ্যাডমিন হয়েছেন",
+    "chatsCard": {
+      "title": "চ্যাট",
+      "description": "তাদের কথোপকথন পড়ুন, শুধু পড়ার জন্য। তালিকা বা কোনো চ্যাট খুললে তা অডিট লগে লেখা থাকে।"
+    },
+    "feedbackCard": {
+      "title": "মতামত",
+      "none": "তারা এখনো কোনো উত্তরে রেটিং দেননি।",
+      "counts": "{up, number}টি পছন্দ, {down, number}টি অপছন্দ। তাদের রেটিং ও নোট।"
+    }
   },
   "actions": {
     "thisAccount": "এই অ্যাকাউন্ট",
@@ -774,5 +803,66 @@
   },
   "accountMenu": {
     "link": "অ্যাডমিন"
+  },
+  "feedback": {
+    "ratingLabel": "রেটিং",
+    "ratings": {
+      "all": "সব",
+      "up": "পছন্দ",
+      "down": "অপছন্দ"
+    },
+    "note": {
+      "label": "নোট",
+      "any": "নোট থাক বা না থাক",
+      "with": "নোটসহ"
+    },
+    "userChip": {
+      "from": "{name}-এর দেওয়া",
+      "gone": "এমন একটি অ্যাকাউন্টের দেওয়া, যা আর নেই",
+      "clear": "সব অ্যাকাউন্ট দেখান"
+    },
+    "showAll": "সবটা দেখান",
+    "showLess": "কম দেখান",
+    "noNote": "কোনো নোট নেই",
+    "openChat": "চ্যাট খুলুন",
+    "openChatLabel": "{name}-এর {rating, select, up {পছন্দ করা} other {অপছন্দ করা}} উত্তরে চ্যাট খুলুন",
+    "empty": {
+      "noneTitle": "এখনো কোনো মতামত নেই",
+      "noneDescription": "কেউ থাম্বস আপ বা ডাউন দিয়ে কোনো উত্তরে রেটিং দিলে, তার নোটসহ এখানে দেখা যাবে।",
+      "pageTitle": "এই পেজে কিছু নেই",
+      "pageDescription": "তালিকাটি এই পেজ নম্বরের চেয়ে ছোট।",
+      "noMatchTitle": "কোনো রেটিং মেলেনি",
+      "noMatchDescription": "একটি ফিল্টার সরান বা অন্য কাউকে খুঁজুন।",
+      "showEverything": "সব দেখান"
+    },
+    "clearFilters": "ফিল্টার মুছুন",
+    "count": "{count, plural, other {#টি রেটিং}}",
+    "listLabel": "মতামত"
+  },
+  "userChats": {
+    "untitled": "শিরোনামহীন",
+    "writing": "উত্তর লেখা হচ্ছে",
+    "archived": "আর্কাইভ করা",
+    "emptyTitle": "কোনো চ্যাট নেই",
+    "emptyDescription": "এই অ্যাকাউন্ট কোনো চ্যাট শুরু করেনি, অথবা সবগুলো মুছে ফেলেছে।",
+    "updating": "হালনাগাদ হচ্ছে",
+    "pageEmptyTitle": "এই পেজে কিছু নেই",
+    "pageEmptyDescription": "তালিকাটি এই পেজ নম্বরের চেয়ে ছোট।",
+    "tableLabel": "চ্যাট",
+    "columns": {
+      "chat": "চ্যাট",
+      "lastMessage": "শেষ বার্তা",
+      "started": "শুরু",
+      "messages": "বার্তা",
+      "model": "মডেল"
+    }
+  },
+  "chatView": {
+    "noteCaption": "এই উত্তরে ব্যবহারকারীর নোট, {rating, select, up {থাম্বস আপসহ} other {থাম্বস ডাউনসহ}}",
+    "readOnly": "<name>{owner}</name>-এর চ্যাট, তারা যেভাবে দেখেন, শুধু পড়ার জন্য। এখানে কিছু পাঠানো বা বদলানো যায় না। এটি খোলার কথা অডিট লগে লেখা হয়েছে।",
+    "emptyTitle": "কোনো বার্তা নেই",
+    "emptyDescription": "এই সংস্করণে চ্যাটটির কোনো সংরক্ষিত বার্তা নেই।",
+    "conversation": "কথোপকথন",
+    "stillWriting": "চ্যাটটি খোলার সময় এই উত্তর তখনো লেখা হচ্ছিল। আরও দেখতে পেজটি আবার লোড করুন।"
   }
 }

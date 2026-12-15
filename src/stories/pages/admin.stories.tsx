@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { AdminAuditLog } from "@/components/admin/admin-audit-log";
 import { AdminCreditSettings } from "@/components/admin/admin-credit-settings";
+import { AdminFeedback } from "@/components/admin/admin-feedback";
 import { AdminNeedsTwoFactor } from "@/components/admin/admin-needs-two-factor";
 import { AdminOverviewView } from "@/components/admin/admin-overview";
 import { AdminPage, AdminSection } from "@/components/admin/admin-page";
@@ -8,6 +9,7 @@ import { AdminLimits, AdminList } from "@/components/admin/admin-settings";
 import { AdminShell } from "@/components/admin/admin-shell";
 import {
   AdminAuditSkeleton,
+  AdminFeedbackSkeleton,
   AdminOverviewSkeleton,
   AdminSettingsSkeleton,
   AdminUserSkeleton,
@@ -28,12 +30,14 @@ import { UsageDashboard } from "@/components/usage/usage-dashboard";
 import {
   type AdminUserFilters,
   parseAdminEventFilters,
+  parseAdminFeedbackFilters,
 } from "@/lib/admin/filters";
 import {
   ADMIN_NOW,
   defaultFilters,
   demoActors,
   demoEvents,
+  demoFeedback,
   demoOverview,
   demoRows,
   detailFor,
@@ -94,6 +98,7 @@ function Overview({
             ...event,
             createdAt: new Date(event.createdAt),
             userAgent: null,
+            liveChatId: event.liveChatId ?? null,
           }))}
           switches={switches}
           now={ADMIN_NOW}
@@ -244,7 +249,7 @@ function Audit() {
     <Shell href="/admin/audit">
       <AdminPage
         title="Audit log"
-        description="Every change an admin or the CLI made, newest first."
+        description="Every change an admin or the CLI made, and every time an admin opened a user's chats, newest first."
       >
         <AdminAuditLog
           list={{
@@ -258,6 +263,34 @@ function Audit() {
           actors={demoActors}
           targetLabel={null}
           now={ADMIN_NOW.getTime()}
+          onChange={setFilters}
+          hrefFor={(next) => `?page=${next.page}`}
+        />
+      </AdminPage>
+    </Shell>
+  );
+}
+
+function Feedback() {
+  const [filters, setFilters] = useState(parseAdminFeedbackFilters({}));
+  return (
+    <Shell href="/admin/feedback">
+      <AdminPage
+        title="Feedback"
+        description="Thumbs up and down on answers, with the notes users wrote, newest first. Open one to read the chat at that answer; that is recorded in the audit log."
+      >
+        <AdminFeedback
+          list={{
+            rows: demoFeedback,
+            total: 412,
+            totals: { up: 301, down: 111 },
+            filterUser: null,
+            page: filters.page,
+            pageSize: 25,
+            pageCount: 17,
+          }}
+          filters={filters}
+          now={ADMIN_NOW}
           onChange={setFilters}
           hrefFor={(next) => `?page=${next.page}`}
         />
@@ -330,6 +363,7 @@ export const stories: StoryFile = {
       name: "User credits, worst case",
       render: () => <User worst tab="credits" />,
     },
+    { name: "Feedback", render: Feedback },
     { name: "Audit log", render: Audit },
     { name: "Settings", render: Settings },
     { name: "Needs two-step verification", render: AdminNeedsTwoFactor },
@@ -354,6 +388,14 @@ export const stories: StoryFile = {
       render: () => (
         <Shell href="/admin/users">
           <AdminUserSkeleton />
+        </Shell>
+      ),
+    },
+    {
+      name: "Loading feedback",
+      render: () => (
+        <Shell href="/admin/feedback">
+          <AdminFeedbackSkeleton />
         </Shell>
       ),
     },

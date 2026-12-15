@@ -115,12 +115,18 @@ async function expectHidden(baseURL: string, cookie?: string) {
     "",
     "/users",
     "/settings",
+    "/feedback",
     `/users/${crypto.randomUUID()}`,
+    `/users/${crypto.randomUUID()}/chats`,
+    `/users/${crypto.randomUUID()}/chats/${crypto.randomUUID()}`,
   ]) {
     for (const probe of probes(baseURL)) {
       // Each action probe logs a "failed to find server action" line on
       // the server (for the unknown URL just the same): two paths suffice.
-      if (probe.method === "POST" && suffix.startsWith("/users")) {
+      if (
+        probe.method === "POST" &&
+        (suffix.startsWith("/users") || suffix === "/feedback")
+      ) {
         continue;
       }
       const label = `${probe.label} /admin${suffix}`;
@@ -239,6 +245,11 @@ const ADMIN_MARKERS = [
   "Pause chat for everyone?",
   "Close sign-ups?",
   "Lift the ban on",
+  // A user's chat list and the read-only chat view.
+  "started a chat, or deleted every one",
+  "Opening it was recorded in the audit log",
+  // The feedback list.
+  "From an account that no longer exists",
 ];
 
 /** What a browser received: scripts by URL, pages' HTML by path. */
@@ -316,6 +327,12 @@ test("no page a non-admin can open references admin code", async ({
 }) => {
   const base = baseURL ?? "";
   const user = await signIn(db, base, "hidden-chunks");
+  // A chat of theirs, so the admin's view of it has something to render.
+  const chatId = crypto.randomUUID();
+  await db.query(
+    "insert into chat (id, user_id, model_id, effort) values ($1, $2, 'claude-opus-5-5', 'medium')",
+    [chatId, user.userId],
+  );
   const pages = [
     "/",
     `/chat/${crypto.randomUUID()}`,
@@ -324,7 +341,11 @@ test("no page a non-admin can open references admin code", async ({
     "/admin",
     "/admin/users",
     `/admin/users/${user.userId}`,
+    `/admin/users/${user.userId}/chats`,
+    `/admin/users/${user.userId}/chats/${chatId}`,
     "/admin/settings",
+    "/admin/feedback",
+    `/admin/feedback?user=${user.userId}`,
   ];
   const asUser = await visit(browser, user, pages);
   expect(asUser.scripts.size).toBeGreaterThan(5);
@@ -341,7 +362,10 @@ test("no page a non-admin can open references admin code", async ({
   const admin = await signInAdmin(db, base, "hidden-chunks-admin");
   const asAdmin = await visit(browser, admin, [
     "/admin/settings",
+    "/admin/feedback",
     `/admin/users/${user.userId}`,
+    `/admin/users/${user.userId}/chats`,
+    `/admin/users/${user.userId}/chats/${chatId}`,
   ]);
   const found = await adminCodeIn(asAdmin);
   for (const marker of ADMIN_MARKERS) {

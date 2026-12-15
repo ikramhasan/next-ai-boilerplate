@@ -1,12 +1,18 @@
 import { describe, expect, it } from "vitest";
 import {
+  adminChatListToParams,
+  adminChatViewToParams,
   adminEventFiltersToParams,
+  adminFeedbackFiltersToParams,
   adminUserFiltersToParams,
   DEFAULT_PAGE_SIZE,
   dayBounds,
   escapeLike,
   MAX_PAGE_SIZE,
+  parseAdminChatList,
+  parseAdminChatView,
   parseAdminEventFilters,
+  parseAdminFeedbackFilters,
   parseAdminRange,
   parseAdminUserDetail,
   parseAdminUserFilters,
@@ -259,6 +265,134 @@ describe("filters to URL params", () => {
       expect(
         adminEventFiltersToParams(parseAdminEventFilters(one)).toString(),
       ).toBe(one.toString());
+    }
+  });
+
+  it("round-trips the chat actions", () => {
+    for (const action of ["chat.list", "chat.view"]) {
+      const one = new URLSearchParams({ action });
+      expect(
+        adminEventFiltersToParams(parseAdminEventFilters(one)).toString(),
+      ).toBe(one.toString());
+    }
+  });
+});
+
+describe("a user's chats", () => {
+  it("reads and round-trips the list page", () => {
+    expect(parseAdminChatList({})).toEqual({ page: 1 });
+    expect(adminChatListToParams(parseAdminChatList({})).toString()).toBe("");
+    const query = new URLSearchParams({ page: "7" });
+    expect(parseAdminChatList(query)).toEqual({ page: 7 });
+    expect(adminChatListToParams(parseAdminChatList(query)).toString()).toBe(
+      query.toString(),
+    );
+    for (const bad of ["0", "-2", "x", "1.5", "100001"]) {
+      expect(parseAdminChatList({ page: bad })).toEqual({ page: 1 });
+    }
+  });
+
+  it("reads and round-trips the message of a chat view", () => {
+    const id = "0193b2a4-0000-7000-8000-00000000abcd";
+    expect(parseAdminChatView({})).toEqual({});
+    expect(adminChatViewToParams(parseAdminChatView({})).toString()).toBe("");
+    const query = new URLSearchParams({ message: id });
+    expect(parseAdminChatView(query)).toEqual({ message: id });
+    expect(adminChatViewToParams(parseAdminChatView(query)).toString()).toBe(
+      query.toString(),
+    );
+    // Uppercase is the same message; the URL written back is lowercase.
+    expect(parseAdminChatView({ message: id.toUpperCase() })).toEqual({
+      message: id,
+    });
+    for (const bad of ["x", "", `${id}x`, "1 or 1=1", ["a", "b"]]) {
+      expect(parseAdminChatView({ message: bad })).toEqual({});
+    }
+    // Unknown keys are ignored.
+    expect(parseAdminChatView({ message: id, tab: "runs" })).toEqual({
+      message: id,
+    });
+  });
+});
+
+describe("the feedback list", () => {
+  const user = "0193b2a4-0000-7000-8000-00000000000a";
+
+  it("has defaults for an empty URL and writes nothing back", () => {
+    expect(parseAdminFeedbackFilters({})).toEqual({
+      page: 1,
+      pageSize: DEFAULT_PAGE_SIZE,
+    });
+    expect(
+      adminFeedbackFiltersToParams(parseAdminFeedbackFilters({})).toString(),
+    ).toBe("");
+  });
+
+  it("reads every filter", () => {
+    expect(
+      parseAdminFeedbackFilters(
+        new URLSearchParams({
+          rating: "down",
+          note: "1",
+          q: "  ada  ",
+          user: user.toUpperCase(),
+          page: "3",
+          pageSize: "50",
+        }),
+      ),
+    ).toEqual({
+      rating: "down",
+      note: true,
+      q: "ada",
+      user,
+      page: 3,
+      pageSize: 50,
+    });
+  });
+
+  it("drops what does not validate", () => {
+    expect(
+      parseAdminFeedbackFilters({
+        rating: "meh",
+        note: "maybe",
+        q: "   ",
+        user: "1 or 1=1",
+        page: "-2",
+        pageSize: "x",
+      }),
+    ).toEqual({ page: 1, pageSize: DEFAULT_PAGE_SIZE });
+    expect(parseAdminFeedbackFilters({ q: "x".repeat(500) }).q).toHaveLength(
+      200,
+    );
+    expect(parseAdminFeedbackFilters({ pageSize: "1000" }).pageSize).toBe(
+      MAX_PAGE_SIZE,
+    );
+  });
+
+  it("round-trips every filter", () => {
+    const cases = [
+      { rating: "up", page: 1, pageSize: DEFAULT_PAGE_SIZE },
+      { rating: "down", note: true, page: 2, pageSize: 100 },
+      { q: "100%_off\\", page: 1, pageSize: 25 },
+      { user, note: true, page: 7, pageSize: 50 },
+      {
+        rating: "up",
+        note: true,
+        q: "Ada Lovelace",
+        user,
+        page: 4,
+        pageSize: 100,
+      },
+    ] as const;
+    for (const filters of cases) {
+      const params = adminFeedbackFiltersToParams(filters);
+      expect(parseAdminFeedbackFilters(params)).toEqual(filters);
+      // And the URL itself is stable.
+      expect(
+        adminFeedbackFiltersToParams(
+          parseAdminFeedbackFilters(params),
+        ).toString(),
+      ).toBe(params.toString());
     }
   });
 });

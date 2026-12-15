@@ -50,7 +50,9 @@ export type AdminPaginationNoun =
   | "users"
   | "entries"
   | "runs"
-  | "events";
+  | "events"
+  | "chats"
+  | "ratings";
 
 function plainClick(event: MouseEvent) {
   return !(

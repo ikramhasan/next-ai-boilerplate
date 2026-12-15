@@ -43,7 +43,8 @@ import type { ToolPartData } from "./tool-part";
  * An `askUser` call in an assistant message. While the message waits for
  * the answers it is the questionnaire itself, one question at a time; once
  * answered (or left behind for a new message) it becomes a plain card of
- * each question with its answer.
+ * each question with its answer. Read by someone else (`readOnly`), a
+ * questionnaire still waiting is that card, saying it waits for the user.
  *
  * Questions come from the model: they are only ever rendered as text. The
  * answers sent back are the picked option ids, typed text, or a skip; the
@@ -341,19 +342,38 @@ function answerText(answer: AskUserAnswer | undefined): string | null {
   ].join(", ");
 }
 
-/** The settled questions with their answers ("Skipped", "Not answered"). */
+/**
+ * The settled questions with their answers ("Skipped", "Not answered").
+ * Read by someone else (`readOnly`) it speaks of "the user", and `pending`
+ * questions say they still wait for the user's answers.
+ */
 function QuestionList({
   questions,
   answers,
+  readOnly = false,
+  pending = false,
 }: {
   questions: AskUserQuestion[];
   answers: AskUserAnswer[] | null;
+  readOnly?: boolean;
+  /** Still waiting for the user (read by someone else). */
+  pending?: boolean;
 }) {
   const t = useTranslations("chat.questions");
+  const tReadOnly = useTranslations("chat.readOnly");
+  let label = answers ? t("yourAnswers") : t("notAnsweredLabel");
+  let unanswered = t("notAnswered");
+  if (readOnly && answers) {
+    label = tReadOnly("userAnswers");
+  }
+  if (pending) {
+    label = tReadOnly("questionsWaiting");
+    unanswered = tReadOnly("awaitingAnswers");
+  }
   return (
     <AnswerCard
       tool="askUser"
-      label={answers ? t("yourAnswers") : t("notAnsweredLabel")}
+      label={label}
       items={questions.map((question) => {
         const text = answers
           ? answerText(answers.find((answer) => answer.id === question.id))
@@ -361,7 +381,7 @@ function QuestionList({
         return {
           key: question.id,
           question: question.question,
-          answer: text ?? (answers ? t("skipped") : t("notAnswered")),
+          answer: text ?? (answers ? t("skipped") : unanswered),
           muted: text === null,
         };
       })}
@@ -379,6 +399,7 @@ export function QuestionPart({
   waiting,
   disabled = false,
   onAnswer,
+  readOnly = false,
 }: {
   part: ToolPartData;
   /** The message is waiting for these answers (the chat's latest turn). */
@@ -386,6 +407,8 @@ export function QuestionPart({
   /** No answers while another request is in flight. */
   disabled?: boolean;
   onAnswer?: (toolCallId: string, output: AskUserOutput) => void;
+  /** Someone else's chat: waiting questions are shown, never answerable. */
+  readOnly?: boolean;
 }) {
   const t = useTranslations("chat.questions");
   const questions = questionsOf(part.input);
@@ -407,7 +430,14 @@ export function QuestionPart({
     );
   }
 
-  if (part.state === "input-available" && waiting && onAnswer) {
+  const pending = part.state === "input-available" && waiting;
+  if (pending && readOnly) {
+    return (
+      <QuestionList questions={questions} answers={null} readOnly pending />
+    );
+  }
+
+  if (pending && onAnswer) {
     return (
       <QuestionForm
         questions={questions}
@@ -422,6 +452,7 @@ export function QuestionPart({
     <QuestionList
       questions={questions}
       answers={output?.status === "answered" ? output.answers : null}
+      readOnly={readOnly}
     />
   );
 }

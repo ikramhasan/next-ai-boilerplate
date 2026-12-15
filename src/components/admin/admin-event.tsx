@@ -3,10 +3,12 @@ import {
   BanIcon,
   CircleCheckIcon,
   CoinsIcon,
+  EyeIcon,
   GaugeIcon,
   GiftIcon,
   LogOutIcon,
   MessageSquareIcon,
+  MessagesSquareIcon,
   PercentIcon,
   ScrollTextIcon,
   ShieldMinusIcon,
@@ -22,7 +24,8 @@ import { type AdminFormat, useAdminFormat } from "./use-admin-format";
  * One audit log entry in words: who did what to whom, and the details
  * that matter for it (a ban's reason and end, a cap's or a credit
  * setting's before → after, a switch's new state, a credit change's
- * reason). Details are read defensively: the log is
+ * reason), and an admin's reads of a user's chats (linked to the chat
+ * while it exists). Details are read defensively: the log is
  * append-only and older rows may lack a field. The words are
  * `admin.events`; the stored action names and details never change.
  */
@@ -38,9 +41,13 @@ export interface AdminEventView {
   targetEmail: string | null;
   details: Record<string, unknown> | null;
   ip: string | null;
+  /** For `chat.view`: the chat while it exists (`withLiveChats`). */
+  liveChatId?: string | null;
 }
 
 type ActionKey =
+  | "chatList"
+  | "chatView"
   | "userBan"
   | "userUnban"
   | "userRevokeSessions"
@@ -61,6 +68,8 @@ interface ActionInfo {
 }
 
 const ADMIN_ACTIONS: Record<string, ActionInfo> = {
+  "chat.list": { key: "chatList", icon: MessagesSquareIcon, tone: "default" },
+  "chat.view": { key: "chatView", icon: EyeIcon, tone: "default" },
   "user.ban": { key: "userBan", icon: BanIcon, tone: "danger" },
   "user.unban": { key: "userUnban", icon: CircleCheckIcon, tone: "success" },
   "user.revoke_sessions": {
@@ -213,6 +222,32 @@ interface Sentence {
   values?: Record<string, string>;
 }
 
+const INLINE_LINK =
+  "rounded-sm font-medium text-foreground underline-offset-2 outline-none hover:underline focus-visible:focus-ring";
+
+/** "a chat", linked to it while it exists (the link reads it: no prefetch). */
+function ViewedChat({
+  event,
+  children,
+}: {
+  event: AdminEventView;
+  children: ReactNode;
+}) {
+  if (event.liveChatId && event.targetUserId) {
+    return (
+      <Link
+        href={`/admin/users/${event.targetUserId}/chats/${event.liveChatId}`}
+        // Opening it is recorded: never on hover or scroll.
+        prefetch={false}
+        className={INLINE_LINK}
+      >
+        {children}
+      </Link>
+    );
+  }
+  return children;
+}
+
 type Details = Record<string, unknown>;
 
 /** Which sentence each known action reads as, and the values it needs. */
@@ -266,6 +301,8 @@ const SENTENCES: Record<
         ? "sentences.chatPaused"
         : "sentences.chatResumed",
   }),
+  "chat.list": () => ({ key: "sentences.chatList" }),
+  "chat.view": () => ({ key: "sentences.chatView" }),
   "admin.grant": () => ({ key: "sentences.adminGranted" }),
   "admin.revoke": () => ({ key: "sentences.adminRevoked" }),
 };
@@ -307,6 +344,7 @@ export function AdminEventSentence({
         {chunks}
       </Target>
     ),
+    chat: (chunks) => <ViewedChat event={event}>{chunks}</ViewedChat>,
   });
 }
 
@@ -433,6 +471,10 @@ function factsOf(
   t: EventsT,
   format: AdminFormat,
 ): string[] {
+  if (event.action === "chat.view") {
+    // Null (looked up, gone) differs from undefined (not looked up).
+    return event.liveChatId === null ? [t("facts.chatDeleted")] : [];
+  }
   return FACTS[event.action]?.(event.details ?? {}, t, format) ?? [];
 }
 

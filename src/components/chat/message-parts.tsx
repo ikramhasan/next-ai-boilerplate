@@ -12,7 +12,8 @@ import {
 import { attachmentIdFromUrl } from "@/lib/attachments/url";
 
 /*
- * Pieces of a message: how long reasoning took, and attachments.
+ * Pieces of a message: how long reasoning took, and attachments (and where
+ * a viewer who is not the owner loads them from).
  */
 
 // --- Reasoning ----------------------------------------------------------------
@@ -68,6 +69,28 @@ export const attachmentDimensions = new Map<
   { width?: number; height?: number; size: number }
 >();
 
+/**
+ * Where to load a stored attachment from, by id. Without a provider: the
+ * URL the file part carries (the owner's `/api/attachments/<id>`). A view
+ * of someone else's chat supplies its own route; the stored URL is still
+ * what decides that a part is one of our attachments.
+ */
+export type AttachmentSource = (attachmentId: string) => string;
+
+const AttachmentSourceContext = createContext<AttachmentSource | null>(null);
+
+export function AttachmentSourceProvider({
+  source,
+  children,
+}: {
+  source: AttachmentSource;
+  children: ReactNode;
+}) {
+  return (
+    <AttachmentSourceContext value={source}>{children}</AttachmentSourceContext>
+  );
+}
+
 function isSafeAttachmentUrl(url: string): boolean {
   // Only our own attachment route, a local preview or an inline image (the
   // storyboard's fixtures) ever becomes a src.
@@ -78,23 +101,29 @@ function isSafeAttachmentUrl(url: string): boolean {
   );
 }
 
-function thumbnailOf(url: string): string {
-  return attachmentIdFromUrl(url) ? `${url}?variant=thumbnail` : url;
-}
-
 export function FileParts({ files }: { files: readonly FilePartData[] }) {
   const t = useTranslations("chat.message");
+  const source = use(AttachmentSourceContext);
   const safe = files.filter((file) => isSafeAttachmentUrl(file.url));
   if (safe.length === 0) {
     return null;
   }
+  /** Where to load it from (null: not a stored attachment). */
+  const storedUrl = (url: string): string | null => {
+    const id = attachmentIdFromUrl(url);
+    if (id === null) {
+      return null;
+    }
+    return source ? source(id) : url;
+  };
   const images: MessageAttachmentImageData[] = safe
     .filter((file) => file.mediaType.startsWith("image/"))
     .map((file) => {
       const known = attachmentDimensions.get(file.url);
+      const stored = storedUrl(file.url);
       return {
-        src: thumbnailOf(file.url),
-        previewSrc: file.url,
+        src: stored ? `${stored}?variant=thumbnail` : file.url,
+        previewSrc: stored ?? file.url,
         alt: file.filename ?? t("attachedImage"),
         width: known?.width,
         height: known?.height,
@@ -112,7 +141,7 @@ export function FileParts({ files }: { files: readonly FilePartData[] }) {
               name={file.filename ?? t("document")}
               type={file.mediaType}
               size={attachmentDimensions.get(file.url)?.size}
-              href={attachmentIdFromUrl(file.url) ? file.url : undefined}
+              href={storedUrl(file.url) ?? undefined}
               download={file.filename ?? true}
             />
           ))}

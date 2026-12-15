@@ -2,7 +2,10 @@ import { cn } from "cn";
 import {
   ArrowRightIcon,
   BanIcon,
+  ChevronRightIcon,
   KeyRoundIcon,
+  MessageSquareHeartIcon,
+  MessagesSquareIcon,
   MonitorSmartphoneIcon,
 } from "lucide-react";
 import { useTranslations } from "next-intl";
@@ -29,6 +32,7 @@ import {
   WidgetHeader,
   WidgetTitle,
 } from "@/components/ui/widget";
+import { type AppHref, Link } from "@/i18n/navigation";
 import type {
   AdminAuthEventRow,
   AdminRunRow,
@@ -42,9 +46,11 @@ import { AdminUserAvatar, AdminUserBadges } from "./admin-user-identity";
 import { useAdminFormat } from "./use-admin-format";
 
 /*
- * The parts of one account's page: who they are and their state, their
- * runs (metadata only: never message text, tool payloads or titles), and
- * their security (sessions and sign-in events). From plain props.
+ * The parts of one account's page: who they are and their state, the way
+ * to their chats (a count here; the titles and conversations are separate
+ * pages, recorded in the audit log when opened), their runs (metadata
+ * only: no message text, tool payloads or titles), and their security
+ * (sessions and sign-in events). From plain props.
  */
 
 function modelName(id: string | null): string {
@@ -212,6 +218,108 @@ export function AdminUserProfile({
         ) : null}
       </dl>
     </Widget>
+  );
+}
+
+/** A card that leads to another page about this account. */
+function LinkCard({
+  href,
+  icon,
+  title,
+  count,
+  description,
+  prefetch,
+  testId,
+}: {
+  href: AppHref;
+  icon: ReactNode;
+  title: string;
+  count: ReactNode;
+  description: ReactNode;
+  prefetch?: false;
+  testId: string;
+}) {
+  return (
+    <Link
+      href={href}
+      prefetch={prefetch}
+      data-testid={testId}
+      className="group/link flex items-center gap-3 rounded-3xl bg-surface px-4 py-3 shadow-surface outline-none transition-[background-color] duration-150 ease-out focus-visible:focus-ring hover:bg-[color-mix(in_oklab,var(--surface),var(--surface-secondary)_40%)] motion-reduce:transition-none sm:px-5"
+    >
+      <span
+        aria-hidden
+        className="flex size-9 shrink-0 items-center justify-center rounded-full bg-default text-default-foreground [&>svg]:size-4"
+      >
+        {icon}
+      </span>
+      <span className="flex min-w-0 flex-1 flex-col">
+        <span className="font-medium text-foreground text-sm">
+          {title}{" "}
+          <span className="font-normal text-muted-foreground tabular-nums">
+            {count}
+          </span>
+        </span>
+        <span className="text-pretty text-muted-foreground text-xs">
+          {description}
+        </span>
+      </span>
+      <ChevronRightIcon
+        aria-hidden
+        className="size-4 shrink-0 text-muted-foreground transition-transform duration-150 ease-out group-hover/link:translate-x-0.5 motion-reduce:transition-none rtl:-scale-x-100"
+      />
+    </Link>
+  );
+}
+
+/**
+ * The way to the account's chats. Only a count is shown here: titles are
+ * conversation content, loaded (and recorded) when the list is opened.
+ */
+export function AdminUserChatsLink({
+  userId,
+  chats,
+}: {
+  userId: string;
+  chats: number;
+}) {
+  const t = useTranslations("admin.userDetail.chatsCard");
+  const format = useAdminFormat();
+  return (
+    <LinkCard
+      href={`/admin/users/${userId}/chats`}
+      // Opening the list is recorded: on click only, never on hover.
+      prefetch={false}
+      testId="admin-user-chats-link"
+      icon={<MessagesSquareIcon />}
+      title={t("title")}
+      count={format.count(chats)}
+      description={t("description")}
+    />
+  );
+}
+
+/** The way to the account's ratings on the feedback page, with counts. */
+export function AdminUserFeedbackLink({
+  userId,
+  up,
+  down,
+}: {
+  userId: string;
+  up: number;
+  down: number;
+}) {
+  const t = useTranslations("admin.userDetail.feedbackCard");
+  const format = useAdminFormat();
+  const total = up + down;
+  return (
+    <LinkCard
+      href={`/admin/feedback?user=${userId}`}
+      testId="admin-user-feedback-link"
+      icon={<MessageSquareHeartIcon />}
+      title={t("title")}
+      count={format.count(total)}
+      description={total === 0 ? t("none") : t("counts", { up, down })}
+    />
   );
 }
 

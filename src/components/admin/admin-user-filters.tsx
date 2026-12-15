@@ -89,13 +89,19 @@ export function clearedFilters(filters: AdminUserFilters): AdminUserFilters {
   };
 }
 
-export function AdminUserSearch({
+/** A list's filters with a name-or-email search (users, feedback). */
+interface Searchable {
+  q?: string;
+  page: number;
+}
+
+export function AdminUserSearch<F extends Searchable>({
   filters,
   onChange,
   className,
 }: {
-  filters: AdminUserFilters;
-  onChange: Change;
+  filters: F;
+  onChange: (next: F, options?: { replace?: boolean }) => void;
   className?: string;
 }) {
   const t = useTranslations("admin.filters.search");
@@ -117,9 +123,12 @@ export function AdminUserSearch({
     }
     const timer = setTimeout(() => {
       const current = latest.current;
-      current.onChange(reset({ ...current.filters, q: next }), {
-        replace: current.filters.q !== undefined && next !== undefined,
-      });
+      current.onChange(
+        { ...current.filters, q: next, page: 1 },
+        {
+          replace: current.filters.q !== undefined && next !== undefined,
+        },
+      );
     }, SEARCH_DEBOUNCE_MS);
     return () => clearTimeout(timer);
   }, [value]);

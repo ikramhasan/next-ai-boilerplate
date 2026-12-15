@@ -1,9 +1,12 @@
 import type { StoryFile } from "@/components/storyboard/types";
 import { stories as accordionStories } from "@/stories/components/accordion.stories";
 import { stories as adminAuditLogStories } from "@/stories/components/admin-audit-log.stories";
+import { stories as adminChatViewStories } from "@/stories/components/admin-chat-view.stories";
+import { stories as adminFeedbackStories } from "@/stories/components/admin-feedback.stories";
 import { stories as adminSettingsStories } from "@/stories/components/admin-settings.stories";
 import { stories as adminStatStories } from "@/stories/components/admin-stat.stories";
 import { stories as adminUserActionsStories } from "@/stories/components/admin-user-actions.stories";
+import { stories as adminUserChatsStories } from "@/stories/components/admin-user-chats.stories";
 import { stories as adminUserDetailStories } from "@/stories/components/admin-user-detail.stories";
 import { stories as adminUsersTableStories } from "@/stories/components/admin-users-table.stories";
 import { stories as agentProgressStories } from "@/stories/components/agent-progress.stories";
@@ -47,6 +50,7 @@ import { stories as drawerStories } from "@/stories/components/drawer.stories";
 import { stories as dropZoneStories } from "@/stories/components/drop-zone.stories";
 import { stories as dropdownMenuStories } from "@/stories/components/dropdown-menu.stories";
 import { stories as emptyStories } from "@/stories/components/empty.stories";
+import { stories as feedbackDialogStories } from "@/stories/components/feedback-dialog.stories";
 import { stories as fieldStories } from "@/stories/components/field.stories";
 import { stories as floatingTocStories } from "@/stories/components/floating-toc.stories";
 import { stories as hoverCardStories } from "@/stories/components/hover-card.stories";
@@ -132,6 +136,9 @@ export const storyFiles: Record<StorySlug, StoryFile> = {
   "admin-users-table": adminUsersTableStories,
   "admin-user-actions": adminUserActionsStories,
   "admin-user-detail": adminUserDetailStories,
+  "admin-user-chats": adminUserChatsStories,
+  "admin-chat-view": adminChatViewStories,
+  "admin-feedback": adminFeedbackStories,
   "admin-audit-log": adminAuditLogStories,
   "admin-settings": adminSettingsStories,
   "button-group": buttonGroupStories,
@@ -218,6 +225,7 @@ export const storyFiles: Record<StorySlug, StoryFile> = {
   "message-usage": messageUsageStories,
   "run-inspector": runInspectorStories,
   "chat-message": chatMessageStories,
+  "feedback-dialog": feedbackDialogStories,
   "chat-composer": chatComposerStories,
   "conversation-list": conversationListStories,
   waveform: waveformStories,

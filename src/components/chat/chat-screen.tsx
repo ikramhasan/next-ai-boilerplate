@@ -27,6 +27,7 @@ import { parseRequestError, type RequestErrorInfo } from "@/lib/chat-ui/errors";
 import { FOCUS_MESSAGE_PARAM } from "@/lib/chat-ui/focus-message";
 import { rememberModelChoice } from "@/lib/chat-ui/preferences";
 import type { UploadedAttachment } from "@/lib/chat-ui/uploads";
+import type { ChatFeedback } from "@/lib/feedback/types";
 import { newListItem, useChatApp } from "./chat-app-provider";
 import { Composer, type ComposerContext, type QueuedPrompt } from "./composer";
 import {
@@ -36,10 +37,12 @@ import {
   MockBanner,
   NewChatWelcome,
 } from "./conversation";
+import { FeedbackDialog } from "./feedback-dialog";
 import { type ReasoningTimes, ReasoningTimesProvider } from "./message-parts";
 import { useChatShortcuts } from "./use-chat-shortcuts";
 import { clearDraft, useDraft } from "./use-draft";
 import { useDraftAttachments } from "./use-draft-attachments";
+import { useMessageFeedback } from "./use-message-feedback";
 
 /*
  * A conversation wired to the durable backend. The page hands it what the
@@ -76,6 +79,8 @@ export interface ChatScreenProps {
    * only to admins from the server; nothing to hide here.)
    */
   showUsage: boolean;
+  /** The user's ratings of this chat's answers (none for a new chat). */
+  initialFeedback?: ChatFeedback;
 }
 
 const PLACEHOLDER_ID = "00000000-0000-4000-8000-000000000000";
@@ -496,6 +501,7 @@ export function ChatScreen(props: ChatScreenProps) {
   useTurnEnd(status, saved, reload, () => setStopping(false));
 
   const { branches, changeBranch } = useBranches(chatId, copy.branches, reload);
+  const feedback = useMessageFeedback(props.initialFeedback, chatId !== null);
   function focusComposer() {
     rootRef.current?.querySelector("textarea")?.focus();
   }
@@ -620,6 +626,8 @@ export function ChatScreen(props: ChatScreenProps) {
               ).catch(() => undefined);
             }}
             loadTrace={traceLoaderFor(props.showUsage)}
+            feedback={feedback.feedback}
+            onRate={feedback.onRate}
             requestError={requestError}
             onRetryRequest={() => retryUnsent(session)}
             focusMessageId={focusMessageId}
@@ -669,6 +677,7 @@ export function ChatScreen(props: ChatScreenProps) {
             footer={t("disclaimer")}
           />
         </div>
+        <FeedbackDialog {...feedback.dialog} />
       </FileDropArea>
     </ReasoningTimesProvider>
   );

@@ -28,6 +28,10 @@ import { Skeleton } from "@/components/ui/skeleton";
 import type { ChatUIMessage } from "@/lib/ai/chat/types";
 import type { AskUserOutput } from "@/lib/ai/tools/schemas";
 import type { RequestErrorInfo } from "@/lib/chat-ui/errors";
+import type {
+  MessageFeedbackRating,
+  MessageFeedbackValue,
+} from "@/lib/feedback/types";
 import {
   AssistantMessage,
   type BranchInfo,
@@ -57,6 +61,9 @@ export interface ConversationProps {
   /** Answer an `askUser` call. */
   onAnswer?: (toolCallId: string, output: AskUserOutput) => void;
   loadTrace?: (messageId: string) => Promise<RunData | null>;
+  /** Ratings by message id; with `onRate` the answers can be rated. */
+  feedback?: Readonly<Record<string, MessageFeedbackValue | null>>;
+  onRate?: (messageId: string, rating: MessageFeedbackRating | null) => void;
   /** A request the server refused (shown under the last message). */
   requestError?: RequestErrorInfo | null;
   onRetryRequest?: () => void;
@@ -157,6 +164,18 @@ export function MessageList(props: ConversationProps) {
       ? { ...info, onIndexChange: (next) => onChange(id, next) }
       : undefined;
   };
+  const feedbackFor = (id: string) => {
+    const onRate = props.onRate;
+    if (!(props.feedback || onRate)) {
+      return undefined;
+    }
+    return {
+      value: props.feedback?.[id] ?? null,
+      onRate: onRate
+        ? (rating: MessageFeedbackRating | null) => onRate(id, rating)
+        : undefined,
+    };
+  };
   const last = messages.at(-1);
   const waiting = submitted && last?.role === "user";
   return (
@@ -211,6 +230,7 @@ export function MessageList(props: ConversationProps) {
                     }
                     onApproval={props.onApproval}
                     onAnswer={props.onAnswer}
+                    feedback={feedbackFor(message.id)}
                     loadTrace={
                       props.loadTrace
                         ? () =>

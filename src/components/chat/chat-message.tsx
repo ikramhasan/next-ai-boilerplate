@@ -57,8 +57,10 @@ import {
 import { isModelId, MODELS } from "@/lib/ai/models";
 import { ASK_USER_TOOL, type AskUserOutput } from "@/lib/ai/tools/schemas";
 import { chatErrorText } from "@/lib/chat-ui/errors";
+import { isRatableStatus } from "@/lib/feedback/types";
 import { ActivityBlock, type ActivityItem } from "./activity-block";
 import { ApprovalPart } from "./approval-part";
+import { MessageFeedback, type MessageFeedbackProps } from "./message-feedback";
 import { type FilePartData, FileParts } from "./message-parts";
 import { QuestionPart } from "./question-part";
 import { ToolPart, type ToolPartData } from "./tool-part";
@@ -72,7 +74,7 @@ import {
  * One message of the conversation, from a `ChatUIMessage`: every part in
  * order through the design system, plus what the message's status adds
  * (an error with a retry, a "stopped" notice, a fallback notice) and the
- * footer (copy, regenerate, versions, run details, usage). Parts it does
+ * footer (copy, rating, regenerate, versions, run details, usage). Parts it does
  * not know render nothing.
  *
  * Presentational: everything it does goes through the callbacks, so the
@@ -110,6 +112,17 @@ export interface AssistantMessageProps {
   loadTrace?: () => Promise<RunData | null>;
   /** Approval buttons and retries wait while another request runs. */
   busy?: boolean;
+  /**
+   * Thumbs up and down on an answer that finished with content. Absent:
+   * nothing renders; without `onRate`: the rating as a read-only mark.
+   */
+  feedback?: MessageFeedbackProps;
+  /**
+   * Someone else reads this chat (no handlers): the wording speaks of "the
+   * user", and a question or approval still waiting on the latest turn
+   * says so instead of showing controls.
+   */
+  readOnly?: boolean;
 }
 
 type Part = ChatUIMessage["parts"][number];
@@ -165,6 +178,7 @@ function AssistantPart({
   onAnswer,
   waiting,
   busy,
+  readOnly,
 }: {
   part: Part;
   /** The text part the caret follows. */
@@ -174,6 +188,7 @@ function AssistantPart({
   /** The message waits for the user's answers or approval. */
   waiting: boolean;
   busy?: boolean;
+  readOnly?: boolean;
 }) {
   if (part.type === "text") {
     return part.text ? (
@@ -192,6 +207,7 @@ function AssistantPart({
         waiting={waiting}
         disabled={busy}
         onAnswer={onAnswer}
+        readOnly={readOnly}
       />
     );
   }
@@ -202,6 +218,7 @@ function AssistantPart({
         waiting={waiting}
         disabled={busy}
         onApproval={onApproval}
+        readOnly={readOnly}
       />
     );
   }
@@ -247,9 +264,16 @@ function AssistantParts({
   onApproval,
   onAnswer,
   busy,
+  readOnly,
 }: Pick<
   AssistantMessageProps,
-  "message" | "streaming" | "isLast" | "onApproval" | "onAnswer" | "busy"
+  | "message"
+  | "streaming"
+  | "isLast"
+  | "onApproval"
+  | "onAnswer"
+  | "busy"
+  | "readOnly"
 >) {
   // Only the chat's latest turn can still be answered.
   const status = message.metadata?.status;
@@ -289,6 +313,7 @@ function AssistantParts({
             onAnswer={onAnswer}
             waiting={waiting}
             busy={busy}
+            readOnly={readOnly}
           />
         ),
       )}
@@ -366,8 +391,15 @@ export function TurnError({
   );
 }
 
-function StatusNotices({ message }: { message: ChatUIMessage }) {
+function StatusNotices({
+  message,
+  readOnly = false,
+}: {
+  message: ChatUIMessage;
+  readOnly?: boolean;
+}) {
   const t = useTranslations("chat.message");
+  const tReadOnly = useTranslations("chat.readOnly");
   const metadata = message.metadata;
   const usage = metadata?.usage;
   const fellBack =
@@ -394,7 +426,9 @@ function StatusNotices({ message }: { message: ChatUIMessage }) {
           <ChatNoticeIcon>
             <SquareIcon />
           </ChatNoticeIcon>
-          <ChatNoticeText>{t("stopped")}</ChatNoticeText>
+          <ChatNoticeText>
+            {readOnly ? tReadOnly("stopped") : t("stopped")}
+          </ChatNoticeText>
         </ChatNotice>
       ) : null}
     </>
@@ -485,7 +519,8 @@ function AssistantFooter({
   onRegenerate,
   loadTrace,
   busy,
-}: Omit<AssistantMessageProps, "onApproval" | "onAnswer">) {
+  feedback,
+}: Omit<AssistantMessageProps, "onApproval" | "onAnswer" | "readOnly">) {
   const t = useTranslations("chat.message");
   const text = textOf(message);
   return (
@@ -495,7 +530,8 @@ function AssistantFooter({
       inert={streaming}
       className="min-h-8 data-pending:invisible"
     >
-      <ChatMessageActions>
+      {/* Wraps on a phone: versions, five actions and the credits do not fit. */}
+      <ChatMessageActions className="flex-wrap">
         {branch ? (
           <BranchNavigator
             index={branch.index}
@@ -506,6 +542,9 @@ function AssistantFooter({
           />
         ) : null}
         {text ? <ChatMessageCopyAction value={text} /> : null}
+        {feedback && !streaming && isRatableStatus(message.metadata?.status) ? (
+          <MessageFeedback value={feedback.value} onRate={feedback.onRate} />
+        ) : null}
         {onRegenerate && isLast ? (
           <ChatMessageAction
             aria-label={t("regenerate")}
@@ -539,11 +578,12 @@ export function AssistantMessage(props: AssistantMessageProps) {
           onApproval={props.onApproval}
           onAnswer={props.onAnswer}
           busy={busy}
+          readOnly={props.readOnly}
         />
         {streaming && !hasVisibleContent(message) ? (
           <ThinkingIndicator />
         ) : null}
-        <StatusNotices message={message} />
+        <StatusNotices message={message} readOnly={props.readOnly} />
         {failed ? (
           <TurnError
             error={error}

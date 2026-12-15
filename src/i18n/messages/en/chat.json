@@ -239,5 +239,40 @@
     "awaitingInput": "Waiting for the user's answers.",
     "unanswered": "Not answered: the user moved on.",
     "notRun": "Not run."
+  },
+  "feedback": {
+    "good": "Good response",
+    "bad": "Bad response",
+    "ratedGood": "Rated good",
+    "ratedBad": "Rated bad",
+    "dialog": {
+      "titleUp": "What did you like?",
+      "titleDown": "What went wrong?",
+      "placeholderUp": "Accurate, clear, well organized…",
+      "placeholderDown": "Wrong, incomplete, missed what I asked…",
+      "description": "Optional. A note helps us improve the answers.",
+      "noteLabel": "Your note",
+      "counter": "{count} / {max}",
+      "skip": "Skip",
+      "send": "Send"
+    },
+    "toasts": {
+      "ratingFailed": "Your rating wasn't saved",
+      "noteFailed": "Your note wasn't sent",
+      "thanks": "Thanks for the feedback",
+      "offline": "Check your connection and try again.",
+      "notSavedYet": "The answer isn't saved yet. Try again."
+    },
+    "errors": {
+      "cannotRate": "This answer can't be rated.",
+      "noteTooLong": "The note is too long."
+    }
+  },
+  "readOnly": {
+    "stopped": "The user stopped this response.",
+    "awaitingApproval": "Waiting for the user’s approval",
+    "questionsWaiting": "Questions waiting for the user’s answers",
+    "awaitingAnswers": "Waiting for the user’s answers",
+    "userAnswers": "The user’s answers"
   }
 }
