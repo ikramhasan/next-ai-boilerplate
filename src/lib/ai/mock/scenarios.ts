@@ -1,3 +1,5 @@
+import { MOCK_WEB_RESULTS } from "./web-fixtures";
+
 /*
  * The mock model's scripts (AI_MOCK=true). Pure and deterministic, so tests
  * can import this file to know exactly what a turn streams and costs.
@@ -15,6 +17,9 @@
  *   mock:question        asks two questions with askUser (a choice with
  *                        "Other", and a typed answer), then repeats the
  *                        answers back
+ *   mock:search          searches the web, reads the first result, then
+ *                        answers citing it (the web tools answer from
+ *                        fixtures under AI_MOCK)
  *   mock:slow            a slow stream (~20 s), for stop and reload tests
  *   mock:rate-limit      fails with 429 rate_limit_error, retry-after 30 s
  *   mock:overloaded      fails with 529 overloaded_error
@@ -37,6 +42,7 @@ export const MOCK_SCENARIOS = [
   "approval",
   "permission",
   "question",
+  "search",
   "slow",
   "rate-limit",
   "overloaded",
@@ -94,10 +100,18 @@ export interface MockPrompt {
   attachments: { filename: string; bytes: number; mediaType: string }[];
   /** The tool result's output text (after a tool call). */
   toolResult: string;
+  /** The tool whose result ends the prompt (after a tool call). */
+  toolName?: string;
 }
 
 interface MockToolCall {
-  toolName: "getCurrentTime" | "sendNoteToSelf" | "requestApproval" | "askUser";
+  toolName:
+    | "getCurrentTime"
+    | "sendNoteToSelf"
+    | "requestApproval"
+    | "askUser"
+    | "searchWeb"
+    | "readWebPage";
   input: Record<string, unknown>;
 }
 
@@ -226,6 +240,9 @@ function afterToolScript(prompt: MockPrompt): MockScript {
       chunks: chunkText(answersReply(prompt.toolResult)),
     });
   }
+  if (prompt.scenario === "search") {
+    return searchStep(prompt);
+  }
   return base({
     reasoning: null,
     chunks: chunkText(timeReply(prompt.toolResult)),
@@ -279,6 +296,46 @@ function answersReply(toolResult: string): string {
     return `- ${answer.question ?? "?"} ${answer.status === "skipped" ? "(skipped)" : picked}`;
   });
   return `Thanks. Here is what you told me:\n\n${lines.join("\n")}`;
+}
+
+/** The web search's steps: search, read the first result, answer. */
+function searchStep(prompt: MockPrompt): MockScript {
+  let parsed: { results?: { url?: unknown }[]; url?: unknown; title?: unknown };
+  try {
+    parsed = JSON.parse(prompt.toolResult) as typeof parsed;
+  } catch {
+    parsed = {};
+  }
+  if (prompt.toolName === "searchWeb") {
+    const first = parsed.results?.[0]?.url;
+    if (typeof first === "string") {
+      return base({
+        reasoning: "The first result looks most relevant; let me read it.",
+        chunks: [],
+        toolCall: { toolName: "readWebPage", input: { url: first } },
+        finishReason: "tool-calls",
+        rawFinishReason: "tool_use",
+      });
+    }
+    return base({
+      reasoning: null,
+      chunks: chunkText("I couldn't find anything useful on the web."),
+    });
+  }
+  const url = typeof parsed.url === "string" ? parsed.url : null;
+  if (!url) {
+    return base({
+      reasoning: null,
+      chunks: chunkText("I couldn't read that page."),
+    });
+  }
+  const [, second] = MOCK_WEB_RESULTS;
+  return base({
+    reasoning: "I have enough to answer, with sources.",
+    chunks: chunkText(
+      `A durable workflow stores the result of every step, so after a crash it replays its history instead of starting over [Example Docs](${url}). Postgres can carry the queue for moderate volumes if transactions stay short [${second.site}](${second.url}).`,
+    ),
+  });
 }
 
 /** The time tool's result in words, as Claude would put it. */
@@ -346,6 +403,17 @@ export function scriptFor(prompt: MockPrompt): MockScript {
             details:
               "Every section is replaced with a new version. Your current text stays in this chat, but the new draft will not keep its wording.",
           },
+        },
+        finishReason: "tool-calls",
+        rawFinishReason: "tool_use",
+      });
+    case "search":
+      return base({
+        reasoning: "This needs current information; I should search.",
+        chunks: [],
+        toolCall: {
+          toolName: "searchWeb",
+          input: { query: "durable workflows on Postgres" },
         },
         finishReason: "tool-calls",
         rawFinishReason: "tool_use",

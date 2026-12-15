@@ -1,6 +1,7 @@
 "use client";
 
 import { ScrollTextIcon, SearchXIcon, XIcon } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { useId, useOptimistic } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -26,7 +27,6 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { formatCount } from "@/components/usage/usage-format";
 import type { AdminEventActor as Actor } from "@/lib/admin/events";
 import {
   type AdminEventFilters,
@@ -35,14 +35,13 @@ import {
 } from "@/lib/admin/filters";
 import {
   ADMIN_ACTION_CHOICES,
-  AdminEventActor,
   AdminEventIcon,
   AdminEventSentence,
   type AdminEventView,
-  adminEventFacts,
+  useAdminEventFacts,
 } from "./admin-event";
-import { formatDateTime, formatRelative } from "./admin-format";
 import { AdminPagination } from "./admin-pagination";
+import { useAdminFormat } from "./use-admin-format";
 import { useAdminUrl } from "./use-admin-url";
 
 /*
@@ -83,6 +82,8 @@ function AuditFilters({
   actors: readonly Actor[];
   onChange: (next: AdminEventFilters) => void;
 }) {
+  const t = useTranslations("admin.audit");
+  const tEvents = useTranslations("admin.events");
   const id = useId();
   const set = (patch: Partial<AdminEventFilters>) =>
     onChange({ ...filters, ...patch, page: 1 });
@@ -93,30 +94,36 @@ function AuditFilters({
   return (
     <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-end">
       <label htmlFor={`${id}-action`} className="flex flex-col gap-1">
-        <span className="text-muted-foreground text-xs">Action</span>
+        <span className="text-muted-foreground text-xs">
+          {t("filters.action")}
+        </span>
         <NativeSelect
           id={`${id}-action`}
           value={filters.action ?? ""}
           onChange={(event) => set({ action: event.target.value || undefined })}
           className="w-full sm:w-44 [&>select]:text-base sm:[&>select]:text-sm"
         >
-          <NativeSelectOption value="">Any action</NativeSelectOption>
+          <NativeSelectOption value="">
+            {t("filters.anyAction")}
+          </NativeSelectOption>
           {ADMIN_ACTION_CHOICES.map((choice) => (
             <NativeSelectOption key={choice.value} value={choice.value}>
-              {choice.label}
+              {tEvents(`actions.${choice.key}`)}
             </NativeSelectOption>
           ))}
         </NativeSelect>
       </label>
       <label htmlFor={`${id}-actor`} className="flex flex-col gap-1">
-        <span className="text-muted-foreground text-xs">By</span>
+        <span className="text-muted-foreground text-xs">{t("filters.by")}</span>
         <NativeSelect
           id={`${id}-actor`}
           value={filters.actor ?? ""}
           onChange={(event) => set({ actor: event.target.value || undefined })}
           className="w-full sm:w-56 [&>select]:text-base sm:[&>select]:text-sm"
         >
-          <NativeSelectOption value="">Anyone</NativeSelectOption>
+          <NativeSelectOption value="">
+            {t("filters.anyone")}
+          </NativeSelectOption>
           {filters.actor && !knownActor ? (
             <NativeSelectOption value={filters.actor}>
               {filters.actor}
@@ -124,13 +131,15 @@ function AuditFilters({
           ) : null}
           {actors.map((actor) => (
             <NativeSelectOption key={actor.value} value={actor.value}>
-              {actor.value === "cli" ? "The CLI" : actor.label}
+              {actor.value === "cli" ? tEvents("cli") : actor.label}
             </NativeSelectOption>
           ))}
         </NativeSelect>
       </label>
       <label htmlFor={`${id}-from`} className="flex flex-col gap-1">
-        <span className="text-muted-foreground text-xs">From (UTC)</span>
+        <span className="text-muted-foreground text-xs">
+          {t("filters.from")}
+        </span>
         <Input
           id={`${id}-from`}
           type="date"
@@ -141,7 +150,7 @@ function AuditFilters({
         />
       </label>
       <label htmlFor={`${id}-to`} className="flex flex-col gap-1">
-        <span className="text-muted-foreground text-xs">To (UTC)</span>
+        <span className="text-muted-foreground text-xs">{t("filters.to")}</span>
         <Input
           id={`${id}-to`}
           type="date"
@@ -157,18 +166,21 @@ function AuditFilters({
           onClick={clear}
           className="col-span-2 text-muted-foreground sm:col-span-1"
         >
-          Clear filters
+          {t("filters.clear")}
         </Button>
       ) : null}
     </div>
   );
 }
 
-function emptyTitle(list: AdminAuditListData, filtered: boolean) {
+function emptyTitle(
+  list: AdminAuditListData,
+  filtered: boolean,
+): "pageEmpty" | "noMatch" | "nothingYet" {
   if (list.total > 0) {
-    return "Nothing on this page";
+    return "pageEmpty";
   }
-  return filtered ? "No entries match" : "Nothing logged yet";
+  return filtered ? "noMatch" : "nothingYet";
 }
 
 function AuditEmpty({
@@ -180,23 +192,22 @@ function AuditEmpty({
   filtered: boolean;
   onClear: () => void;
 }) {
+  const t = useTranslations("admin.audit.empty");
   return (
     <Empty className="rounded-3xl bg-surface-secondary">
       <EmptyHeader>
         <EmptyMedia variant="icon">
           {filtered ? <SearchXIcon /> : <ScrollTextIcon />}
         </EmptyMedia>
-        <EmptyTitle>{emptyTitle(list, filtered)}</EmptyTitle>
+        <EmptyTitle>{t(emptyTitle(list, filtered))}</EmptyTitle>
         <EmptyDescription>
-          {filtered
-            ? "Widen the dates or remove a filter."
-            : "Every ban, sign-out, cap change, switch flip and admin grant is recorded here."}
+          {filtered ? t("filteredHint") : t("hint")}
         </EmptyDescription>
       </EmptyHeader>
       {filtered || list.total > 0 ? (
         <EmptyContent>
           <Button variant="tertiary" onClick={onClear}>
-            Show everything
+            {t("showEverything")}
           </Button>
         </EmptyContent>
       ) : null}
@@ -211,18 +222,21 @@ function AuditRows({
   rows: readonly AdminEventView[];
   now: number;
 }) {
+  const t = useTranslations("admin.audit");
+  const format = useAdminFormat();
+  const factsFor = useAdminEventFacts();
   return (
-    <Table aria-label="Audit log">
+    <Table aria-label={t("tableLabel")}>
       <TableHeader>
         <TableRow>
-          <TableHead className="w-40">When</TableHead>
-          <TableHead>What happened</TableHead>
-          <TableHead className="max-md:hidden">From</TableHead>
+          <TableHead className="w-40">{t("when")}</TableHead>
+          <TableHead>{t("what")}</TableHead>
+          <TableHead className="max-md:hidden">{t("from")}</TableHead>
         </TableRow>
       </TableHeader>
       <TableBody>
         {rows.map((event) => {
-          const facts = adminEventFacts(event);
+          const facts = factsFor(event);
           return (
             <TableRow key={event.id}>
               <TableCell className="whitespace-nowrap align-top tabular-nums">
@@ -230,9 +244,9 @@ function AuditRows({
                   dateTime={new Date(event.createdAt).toISOString()}
                   className="flex flex-col"
                 >
-                  <span>{formatRelative(event.createdAt, now)}</span>
+                  <span>{format.relative(event.createdAt, now)}</span>
                   <span className="text-muted-foreground text-xs">
-                    {formatDateTime(event.createdAt)}
+                    {format.dateTime(event.createdAt)}
                   </span>
                 </time>
               </TableCell>
@@ -241,7 +255,6 @@ function AuditRows({
                   <AdminEventIcon action={event.action} className="size-7" />
                   <div className="flex min-w-0 flex-col gap-0.5">
                     <p className="text-pretty text-muted-foreground">
-                      <AdminEventActor event={event} />{" "}
                       <AdminEventSentence event={event} />
                     </p>
                     {facts.length > 0 ? (
@@ -290,6 +303,7 @@ export function AdminAuditLog({
   onChange: (next: AdminEventFilters) => void;
   hrefFor: (filters: AdminEventFilters) => string;
 }) {
+  const t = useTranslations("admin.audit");
   const clear = () => onChange({ page: 1, pageSize: filters.pageSize });
   return (
     <div className="flex flex-col gap-3" data-testid="admin-audit-log">
@@ -302,11 +316,13 @@ export function AdminAuditLog({
             className="h-8 max-w-full gap-1 py-0 pe-1 font-normal"
           >
             <span className="truncate">
-              About {targetLabel ?? "one account"}
+              {targetLabel
+                ? t("about", { email: targetLabel })
+                : t("aboutOneAccount")}
             </span>
             <button
               type="button"
-              aria-label="Show every account"
+              aria-label={t("showEveryAccount")}
               onClick={() =>
                 onChange({ ...filters, target: undefined, page: 1 })
               }
@@ -321,7 +337,7 @@ export function AdminAuditLog({
         className="flex min-h-5 items-center gap-2 text-muted-foreground text-sm tabular-nums"
         aria-live="polite"
       >
-        {formatCount(list.total)} {list.total === 1 ? "entry" : "entries"}
+        {t("entries", { count: list.total })}
         {pending ? <Spinner size="sm" /> : null}
       </p>
       <div
@@ -345,7 +361,7 @@ export function AdminAuditLog({
           pageCount={list.pageCount}
           pageSize={list.pageSize}
           total={list.total}
-          noun={list.total === 1 ? "entry" : "entries"}
+          noun="entries"
           hrefFor={(page) => hrefFor({ ...filters, page })}
           onPage={(page) => onChange({ ...filters, page })}
           pageSizes={PAGE_SIZES}

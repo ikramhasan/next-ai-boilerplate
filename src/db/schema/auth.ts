@@ -49,6 +49,13 @@ export const user = pgTable("user", {
   /** Storage key of the current avatar. Server-only (`input: false`). */
   avatarKey: text(),
   twoFactorEnabled: boolean().default(false),
+  /**
+   * The language the user chose (`src/i18n/config.ts`), or null when they
+   * never chose: the browser's language applies. Set by `setLocale`, at
+   * sign-up, and at sign-in from a browser with a chosen language; given to
+   * a browser without one at sign-in (`settleLocale`, security-plugin.ts).
+   */
+  locale: text(),
   ...timestamps(),
 });
 

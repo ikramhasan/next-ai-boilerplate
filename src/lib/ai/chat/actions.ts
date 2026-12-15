@@ -16,7 +16,7 @@ import {
  * Server actions for the chat UI. Each validates its input, uses the
  * session's user (never an id from the client), and answers
  * `ActionResult<null>`; an unknown chat, or someone else's, is a 400 "Chat
- * not found." like any other bad input.
+ * not found." (`chat.refusals.chatNotFound`) like any other bad input.
  */
 
 const chatId = z.uuid();
@@ -24,7 +24,7 @@ const RATE = { name: "chat-edit", window: 60, max: 120 } as const;
 
 function found(ok: boolean): null {
   if (!ok) {
-    throw new ActionError(400, "Chat not found.");
+    throw new ActionError(400, "chat.refusals.chatNotFound");
   }
   return null;
 }

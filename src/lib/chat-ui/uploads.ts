@@ -1,7 +1,6 @@
-import {
-  isAcceptedUpload,
-  UPLOAD_TYPES_PHRASE,
-} from "@/lib/attachments/file-types";
+import type { useTranslations } from "next-intl";
+import type { Messages } from "@/i18n/messages";
+import { isAcceptedUpload } from "@/lib/attachments/file-types";
 import {
   MAX_ATTACHMENTS_PER_MESSAGE,
   MAX_PDF_PAGES,
@@ -12,7 +11,8 @@ import {
  * Attachment uploads from the composer: checked here first (type, size,
  * count) so a wrong file fails at once with a clear reason, then sent one
  * per request to `POST /api/attachments` with XHR (fetch has no upload
- * progress). Errors from the server map to one sentence each.
+ * progress). Errors from the server map to one sentence each
+ * (`chat.uploadErrors` in the messages, said with `uploadProblemText`).
  */
 
 export interface UploadedAttachment {
@@ -33,29 +33,45 @@ export interface UploadedAttachment {
   truncated: boolean;
 }
 
-/** "Only images, PDFs, Word, PowerPoint, Excel, CSV and text files." */
-const UNSUPPORTED = `Only ${UPLOAD_TYPES_PHRASE}.`;
+type UploadErrorKey = keyof Messages["chat"]["uploadErrors"];
 
-const SERVER_ERRORS: Record<string, string> = {
-  empty_file: "The file is empty.",
-  invalid_file: "The file is damaged or not what its name says.",
-  encrypted_pdf: "Password-protected PDFs can't be read.",
-  encrypted_file: "Password-protected files can't be read.",
-  invalid_body: "The upload was interrupted.",
-  invalid_filename: "The file name isn't allowed.",
-  length_required: "The upload was interrupted.",
-  too_large: "Larger than 20 MB.",
-  too_many_pages: `More than ${MAX_PDF_PAGES} pages.`,
-  too_many_pixels: "The image is too large (too many pixels).",
-  quota_exceeded: "Your storage is full. Delete some chats first.",
-  unsupported_type: UNSUPPORTED,
-  conversion_failed: "The file couldn't be opened. Try saving it as a PDF.",
-  conversion_timeout: "The file took too long to open. Try saving it as a PDF.",
-  converter_busy: "Too many files are being opened. Try again in a moment.",
-  converter_unavailable:
-    "Files can't be opened right now. Try again in a moment.",
-  rate_limited: "Too many uploads. Wait a moment.",
-  too_many_uploads: "Too many uploads at once. Wait a moment.",
+/** Why an upload failed: its sentence's key and the numbers in it. */
+export type UploadProblem =
+  | {
+      key: Exclude<
+        UploadErrorKey,
+        "legacyFormat" | "tooManyFiles" | "tooLarge" | "tooManyPages"
+      >;
+    }
+  | { key: "legacyFormat"; values: { extension: string; modern: string } }
+  | { key: "tooManyFiles" | "tooManyPages"; values: { count: number } }
+  | { key: "tooLarge"; values: { megabytes: number } };
+
+/** "Larger than 20 MB." */
+const TOO_LARGE: UploadProblem = {
+  key: "tooLarge",
+  values: { megabytes: MAX_UPLOAD_BYTES / (1024 * 1024) },
+};
+
+const SERVER_ERRORS: Record<string, UploadProblem> = {
+  empty_file: { key: "empty" },
+  invalid_file: { key: "invalidFile" },
+  encrypted_pdf: { key: "encryptedPdf" },
+  encrypted_file: { key: "encryptedFile" },
+  invalid_body: { key: "interrupted" },
+  invalid_filename: { key: "invalidFilename" },
+  length_required: { key: "interrupted" },
+  too_large: TOO_LARGE,
+  too_many_pages: { key: "tooManyPages", values: { count: MAX_PDF_PAGES } },
+  too_many_pixels: { key: "tooManyPixels" },
+  quota_exceeded: { key: "quotaExceeded" },
+  unsupported_type: { key: "unsupported" },
+  conversion_failed: { key: "conversionFailed" },
+  conversion_timeout: { key: "conversionTimeout" },
+  converter_busy: { key: "converterBusy" },
+  converter_unavailable: { key: "converterUnavailable" },
+  rate_limited: { key: "rateLimited" },
+  too_many_uploads: { key: "tooManyUploads" },
 };
 
 /** Old Office formats, and what to save them as instead. */
@@ -67,32 +83,41 @@ const LEGACY_FORMATS: Record<string, string> = {
 
 export const MAX_FILES = MAX_ATTACHMENTS_PER_MESSAGE;
 
+/** "Up to 10 files per message." */
+export const TOO_MANY_FILES: UploadProblem = {
+  key: "tooManyFiles",
+  values: { count: MAX_FILES },
+};
+
 /** Why a file can't be attached, or null when it can. */
 export function rejectReason(file: {
   name: string;
   type: string;
   size: number;
-}): string | null {
+}): UploadProblem | null {
   if (!isAcceptedUpload(file)) {
     const extension = file.name.includes(".")
       ? file.name.slice(file.name.lastIndexOf(".") + 1).toLowerCase()
       : "";
     const modern = LEGACY_FORMATS[extension];
     return modern
-      ? `Old .${extension} files can't be read. Save it as .${modern} first.`
-      : UNSUPPORTED;
+      ? { key: "legacyFormat", values: { extension, modern } }
+      : { key: "unsupported" };
   }
   if (file.size === 0) {
-    return "The file is empty.";
+    return { key: "empty" };
   }
   if (file.size > MAX_UPLOAD_BYTES) {
-    return "Larger than 20 MB.";
+    return TOO_LARGE;
   }
   return null;
 }
 
-/** The sentence for a failed upload's status and JSON body. */
-export function uploadErrorMessage(status: number, body: string): string {
+/** The problem for a failed upload's status and JSON body. */
+export function uploadErrorMessage(
+  status: number,
+  body: string,
+): UploadProblem {
   let code = "";
   try {
     code = String((JSON.parse(body) as { error?: unknown }).error ?? "");
@@ -101,15 +126,40 @@ export function uploadErrorMessage(status: number, body: string): string {
   }
   return (
     SERVER_ERRORS[code] ??
-    (status >= 500 ? "The upload failed. Try again." : "The upload failed.")
+    (status >= 500 ? { key: "failedTryAgain" } : { key: "failed" })
   );
 }
 
+/** A translator for `chat.uploadErrors`. */
+type UploadErrorTranslator = ReturnType<
+  typeof useTranslations<"chat.uploadErrors">
+>;
+
+/** The sentence for an upload problem, in the viewer's language. */
+export function uploadProblemText(
+  t: UploadErrorTranslator,
+  problem: UploadProblem,
+): string {
+  switch (problem.key) {
+    case "legacyFormat":
+      return t(problem.key, problem.values);
+    case "tooManyFiles":
+    case "tooManyPages":
+      return t(problem.key, problem.values);
+    case "tooLarge":
+      return t(problem.key, problem.values);
+    default:
+      return t(problem.key);
+  }
+}
+
 export class UploadError extends Error {
+  readonly problem: UploadProblem;
   readonly retryable: boolean;
-  constructor(message: string, retryable: boolean) {
-    super(message);
+  constructor(problem: UploadProblem, retryable: boolean) {
+    super(problem.key);
     this.name = "UploadError";
+    this.problem = problem;
     this.retryable = retryable;
   }
 }
@@ -155,7 +205,7 @@ export function uploadAttachment(
       }
     };
     request.onerror = () =>
-      reject(new UploadError("The connection was lost. Try again.", true));
+      reject(new UploadError({ key: "connectionLost" }, true));
     request.onabort = () =>
       reject(new DOMException("The upload was cancelled.", "AbortError"));
     signal?.addEventListener("abort", () => request.abort(), { once: true });

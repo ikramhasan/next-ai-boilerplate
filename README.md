@@ -67,10 +67,11 @@ http://127.0.0.1:54333.
 **The mock model.** `.env.example` starts with `AI_MOCK=true`: answers come
 from a scripted mock shaped like Claude's stream, no key needed. Put a
 trigger in a message to see a state: `mock:markdown`, `mock:tool`,
-`mock:approval`, `mock:permission`, `mock:question`, `mock:slow`,
+`mock:approval`, `mock:permission`, `mock:question`, `mock:search`, `mock:slow`,
 `mock:refusal`, `mock:rate-limit`, and more (the list is in AGENTS.md).
 
-**A real Claude key.** Set `ANTHROPIC_API_KEY` and `AI_MOCK=false` in
+**A real Claude key.** Set `ANTHROPIC_API_KEY`, `TINYFISH_API_KEY` (the chat's
+web search, from agent.tinyfish.ai/api-keys) and `AI_MOCK=false` in
 `.env.local`, then restart `pnpm dev`. Optionally `APP_ANTHROPIC_BASE_URL` for a
 proxy such as Cloudflare AI Gateway (not `ANTHROPIC_BASE_URL`: the app ignores
 that name, which coding agents export for their own proxy). The real API has
@@ -120,7 +121,7 @@ the old `db:push` needs `pnpm db:baseline` once.
 1. Rename the package in `package.json`, the compose project in
    `docker-compose.yml` and `deploy/docker-compose.production.yml`, and set
    `src/config/site.ts`.
-2. Replace `src/app/(app)/page.tsx`'s welcome, `src/app/favicon.ico`, and the
+2. Replace `src/app/[locale]/(app)/page.tsx`'s welcome, `src/app/favicon.ico`, and the
    system prompt in `src/lib/ai/chat/system-prompt.ts`.
 3. Review the limits in `src/lib/ai/limits.ts` (spend caps, rate, sizes) and
    the models in `src/lib/ai/models.ts`.

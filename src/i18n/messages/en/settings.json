@@ -1,0 +1,119 @@
+{
+  "shell": {
+    "title": "Settings",
+    "sectionsLabel": "Settings sections",
+    "profile": "Profile",
+    "security": "Security"
+  },
+  "profile": {
+    "title": "Profile",
+    "description": "How you appear in the app.",
+    "name": "Name",
+    "nameSaved": "Name saved.",
+    "email": "Email",
+    "emailDescription": "Your sign-in address. It cannot be changed here.",
+    "photoFailed": "That photo could not be saved."
+  },
+  "deleteAccount": {
+    "title": "Delete account",
+    "description": "Permanently delete your account, your photo and everything stored with it. This cannot be undone.",
+    "button": "Delete account",
+    "dialogTitle": "Delete your account?",
+    "dialogDescription": "Enter your password to confirm. You will be signed out everywhere and your data will be removed.",
+    "confirm": "Delete account"
+  },
+  "passwordDialog": {
+    "password": "Password"
+  },
+  "password": {
+    "title": "Password",
+    "description": "Changing it signs you out on your other devices.",
+    "current": "Current password",
+    "new": "New password",
+    "minLength": "At least {min, number} characters.",
+    "confirm": "Confirm new password",
+    "submit": "Change password",
+    "mismatch": "The new passwords do not match.",
+    "changed": "Password changed. Your other devices were signed out."
+  },
+  "reauth": {
+    "title": "Confirm it's you",
+    "description": "Enter your password to change your passkeys. You won't be asked again for 10 minutes.",
+    "needed": "Confirm your password."
+  },
+  "twoFactor": {
+    "title": "Two-factor authentication",
+    "on": "On",
+    "off": "Off",
+    "descriptionOn": "Signing in with your password also asks for a code from your authenticator app.",
+    "descriptionOff": "Add a code from an authenticator app to every password sign-in.",
+    "setUp": "Set up",
+    "newCodes": "New backup codes",
+    "turnOff": "Turn off",
+    "enable": {
+      "title": "Set up two-factor authentication",
+      "description": "Confirm your password to continue.",
+      "confirm": "Continue"
+    },
+    "disable": {
+      "title": "Turn off two-factor authentication?",
+      "description": "Your account will be protected by your password alone.",
+      "confirm": "Turn off"
+    },
+    "codes": {
+      "title": "Create new backup codes",
+      "description": "Your current backup codes will stop working.",
+      "confirm": "Create codes"
+    },
+    "scan": {
+      "title": "Scan with your authenticator app",
+      "description": "Use an app like 1Password, Google Authenticator or Authy, then enter the 6-digit code it shows.",
+      "qrLabel": "QR code for your authenticator app",
+      "manual": "Can't scan? Enter the key instead",
+      "code": "Code from the app",
+      "turnOn": "Turn on"
+    },
+    "backupCodes": {
+      "freshTitle": "Two-factor authentication is on",
+      "newTitle": "Your new backup codes",
+      "description": "Save these codes somewhere safe. Each one signs you in once if you lose your authenticator app. This is the only time they are shown.",
+      "done": "I saved them",
+      "download": "Download",
+      "fileHeading": "{app} backup codes"
+    }
+  },
+  "passkeys": {
+    "title": "Passkeys",
+    "description": "Sign in with your fingerprint, face or device PIN instead of a password.",
+    "add": "Add passkey",
+    "empty": "No passkeys yet.",
+    "unnamed": "Passkey",
+    "synced": "Synced",
+    "deviceOnly": "This device only",
+    "added": "{kind} · Added {date}",
+    "remove": "Remove",
+    "removeNamed": "Remove {name}",
+    "removeUnnamed": "Remove passkey"
+  },
+  "sessions": {
+    "title": "Where you're signed in",
+    "description": "Sign out of devices you don't recognize, then change your password.",
+    "signOutOthers": "Sign out other devices",
+    "signedOutOthers": "Signed out of other devices.",
+    "signedOutOne": "Signed out of that device.",
+    "thisDevice": "This device",
+    "active": "Active {time}",
+    "activeFrom": "{ip} · Active {time}",
+    "signOut": "Sign out",
+    "signOutDevice": "Sign out {device}",
+    "unknownDevice": "Unknown device",
+    "browser": "Browser",
+    "browserOn": "{browser} on {os}"
+  },
+  "errors": {
+    "enterPassword": "Enter your password.",
+    "wrongPassword": "That password is not correct.",
+    "useSignOut": "Use Sign out to end this session.",
+    "sessionAlreadyEnded": "That session has already ended."
+  }
+}

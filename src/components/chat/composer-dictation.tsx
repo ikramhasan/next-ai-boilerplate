@@ -1,6 +1,7 @@
 "use client";
 
 import { cn } from "cn";
+import { useTranslations } from "next-intl";
 import {
   type ReactNode,
   useLayoutEffect,
@@ -61,13 +62,8 @@ import type { DictationAlert, DictationViewStore } from "./use-dictation";
 /** Presses the microphone from anywhere, also from the message field. */
 const DICTATION_SHORTCUT = "mod+shift+space";
 
-export function DictationMirror({
-  store,
-  placeholder,
-}: {
-  store: DictationViewStore;
-  placeholder: string;
-}) {
+export function DictationMirror({ store }: { store: DictationViewStore }) {
+  const t = useTranslations("chat.dictation");
   const view = useSyncExternalStore(store.subscribe, store.get, () => null);
   const ref = useRef<HTMLDivElement>(null);
   const tailRef = useRef<HTMLSpanElement>(null);
@@ -121,7 +117,7 @@ export function DictationMirror({
       <span ref={tailRef} />
       {view.rest}
       {empty ? (
-        <span className="text-field-placeholder">{placeholder}</span>
+        <span className="text-field-placeholder">{t("listening")}</span>
       ) : null}
       {/* A trailing line break still makes a line, as in the textarea. */}
       {"\u200b"}
@@ -165,6 +161,7 @@ function ShortcutKeys() {
 }
 
 export function DictationButton({ disabled }: { disabled: boolean }) {
+  const t = useTranslations("chat.dictation");
   return (
     <>
       <Tooltip>
@@ -173,14 +170,14 @@ export function DictationButton({ disabled }: { disabled: boolean }) {
           render={
             <SpeechInputTrigger
               shortcut={DICTATION_SHORTCUT}
-              aria-label="Dictate"
+              aria-label={t("dictate")}
               disabled={disabled}
               className="bg-default text-default-foreground hover:bg-default-hover"
             />
           }
         />
         <TooltipContent>
-          Dictate
+          {t("dictate")}
           <ShortcutKeys />
         </TooltipContent>
       </Tooltip>
@@ -196,6 +193,7 @@ export function DictationAlertBlock({
   alert: DictationAlert;
   onDismiss: () => void;
 }) {
+  const t = useTranslations("chat.dictation");
   const speech = useSpeechInput();
   return (
     <ChatError
@@ -207,8 +205,10 @@ export function DictationAlertBlock({
     >
       <ChatErrorHeader>
         <ChatErrorIcon />
-        <ChatErrorTitle>{alert.title}</ChatErrorTitle>
-        <ChatErrorDescription>{alert.message}</ChatErrorDescription>
+        <ChatErrorTitle>{t(`titles.${alert.title}`)}</ChatErrorTitle>
+        <ChatErrorDescription>
+          {t(`reasons.${alert.reason}`)}
+        </ChatErrorDescription>
       </ChatErrorHeader>
       <ChatErrorActions>
         {alert.retryable ? (
@@ -217,7 +217,7 @@ export function DictationAlertBlock({
             onClick={() => speech.start()}
           />
         ) : null}
-        <ChatErrorAction onClick={onDismiss}>Dismiss</ChatErrorAction>
+        <ChatErrorAction onClick={onDismiss}>{t("dismiss")}</ChatErrorAction>
       </ChatErrorActions>
     </ChatError>
   );

@@ -6,10 +6,12 @@ import {
 import { UsageDashboardSkeleton } from "@/components/usage/usage-skeleton";
 import {
   atCap,
+  freeToolRequests,
   heavyUsage,
   interruptedCalls,
   nearCap,
   noUsage,
+  paidToolRequests,
   singleDay,
   typicalMonth,
   unknownPrices,
@@ -52,6 +54,18 @@ export const stories: StoryFile = {
       description:
         "A model with no known price and a few stray misses: costs say what they leave out, and the model's cost reads Unknown.",
       render: () => <Dashboard data={unknownPrices} />,
+    },
+    {
+      name: "Tool requests",
+      description:
+        "Web search through TinyFish: requests and pages counted in their own table, free, so cost and credits do not move.",
+      render: () => <Dashboard data={freeToolRequests} />,
+    },
+    {
+      name: "Paid tool requests",
+      description:
+        "Credits on and a paid search provider ($5 per 1,000): the headline cost says what the tools added, and credits and margin include them. An operation missing from TOOL_PRICES shows its stored name.",
+      render: () => <Dashboard data={paidToolRequests} />,
     },
     {
       name: "Interrupted calls",

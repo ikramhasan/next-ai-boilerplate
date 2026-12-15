@@ -249,6 +249,61 @@ export function adminEventFiltersToParams(
   return params;
 }
 
+/**
+ * The feedback list (`/admin/feedback`): `?rating=up|down&note=1&q=&user=
+ * &page=&pageSize=`. `q` matches the user's name or email; `user` is one
+ * account's id.
+ */
+export const adminFeedbackFiltersSchema = z.object({
+  rating: optional(z.enum(["up", "down"])),
+  /** Only ratings that came with a note. */
+  note: optional(flag),
+  q: optional(
+    z
+      .string()
+      .trim()
+      .min(1)
+      .transform((value) => value.slice(0, 200)),
+  ),
+  user: optional(z.uuid().transform((value) => value.toLowerCase())),
+  page,
+  pageSize,
+});
+
+export type AdminFeedbackFilters = z.infer<typeof adminFeedbackFiltersSchema>;
+
+export function parseAdminFeedbackFilters(
+  input: SearchParamsInput,
+): AdminFeedbackFilters {
+  return adminFeedbackFiltersSchema.parse(toRecord(input));
+}
+
+/** The feedback list's URL query: the inverse of `parseAdminFeedbackFilters`. */
+export function adminFeedbackFiltersToParams(
+  filters: AdminFeedbackFilters,
+): URLSearchParams {
+  const params = new URLSearchParams();
+  if (filters.rating !== undefined) {
+    params.set("rating", filters.rating);
+  }
+  if (filters.note) {
+    params.set("note", "1");
+  }
+  if (filters.q !== undefined) {
+    params.set("q", filters.q);
+  }
+  if (filters.user !== undefined) {
+    params.set("user", filters.user);
+  }
+  if (filters.page !== 1) {
+    params.set("page", String(filters.page));
+  }
+  if (filters.pageSize !== DEFAULT_PAGE_SIZE) {
+    params.set("pageSize", String(filters.pageSize));
+  }
+  return params;
+}
+
 /** One user's page: `?range=` for usage, `?runs=` and `?events=` pages. */
 export interface AdminUserDetailOptions {
   range: UsageRange;
@@ -281,6 +336,61 @@ export type AdminUserTab = (typeof ADMIN_USER_TABS)[number];
 export function parseAdminUserTab(value: unknown): AdminUserTab {
   const first = Array.isArray(value) ? value[0] : value;
   return ADMIN_USER_TABS.find((tab) => tab === first) ?? "usage";
+}
+
+/** One user's chats (`/admin/users/<id>/chats`): `?page=`. */
+export interface AdminChatListOptions {
+  page: number;
+}
+
+export function parseAdminChatList(
+  input: SearchParamsInput,
+): AdminChatListOptions {
+  return { page: page.parse(toRecord(input).page) };
+}
+
+/** The chat list's URL query: the inverse of `parseAdminChatList`. */
+export function adminChatListToParams(
+  options: AdminChatListOptions,
+): URLSearchParams {
+  const params = new URLSearchParams();
+  if (options.page !== 1) {
+    params.set("page", String(options.page));
+  }
+  return params;
+}
+
+/**
+ * One chat (`/admin/users/<id>/chats/<chatId>`): `?message=<id>` shows the
+ * branch through that message and scrolls to it. Without it: the owner's
+ * selected branch.
+ */
+export interface AdminChatViewOptions {
+  message?: string;
+}
+
+const messageId = z
+  .uuid()
+  .transform((value) => value.toLowerCase())
+  .optional()
+  .catch(undefined);
+
+export function parseAdminChatView(
+  input: SearchParamsInput,
+): AdminChatViewOptions {
+  const message = messageId.parse(toRecord(input).message);
+  return message === undefined ? {} : { message };
+}
+
+/** The chat view's URL query: the inverse of `parseAdminChatView`. */
+export function adminChatViewToParams(
+  options: AdminChatViewOptions,
+): URLSearchParams {
+  const params = new URLSearchParams();
+  if (options.message !== undefined) {
+    params.set("message", options.message);
+  }
+  return params;
 }
 
 /** `?range=` of the overview and usage pages (7d / 30d / 90d). */

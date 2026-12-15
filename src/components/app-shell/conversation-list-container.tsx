@@ -1,10 +1,12 @@
 "use client";
 
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
+import { useTranslations } from "next-intl";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { useChatApp } from "@/components/chat/chat-app-provider";
 import { useSidebar } from "@/components/ui/sidebar";
 import { toast } from "@/components/ui/toast";
+import { useAppRouter } from "@/i18n/use-app-router";
 import {
   archiveChatAction,
   deleteChatAction,
@@ -60,8 +62,9 @@ export function useConversationActions(): ConversationListActions & {
   confirmDelete: () => void;
   cancelDelete: () => void;
 } {
+  const t = useTranslations("shell.listActions");
   const app = useChatApp();
-  const router = useRouter();
+  const router = useAppRouter();
   const { setOpenMobile, isMobile } = useSidebar();
   const [deleting, setDeleting] = useState<string | null>(null);
   const { list } = app;
@@ -99,15 +102,15 @@ export function useConversationActions(): ConversationListActions & {
         app.broadcast({ type: "list-changed" });
         if (archived) {
           toast.add({
-            title: "Chat archived",
+            title: t("archived"),
             actionProps: {
-              children: "Undo",
+              children: t("undo"),
               onClick: () => setArchived(id, false),
             },
           });
         }
       })
-      .catch(() => failed("Couldn't archive the chat."))
+      .catch(() => failed(t("archiveFailed")))
       .finally(() => {
         store.unhide(id);
         list.clearOverride(id, ["archived"]);
@@ -127,7 +130,7 @@ export function useConversationActions(): ConversationListActions & {
         id,
         ["title"],
         () => renameChatAction({ chatId: id, title }),
-        "Couldn't rename the chat.",
+        t("renameFailed"),
       );
     },
     onPin: (id, pinned) => {
@@ -136,7 +139,7 @@ export function useConversationActions(): ConversationListActions & {
         id,
         ["pinned"],
         () => pinChatAction({ chatId: id, pinned }),
-        "Couldn't pin the chat.",
+        t("pinFailed"),
       );
     },
     onArchive: setArchived,
@@ -161,7 +164,7 @@ export function useConversationActions(): ConversationListActions & {
             app.archived.forget(id);
             app.registry.drop(id);
             app.broadcast({ type: "list-changed" });
-            toast.add({ title: "Chat deleted" });
+            toast.add({ title: t("deleted") });
             router.prefetch("/");
           } else {
             list.unhide(id);
@@ -172,7 +175,7 @@ export function useConversationActions(): ConversationListActions & {
         .catch(() => {
           list.unhide(id);
           app.archived.unhide(id);
-          failed("Couldn't delete the chat.");
+          failed(t("deleteFailed"));
         });
     },
   };
@@ -187,6 +190,7 @@ export function ConversationListContainer({
   timeZone: string;
   serverNow: number;
 }) {
+  const t = useTranslations("shell.list");
   const app = useChatApp();
   const { list } = app;
   // Before anything subscribes: the server's page is the first state.
@@ -242,7 +246,7 @@ export function ConversationListContainer({
         actions={actions}
         empty={
           <p className="px-2 py-6 text-center text-xs text-pretty text-muted-foreground group-data-[collapsible=icon]:hidden">
-            Your conversations will show up here.
+            {t("empty")}
           </p>
         }
       />

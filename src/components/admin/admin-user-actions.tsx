@@ -8,6 +8,7 @@ import {
   MoreHorizontalIcon,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
+import { useTranslations } from "next-intl";
 import { type FormEvent, useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -48,9 +49,9 @@ import {
   setUserSpendCap,
   unbanUser,
 } from "@/lib/admin/actions";
-import { formatCost } from "@/lib/ai/pricing/format";
 import type { ActionResult } from "@/lib/auth/action";
-import { formatDateTime } from "./admin-format";
+import { toAsciiDigits } from "./admin-format";
+import { type AdminFormat, useAdminFormat } from "./use-admin-format";
 import { type ConfirmPassword, useAdminSudo } from "./use-admin-sudo";
 
 /*
@@ -90,12 +91,11 @@ const SERVER_ACTIONS: AdminUserActionHandlers = {
 
 type Dialogs = "ban" | "unban" | "revoke" | "cap" | null;
 
-function plural(count: number, one: string, many: string) {
-  return `${count.toLocaleString("en-US")} ${count === 1 ? one : many}`;
-}
+type ActionsT = ReturnType<typeof useTranslations<"admin.actions">>;
 
-function sentence(name: string) {
-  return name.trim() || "this account";
+/** The account in a sentence: its name, or "this account". */
+function sentence(name: string, t: ActionsT) {
+  return name.trim() || t("thisAccount");
 }
 
 export function AdminUserActions({
@@ -110,6 +110,9 @@ export function AdminUserActions({
   disabledReason: string | null;
   handlers?: AdminUserActionHandlers;
 }) {
+  const t = useTranslations("admin.actions");
+  const tErrors = useTranslations("errors");
+  const format = useAdminFormat();
   const router = useRouter();
   const [open, setOpen] = useState<Dialogs>(null);
   const { runSudo, dialog } = useAdminSudo({
@@ -133,12 +136,12 @@ export function AdminUserActions({
       router.refresh();
       return null;
     } catch {
-      return "Something went wrong. Try again.";
+      return tErrors("generic");
     }
   }
 
   const disabled = disabledReason !== null;
-  const who = sentence(target.name);
+  const who = sentence(target.name, t);
 
   return (
     <div className="flex flex-col gap-2 sm:items-end">
@@ -150,7 +153,7 @@ export function AdminUserActions({
             onClick={() => setOpen("unban")}
           >
             <CircleCheckIcon aria-hidden />
-            Lift ban
+            {t("liftBan")}
           </Button>
         ) : (
           <Button
@@ -159,7 +162,7 @@ export function AdminUserActions({
             onClick={() => setOpen("ban")}
           >
             <BanIcon aria-hidden />
-            Ban
+            {t("ban")}
           </Button>
         )}
         <Button
@@ -169,7 +172,7 @@ export function AdminUserActions({
           className="max-sm:hidden"
         >
           <LogOutIcon aria-hidden />
-          Sign out everywhere
+          {t("signOutEverywhere")}
         </Button>
         <Button
           variant="tertiary"
@@ -178,7 +181,7 @@ export function AdminUserActions({
           className="max-sm:hidden"
         >
           <GaugeIcon aria-hidden />
-          Spend cap
+          {t("spendCap")}
         </Button>
         <DropdownMenu>
           <DropdownMenuTrigger
@@ -187,7 +190,7 @@ export function AdminUserActions({
               <Button
                 variant="tertiary"
                 size="icon"
-                aria-label="More actions"
+                aria-label={t("more")}
                 className="sm:hidden"
               />
             }
@@ -197,11 +200,11 @@ export function AdminUserActions({
           <DropdownMenuContent align="end">
             <DropdownMenuItem onClick={() => setOpen("revoke")}>
               <LogOutIcon />
-              Sign out everywhere
+              {t("signOutEverywhere")}
             </DropdownMenuItem>
             <DropdownMenuItem onClick={() => setOpen("cap")}>
               <GaugeIcon />
-              Spend cap
+              {t("spendCap")}
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
@@ -228,16 +231,14 @@ export function AdminUserActions({
                 expiresAt: expiresAt?.toISOString() ?? null,
               }),
             (data) => ({
-              title: `Banned ${who}`,
-              description: [
-                `${plural(data.sessionsRevoked, "session", "sessions")} ended`,
+              title: t("banDone", { who }),
+              description:
                 data.turnsStopped > 0
-                  ? `${plural(data.turnsStopped, "running answer", "running answers")} stopped`
-                  : null,
-              ]
-                .filter(Boolean)
-                .join(", ")
-                .concat("."),
+                  ? t("banDoneDetailTurns", {
+                      sessions: data.sessionsRevoked,
+                      turns: data.turnsStopped,
+                    })
+                  : t("banDoneDetail", { sessions: data.sessionsRevoked }),
             }),
           )
         }
@@ -246,44 +247,41 @@ export function AdminUserActions({
         open={open === "unban"}
         onOpenChange={(next) => setOpen(next ? "unban" : null)}
         icon={<CircleCheckIcon />}
-        title={`Lift the ban on ${who}?`}
-        confirmLabel="Lift ban"
+        title={t("unbanTitle", { who })}
+        confirmLabel={t("liftBan")}
         onConfirm={() =>
           perform(
             () => handlers.unbanUser({ userId: target.id }),
             (data) => ({
-              title: `Lifted the ban on ${who}`,
+              title: t("unbanDone", { who }),
               description: data.wasBanned
-                ? "They can sign in and chat again."
-                : "The ban had already ended.",
+                ? t("unbanDoneDetail")
+                : t("unbanAlreadyEnded"),
             }),
           )
         }
       >
-        They can sign in and start chats again right away. Sessions the ban
-        ended stay ended; they sign in again.
+        {t("unbanBody")}
       </ConfirmDialog>
       <ConfirmDialog
         open={open === "revoke"}
         onOpenChange={(next) => setOpen(next ? "revoke" : null)}
         icon={<LogOutIcon />}
-        title={`Sign ${who} out everywhere?`}
-        confirmLabel="Sign out everywhere"
+        title={t("revokeTitle", { who })}
+        confirmLabel={t("signOutEverywhere")}
         onConfirm={() =>
           perform(
             () => handlers.revokeUserSessions({ userId: target.id }),
             (data) => ({
-              title: `Signed ${who} out`,
-              description: `${plural(data.sessionsRevoked, "session", "sessions")} ended.`,
+              title: t("revokeDone", { who }),
+              description: t("banDoneDetail", {
+                sessions: data.sessionsRevoked,
+              }),
             }),
           )
         }
       >
-        {target.sessions > 0
-          ? `Ends ${target.sessions === 1 ? "their only session" : `all ${plural(target.sessions, "session", "sessions")}`}, on every device.`
-          : "They have no active sessions right now; nothing changes for them."}{" "}
-        Answers already being written finish and are saved. They can sign in
-        again; ban the account to stop that.
+        {t("revokeBody", { sessions: target.sessions })}
       </ConfirmDialog>
       <CapDialog
         open={open === "cap"}
@@ -292,7 +290,14 @@ export function AdminUserActions({
         onSave={(capUsd) =>
           perform(
             () => handlers.setUserSpendCap({ userId: target.id, capUsd }),
-            (data) => capToast(who, data.capNanoUsd, target.defaultCapNanoUsd),
+            (data) =>
+              capToast(
+                t,
+                format,
+                who,
+                data.capNanoUsd,
+                target.defaultCapNanoUsd,
+              ),
           )
         }
       />
@@ -301,19 +306,25 @@ export function AdminUserActions({
   );
 }
 
-function capToast(who: string, cap: number | null, defaultCap: number) {
+function capToast(
+  t: ActionsT,
+  format: AdminFormat,
+  who: string,
+  cap: number | null,
+  defaultCap: number,
+) {
   if (cap === null) {
     return {
-      title: `${who} is back on the default cap`,
-      description: `${formatCost(defaultCap)} a day, like everyone else.`,
+      title: t("capResetDone", { who }),
+      description: t("capResetDetail", { cap: format.cost(defaultCap) }),
     };
   }
   return {
-    title: `Daily cap set for ${who}`,
+    title: t("capSetDone", { who }),
     description:
       cap === 0
-        ? "$0 a day: they cannot start new answers."
-        : `${formatCost(cap)} a day, from their next message.`,
+        ? t("capZeroDetail", { zero: format.costTick(0) })
+        : t("capSetDetail", { cap: format.cost(cap) }),
   };
 }
 
@@ -334,6 +345,7 @@ function ConfirmDialog({
   onConfirm: () => Promise<string | null>;
   children: React.ReactNode;
 }) {
+  const tCommon = useTranslations("common");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   async function submit(event: FormEvent) {
@@ -372,7 +384,7 @@ function ConfirmDialog({
               disabled={pending}
               onClick={() => onOpenChange(false)}
             >
-              Cancel
+              {tCommon("actions.cancel")}
             </Button>
             <Button type="submit" disabled={pending}>
               {pending ? <Spinner /> : null}
@@ -387,12 +399,12 @@ function ConfirmDialog({
 
 type BanLength = "1d" | "7d" | "30d" | "custom" | "forever";
 
-const BAN_LENGTHS: { value: BanLength; label: string; days?: number }[] = [
-  { value: "1d", label: "1 day", days: 1 },
-  { value: "7d", label: "7 days", days: 7 },
-  { value: "30d", label: "30 days", days: 30 },
-  { value: "custom", label: "Pick a day" },
-  { value: "forever", label: "Until lifted" },
+const BAN_LENGTHS: { value: BanLength; days?: number }[] = [
+  { value: "1d", days: 1 },
+  { value: "7d", days: 7 },
+  { value: "30d", days: 30 },
+  { value: "custom" },
+  { value: "forever" },
 ];
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -409,13 +421,26 @@ function banEnd(length: BanLength, day: string, now: number): Date | null {
   return null;
 }
 
-function banEndText(length: BanLength, end: Date | null, invalid: boolean) {
+function banEndText(
+  t: ActionsT,
+  format: AdminFormat,
+  length: BanLength,
+  end: Date | null,
+  invalid: boolean,
+) {
   if (length === "forever") {
-    return "Until an admin lifts it.";
+    return t("banEndsNever");
   }
   return end && !invalid
-    ? `Ends ${formatDateTime(end)}.`
-    : "Pick the day it ends (00:00 UTC).";
+    ? t("banEndsOn", { date: format.dateTime(end) })
+    : t("banEndsPick");
+}
+
+function banLengthLabel(t: ActionsT, entry: (typeof BAN_LENGTHS)[number]) {
+  if (entry.days) {
+    return t("banLengthDays", { days: entry.days });
+  }
+  return entry.value === "custom" ? t("banLengthPick") : t("banLengthForever");
 }
 
 function BanLengthPicker({
@@ -435,11 +460,13 @@ function BanLengthPicker({
   invalid: boolean;
   min: string;
 }) {
+  const t = useTranslations("admin.actions");
+  const format = useAdminFormat();
   const id = useId();
   return (
     <div className="flex flex-col gap-2">
       <span id={id} className="font-medium text-foreground text-sm">
-        Ends
+        {t("banEnds")}
       </span>
       <ToggleGroup
         aria-labelledby={id}
@@ -463,14 +490,14 @@ function BanLengthPicker({
             value={entry.value}
             className="px-2"
           >
-            {entry.label}
+            {banLengthLabel(t, entry)}
           </ToggleGroupItem>
         ))}
       </ToggleGroup>
       {length === "custom" ? (
         <Input
           type="date"
-          aria-label="Last day of the ban (UTC)"
+          aria-label={t("banLastDay")}
           min={min}
           value={day}
           onChange={(event) => onDay(event.target.value)}
@@ -479,7 +506,7 @@ function BanLengthPicker({
         />
       ) : null}
       <p className="text-muted-foreground text-xs" aria-live="polite">
-        {banEndText(length, end, invalid)}
+        {banEndText(t, format, length, end, invalid)}
       </p>
     </div>
   );
@@ -496,6 +523,8 @@ function BanDialog({
   target: AdminUserActionTarget;
   onBan: (reason: string, expiresAt: Date | null) => Promise<string | null>;
 }) {
+  const t = useTranslations("admin.actions");
+  const tCommon = useTranslations("common");
   const id = useId();
   const [reason, setReason] = useState("");
   const [length, setLength] = useState<BanLength>("forever");
@@ -529,11 +558,11 @@ function BanDialog({
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (reason.trim() === "") {
-      setError("Give a reason (only admins see it).");
+      setError(t("banReasonMissing"));
       return;
     }
     if (customInvalid) {
-      setError("Pick a day after today.");
+      setError(t("banDayInvalid"));
       return;
     }
     setPending(true);
@@ -557,7 +586,7 @@ function BanDialog({
               <BanIcon />
             </DialogIcon>
             <DialogTitle className="[overflow-wrap:anywhere]">
-              Ban {sentence(target.name)}?
+              {t("banTitle", { who: sentence(target.name, t) })}
             </DialogTitle>
             <DialogDescription className="[overflow-wrap:anywhere]">
               {target.email}
@@ -565,21 +594,14 @@ function BanDialog({
           </DialogHeader>
           <DialogBody className="flex flex-col gap-5">
             <ul className="flex list-disc flex-col gap-1 ps-5 text-pretty">
-              <li>
-                {target.sessions > 0
-                  ? `Signed out of ${plural(target.sessions, "session", "sessions")} at once.`
-                  : "Signed out everywhere (no active sessions now)."}
-              </li>
-              <li>Any answer being written for them stops.</li>
-              <li>
-                They cannot sign in, by any method, or chat until the ban ends.
-                Their chats and data are kept.
-              </li>
+              <li>{t("banEffectSessions", { sessions: target.sessions })}</li>
+              <li>{t("banEffectAnswers")}</li>
+              <li>{t("banEffectSignIn")}</li>
             </ul>
             <Field
               data-invalid={error && reason.trim() === "" ? true : undefined}
             >
-              <FieldLabel htmlFor={`${id}-reason`}>Reason</FieldLabel>
+              <FieldLabel htmlFor={`${id}-reason`}>{t("banReason")}</FieldLabel>
               <Textarea
                 id={`${id}-reason`}
                 required
@@ -587,12 +609,12 @@ function BanDialog({
                 rows={3}
                 value={reason}
                 onChange={(event) => setReason(event.target.value)}
-                placeholder="e.g. Automated traffic from many accounts"
+                placeholder={t("banReasonPlaceholder")}
                 aria-invalid={error && reason.trim() === "" ? true : undefined}
                 autoFocus
               />
               <FieldDescription>
-                Only admins see it, in the audit log. {reason.length}/500
+                {t("banReasonHint", { length: reason.length, max: 500 })}
               </FieldDescription>
             </Field>
             <BanLengthPicker
@@ -613,11 +635,11 @@ function BanDialog({
               disabled={pending}
               onClick={() => close(false)}
             >
-              Cancel
+              {tCommon("actions.cancel")}
             </Button>
             <Button type="submit" variant="destructive" disabled={pending}>
               {pending ? <Spinner /> : null}
-              Ban account
+              {t("banConfirm")}
             </Button>
           </DialogFooter>
         </form>
@@ -627,6 +649,8 @@ function BanDialog({
 }
 
 const CAP_PATTERN = /^\d{1,6}(\.\d{1,2})?$/;
+/** The highest cap the server accepts, in dollars (`actions.ts`). */
+const MAX_CAP_USD = 100_000;
 
 function CapDialog({
   open,
@@ -639,6 +663,9 @@ function CapDialog({
   target: AdminUserActionTarget;
   onSave: (capUsd: number | null) => Promise<string | null>;
 }) {
+  const t = useTranslations("admin.actions");
+  const tCommon = useTranslations("common");
+  const format = useAdminFormat();
   const id = useId();
   const initial =
     target.customCapNanoUsd === null
@@ -656,12 +683,12 @@ function CapDialog({
       setError(null);
     }
   }
-  const trimmed = value.trim().replace(/^\$/, "");
-  const valid = CAP_PATTERN.test(trimmed) && Number(trimmed) <= 100_000;
+  const trimmed = toAsciiDigits(value).trim().replace(/^\$/, "");
+  const valid = CAP_PATTERN.test(trimmed) && Number(trimmed) <= MAX_CAP_USD;
   const current =
     target.customCapNanoUsd === null
-      ? `the default, ${formatCost(target.defaultCapNanoUsd)} a day`
-      : `${formatCost(target.customCapNanoUsd)} a day (custom)`;
+      ? t("capNowDefault", { cap: format.cost(target.defaultCapNanoUsd) })
+      : t("capNowCustom", { cap: format.cost(target.customCapNanoUsd) });
 
   function close(next: boolean) {
     if (pending) {
@@ -689,7 +716,7 @@ function CapDialog({
           onSubmit={(event) => {
             event.preventDefault();
             if (!valid) {
-              setError("Enter dollars, like 25 or 2.50 (at most 100,000).");
+              setError(t("capInvalid", { max: format.count(MAX_CAP_USD) }));
               return;
             }
             save(Number(trimmed)).catch(() => undefined);
@@ -700,13 +727,13 @@ function CapDialog({
               <GaugeIcon />
             </DialogIcon>
             <DialogTitle className="[overflow-wrap:anywhere]">
-              Daily spend cap for {sentence(target.name)}
+              {t("capTitle", { who: sentence(target.name, t) })}
             </DialogTitle>
-            <DialogDescription>Now: {current}.</DialogDescription>
+            <DialogDescription>{t("capNow", { current })}</DialogDescription>
           </DialogHeader>
           <DialogBody className="flex flex-col gap-3">
             <Field data-invalid={error ? true : undefined}>
-              <FieldLabel htmlFor={`${id}-cap`}>Dollars per UTC day</FieldLabel>
+              <FieldLabel htmlFor={`${id}-cap`}>{t("capLabel")}</FieldLabel>
               <InputGroup>
                 <InputGroupAddon>$</InputGroupAddon>
                 <InputGroupInput
@@ -721,8 +748,7 @@ function CapDialog({
                 />
               </InputGroup>
               <FieldDescription>
-                Checked before each message, from their next one. $0 stops them
-                from chatting; an answer already running may finish over it.
+                {t("capHint", { zero: format.costTick(0) })}
               </FieldDescription>
               {error ? <FieldError>{error}</FieldError> : null}
             </Field>
@@ -736,7 +762,7 @@ function CapDialog({
                 onClick={() => save(null).catch(() => undefined)}
                 className="me-auto"
               >
-                Use the default
+                {t("useDefault")}
               </Button>
             ) : (
               <span />
@@ -748,11 +774,11 @@ function CapDialog({
                 disabled={pending}
                 onClick={() => close(false)}
               >
-                Cancel
+                {tCommon("actions.cancel")}
               </Button>
               <Button type="submit" disabled={pending}>
                 {pending ? <Spinner /> : null}
-                Save cap
+                {t("capSave")}
               </Button>
             </span>
           </DialogFooter>

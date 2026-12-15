@@ -4,14 +4,16 @@ import {
   ArchiveIcon,
   ChevronsUpDownIcon,
   KeyboardIcon,
+  LanguagesIcon,
   LogOutIcon,
   MonitorIcon,
   MoonIcon,
   SettingsIcon,
   SunIcon,
 } from "lucide-react";
-import Link from "next/link";
-import { type ReactNode, useState } from "react";
+import { useTranslations } from "next-intl";
+import { type ReactNode, useEffect, useState } from "react";
+import { useChangeLocale } from "@/components/language-menu";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import {
   DropdownMenu,
@@ -34,15 +36,19 @@ import {
 } from "@/components/ui/sidebar";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
+import { toast } from "@/components/ui/toast";
 import { useTheme } from "@/hooks/use-theme";
+import { isLocale, LOCALE_NAMES, LOCALES } from "@/i18n/config";
+import { Link } from "@/i18n/navigation";
 import { isTheme } from "@/lib/theme";
 
 /*
  * The account menu at the foot of the sidebar: avatar and name, then
  * settings, the admin items (`adminItems`: only an admin's server render
  * passes them, so neither their labels nor their links are in anyone
- * else's page or JavaScript), archived chats, keyboard shortcuts, the theme
- * and sign out. Signing out reloads the page fully, so nothing of the
+ * else's page or JavaScript), archived chats, keyboard shortcuts, the theme,
+ * the language (each in its own name; saved to the account, then the page
+ * reloads in it) and sign out. Signing out reloads the page fully, so nothing of the
  * account stays in the router's cache.
  */
 
@@ -53,9 +59,9 @@ export interface UserMenuUser {
 }
 
 const THEMES = [
-  { value: "light", label: "Light", Icon: SunIcon },
-  { value: "dark", label: "Dark", Icon: MoonIcon },
-  { value: "system", label: "System", Icon: MonitorIcon },
+  { value: "light", Icon: SunIcon },
+  { value: "dark", Icon: MoonIcon },
+  { value: "system", Icon: MonitorIcon },
 ] as const;
 
 function initialsOf(name: string): string {
@@ -86,7 +92,17 @@ export function UserMenu({
   onShowShortcuts: () => void;
   onNavigate?: () => void;
 }) {
+  const t = useTranslations("shell.userMenu");
+  const tTheme = useTranslations("shell.theme");
   const { theme, setTheme } = useTheme();
+  const tLanguage = useTranslations("common.language");
+  const language = useChangeLocale();
+  const languageFailed = language.failed;
+  useEffect(() => {
+    if (languageFailed) {
+      toast.add({ title: tLanguage("failed"), type: "error" });
+    }
+  }, [languageFailed, tLanguage]);
   const [signingOut, setSigningOut] = useState(false);
   return (
     <SidebarMenu>
@@ -97,7 +113,7 @@ export function UserMenu({
               <SidebarMenuButton
                 size="lg"
                 tooltip={user.name}
-                aria-label={`Account: ${user.name}`}
+                aria-label={t("account", { name: user.name })}
                 className="px-1.5 group-data-[collapsible=icon]:size-9!"
               />
             }
@@ -128,7 +144,7 @@ export function UserMenu({
               render={<Link href="/settings" onNavigate={onNavigate} />}
             >
               <SettingsIcon />
-              Settings
+              {t("settings")}
             </DropdownMenuItem>
             {adminItems ? (
               // Closes the phone sidebar like the other links (`onNavigate`).
@@ -138,17 +154,17 @@ export function UserMenu({
             ) : null}
             <DropdownMenuItem onClick={onShowArchived}>
               <ArchiveIcon />
-              Archived chats
+              {t("archived")}
             </DropdownMenuItem>
             <DropdownMenuItem onClick={onShowShortcuts}>
               <KeyboardIcon />
-              Keyboard shortcuts
+              {t("shortcuts")}
             </DropdownMenuItem>
             <DropdownMenuSub>
               <DropdownMenuSubTrigger>
                 <SunIcon className="dark:hidden" />
                 <MoonIcon className="hidden dark:block" />
-                Theme
+                {tTheme("label")}
               </DropdownMenuSubTrigger>
               <DropdownMenuSubContent>
                 <DropdownMenuRadioGroup
@@ -159,10 +175,37 @@ export function UserMenu({
                     }
                   }}
                 >
-                  {THEMES.map(({ value, label, Icon }) => (
+                  {THEMES.map(({ value, Icon }) => (
                     <DropdownMenuRadioItem key={value} value={value}>
                       <Icon />
-                      {label}
+                      {tTheme(value)}
+                    </DropdownMenuRadioItem>
+                  ))}
+                </DropdownMenuRadioGroup>
+              </DropdownMenuSubContent>
+            </DropdownMenuSub>
+            <DropdownMenuSub>
+              <DropdownMenuSubTrigger disabled={language.pending}>
+                {language.pending ? <Spinner size="sm" /> : <LanguagesIcon />}
+                {t("language")}
+              </DropdownMenuSubTrigger>
+              <DropdownMenuSubContent>
+                <DropdownMenuRadioGroup
+                  value={language.locale}
+                  onValueChange={(value) => {
+                    if (isLocale(value)) {
+                      language.change(value);
+                    }
+                  }}
+                >
+                  {LOCALES.map((value) => (
+                    <DropdownMenuRadioItem
+                      key={value}
+                      value={value}
+                      lang={value}
+                      disabled={language.pending}
+                    >
+                      {LOCALE_NAMES[value]}
                     </DropdownMenuRadioItem>
                   ))}
                 </DropdownMenuRadioGroup>
@@ -178,7 +221,7 @@ export function UserMenu({
               }}
             >
               {signingOut ? <Spinner size="sm" /> : <LogOutIcon />}
-              Sign out
+              {t("signOut")}
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>

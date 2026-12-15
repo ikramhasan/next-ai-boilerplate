@@ -13,8 +13,9 @@ import {
 import { periodStart } from "./windows";
 
 /*
- * The admin's user list. Accounts and usage numbers only: never message
- * text, tool inputs or outputs, attachments or chat titles.
+ * The admin's user list. Accounts and usage numbers only, no conversation
+ * content (message text, tool inputs or outputs, attachments, chat titles):
+ * that is read only through `chats.ts`, which records every read.
  *
  * Two plans, picked by the filters:
  * - Sorted by a user column (joined, name, email) with no usage filter:
@@ -174,8 +175,12 @@ function statsCtes(filters: AdminUserFilters, from: Date | null): SQL {
   const ctes: SQL[] = [
     spend
       ? sql`s as (
-          select user_id, sum(cost_nano_usd) as spend, sum(total_tokens) as tokens
-          from model_call ${calls}
+          select user_id, sum(spend) as spend, sum(tokens) as tokens from (
+            select user_id, sum(cost_nano_usd) as spend, 0 as tokens
+            from charge ${calls} group by user_id
+            union all
+            select user_id, 0 as spend, sum(total_tokens) as tokens
+            from model_call ${calls} group by user_id) x
           group by user_id)`
       : sql`s as (select null::uuid as user_id, null::numeric as spend, null::numeric as tokens where false)`,
     filters.sort === "turns"
@@ -294,7 +299,8 @@ export async function userRowsByIds(
     return [];
   }
   const dayStart = utcDayStart(now);
-  const callsFrom = from ? sql`and mc.created_at >= ${from}` : sql``;
+  const callsFrom = from ? sql`and m.created_at >= ${from}` : sql``;
+  const chargesFrom = from ? sql`and c.created_at >= ${from}` : sql``;
   const runsFrom = from ? sql`and r.started_at >= ${from}` : sql``;
   const idList = sql.join(
     ids.map((id) => sql`${id}::uuid`),
@@ -313,16 +319,18 @@ export async function userRowsByIds(
       (select count(*) from run r where r.user_id = u.id ${runsFrom}) as turns,
       coalesce(mc.tokens, 0) as tokens,
       coalesce(mc.spend, 0) as spend,
-      (select coalesce(sum(mc.cost_nano_usd), 0) from model_call mc
-        where mc.user_id = u.id and mc.created_at >= ${dayStart}) as spend_today,
+      (select coalesce(sum(c.cost_nano_usd), 0) from charge c
+        where c.user_id = u.id and c.created_at >= ${dayStart}) as spend_today,
       l.daily_spend_cap_nano_usd as custom_cap
     from "user" u
     left join user_ban b on b.user_id = u.id
     left join user_limit l on l.user_id = u.id
     left join lateral (
-      select sum(mc.cost_nano_usd) as spend, sum(mc.total_tokens) as tokens
-      from model_call mc
-      where mc.user_id = u.id ${callsFrom}
+      select
+        (select sum(c.cost_nano_usd) from charge c
+          where c.user_id = u.id ${chargesFrom}) as spend,
+        (select sum(m.total_tokens) from model_call m
+          where m.user_id = u.id ${callsFrom}) as tokens
     ) mc on true
     where u.id in (${idList})`);
   return result.rows.map((row) => ({

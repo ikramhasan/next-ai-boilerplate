@@ -118,9 +118,8 @@ describe("userMessageSchema", () => {
       message([{ ...file(1), mediaType }]),
     );
     expect(parsed.success).toBe(false);
-    expect(parsed.error?.issues[0]?.message).toBe(
-      "This type of file can't be attached.",
-    );
+    // The refusal's sentence, by name (`chat.refusals.unsupportedAttachment`).
+    expect(parsed.error?.issues[0]?.message).toBe("unsupportedAttachment");
   });
 
   it("refuses files that are not our attachments", () => {

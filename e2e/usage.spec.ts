@@ -106,7 +106,7 @@ test("usage shows the tokens and cost of a mock chat turn", async ({
   const total = answer.input + answer.output + title.input + title.output;
   expect(total).toBeGreaterThan(0);
   await expect(
-    spend.getByText(formatCount(total), { exact: true }),
+    spend.getByText(formatCount(total, "en"), { exact: true }),
   ).toBeVisible();
 
   const byType = widget("Tokens by type");
@@ -116,7 +116,7 @@ test("usage shows the tokens and cost of a mock chat turn", async ({
     answer.cacheWrite + title.cacheWrite,
   ]) {
     await expect(
-      byType.getByText(formatCount(count), { exact: true }).first(),
+      byType.getByText(formatCount(count, "en"), { exact: true }).first(),
     ).toBeVisible();
   }
 

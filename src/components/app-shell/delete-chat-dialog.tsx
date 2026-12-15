@@ -1,5 +1,6 @@
 "use client";
 
+import { useTranslations } from "next-intl";
 import {
   AlertDialog,
   AlertDialogBody,
@@ -10,7 +11,7 @@ import {
   AlertDialogMedia,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { UNTITLED } from "./conversation-list";
+import { useChatTitle } from "./conversation-list";
 
 /** Deleting can't be undone, so it asks first. */
 export function DeleteChatDialog({
@@ -24,6 +25,9 @@ export function DeleteChatDialog({
   onConfirm: () => void;
   onCancel: () => void;
 }) {
+  const t = useTranslations("shell.deleteDialog");
+  const tc = useTranslations("common.actions");
+  const chatTitle = useChatTitle();
   return (
     <AlertDialog
       open={open}
@@ -36,21 +40,24 @@ export function DeleteChatDialog({
       <AlertDialogContent className="sm:max-w-100">
         <AlertDialogHeader>
           <AlertDialogMedia status="danger" />
-          <AlertDialogTitle>Delete this chat?</AlertDialogTitle>
+          <AlertDialogTitle>{t("title")}</AlertDialogTitle>
         </AlertDialogHeader>
         <AlertDialogBody>
           <p className="text-pretty wrap-break-word">
-            <strong className="font-medium text-foreground">
-              {title ?? UNTITLED}
-            </strong>{" "}
-            and its messages, attachments and run history will be deleted for
-            good. To keep it out of the way instead, archive it.
+            {t.rich("body", {
+              title: chatTitle(title),
+              strong: (chunks) => (
+                <strong className="font-medium text-foreground">
+                  {chunks}
+                </strong>
+              ),
+            })}
           </p>
         </AlertDialogBody>
         <AlertDialogFooter>
-          <AlertDialogCancel>Cancel</AlertDialogCancel>
+          <AlertDialogCancel>{tc("cancel")}</AlertDialogCancel>
           <AlertDialogCancel variant="destructive" onClick={onConfirm}>
-            Delete chat
+            {t("confirm")}
           </AlertDialogCancel>
         </AlertDialogFooter>
       </AlertDialogContent>

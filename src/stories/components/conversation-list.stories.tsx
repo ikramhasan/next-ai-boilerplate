@@ -5,10 +5,14 @@ import {
   type ConversationListActions,
   ConversationListSkeleton,
 } from "@/components/app-shell/conversation-list";
-import { SearchResults } from "@/components/app-shell/search-dialog";
+import {
+  type SearchResultItem,
+  SearchResults,
+} from "@/components/app-shell/search-dialog";
 import type { StoryFile } from "@/components/storyboard/types";
 import { Command } from "@/components/ui/command";
 import { SidebarProvider } from "@/components/ui/sidebar";
+import type { SnippetSegment } from "@/lib/ai/chat/search-query";
 import type { ChatListItem } from "@/lib/chat-ui/list-store";
 import {
   ARCHIVED_ITEMS,
@@ -17,6 +21,92 @@ import {
   LIST_ITEMS,
   WORST_CASE_ITEMS,
 } from "@/stories/fixtures/chat-fixtures";
+
+/** A search result whose message matched; `*word*` marks a hit. */
+function matched(
+  item: ChatListItem,
+  text: string,
+  options: { role?: "user" | "assistant"; cut?: boolean } = {},
+): SearchResultItem {
+  const segments: SnippetSegment[] = text
+    .split(/(\*[^*]+\*)/)
+    .filter(Boolean)
+    .map((part) =>
+      part.startsWith("*") && part.endsWith("*")
+        ? { text: part.slice(1, -1), hit: true }
+        : { text: part, hit: false },
+    );
+  return {
+    ...item,
+    match: {
+      messageId: `${item.id}-message`,
+      role: options.role ?? "assistant",
+      snippet: {
+        segments,
+        cutStart: options.cut ?? true,
+        cutEnd: options.cut ?? true,
+      },
+    },
+  };
+}
+
+const titleOnly = (item: ChatListItem): SearchResultItem => ({
+  ...item,
+  match: null,
+});
+
+/** A fixture that must exist (the fixture lists are fixed). */
+function nth(list: readonly ChatListItem[], index: number): ChatListItem {
+  const item = list[index];
+  if (!item) {
+    throw new Error(`No fixture item ${index}`);
+  }
+  return item;
+}
+
+const SEARCH_RESULTS: SearchResultItem[] = [
+  matched(
+    nth(LIST_ITEMS, 3),
+    "the *migrations* run before the new code starts, so add columns as nullable",
+  ),
+  matched(
+    nth(LIST_ITEMS, 4),
+    "Can you check why the *migration* failed on staging?",
+    { role: "user", cut: false },
+  ),
+  titleOnly(nth(LIST_ITEMS, 5)),
+  matched(
+    nth(LIST_ITEMS, 6),
+    "Short answer: *migrate* first, then deploy. The longer version covers rollbacks, locks and what happens to requests in flight while the schema changes underneath them",
+    { cut: false },
+  ),
+  titleOnly(nth(LIST_ITEMS, 7)),
+];
+
+const ARCHIVED_RESULTS: SearchResultItem[] = [
+  matched(nth(ARCHIVED_ITEMS, 0), "we rolled the *migration* back by hand"),
+  ...ARCHIVED_ITEMS.slice(1).map(titleOnly),
+];
+
+const WORST_CASE_RESULTS: SearchResultItem[] = [
+  matched(
+    nth(WORST_CASE_ITEMS, 0),
+    "see *https://example.com/a/very/long/path/with/no/breaks/at/all/because/urls/never/have/any/spaces/in/them/ever?query=and&more=params* for the details",
+  ),
+  matched(
+    nth(WORST_CASE_ITEMS, 1),
+    "*مرحبا* بالعالم، هذا مقطع طويل من رسالة باللغة العربية يجب أن يلتف بشكل صحيح",
+    { role: "user" },
+  ),
+  matched(
+    nth(WORST_CASE_ITEMS, 2),
+    "*東京タワー*の高さは333メートルです。🗼 *東京*スカイツリーは634メートル",
+  ),
+  matched(nth(WORST_CASE_ITEMS, 3), Array(26).fill("*a*").join(" "), {
+    cut: false,
+  }),
+  ...WORST_CASE_ITEMS.slice(4).map(titleOnly),
+];
 
 function useListActions(initial: readonly ChatListItem[]) {
   const [items, setItems] = useState(initial);
@@ -117,8 +207,8 @@ export const stories: StoryFile = {
       render: () => (
         <Command shouldFilter={false} className="max-w-lg shadow-overlay">
           <SearchResults
-            query="re"
-            results={LIST_ITEMS.slice(3, 8)}
+            query="migrat"
+            results={SEARCH_RESULTS}
             recent={LIST_ITEMS}
             loading={false}
             onSelect={() => undefined}
@@ -134,8 +224,40 @@ export const stories: StoryFile = {
       render: () => (
         <Command shouldFilter={false} className="max-w-lg shadow-overlay">
           <SearchResults
-            query="o"
-            results={[...LIST_ITEMS.slice(3, 6), ...ARCHIVED_ITEMS]}
+            query="migrat"
+            results={[...SEARCH_RESULTS.slice(0, 3), ...ARCHIVED_RESULTS]}
+            recent={LIST_ITEMS}
+            loading={false}
+            onSelect={() => undefined}
+            onNewChat={() => undefined}
+          />
+        </Command>
+      ),
+    },
+    {
+      name: "Search results worst case",
+      description:
+        "An unbreakable URL, right-to-left and Japanese text, a snippet of nothing but hits, and long titles.",
+      render: () => (
+        <Command shouldFilter={false} className="max-w-lg shadow-overlay">
+          <SearchResults
+            query="a"
+            results={WORST_CASE_RESULTS}
+            recent={LIST_ITEMS}
+            loading={false}
+            onSelect={() => undefined}
+            onNewChat={() => undefined}
+          />
+        </Command>
+      ),
+    },
+    {
+      name: "Search with no matches",
+      render: () => (
+        <Command shouldFilter={false} className="max-w-lg shadow-overlay">
+          <SearchResults
+            query="quokka"
+            results={[]}
             recent={LIST_ITEMS}
             loading={false}
             onSelect={() => undefined}

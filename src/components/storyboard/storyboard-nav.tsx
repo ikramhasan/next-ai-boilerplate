@@ -2,9 +2,9 @@
 
 import { cn } from "cn";
 import { SearchIcon } from "lucide-react";
-import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
+import { Link } from "@/i18n/navigation";
 import { storyManifest } from "@/stories/manifest";
 import { storyFiles } from "@/stories/registry";
 

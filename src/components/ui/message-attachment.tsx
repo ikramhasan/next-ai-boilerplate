@@ -17,6 +17,7 @@ import {
   PresentationIcon,
   TimerOffIcon,
 } from "lucide-react";
+import { useLocale, useTranslations } from "next-intl";
 import {
   type ComponentProps,
   type PointerEvent as ReactPointerEvent,
@@ -31,6 +32,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
+import { DEFAULT_LOCALE, intlLocale, type Locale } from "@/i18n/config";
 
 // Message attachments: how files appear inside a sent message (the composer
 // cards are `attachment.tsx`).
@@ -76,9 +78,27 @@ interface MessageAttachmentImageData {
 const MAX_TILES = 4;
 
 /** 0 → "0 B", 2400000 → "2.4 MB". Decimal units, like Finder and most upload UIs. */
-function formatFileSize(bytes: number) {
+const sizeFormats = new Map<string, Intl.NumberFormat>();
+
+// `digits` fraction digits, always shown ("1.0"), in the locale's digits.
+function sizeFormat(locale: Locale, digits: number) {
+  const key = `${locale}:${digits}`;
+  let format = sizeFormats.get(key);
+  if (!format) {
+    format = new Intl.NumberFormat(intlLocale(locale), {
+      minimumFractionDigits: digits,
+      maximumFractionDigits: digits,
+      useGrouping: false,
+    });
+    sizeFormats.set(key, format);
+  }
+  return format;
+}
+
+// Units stay Latin ("KB") in every language; the digits follow the locale.
+function formatFileSize(bytes: number, locale: Locale) {
   if (!Number.isFinite(bytes) || bytes < 0) return "";
-  if (bytes < 1000) return `${bytes} B`;
+  if (bytes < 1000) return `${sizeFormat(locale, 0).format(bytes)} B`;
   const units = ["KB", "MB", "GB", "TB"];
   let value = bytes / 1000;
   let unit = 0;
@@ -86,8 +106,10 @@ function formatFileSize(bytes: number) {
     value /= 1000;
     unit++;
   }
+  // Rounded by `toFixed`, as before, then written in the locale's digits.
   const digits = value < 10 ? 1 : 0;
-  return `${value.toFixed(digits)} ${units[unit]}`;
+  const rounded = Number(value.toFixed(digits));
+  return `${sizeFormat(locale, digits).format(rounded)} ${units[unit]}`;
 }
 
 function MessageAttachments({ className, ...props }: ComponentProps<"div">) {
@@ -125,6 +147,7 @@ function GalleryImage({
   const src = fit === "contain" ? (image.previewSrc ?? image.src) : image.src;
   const isLoaded = loaded === src;
   const isFailed = failed === src || status === "error";
+  const t = useTranslations("ui.messageAttachment");
 
   if (status === "expired" || isFailed) {
     const expired = status === "expired";
@@ -137,7 +160,7 @@ function GalleryImage({
       >
         <Icon aria-hidden="true" className="size-5" />
         <span className="line-clamp-2">
-          {expired ? "Expired" : "Couldn't load image"}
+          {expired ? t("expired") : t("imageError")}
         </span>
       </span>
     );
@@ -190,6 +213,7 @@ function MessageAttachmentGallery({
   images: MessageAttachmentImageData[];
 }) {
   const [openIndex, setOpenIndex] = useState<number | null>(null);
+  const t = useTranslations("ui.messageAttachment");
   const count = images.length;
   if (count === 0) return null;
 
@@ -226,8 +250,8 @@ function MessageAttachmentGallery({
               disabled={!openable}
               aria-label={
                 isLast
-                  ? `${image.alt}, and ${hidden} more ${hidden === 1 ? "image" : "images"}`
-                  : `Open ${image.alt}`
+                  ? t("openWithMore", { name: image.alt, count: hidden })
+                  : t("open", { name: image.alt })
               }
               onClick={() => setOpenIndex(index)}
               className={cn(
@@ -243,7 +267,7 @@ function MessageAttachmentGallery({
                   aria-hidden="true"
                   className="absolute inset-0 flex items-center justify-center bg-black/50 text-lg font-medium text-white tabular-nums"
                 >
-                  +{hidden}
+                  {t("moreCount", { count: hidden })}
                 </span>
               ) : null}
             </button>
@@ -277,6 +301,7 @@ function MessageAttachmentPreview({
   if (index !== null && index !== shownIndex) setShownIndex(index);
 
   const stageRef = useRef<HTMLDivElement>(null);
+  const t = useTranslations("ui.messageAttachment");
   const drag = useRef<{ x: number; t: number; id: number } | null>(null);
 
   const count = images.length;
@@ -366,7 +391,7 @@ function MessageAttachmentPreview({
           </DialogTitle>
           {count > 1 ? (
             <DialogDescription className="ms-auto shrink-0 text-xs tabular-nums">
-              {current + 1} of {count}
+              {t("position", { current: current + 1, count })}
             </DialogDescription>
           ) : null}
         </div>
@@ -410,11 +435,12 @@ function PreviewNavButton({
   ...props
 }: ComponentProps<typeof Button> & { side: "start" | "end" }) {
   const Icon = side === "start" ? ChevronLeftIcon : ChevronRightIcon;
+  const t = useTranslations("ui.messageAttachment");
   return (
     <Button
       variant="tertiary"
       size="icon"
-      aria-label={side === "start" ? "Previous image" : "Next image"}
+      aria-label={side === "start" ? t("previousImage") : t("nextImage")}
       focusableWhenDisabled
       className={cn(
         "absolute top-1/2 -translate-y-1/2 shadow-overlay rtl:[&_svg]:-scale-x-100",
@@ -429,8 +455,24 @@ function PreviewNavButton({
 
 type FileKindTone = "default" | "primary" | "success" | "warning" | "danger";
 
+/** The kinds whose label is a word, not a format's name ("PDF", "Word"). */
+type FileKindLabelKey =
+  | "image"
+  | "presentation"
+  | "spreadsheet"
+  | "archive"
+  | "code"
+  | "audio"
+  | "video"
+  | "text"
+  | "document"
+  | "file";
+
 interface FileKind {
+  /** The English label; show `useFileKindLabel()(kind)` to users. */
   label: string;
+  /** Translates `label` (`ui.messageAttachment.kinds.*`) when it is a word. */
+  labelKey?: FileKindLabelKey;
   icon: LucideIcon;
   /** The tile's tint, as `AttachmentMedia`'s `tone`. */
   tone: FileKindTone;
@@ -440,7 +482,10 @@ interface FileKind {
 // come first: every Office media type contains "officedocument" and "xml"
 // (the code rule), and the generic document rule matches "document".
 const fileKinds: Array<[RegExp, FileKind]> = [
-  [/^image\//, { label: "Image", icon: ImageIcon, tone: "primary" }],
+  [
+    /^image\//,
+    { label: "Image", labelKey: "image", icon: ImageIcon, tone: "primary" },
+  ],
   [/pdf/, { label: "PDF", icon: FileTextIcon, tone: "danger" }],
   [
     /wordprocessingml|msword|\bdocx?\b/,
@@ -461,33 +506,59 @@ const fileKinds: Array<[RegExp, FileKind]> = [
   ],
   [
     /presentation|\bodp\b/,
-    { label: "Presentation", icon: PresentationIcon, tone: "warning" },
+    {
+      label: "Presentation",
+      labelKey: "presentation",
+      icon: PresentationIcon,
+      tone: "warning",
+    },
   ],
   [
     /sheet|excel|\bods\b/,
-    { label: "Spreadsheet", icon: FileSpreadsheetIcon, tone: "success" },
+    {
+      label: "Spreadsheet",
+      labelKey: "spreadsheet",
+      icon: FileSpreadsheetIcon,
+      tone: "success",
+    },
   ],
   [
     /zip|tar|gzip|rar|7z|compressed/,
-    { label: "Archive", icon: FileArchiveIcon, tone: "warning" },
+    {
+      label: "Archive",
+      labelKey: "archive",
+      icon: FileArchiveIcon,
+      tone: "warning",
+    },
   ],
   [
     /json|javascript|typescript|x-python|html|xml|yaml|x-sh|css/,
-    { label: "Code", icon: FileCodeIcon, tone: "primary" },
+    { label: "Code", labelKey: "code", icon: FileCodeIcon, tone: "primary" },
   ],
-  [/audio/, { label: "Audio", icon: FileAudioIcon, tone: "primary" }],
-  [/video/, { label: "Video", icon: FileVideoIcon, tone: "primary" }],
+  [
+    /audio/,
+    { label: "Audio", labelKey: "audio", icon: FileAudioIcon, tone: "primary" },
+  ],
+  [
+    /video/,
+    { label: "Video", labelKey: "video", icon: FileVideoIcon, tone: "primary" },
+  ],
   [
     /markdown|\bmd\b/,
     { label: "Markdown", icon: FileTextIcon, tone: "primary" },
   ],
   [
     /text\/plain|\btxt\b/,
-    { label: "Text", icon: FileTextIcon, tone: "primary" },
+    { label: "Text", labelKey: "text", icon: FileTextIcon, tone: "primary" },
   ],
   [
     /word|document|text|rtf/,
-    { label: "Document", icon: FileTextIcon, tone: "primary" },
+    {
+      label: "Document",
+      labelKey: "document",
+      icon: FileTextIcon,
+      tone: "primary",
+    },
   ],
 ];
 
@@ -503,7 +574,9 @@ function fileKindOf(type: string | undefined, name: string): FileKind {
   const match = fileKinds.find(([pattern]) => pattern.test(haystack));
   if (match) return match[1];
   return {
-    label: extension ? extension.toUpperCase() : "File",
+    ...(extension
+      ? { label: extension.toUpperCase() }
+      : { label: "File", labelKey: "file" as const }),
     icon: FileIcon,
     tone: "default",
   };
@@ -520,6 +593,12 @@ const chipTileTones: Record<FileKindTone, string> = {
 
 // "Quarterly report final.pdf" → ["Quarterly report final", ".pdf"], so the
 // extension stays visible when the name truncates.
+/** A file kind's label in the page's language. */
+function useFileKindLabel() {
+  const t = useTranslations("ui.messageAttachment.kinds");
+  return (kind: FileKind) => (kind.labelKey ? t(kind.labelKey) : kind.label);
+}
+
 function splitName(name: string) {
   const dot = name.lastIndexOf(".");
   if (dot <= 0 || name.length - dot > 9) return [name, ""] as const;
@@ -547,6 +626,9 @@ function MessageAttachmentFile({
   /** Opens the file. Without it the chip is not interactive. */
   href?: string;
 }) {
+  const t = useTranslations("ui.messageAttachment");
+  const locale = useLocale();
+  const kindLabel = useFileKindLabel();
   const kind = fileKindOf(type, name);
   const Icon =
     status === "expired"
@@ -558,12 +640,12 @@ function MessageAttachmentFile({
   const interactive = href !== undefined && status === "ready";
   const detail =
     status === "expired"
-      ? "Expired"
+      ? t("expired")
       : status === "error"
-        ? "Couldn't load file"
+        ? t("fileError")
         : [
-            typeLabel ?? kind.label,
-            size === undefined ? null : formatFileSize(size),
+            typeLabel ?? kindLabel(kind),
+            size === undefined ? null : formatFileSize(size, locale),
           ]
             .filter(Boolean)
             .join(" · ");
@@ -603,7 +685,7 @@ function MessageAttachmentFile({
             status === "error" && "text-danger-soft-foreground",
           )}
         >
-          {status === "loading" ? "Uploading" : detail}
+          {status === "loading" ? t("uploading") : detail}
         </span>
       </span>
     </>
@@ -672,4 +754,5 @@ export {
   MessageAttachmentPreview,
   type MessageAttachmentStatus,
   MessageAttachments,
+  useFileKindLabel,
 };

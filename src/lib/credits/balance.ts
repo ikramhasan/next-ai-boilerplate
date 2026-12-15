@@ -2,7 +2,7 @@ import "server-only";
 import { and, eq, sql } from "drizzle-orm";
 import { db } from "@/db/client";
 import { user } from "@/db/schema/auth";
-import { modelCall } from "@/db/schema/chat";
+import { charge } from "@/db/schema/chat";
 import { creditGrant, signupCreditClaim } from "@/db/schema/credit";
 import { env } from "@/env";
 import { readAppSettings } from "@/lib/admin/enforcement";
@@ -11,7 +11,8 @@ import { signupClaimHash } from "./signup-claim";
 /*
  * A user's credits, recomputed from the ledger on every read (no balance
  * row, no cache): granted = sum of `credit_grant`, used = sum of
- * `model_call.credit_micros`. Every amount is integer micro-credits.
+ * `credit_micros` over everything billed (the `charge` view: model calls and
+ * tool requests). Every amount is integer micro-credits.
  *
  * Returns credits only: nothing here may return dollars, prices or token
  * counts (users see credits, never what the provider charged).
@@ -39,8 +40,8 @@ async function ledgerSums(userId: string): Promise<LedgerSums> {
     select
       (select coalesce(sum(${creditGrant.amountMicros}), 0)
         from ${creditGrant} where ${creditGrant.userId} = ${userId}) as granted,
-      (select coalesce(sum(${modelCall.creditMicros}), 0)
-        from ${modelCall} where ${modelCall.userId} = ${userId}) as used,
+      (select coalesce(sum(${charge.creditMicros}), 0)
+        from ${charge} where ${charge.userId} = ${userId}) as used,
       exists (select 1 from ${creditGrant}
         where ${creditGrant.userId} = ${userId}
           and ${creditGrant.kind} = 'signup') as signup

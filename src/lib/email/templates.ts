@@ -1,10 +1,15 @@
 import { siteConfig } from "@/config/site";
+import { intlLocale, type Locale } from "@/i18n/config";
+import { getServerTranslator } from "@/i18n/server";
 
 /*
  * Transactional email bodies, each with an HTML and a plain-text part.
  * Templates take already-built absolute URLs (see `src/lib/auth/links.ts`,
  * which builds them from BETTER_AUTH_URL, never from a request's Host) and
  * escape every user-controlled value.
+ *
+ * Each email is written in one `locale`: the recipient's (`emailLocale` in
+ * `src/lib/auth/notices.ts`). The text lives in `email.json`.
  */
 
 export type EmailContent = {
@@ -25,6 +30,8 @@ function escapeHtml(value: string): string {
   return value.replace(/[&<>"']/g, (char) => HTML_ESCAPES[char] ?? char);
 }
 
+type EmailTranslator = ReturnType<typeof getServerTranslator<"email">>;
+
 /** Names are user input: keep them short and on one line in emails. */
 function displayName(name: string): string {
   const clean = name.replace(/\s+/g, " ").trim();
@@ -32,24 +39,28 @@ function displayName(name: string): string {
 }
 
 function layout(options: {
+  locale: Locale;
+  t: EmailTranslator;
   preheader: string;
   heading: string;
+  /** Already escaped HTML. */
   paragraphs: string[];
   action?: { label: string; url: string };
   footnote: string;
 }): string {
-  const { preheader, heading, paragraphs, action, footnote } = options;
+  const { locale, t, preheader, heading, paragraphs, action, footnote } =
+    options;
   const button = action
     ? `<tr><td style="padding:8px 0 24px">
         <a href="${escapeHtml(action.url)}" style="display:inline-block;background:#006fee;color:#ffffff;text-decoration:none;font-weight:600;font-size:14px;line-height:20px;padding:10px 18px;border-radius:999px">${escapeHtml(action.label)}</a>
       </td></tr>
       <tr><td style="padding:0 0 24px;font-size:12px;line-height:18px;color:#71717a">
-        Or paste this link into your browser:<br>
+        ${escapeHtml(t("layout.pasteLink"))}<br>
         <a href="${escapeHtml(action.url)}" style="color:#006fee;word-break:break-all">${escapeHtml(action.url)}</a>
       </td></tr>`
     : "";
   return `<!doctype html>
-<html lang="en">
+<html lang="${escapeHtml(locale)}">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><title>${escapeHtml(heading)}</title></head>
 <body style="margin:0;padding:0;background:#f5f5f5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#18181b">
 <div style="display:none;max-height:0;overflow:hidden">${escapeHtml(preheader)}</div>
@@ -68,34 +79,40 @@ ${button}
 </html>`;
 }
 
+const appName = siteConfig.name;
+
 export function verifyEmailTemplate(input: {
+  locale: Locale;
   name: string;
   url: string;
   expiresInMinutes: number;
 }): EmailContent {
+  const { locale } = input;
+  const t = getServerTranslator(locale, "email");
   const name = displayName(input.name);
-  const subject = `Confirm your email for ${siteConfig.name}`;
-  const footnote =
-    "If you did not create an account, you can ignore this email. No account will be activated.";
+  const minutes = input.expiresInMinutes;
+  const footnote = t("verifyEmail.footnote");
   return {
-    subject,
+    subject: t("verifyEmail.subject", { appName }),
     html: layout({
-      preheader: "Confirm your email address to finish signing up.",
-      heading: "Confirm your email",
+      locale,
+      t,
+      preheader: t("verifyEmail.preheader"),
+      heading: t("verifyEmail.heading"),
       paragraphs: [
-        `Hi ${escapeHtml(name)}, confirm this is your email address to finish creating your account.`,
-        `The link expires in ${input.expiresInMinutes} minutes.`,
+        escapeHtml(t("verifyEmail.intro", { name })),
+        escapeHtml(t("verifyEmail.expiry", { minutes })),
       ],
-      action: { label: "Confirm email", url: input.url },
+      action: { label: t("verifyEmail.action"), url: input.url },
       footnote,
     }),
     text: [
-      `Hi ${name},`,
+      t("greeting", { name }),
       "",
-      "Confirm this is your email address to finish creating your account:",
+      t("verifyEmail.introText"),
       input.url,
       "",
-      `The link expires in ${input.expiresInMinutes} minutes.`,
+      t("verifyEmail.expiry", { minutes }),
       "",
       footnote,
     ].join("\n"),
@@ -103,71 +120,94 @@ export function verifyEmailTemplate(input: {
 }
 
 export function resetPasswordTemplate(input: {
+  locale: Locale;
   name: string;
   url: string;
   expiresInMinutes: number;
 }): EmailContent {
+  const { locale } = input;
+  const t = getServerTranslator(locale, "email");
   const name = displayName(input.name);
-  const subject = `Reset your ${siteConfig.name} password`;
-  const footnote =
-    "If you did not ask to reset your password, ignore this email. Your password stays the same.";
+  const minutes = input.expiresInMinutes;
+  const footnote = t("resetPassword.footnote");
   return {
-    subject,
+    subject: t("resetPassword.subject", { appName }),
     html: layout({
-      preheader: "Choose a new password for your account.",
-      heading: "Reset your password",
+      locale,
+      t,
+      preheader: t("resetPassword.preheader"),
+      heading: t("resetPassword.heading"),
       paragraphs: [
-        `Hi ${escapeHtml(name)}, someone asked to reset the password for your account. Choose a new one with the button below.`,
-        `The link works once and expires in ${input.expiresInMinutes} minutes. Resetting signs you out everywhere.`,
+        escapeHtml(t("resetPassword.intro", { name })),
+        escapeHtml(t("resetPassword.expiry", { minutes })),
       ],
-      action: { label: "Choose a new password", url: input.url },
+      action: { label: t("resetPassword.action"), url: input.url },
       footnote,
     }),
     text: [
-      `Hi ${name},`,
+      t("greeting", { name }),
       "",
-      "Someone asked to reset the password for your account. Choose a new one here:",
+      t("resetPassword.introText"),
       input.url,
       "",
-      `The link works once and expires in ${input.expiresInMinutes} minutes. Resetting signs you out everywhere.`,
+      t("resetPassword.expiry", { minutes }),
       "",
       footnote,
     ].join("\n"),
   };
 }
 
+const whenFormats = new Map<Locale, Intl.DateTimeFormat>();
+
+/** "Dec 14, 2026, 9:30 AM UTC", in the email's language. */
+function formatWhen(date: Date, locale: Locale, t: EmailTranslator): string {
+  let format = whenFormats.get(locale);
+  if (!format) {
+    format = new Intl.DateTimeFormat(intlLocale(locale), {
+      dateStyle: "medium",
+      timeStyle: "short",
+      timeZone: "UTC",
+    });
+    whenFormats.set(locale, format);
+  }
+  return t("passwordChanged.when", { date: format.format(date) });
+}
+
 export function passwordChangedTemplate(input: {
+  locale: Locale;
   name: string;
   /** How it changed, for the wording. */
   reason: "changed" | "reset";
-  /** Already formatted, e.g. "14 Dec 2026, 09:30 UTC". */
-  when: string;
+  /** When it changed (shown in UTC). */
+  changedAt: Date;
   /** Absolute URL of the forgot-password page. */
   recoverUrl: string;
 }): EmailContent {
+  const { locale, reason } = input;
+  const t = getServerTranslator(locale, "email");
   const name = displayName(input.name);
-  const verb = input.reason === "reset" ? "reset" : "changed";
-  const subject = `Your ${siteConfig.name} password was ${verb}`;
-  const footnote =
-    "You are receiving this because it is a security notice about your account.";
+  const when = formatWhen(input.changedAt, locale, t);
+  const footnote = t("passwordChanged.footnote");
   return {
-    subject,
+    subject: t("passwordChanged.subject", { appName, reason }),
     html: layout({
-      preheader: `Your password was ${verb} on ${input.when}.`,
-      heading: `Your password was ${verb}`,
+      locale,
+      t,
+      preheader: t("passwordChanged.preheader", { reason, when }),
+      heading: t("passwordChanged.heading", { reason }),
       paragraphs: [
-        `Hi ${escapeHtml(name)}, the password for your account was ${verb} on ${escapeHtml(input.when)}. Your other devices were signed out.`,
-        "If this was you, there is nothing else to do. If it was not, reset your password now and review your two-factor settings.",
+        escapeHtml(t("passwordChanged.intro", { name, reason, when })),
+        escapeHtml(t("passwordChanged.advice")),
       ],
-      action: { label: "Reset password", url: input.recoverUrl },
+      action: { label: t("passwordChanged.action"), url: input.recoverUrl },
       footnote,
     }),
     text: [
-      `Hi ${name},`,
+      t("greeting", { name }),
       "",
-      `The password for your account was ${verb} on ${input.when}. Your other devices were signed out.`,
+      t("passwordChanged.introText", { reason, when }),
       "",
-      "If this was you, there is nothing else to do. If it was not, reset your password now:",
+      t("passwordChanged.adviceText"),
       input.recoverUrl,
       "",
       footnote,
@@ -175,16 +215,25 @@ export function passwordChangedTemplate(input: {
   };
 }
 
-/** The chat's `sendNoteToSelf` tool: a note the user asked Claude to send. */
+/**
+ * The chat's `sendNoteToSelf` tool: a note the user asked Claude to send.
+ * The subject and body are the user's own; only the footnote is ours.
+ */
 export function noteToSelfTemplate(input: {
   subject: string;
   body: string;
+  /** The recipient's language (the account's). */
+  locale: Locale;
 }): EmailContent {
+  const { locale } = input;
+  const t = getServerTranslator(locale, "email");
   const subject = input.subject.replace(/\s+/g, " ").trim().slice(0, 120);
-  const footnote = `You asked the assistant in ${siteConfig.name} to send you this note and approved it.`;
+  const footnote = t("noteToSelf.footnote", { appName });
   return {
     subject,
     html: layout({
+      locale,
+      t,
       preheader: input.body.slice(0, 90),
       heading: subject,
       paragraphs: input.body

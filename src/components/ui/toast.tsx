@@ -9,6 +9,7 @@ import {
   TriangleAlertIcon,
   XIcon,
 } from "lucide-react";
+import { useTranslations } from "next-intl";
 import * as React from "react";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
@@ -192,10 +193,11 @@ function ToastClose({
   children,
   ...props
 }: ToastPrimitive.Close.Props) {
+  const t = useTranslations("ui.toast");
   return (
     <ToastPrimitive.Close
       data-slot="toast-close"
-      aria-label="Close toast"
+      aria-label={t("close")}
       className={cn(
         "pointer-events-none absolute -end-1 -top-1 isolate inline-flex size-5 origin-center transform-gpu items-center justify-center rounded-xl border-border bg-default text-muted-foreground opacity-0 no-highlight outline-none select-none [transition:opacity_150ms_var(--ease-smooth),scale_250ms_var(--ease-out-quart),background-color_100ms_var(--ease-out)] hover:bg-default focus-visible:pointer-events-auto focus-visible:opacity-100 focus-visible:focus-ring active:scale-[0.93] motion-reduce:transition-none sm:border sm:bg-overlay [&_svg]:pointer-events-none [&_svg]:size-3.5 [&_svg]:shrink-0 sm:[&_svg]:size-3",
         "group-hover/toast:pointer-events-auto group-hover/toast:opacity-100 group-data-ending-style/toast:pointer-events-none group-data-ending-style/toast:opacity-0",

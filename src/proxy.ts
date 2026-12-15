@@ -1,17 +1,28 @@
 import { getSessionCookie } from "better-auth/cookies";
 import { type NextRequest, NextResponse } from "next/server";
+import { localeOfRequest } from "@/i18n/config";
+import { isPagePath } from "@/i18n/page-routes";
 import { canEnterAdminArea } from "@/lib/auth/session";
 import { HIDDEN_NOT_FOUND_PATH } from "@/request-guard/guard";
 
 /*
- * Two jobs, neither of them the security boundary:
+ * Three jobs, none of them the security boundary:
  *
- * 1. Signed-in pages: anonymous visitors (no session cookie at all) go
+ * 1. Language: every page lives under `app/[locale]/`, while URLs never
+ *    carry the language. Each page request is rewritten to its locale
+ *    (`/settings` → `/bn/settings`): the visitor's saved choice (the
+ *    locale cookie), else their browser's `Accept-Language`
+ *    (`src/i18n/config.ts`). A request that is not for a page
+ *    (`src/i18n/page-routes.ts`; prefixed paths like `/en/settings`
+ *    included) is rewritten to the one not-found path, so every unknown
+ *    URL gets the same 404, whatever its path.
+ *
+ * 2. Signed-in pages: anonymous visitors (no session cookie at all) go
  *    straight to sign-in instead of seeing a loading shell first. A forged
  *    or revoked cookie gets through here and is stopped by `requireUser()`
  *    / `requireApiUser()`, which check the session in the database.
  *
- * 2. The admin area: anyone who may not enter it (anonymous, a normal
+ * 3. The admin area: anyone who may not enter it (anonymous, a normal
  *    user, banned, unverified) gets the app's ordinary 404, the very
  *    response an unknown URL gets, for page loads, RSC requests,
  *    prefetches and server-action POSTs alike, so the area does not reveal
@@ -21,10 +32,9 @@ import { HIDDEN_NOT_FOUND_PATH } from "@/request-guard/guard";
  *    and every admin action, route and data function checks for itself
  *    (a server action can be posted to any path, which this never sees).
  *
- * The matcher lists paths explicitly rather than excluding some, so the
- * proxy never runs for API routes, static assets, or the durable workflow
- * routes under `/.well-known/workflow/` (consuming their request bodies
- * breaks them). Add new signed-in page roots here.
+ * The matcher leaves out API routes, Next.js's assets and the durable
+ * workflow routes under `/.well-known/` (consuming their request bodies
+ * breaks them).
  */
 
 const SESSION_COOKIE = { cookiePrefix: "app" } as const;
@@ -33,14 +43,33 @@ function isAdminPath(pathname: string): boolean {
   return pathname === "/admin" || pathname.startsWith("/admin/");
 }
 
+/** Pages that need a session (the admin area is handled on its own). */
+function isSignedInPath(pathname: string): boolean {
+  return (
+    pathname === "/" ||
+    pathname.startsWith("/chat/") ||
+    pathname === "/settings" ||
+    pathname.startsWith("/settings/")
+  );
+}
+
 /**
- * Rewritten to a path no route answers, Next.js renders its not-found
- * response exactly as for any unknown URL, in whatever form the request
- * asked for (HTML, RSC, a prefetch, a server action). The request guard
- * removes the headers that would show it was a rewrite.
+ * The not-found page (`app/[locale]/[...missing]`), the same for every URL
+ * without a page, in whatever form the request asked for (HTML, RSC, a
+ * prefetch, a server action). The request guard makes it a 404 and removes
+ * the headers that would show it was a rewrite.
  */
-function notFound(request: NextRequest): NextResponse {
-  return NextResponse.rewrite(new URL(HIDDEN_NOT_FOUND_PATH, request.url));
+function notFound(request: NextRequest, locale: string): NextResponse {
+  return NextResponse.rewrite(
+    new URL(`/${locale}${HIDDEN_NOT_FOUND_PATH}`, request.url),
+  );
+}
+
+/** The page, rendered in `locale`, at the same URL. */
+function inLocale(request: NextRequest, locale: string): NextResponse {
+  const url = request.nextUrl.clone();
+  url.pathname = `/${locale}${url.pathname === "/" ? "" : url.pathname}`;
+  return NextResponse.rewrite(url);
 }
 
 async function mayEnterAdminArea(request: NextRequest): Promise<boolean> {
@@ -57,28 +86,30 @@ async function mayEnterAdminArea(request: NextRequest): Promise<boolean> {
 }
 
 export async function proxy(request: NextRequest) {
-  if (isAdminPath(request.nextUrl.pathname)) {
+  const { pathname } = request.nextUrl;
+  const locale = localeOfRequest(request.headers);
+  if (!isPagePath(pathname)) {
+    return notFound(request, locale);
+  }
+  if (isAdminPath(pathname)) {
     return (await mayEnterAdminArea(request))
-      ? NextResponse.next()
-      : notFound(request);
+      ? inLocale(request, locale)
+      : notFound(request, locale);
   }
-  if (getSessionCookie(request, SESSION_COOKIE)) {
-    return NextResponse.next();
+  if (isSignedInPath(pathname) && !getSessionCookie(request, SESSION_COOKIE)) {
+    const url = request.nextUrl.clone();
+    const next = `${url.pathname}${url.search}`;
+    url.pathname = "/sign-in";
+    url.search = next === "/" ? "" : `?next=${encodeURIComponent(next)}`;
+    return NextResponse.redirect(url);
   }
-  const url = request.nextUrl.clone();
-  const next = `${url.pathname}${url.search}`;
-  url.pathname = "/sign-in";
-  url.search = next === "/" ? "" : `?next=${encodeURIComponent(next)}`;
-  return NextResponse.redirect(url);
+  return inLocale(request, locale);
 }
 
 export const config = {
   matcher: [
-    "/",
-    "/chat/:path*",
-    "/settings",
-    "/settings/:path*",
-    "/admin",
-    "/admin/:path*",
+    // Everything but API routes, Next.js's own files, `/.well-known/`
+    // (the workflow routes) and the favicon.
+    "/((?!api/|_next/|\\.well-known/|favicon\\.ico$).*)",
   ],
 };

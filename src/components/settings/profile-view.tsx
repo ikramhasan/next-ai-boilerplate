@@ -1,8 +1,13 @@
 "use client";
 
+import { useTranslations } from "next-intl";
 import { type FormEvent, useState } from "react";
-import { AvatarPicker, precheckPhoto } from "@/components/auth/avatar-picker";
+import {
+  AvatarPicker,
+  usePrecheckPhoto,
+} from "@/components/auth/avatar-picker";
 import { FormMessage, type SubmitResult } from "@/components/auth/form-parts";
+import { LanguageSelect } from "@/components/language-menu";
 import { PasswordDialog } from "@/components/settings/password-dialog";
 import { SettingsSection } from "@/components/settings/settings-section";
 import { Button } from "@/components/ui/button";
@@ -30,6 +35,12 @@ export function ProfileView({
   onSaveName,
   onDeleteAccount,
 }: ProfileViewProps) {
+  const t = useTranslations("settings.profile");
+  const tDelete = useTranslations("settings.deleteAccount");
+  const tLanguage = useTranslations("common.language");
+  const tActions = useTranslations("common.actions");
+  const tErrors = useTranslations("errors");
+  const precheckPhoto = usePrecheckPhoto();
   const [name, setName] = useState(user.name);
   const [savingName, setSavingName] = useState(false);
   const [nameStatus, setNameStatus] = useState<{
@@ -49,7 +60,7 @@ export function ProfileView({
         setPhotoError(result.error);
       }
     } catch {
-      setPhotoError("Something went wrong. Try again.");
+      setPhotoError(tErrors("generic"));
     } finally {
       setPhotoPending(false);
     }
@@ -63,14 +74,11 @@ export function ProfileView({
       const result = await onSaveName(name.trim());
       setNameStatus(
         result.ok
-          ? { tone: "success", text: "Name saved." }
+          ? { tone: "success", text: t("nameSaved") }
           : { tone: "error", text: result.error },
       );
     } catch {
-      setNameStatus({
-        tone: "error",
-        text: "Something went wrong. Try again.",
-      });
+      setNameStatus({ tone: "error", text: tErrors("generic") });
     } finally {
       setSavingName(false);
     }
@@ -82,8 +90,8 @@ export function ProfileView({
     <>
       <SettingsSection
         id="profile"
-        title="Profile"
-        description="How you appear in the app."
+        title={t("title")}
+        description={t("description")}
       >
         <Field data-invalid={photoError ? true : undefined}>
           <AvatarPicker
@@ -106,7 +114,7 @@ export function ProfileView({
 
         <form className="flex flex-col gap-4" onSubmit={saveName} noValidate>
           <Field data-invalid={nameStatus?.tone === "error" ? true : undefined}>
-            <FieldLabel htmlFor="profile-name">Name</FieldLabel>
+            <FieldLabel htmlFor="profile-name">{t("name")}</FieldLabel>
             <div className="flex flex-col gap-2 sm:flex-row">
               <Input
                 id="profile-name"
@@ -127,7 +135,7 @@ export function ProfileView({
                 className="sm:w-24"
               >
                 {savingName ? <Spinner /> : null}
-                Save
+                {tActions("save")}
               </Button>
             </div>
             {nameStatus?.tone === "error" ? (
@@ -140,7 +148,7 @@ export function ProfileView({
         </form>
 
         <Field>
-          <FieldLabel htmlFor="profile-email">Email</FieldLabel>
+          <FieldLabel htmlFor="profile-email">{t("email")}</FieldLabel>
           <Input
             id="profile-email"
             value={user.email}
@@ -148,24 +156,30 @@ export function ProfileView({
             variant="secondary"
             className="text-muted-foreground"
           />
-          <FieldDescription>
-            Your sign-in address. It cannot be changed here.
-          </FieldDescription>
+          <FieldDescription>{t("emailDescription")}</FieldDescription>
         </Field>
+      </SettingsSection>
+
+      <SettingsSection
+        id="language"
+        title={tLanguage("label")}
+        description={tLanguage("description")}
+      >
+        <LanguageSelect id="profile-language" />
       </SettingsSection>
 
       <SettingsSection
         id="delete-account"
         tone="danger"
-        title="Delete account"
-        description="Permanently delete your account, your photo and everything stored with it. This cannot be undone."
+        title={tDelete("title")}
+        description={tDelete("description")}
         action={
           <Button
             variant="destructive-soft"
             size="sm"
             onClick={() => setDeleteOpen(true)}
           >
-            Delete account
+            {tDelete("button")}
           </Button>
         }
       />
@@ -173,9 +187,9 @@ export function ProfileView({
       <PasswordDialog
         open={deleteOpen}
         onOpenChange={setDeleteOpen}
-        title="Delete your account?"
-        description="Enter your password to confirm. You will be signed out everywhere and your data will be removed."
-        confirmLabel="Delete account"
+        title={tDelete("dialogTitle")}
+        description={tDelete("dialogDescription")}
+        confirmLabel={tDelete("confirm")}
         destructive
         email={user.email}
         onSubmit={onDeleteAccount}

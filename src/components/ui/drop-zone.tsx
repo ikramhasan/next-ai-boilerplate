@@ -5,6 +5,7 @@ import { Progress as ProgressPrimitive } from "@base-ui/react/progress";
 import { useRender } from "@base-ui/react/use-render";
 import { cn } from "cn";
 import { CloudUpload, Trash } from "lucide-react";
+import { useLocale, useTranslations } from "next-intl";
 import {
   Children,
   type ComponentProps,
@@ -21,9 +22,9 @@ import {
   useRef,
   useState,
 } from "react";
-
 import { Button } from "@/components/ui/button";
 import { ProgressIndicator, ProgressTrack } from "@/components/ui/progress";
+import { DEFAULT_LOCALE, intlLocale, type Locale } from "@/i18n/config";
 
 // HeroUI Pro Drop Zone: a dashed `border-secondary` area (16px radius, 32px
 // by 24px padding, 8px gaps) with a 32px muted icon, a 14px medium label, a
@@ -68,12 +69,42 @@ function useDropZone() {
   return context;
 }
 
-/** Formats a byte count the way HeroUI's demos do: "480 KB", "2.2 MB". */
-function formatFileSize(bytes: number) {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 ** 2) return `${Math.round(bytes / 1024)} KB`;
-  if (bytes < 1024 ** 3) return `${(bytes / 1024 ** 2).toFixed(1)} MB`;
-  return `${(bytes / 1024 ** 3).toFixed(1)} GB`;
+const sizeFormats = new Map<string, Intl.NumberFormat>();
+
+function sizeFormat(locale: Locale, minimumFractionDigits: number) {
+  const key = `${locale}:${minimumFractionDigits}`;
+  let format = sizeFormats.get(key);
+  if (!format) {
+    format = new Intl.NumberFormat(intlLocale(locale), {
+      minimumFractionDigits,
+      maximumFractionDigits: 1,
+      useGrouping: false,
+    });
+    sizeFormats.set(key, format);
+  }
+  return format;
+}
+
+// `minimumFractionDigits` 0 drops a trailing ".0" ("5 MB", not "5.0 MB").
+function fileSizeText(
+  bytes: number,
+  locale: Locale,
+  minimumFractionDigits: number,
+) {
+  const whole = sizeFormat(locale, 0);
+  if (bytes < 1024) return `${whole.format(bytes)} B`;
+  if (bytes < 1024 ** 2) return `${whole.format(Math.round(bytes / 1024))} KB`;
+  const tenths = sizeFormat(locale, minimumFractionDigits);
+  if (bytes < 1024 ** 3) return `${tenths.format(bytes / 1024 ** 2)} MB`;
+  return `${tenths.format(bytes / 1024 ** 3)} GB`;
+}
+
+/**
+ * Formats a byte count the way HeroUI's demos do: "480 KB", "2.2 MB", in
+ * the page's locale (pass `useLocale()`).
+ */
+function formatFileSize(bytes: number, locale: Locale) {
+  return fileSizeText(bytes, locale, 1);
 }
 
 type DropZoneFormatColor =
@@ -182,6 +213,8 @@ function DropZone({
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const id = useId();
+  const locale = useLocale();
+  const t = useTranslations("ui.dropZone");
 
   function addFiles(files: File[]) {
     if (disabled || files.length === 0) return;
@@ -193,20 +226,19 @@ function DropZone({
         rejected.push({
           file,
           reason: "file-type",
-          message: "File type not accepted",
+          message: t("fileType"),
         });
       } else if (maxSize !== undefined && file.size > maxSize) {
         rejected.push({
           file,
           reason: "file-size",
-          message: `Larger than ${formatFileSize(maxSize).replace(".0 ", " ")}`,
+          message: t("fileSize", { size: fileSizeText(maxSize, locale, 0) }),
         });
       } else if (accepted.length >= limit) {
         rejected.push({
           file,
           reason: "too-many-files",
-          message:
-            limit === 1 ? "Only one file allowed" : `More than ${limit} files`,
+          message: t("tooManyFiles", { limit }),
         });
       } else {
         accepted.push(file);
@@ -265,6 +297,7 @@ function DropZoneArea({
 }: ComponentProps<"div">) {
   const { disabled, accept, multiple, labelId, descriptionId, open, addFiles } =
     useDropZone();
+  const t = useTranslations("ui.dropZone");
   const [drag, setDrag] = useState<"accept" | "reject" | null>(null);
   const dragDepth = useRef(0);
 
@@ -338,7 +371,7 @@ function DropZoneArea({
         type="button"
         data-slot="drop-zone-area-button"
         className="sr-only"
-        aria-label="Drop zone"
+        aria-label={t("area")}
         aria-labelledby={labelId}
         aria-describedby={descriptionId}
         disabled={disabled}
@@ -412,6 +445,7 @@ function DropZoneTrigger({
   ...props
 }: ComponentProps<typeof Button>) {
   const context = useDropZone();
+  const t = useTranslations("ui.dropZone");
   return (
     <Button
       data-slot="drop-zone-trigger"
@@ -424,7 +458,7 @@ function DropZoneTrigger({
       }}
       {...props}
     >
-      {children ?? "Select files"}
+      {children ?? t("selectFiles")}
     </Button>
   );
 }
@@ -802,10 +836,11 @@ function DropZoneFileProgress({
   children,
   ...props
 }: ProgressPrimitive.Root.Props) {
+  const t = useTranslations("ui.dropZone");
   return (
     <ProgressPrimitive.Root
       data-slot="drop-zone-file-progress"
-      aria-label="Upload progress"
+      aria-label={t("uploadProgress")}
       className={cn(
         "mt-1 w-full pt-1 [--progress-fill:var(--primary)] [--progress-height:--spacing(1)] [--progress-radius:var(--radius-xs)] group-data-[status=complete]/file-item:[--progress-fill:var(--success)] group-data-[status=failed]/file-item:[--progress-fill:var(--danger)]",
         className,
@@ -842,6 +877,7 @@ function DropZoneFileRetryTrigger({
   type = "button",
   ...props
 }: ComponentProps<"button">) {
+  const t = useTranslations("ui.dropZone");
   return (
     <button
       type={type}
@@ -852,7 +888,7 @@ function DropZoneFileRetryTrigger({
       )}
       {...props}
     >
-      {children ?? "Retry"}
+      {children ?? t("retry")}
     </button>
   );
 }
@@ -863,11 +899,12 @@ function DropZoneFileRemoveTrigger({
   type = "button",
   ...props
 }: ComponentProps<"button">) {
+  const t = useTranslations("ui.dropZone");
   return (
     <button
       type={type}
       data-slot="drop-zone-file-remove-trigger"
-      aria-label="Remove file"
+      aria-label={t("removeFile")}
       className={cn(
         "flex shrink-0 cursor-(--cursor-interactive) items-center justify-center rounded-md p-1 text-muted-foreground no-highlight outline-none [transition:color_150ms] hover:text-foreground focus-visible:focus-ring active:text-foreground disabled:status-disabled motion-reduce:transition-none [&_svg:not([class*='size-'])]:size-4",
         className,

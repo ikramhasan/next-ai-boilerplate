@@ -18,6 +18,7 @@ const valid: Record<string, string | undefined> = {
   TOOL_APPROVAL_SECRET: "y".repeat(32),
   AI_MOCK: "true",
   ANTHROPIC_API_KEY: undefined,
+  TINYFISH_API_KEY: undefined,
   GOOGLE_CLIENT_ID: undefined,
   GOOGLE_CLIENT_SECRET: undefined,
   WORKFLOW_POSTGRES_ENCRYPTION_KEYS: undefined,
@@ -55,8 +56,18 @@ describe("env", () => {
   it("refuses to fall back to the mock model without an API key", async () => {
     await expect(loadEnv({ AI_MOCK: undefined })).rejects.toThrow();
     await expect(loadEnv({ AI_MOCK: "false" })).rejects.toThrow();
-    const env = await loadEnv({ AI_MOCK: "false", ANTHROPIC_API_KEY: "sk" });
+    const env = await loadEnv({
+      AI_MOCK: "false",
+      ANTHROPIC_API_KEY: "sk",
+      TINYFISH_API_KEY: "tf",
+    });
     expect(env.AI_MOCK).toBe(false);
+  });
+
+  it("refuses to fall back to fixture web results without a TinyFish key", async () => {
+    await expect(
+      loadEnv({ AI_MOCK: "false", ANTHROPIC_API_KEY: "sk" }),
+    ).rejects.toThrow();
   });
 
   it("requires Google credentials in pairs", async () => {

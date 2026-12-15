@@ -1,0 +1,868 @@
+{
+  "shell": {
+    "title": "Admin",
+    "toggleSidebar": "Toggle sidebar",
+    "nav": {
+      "overview": "Overview",
+      "users": "Users",
+      "usage": "Usage",
+      "audit": "Audit log",
+      "settings": "Settings",
+      "feedback": "Feedback"
+    },
+    "backToChat": "Back to chat",
+    "signedInAs": "Signed in as {name}",
+    "yourAccount": "Your account",
+    "theme": "Theme",
+    "themes": {
+      "light": "Light",
+      "dark": "Dark",
+      "system": "System"
+    },
+    "signOut": "Sign out"
+  },
+  "page": {
+    "breadcrumb": "Breadcrumb",
+    "admin": "Admin"
+  },
+  "needsTwoFactor": {
+    "title": "Turn on two-step verification",
+    "description": "Admin access needs two-step verification on your account, so a stolen password alone can never open it. Turn it on in your security settings, then come back here.",
+    "stepNumber": "{number, number}",
+    "steps": {
+      "openSettings": "Open Settings › Security.",
+      "scan": "Under Two-step verification, scan the code with an authenticator app.",
+      "enterCode": "Enter the 6-digit code it shows, then return to this page."
+    },
+    "backToChat": "Back to chat",
+    "openSecurity": "Open security settings"
+  },
+  "sudo": {
+    "cancelled": "Cancelled.",
+    "title": "Confirm it's you",
+    "description": "Admin changes need your password. You won't be asked again for 10 minutes.",
+    "confirm": "Confirm"
+  },
+  "format": {
+    "justNow": "just now",
+    "dateTimeUtc": "{dateTime} UTC",
+    "unknownDevice": "Unknown device",
+    "browserOn": "{browser} on {os}",
+    "durationMs": "{ms} ms",
+    "durationS": "{s} s",
+    "durationMinS": "{min} min {s} s",
+    "durationMin": "{min} min",
+    "durationHMin": "{h} h {min} min",
+    "durationH": "{h} h",
+    "deltaNew": "New"
+  },
+  "pages": {
+    "overview": {
+      "title": "Overview",
+      "description": "How many people use the app, how much it costs, and what changed."
+    },
+    "users": {
+      "title": "Users",
+      "description": "Find an account by name, email, status or spend. Open one to see its usage, runs and sessions, or to ban it."
+    },
+    "user": {
+      "crumb": "Users",
+      "ownAccount": "This is your own account. Another admin has to make changes to it.",
+      "adminAccount": "Admins can't be banned or limited here. Revoke their admin access with pnpm admin:revoke first.",
+      "adminCredits": "Admins' credits can't be changed here (they are never stopped for credits).",
+      "activityEmptyTitle": "No admin actions",
+      "activityEmptyDescription": "Bans, sign-outs, cap and credit changes on this account, and admins opening its chats, will show here."
+    },
+    "audit": {
+      "title": "Audit log",
+      "description": "Every change an admin or the CLI made, and every time an admin opened a user's chats, newest first. Entries are never edited or removed."
+    },
+    "settings": {
+      "title": "Settings",
+      "description": "Switches that change the app for everyone, what credits cost, the limits it enforces, and who can open this area.",
+      "switchesTitle": "Switches",
+      "switchesDescription": "They take effect on the very next request.",
+      "creditsTitle": "Credits",
+      "creditsDescription": "What people pay for model use, in credits (1 credit is $0.01). Every change is in the audit log.",
+      "limitsTitle": "Limits",
+      "limitsDescription": "Read-only here.",
+      "adminsTitle": "Admins",
+      "adminsDescription": "{count, plural, one {# account has} other {# accounts have}} admin access."
+    },
+    "usage": {
+      "title": "Usage",
+      "description": "What everyone together spent on the model, against the global daily cap. Open a person for their own usage.",
+      "byUserTitle": "By user",
+      "byUserDescription": "Turns, tokens and spend per person over the period you pick.",
+      "byUserEmpty": "Usage per person shows here once people chat."
+    },
+    "feedback": {
+      "title": "Feedback",
+      "description": "Thumbs up and down on answers, with the notes users wrote, newest first. Open one to read the chat at that answer; that is recorded in the audit log."
+    },
+    "chats": {
+      "title": "Chats",
+      "description": "Everything {owner} has asked, newest activity first. Opening this list and each chat is recorded in the audit log."
+    },
+    "chat": {
+      "started": "Started {date}",
+      "lastMessage": "last message {when}",
+      "archived": "archived",
+      "running": "an answer is being written"
+    }
+  },
+  "overview": {
+    "keyFigures": "Key figures",
+    "periods": {
+      "thirtyDaysAgo": "30 days ago",
+      "sevenDaysBefore": "the 7 days before"
+    },
+    "totalUsers": "Total users",
+    "joined30d": "{count, number} joined in the last 30 days",
+    "newUsers7d": "New users · 7d",
+    "activeUsers7d": "Active users · 7d",
+    "todayAnd30d": "Today {today} · 30 days {month}",
+    "spendToday": "Spend today",
+    "ofGlobalCap": "of the {cap} global daily cap · resets 00:00 UTC",
+    "spendMeterLabel": "Spend today against the global daily cap",
+    "spentOfCap": "{spent} of {cap}",
+    "runningNow": "Running now",
+    "turns30d": "{count, number} turns in the last 30 days",
+    "failureRate7d": "Failure rate · 7d",
+    "noFinishedTurns": "No finished turns in the last 7 days",
+    "failedOf": "{failed} of {count, plural, one {# finished turn} other {# finished turns}}",
+    "lastDays": "Last {days, plural, one {# day} other {# days}}",
+    "recentActivity": "Recent admin activity",
+    "auditLog": "Audit log",
+    "activityEmptyTitle": "Nothing yet",
+    "activityEmptyDescription": "Bans, cap changes and switch flips will show up here.",
+    "switches": {
+      "settings": "Settings",
+      "chatPausedTitle": "Chat is paused for everyone",
+      "chatPausedDescription": "No one can start a new answer, admins included. Answers already running finish.",
+      "signupsClosedTitle": "Sign-ups are closed",
+      "signupsClosedDescription": "No new accounts can be created. Existing accounts sign in as usual."
+    },
+    "accounts": {
+      "title": "Accounts",
+      "count": "{count, plural, one {# account} other {# accounts}}",
+      "rows": {
+        "verified": "Verified email",
+        "unverified": "Unverified",
+        "twoFactor": "Two-step on",
+        "banned": "Banned",
+        "admins": "Admins"
+      }
+    },
+    "activity": {
+      "title": "Activity",
+      "description": "All time · last 30 days",
+      "rows": {
+        "chats": "Chats",
+        "messages": "Messages",
+        "turns": "Turns"
+      },
+      "recent": "+{count}"
+    },
+    "spenders": {
+      "title": "Top spenders",
+      "allUsage": "All usage",
+      "deleted": "Deleted accounts",
+      "unnamed": "Unnamed",
+      "deletedDetail": "Usage kept after deletion",
+      "tokens": "{count} tokens",
+      "emptyTitle": "No spend in this range",
+      "emptyDescription": "Nobody has used the model in the last {days, plural, one {# day} other {# days}}.",
+      "footer": "By spend over the last {days, plural, one {# day} other {# days}}"
+    }
+  },
+  "trends": {
+    "title": "Trends",
+    "measure": "Chart measure",
+    "total": "Total <figure>{total}</figure>",
+    "signups": {
+      "label": "Sign-ups",
+      "series": "Sign-ups",
+      "caption": "New accounts per day · UTC"
+    },
+    "activeUsers": {
+      "label": "Active",
+      "series": "Active users",
+      "caption": "People who started a turn, per day · UTC"
+    },
+    "spend": {
+      "label": "Spend",
+      "series": "Spend",
+      "caption": "Model spend per day, USD · UTC"
+    }
+  },
+  "stat": {
+    "unchanged": "Unchanged from {period}",
+    "noneIn": "None in {period}",
+    "times": "{times} times as many as {period}",
+    "moreThanTimes": "more than {times} times as many as {period}",
+    "up": "Up {amount} from {period}",
+    "down": "Down {amount} from {period}"
+  },
+  "pagination": {
+    "label": "Pages",
+    "pageOf": "Page {page} of {pageCount}",
+    "range": "{first}–{last} of {noun, select, users {{total, plural, one {# user} other {# users}}} entries {{total, plural, one {# entry} other {# entries}}} runs {{total, plural, one {# run} other {# runs}}} events {{total, plural, one {# event} other {# events}}} chats {{total, plural, one {# chat} other {# chats}}} ratings {{total, plural, one {# rating} other {# ratings}}} other {{total, plural, one {# result} other {# results}}}}",
+    "rows": "Rows",
+    "rowsPerPage": "Rows per page",
+    "prev": "Prev",
+    "next": "Next",
+    "page": "Page {page}"
+  },
+  "events": {
+    "cli": "The CLI",
+    "deletedAccount": "a deleted account",
+    "actions": {
+      "userBan": "Banned",
+      "userUnban": "Lifted ban",
+      "userRevokeSessions": "Signed out",
+      "userSpendCap": "Spend cap",
+      "userCreditAdjust": "Credits",
+      "settingsSignupsEnabled": "Sign-ups",
+      "settingsChatEnabled": "Chat",
+      "settingsCreditMarkup": "Markup",
+      "settingsSignupCredits": "Sign-up credits",
+      "adminGrant": "Granted admin",
+      "adminRevoke": "Revoked admin",
+      "chatList": "Chat list opened",
+      "chatView": "Chat opened"
+    },
+    "sentences": {
+      "ban": "<actor>{name}</actor> banned <target>{email}</target>",
+      "unban": "<actor>{name}</actor> lifted the ban on <target>{email}</target>",
+      "revokeSessions": "<actor>{name}</actor> signed <target>{email}</target> out everywhere",
+      "spendCapReset": "<actor>{name}</actor> reset the daily spend cap of <target>{email}</target>",
+      "spendCapSet": "<actor>{name}</actor> set the daily spend cap of <target>{email}</target>",
+      "markupReset": "<actor>{name}</actor> reset the credit markup to the default",
+      "markupSet": "<actor>{name}</actor> set the credit markup to {markup}",
+      "signupCreditsReset": "<actor>{name}</actor> reset the sign-up credits to the default",
+      "signupCreditsSet": "<actor>{name}</actor> set the sign-up credits to {amount}",
+      "creditsAdjusted": "<actor>{name}</actor> adjusted the credits of <target>{email}</target>",
+      "creditsRemoved": "<actor>{name}</actor> removed {amount} credits from <target>{email}</target>",
+      "creditsAdded": "<actor>{name}</actor> added {amount} credits for <target>{email}</target>",
+      "signupsClosed": "<actor>{name}</actor> closed sign-ups",
+      "signupsOpened": "<actor>{name}</actor> opened sign-ups",
+      "chatPaused": "<actor>{name}</actor> paused chat",
+      "chatResumed": "<actor>{name}</actor> resumed chat",
+      "adminGranted": "<actor>{name}</actor> granted admin access to <target>{email}</target>",
+      "adminRevoked": "<actor>{name}</actor> revoked admin access from <target>{email}</target>",
+      "other": "<actor>{name}</actor> {action}",
+      "otherWithTarget": "<actor>{name}</actor> {action} on <target>{email}</target>",
+      "chatList": "<actor>{name}</actor> opened <target>{email}</target>’s chat list",
+      "chatView": "<actor>{name}</actor> opened <chat>a chat</chat> of <target>{email}</target>"
+    },
+    "facts": {
+      "change": "{before} → {after}",
+      "default": "default",
+      "capPerDay": "{cap}/day",
+      "credits": "{amount} credits",
+      "creditsChange": "{before} → {after} credits",
+      "reason": "Reason: {reason}",
+      "until": "Until {date}",
+      "untilLifted": "Until lifted",
+      "sessionsEnded": "{count, plural, one {# session} other {# sessions}} ended",
+      "wasNotBanned": "Was not banned",
+      "leftAfter": "{amount} left after",
+      "open": "Open",
+      "closed": "Closed",
+      "running": "Running",
+      "paused": "Paused",
+      "grantedBy": "By {by}",
+      "chatDeleted": "The chat has been deleted"
+    }
+  },
+  "audit": {
+    "filters": {
+      "action": "Action",
+      "anyAction": "Any action",
+      "by": "By",
+      "anyone": "Anyone",
+      "from": "From (UTC)",
+      "to": "To (UTC)",
+      "clear": "Clear filters"
+    },
+    "empty": {
+      "pageEmpty": "Nothing on this page",
+      "noMatch": "No entries match",
+      "nothingYet": "Nothing logged yet",
+      "filteredHint": "Widen the dates or remove a filter.",
+      "hint": "Every ban, sign-out, cap change, switch flip and admin grant is recorded here.",
+      "showEverything": "Show everything"
+    },
+    "tableLabel": "Audit log",
+    "when": "When",
+    "what": "What happened",
+    "from": "From",
+    "about": "About {email}",
+    "aboutOneAccount": "About one account",
+    "showEveryAccount": "Show every account",
+    "entries": "{count, plural, one {# entry} other {# entries}}"
+  },
+  "users": {
+    "tableLabel": "Users",
+    "columns": {
+      "user": "User",
+      "status": "Status",
+      "joined": "Joined",
+      "lastActive": "Last active",
+      "spend": "Spend · {period}",
+      "turns": "Turns · {period}",
+      "tokens": "Tokens",
+      "todayCap": "Today / cap"
+    },
+    "sortedAscending": ", sorted ascending",
+    "sortedDescending": ", sorted descending",
+    "never": "Never",
+    "todayOfCap": "{spent}<muted> / {cap}{custom, select, yes {*} other {}}</muted>",
+    "count": "{count, plural, one {# user} other {# users}}{narrowed, select, yes { match} other {}}",
+    "updating": "Updating",
+    "customCapNote": "* A custom daily cap set by an admin. Today is the UTC day.",
+    "empty": {
+      "pageTitle": "Nothing on page {page}",
+      "pageDescription": "There are {pages} pages of results.",
+      "firstPage": "Go to the first page",
+      "noMatchTitle": "No users match",
+      "noMatchDescription": "Try a shorter search or remove a filter.",
+      "clear": "Clear search and filters",
+      "noneTitle": "No users yet",
+      "noneDescription": "People who sign up will be listed here."
+    }
+  },
+  "filters": {
+    "periods": {
+      "today": "Today",
+      "week": "7 days",
+      "month": "30 days",
+      "all": "All time"
+    },
+    "periodsShort": {
+      "today": "Today",
+      "week": "7d",
+      "month": "30d",
+      "all": "All"
+    },
+    "periodsLower": {
+      "today": "today",
+      "week": "7 days",
+      "month": "30 days",
+      "all": "all time"
+    },
+    "periodToggle": "Usage period",
+    "search": {
+      "label": "Search by name or email",
+      "placeholder": "Search name or email",
+      "clear": "Clear search"
+    },
+    "range": {
+      "on": "on {date}",
+      "between": "{from} – {to}",
+      "since": "since {date}",
+      "until": "until {date}"
+    },
+    "spend": {
+      "between": "{min}–{max}",
+      "atLeast": "≥ {min}",
+      "atMost": "≤ {max}"
+    },
+    "status": {
+      "active": "Active",
+      "banned": "Banned",
+      "unverified": "Unverified"
+    },
+    "chips": {
+      "label": "Active filters",
+      "remove": "Remove filter: {label}",
+      "clearAll": "Clear all",
+      "query": "“{q}”",
+      "admins": "Admins",
+      "notAdmins": "Not admins",
+      "twoFactor": "Two-step {state, select, on {on} other {off}}",
+      "joined": "Joined {range}",
+      "lastActive": "Last active {range}",
+      "neverActive": "Never active",
+      "spend": "Spend {amount}, {period}",
+      "customCap": "Custom cap"
+    },
+    "sheet": {
+      "button": "Filters",
+      "active": "active",
+      "title": "Filter users",
+      "description": "Changes apply as you make them.",
+      "status": "Status",
+      "any": "Any",
+      "role": "Role",
+      "admin": "Admin",
+      "user": "User",
+      "twoFactor": "Two-step verification",
+      "on": "On",
+      "off": "Off",
+      "joined": "Joined (UTC days)",
+      "lastActive": "Last active (UTC days)",
+      "from": "From",
+      "to": "To",
+      "neverActive": "Never active",
+      "neverActiveHint": "Signed up but never started a chat turn",
+      "spend": "Spend, {period}",
+      "atLeast": "At least",
+      "atMost": "At most",
+      "spendHint": "Over the period picked above the table.",
+      "customCap": "Has a custom daily cap",
+      "customCapHint": "An admin set their own spend limit",
+      "total": "{count, plural, one {# user} other {# users}}",
+      "reset": "Reset"
+    }
+  },
+  "identity": {
+    "unnamed": "Unnamed",
+    "badges": {
+      "banned": "Banned",
+      "admin": "Admin",
+      "unverified": "Unverified",
+      "twoFactorOn": "Two-step on",
+      "customCap": "Custom cap",
+      "active": "Active"
+    }
+  },
+  "tabs": {
+    "usage": "Usage",
+    "credits": "Credits",
+    "runs": "Runs",
+    "security": "Security",
+    "activity": "Admin activity"
+  },
+  "skeletons": {
+    "loading": "Loading"
+  },
+  "userDetail": {
+    "never": "Never",
+    "bannedUntil": "Banned until {date}",
+    "bannedUntilLifted": "Banned until an admin lifts it",
+    "bannedSince": "Since {date}",
+    "joined": "Joined",
+    "lastActive": "Last active",
+    "lastSignIn": "Last sign-in",
+    "signedInOn": "Signed in on",
+    "devices": "{count, plural, one {# device} other {# devices}}",
+    "spentToday": "Spent today",
+    "spentOfCap": "<figure>{spent}</figure> <muted>of {cap}</muted>",
+    "dailyCap": "Daily cap",
+    "capDefault": "Default <muted>{cap}</muted>",
+    "capCustom": "{cap} <muted>custom</muted>",
+    "allTimeSpend": "All-time spend",
+    "signInMethods": "Sign-in methods",
+    "methods": "Password{twoFactor, select, yes { + two-step} other {}}{passkeys, plural, =0 {} one { · # passkey} other { · # passkeys}}",
+    "adminSince": "Admin since",
+    "chatsCard": {
+      "title": "Chats",
+      "description": "Read their conversations, read-only. Opening the list or a chat is recorded in the audit log."
+    },
+    "feedbackCard": {
+      "title": "Feedback",
+      "none": "They haven't rated an answer yet.",
+      "counts": "{up, number} liked, {down, number} disliked. Their ratings and notes."
+    }
+  },
+  "actions": {
+    "thisAccount": "this account",
+    "liftBan": "Lift ban",
+    "ban": "Ban",
+    "signOutEverywhere": "Sign out everywhere",
+    "spendCap": "Spend cap",
+    "more": "More actions",
+    "useDefault": "Use the default",
+    "banDone": "Banned {who}",
+    "banDoneDetail": "{sessions, plural, one {# session} other {# sessions}} ended.",
+    "banDoneDetailTurns": "{sessions, plural, one {# session} other {# sessions}} ended, {turns, plural, one {# running answer} other {# running answers}} stopped.",
+    "unbanTitle": "Lift the ban on {who}?",
+    "unbanDone": "Lifted the ban on {who}",
+    "unbanDoneDetail": "They can sign in and chat again.",
+    "unbanAlreadyEnded": "The ban had already ended.",
+    "unbanBody": "They can sign in and start chats again right away. Sessions the ban ended stay ended; they sign in again.",
+    "revokeTitle": "Sign {who} out everywhere?",
+    "revokeDone": "Signed {who} out",
+    "revokeBody": "{sessions, plural, =0 {They have no active sessions right now; nothing changes for them.} one {Ends their only session, on every device.} other {Ends all # sessions, on every device.}} Answers already being written finish and are saved. They can sign in again; ban the account to stop that.",
+    "capResetDone": "{who} is back on the default cap",
+    "capResetDetail": "{cap} a day, like everyone else.",
+    "capSetDone": "Daily cap set for {who}",
+    "capZeroDetail": "{zero} a day: they cannot start new answers.",
+    "capSetDetail": "{cap} a day, from their next message.",
+    "banEnds": "Ends",
+    "banLengthDays": "{days, plural, one {# day} other {# days}}",
+    "banLengthPick": "Pick a day",
+    "banLengthForever": "Until lifted",
+    "banLastDay": "Last day of the ban (UTC)",
+    "banEndsNever": "Until an admin lifts it.",
+    "banEndsOn": "Ends {date}.",
+    "banEndsPick": "Pick the day it ends (00:00 UTC).",
+    "banReasonMissing": "Give a reason (only admins see it).",
+    "banDayInvalid": "Pick a day after today.",
+    "banTitle": "Ban {who}?",
+    "banEffectSessions": "{sessions, plural, =0 {Signed out everywhere (no active sessions now).} one {Signed out of # session at once.} other {Signed out of # sessions at once.}}",
+    "banEffectAnswers": "Any answer being written for them stops.",
+    "banEffectSignIn": "They cannot sign in, by any method, or chat until the ban ends. Their chats and data are kept.",
+    "banReason": "Reason",
+    "banReasonPlaceholder": "e.g. Automated traffic from many accounts",
+    "banReasonHint": "Only admins see it, in the audit log. {length, number}/{max, number}",
+    "banConfirm": "Ban account",
+    "capNowDefault": "the default, {cap} a day",
+    "capNowCustom": "{cap} a day (custom)",
+    "capNow": "Now: {current}.",
+    "capInvalid": "Enter dollars, like 25 or 2.50 (at most {max}).",
+    "capTitle": "Daily spend cap for {who}",
+    "capLabel": "Dollars per UTC day",
+    "capHint": "Checked before each message, from their next one. {zero} stops them from chatting; an answer already running may finish over it.",
+    "capSave": "Save cap"
+  },
+  "userCredits": {
+    "amount": "{count, plural, one {{amount} credit} other {{amount} credits}}",
+    "unit": "credits",
+    "addedToast": "Added {amount} for {who}",
+    "removedToast": "Removed {amount} from {who}",
+    "remainingToast": "Remaining: {amount}.",
+    "balance": "Balance",
+    "oneCredit": "1 credit is {cent}",
+    "remaining": "Remaining",
+    "emptyNote": "{state, select, below {Below zero.} other {None left.}} {admin, select, yes {Admins are metered but never stopped for credits.} other {They cannot start an answer until credits are added.}}",
+    "adjust": "Adjust credits",
+    "granted": "Granted",
+    "used": "Used",
+    "noSignupGrant": "<strong>Sign-up credits not given yet.</strong> This account has not used the chat since credits were added. It gets the sign-up credits in force then (now {amount}) the first time it does, unless its email address had them already.",
+    "grants": "Grants",
+    "grantsCount": "{count, plural, one {# grant} other {# grants}}",
+    "grantsEmptyTitle": "No credits given yet",
+    "grantsEmptyDescription": "The sign-up credits and every change an admin makes show here.",
+    "grantsLabel": "Credit grants",
+    "showingRecent": "Showing the {count, number} most recent.",
+    "effectAdd": "Adds {amount} to {who}'s balance: remaining goes from {from} to {to}.",
+    "effectRemove": "Removes {amount} from {who}'s balance: remaining goes from {from} to {to}. A removal can take the balance below zero.",
+    "effectRemoveAt": "Removes {amount} from {who}'s balance: remaining goes from {from} to {to}. At zero they cannot start an answer until credits are added again.",
+    "effectRemoveBelow": "Removes {amount} from {who}'s balance: remaining goes from {from} to {to}. Below zero they cannot start an answer until credits are added again.",
+    "signupGrant": "Sign-up credits",
+    "addedBy": "Added by <strong>{email}</strong>",
+    "removedBy": "Removed by <strong>{email}</strong>",
+    "deletedAdmin": "a deleted admin",
+    "invalidAmount": "Enter whole credits from 1 to {max}.",
+    "reasonMissing": "Give a reason (only admins see it).",
+    "adjustTitle": "Adjust credits for {who}",
+    "adjustDescription": "{email} · {amount} remaining",
+    "direction": "Add or remove",
+    "add": "Add",
+    "remove": "Remove",
+    "amountLabel": "Amount",
+    "amountHint": "Whole credits, at most {max} at a time. 1 credit is {cent}.",
+    "reasonLabel": "Reason",
+    "reasonPlaceholder": "e.g. Refund for the outage on Dec 12",
+    "reasonHint": "Only admins see it, here and in the audit log. <count>{length, number}/{max, number}</count>",
+    "submitAdd": "Add {amount}",
+    "submitRemove": "Remove {amount}",
+    "submitAddAny": "Add credits",
+    "submitRemoveAny": "Remove credits"
+  },
+  "runs": {
+    "emptyTitle": "No runs yet",
+    "emptyDescription": "Every answer they ask for (a turn) shows here with its model, cost, credits charged and outcome.",
+    "pageEmpty": "Nothing on this page",
+    "tableLabel": "Runs",
+    "columns": {
+      "started": "Started",
+      "model": "Model",
+      "status": "Status",
+      "tokens": "Tokens",
+      "cost": "Cost",
+      "credits": "Credits",
+      "duration": "Duration",
+      "firstToken": "First token",
+      "steps": "Steps",
+      "tools": "Tools"
+    },
+    "servedByTitle": "Served by {model}",
+    "servedBy": "served by",
+    "unpricedTitle": "Calls with no known price count tokens but no cost",
+    "unpriced": "+{count} unpriced",
+    "creditsTitle": "What the user was charged",
+    "statuses": {
+      "completed": "Completed",
+      "failed": "Failed",
+      "refused": "Refused",
+      "stopped": "Stopped",
+      "running": "Running",
+      "awaitingApproval": "Awaiting approval",
+      "awaitingInput": "Awaiting answers"
+    },
+    "errors": {
+      "rateLimited": "Rate limited",
+      "overloaded": "Overloaded",
+      "refused": "Refused",
+      "contextLength": "Context too long",
+      "network": "Network",
+      "spendLimit": "Spend limit",
+      "outOfCredits": "Out of credits",
+      "paused": "Chat paused",
+      "generic": "Error"
+    },
+    "triggers": {
+      "submit": "Submit",
+      "regenerate": "Regenerate",
+      "approval": "Approval",
+      "answer": "Answer"
+    },
+    "efforts": {
+      "low": "low effort",
+      "medium": "medium effort",
+      "high": "high effort",
+      "xhigh": "xhigh effort",
+      "max": "max effort",
+      "other": "{effort} effort"
+    }
+  },
+  "security": {
+    "ipUnknown": "IP unknown",
+    "devicesTitle": "Signed-in devices",
+    "sessions": "{count, plural, one {# session} other {# sessions}}",
+    "noSessionsTitle": "Not signed in anywhere",
+    "noSessionsDescription": "They need to sign in again to use the app.",
+    "since": "since {date}",
+    "showingRecent": "Showing the {count, number} most recent.",
+    "eventsTitle": "Account events",
+    "eventsCount": "{count, plural, one {# event} other {# events}}",
+    "noEvents": "No events",
+    "events": {
+      "signUp": "Signed up",
+      "signIn": "Signed in",
+      "signInFailed": "Failed sign-in",
+      "signOut": "Signed out",
+      "twoFactorFailed": "Wrong two-step code",
+      "passwordChanged": "Changed password",
+      "passwordReset": "Reset password",
+      "emailVerified": "Verified email",
+      "twoFactorEnabled": "Turned on two-step",
+      "twoFactorDisabled": "Turned off two-step",
+      "backupCodesRegenerated": "New backup codes",
+      "passkeyAdded": "Added a passkey",
+      "passkeyRemoved": "Removed a passkey",
+      "sessionRevoked": "Ended a session",
+      "sessionsRevoked": "Ended other sessions",
+      "reauthenticated": "Confirmed password",
+      "avatarChanged": "Changed avatar",
+      "accountDeleted": "Deleted account"
+    }
+  },
+  "limits": {
+    "dailyPerPerson": {
+      "label": "Daily spend per person",
+      "detail": "Per UTC day. An admin can set a different cap for one person on their page."
+    },
+    "dailyEveryone": {
+      "label": "Daily spend, everyone",
+      "detail": "The circuit breaker: past it, every new turn is refused until 00:00 UTC."
+    },
+    "turnsPerMinute": {
+      "label": "Turns per minute",
+      "value": "{max, number} per {window, number} s",
+      "detail": "New messages, regenerations and approvals, per person."
+    },
+    "answersAtOnce": {
+      "label": "Answers at once",
+      "detail": "Per person, across all their chats."
+    },
+    "stepsPerAnswer": {
+      "label": "Steps per answer",
+      "detail": "Model calls in one turn, tool loops included."
+    },
+    "outputPerCall": {
+      "label": "Output per call",
+      "value": "{tokens, number} tokens",
+      "detail": "The model's max_tokens."
+    },
+    "messageSize": {
+      "label": "Message size",
+      "value": "{chars, number} characters",
+      "detail": "At most {parts, number} parts (text and attachments); request body {mb, number} MB."
+    },
+    "timeLimits": {
+      "label": "Time limits",
+      "detail": "Per answer; {step} per model call, {firstChunk} to the first token."
+    },
+    "changeThem": "Change them in <code>{file}</code> and deploy. Per-person caps are on each person’s page."
+  },
+  "adminList": {
+    "you": "You",
+    "twoFactorOn": "Two-step on",
+    "needsTwoFactor": "Needs two-step",
+    "needsTwoFactorHint": "No admin power until they turn on two-step verification",
+    "all": "All {count} admins",
+    "cli": "Admin access is granted and revoked only on the server, never in this app: <kbd>{grant}</kbd> and <kbd>{revoke}</kbd>. A new admin also needs a verified email and two-step verification."
+  },
+  "switches": {
+    "lastChanged": "Last changed {date}. Every change is in the audit log.",
+    "signups": {
+      "title": "Sign-ups",
+      "on": "Open",
+      "off": "Closed",
+      "effectOn": "Anyone can create an account.",
+      "effectOff": "No one can create an account. The sign-up page says so; existing accounts sign in as usual.",
+      "turnOff": {
+        "title": "Close sign-ups?",
+        "body": "No new accounts can be created, by any method, until you open them again. The sign-up page tells visitors so. Everyone who already has an account keeps signing in and chatting.",
+        "confirm": "Close sign-ups",
+        "done": "Sign-ups are closed"
+      },
+      "turnOn": {
+        "title": "Open sign-ups?",
+        "body": "Anyone can create an account again, right away.",
+        "confirm": "Open sign-ups",
+        "done": "Sign-ups are open"
+      }
+    },
+    "chat": {
+      "title": "Chat",
+      "on": "Running",
+      "off": "Paused",
+      "effectOn": "Everyone can start new answers.",
+      "effectOff": "No one can start a new answer, admins included. Answers already running finish.",
+      "turnOff": {
+        "title": "Pause chat for everyone?",
+        "body": "No one can send a message or start an answer until you resume it, admins included. Answers already being written finish. People can still sign in and read their chats.",
+        "confirm": "Pause chat",
+        "done": "Chat is paused for everyone"
+      },
+      "turnOn": {
+        "title": "Resume chat?",
+        "body": "Everyone can send messages again, right away.",
+        "confirm": "Resume chat",
+        "done": "Chat is running again"
+      }
+    }
+  },
+  "credits": {
+    "custom": "Custom",
+    "default": "Default",
+    "change": "Change",
+    "now": "Now: {now}.",
+    "useDefault": "Use the default",
+    "markup": {
+      "title": "Markup on cost",
+      "detail": "A call that costs {dollar} is charged {credits} credits. Set when a call starts, so a change applies to new calls only.",
+      "reset": "Markup back to the default, {markup}",
+      "set": "Markup set to {markup}",
+      "toast": "New calls are charged {credits} credits per {dollar} of cost.",
+      "effect": "New model calls are charged at cost plus {markup}{isDefault, select, yes { (the default)} other {}}: a call that costs {dollar} is charged {credits} credits. Calls already made keep their price.",
+      "now": "{markup}{isDefault, select, yes { (the default)} other {}}, {credits} credits per {dollar} of cost",
+      "label": "Percent on top of what the provider charges",
+      "hint": "0 charges cost alone; at most {max}. 1 credit is {cent}.",
+      "save": "Save markup",
+      "invalid": "Enter a percentage from 0 to {max}, like 75 or 12.5."
+    },
+    "signup": {
+      "title": "Sign-up credits",
+      "value": "{amount} credits",
+      "detail": "Given once per account. At the current markup they pay for {cost} of model cost.",
+      "reset": "Sign-up credits back to the default, {amount}",
+      "set": "Sign-up credits set to {amount}",
+      "toast": "Accounts that already got theirs keep them.",
+      "effectNone": "Accounts created from now on get no credits: they cannot chat until an admin adds some. Accounts that already got theirs keep them.",
+      "effect": "Accounts created from now on get {amount} {count, plural, one {credit} other {credits}}{isDefault, select, yes { (the default)} other {}}, worth {cost} of model cost at the current markup. Accounts that already got theirs keep them.",
+      "now": "{amount} credits{isDefault, select, yes { (the default)} other {}}",
+      "label": "Credits each new account gets",
+      "addon": "credits",
+      "hint": "Whole credits, 0 to {max}. An older account that has not used the chat since credits were added gets this amount too, on its first visit.",
+      "invalid": "Enter whole credits from 0 to {max}."
+    }
+  },
+  "errors": {
+    "unknownUser": "Unknown user.",
+    "reasonRequired": "Give a reason (only admins see it).",
+    "reasonTooLong": "Use 500 characters or fewer.",
+    "invalidEndDate": "Pick a valid end date.",
+    "capNotNumber": "Enter an amount in dollars.",
+    "capNegative": "The cap cannot be negative.",
+    "capTooHigh": "Use at most 100000 dollars.",
+    "markupNotNumber": "Enter a percentage.",
+    "markupNegative": "The markup cannot be negative.",
+    "markupTooHigh": "Use at most 1000%.",
+    "markupDecimals": "Use at most two decimals.",
+    "creditsNotNumber": "Enter a number of credits.",
+    "creditsWhole": "Use whole credits.",
+    "signupNegative": "The grant cannot be negative.",
+    "signupTooHigh": "Use at most 100,000 credits.",
+    "creditsZero": "Enter a number other than 0.",
+    "adjustmentTooHigh": "Use at most 1,000,000 credits at a time.",
+    "userMissing": "That user does not exist.",
+    "ownAccount": "You cannot do this to your own account.",
+    "targetIsAdmin": "Admins cannot be changed here. Revoke their admin access with the CLI first.",
+    "banEndPast": "The end of the ban must be in the future.",
+    "markupRange": "The markup must be from 0% to {max, number, ::percent group-off}.",
+    "signupRange": "The sign-up grant must be whole credits from 0 to {max, number}.",
+    "adjustmentRange": "Add or remove whole credits, at most {max, number} at a time.",
+    "reasonLength": "Give a reason of at most {max, number} characters."
+  },
+  "accountMenu": {
+    "link": "Admin"
+  },
+  "feedback": {
+    "ratingLabel": "Rating",
+    "ratings": {
+      "all": "All",
+      "up": "Liked",
+      "down": "Disliked"
+    },
+    "note": {
+      "label": "Note",
+      "any": "Any note",
+      "with": "With a note"
+    },
+    "userChip": {
+      "from": "From {name}",
+      "gone": "From an account that no longer exists",
+      "clear": "Show every account"
+    },
+    "showAll": "Show all",
+    "showLess": "Show less",
+    "noNote": "No note",
+    "openChat": "Open chat",
+    "openChatLabel": "Open chat at {name}’s {rating, select, up {liked} other {disliked}} answer",
+    "empty": {
+      "noneTitle": "No feedback yet",
+      "noneDescription": "When someone rates an answer with a thumb up or down, it shows here with their note.",
+      "pageTitle": "Nothing on this page",
+      "pageDescription": "The list is shorter than this page number.",
+      "noMatchTitle": "No ratings match",
+      "noMatchDescription": "Remove a filter or search for someone else.",
+      "showEverything": "Show everything"
+    },
+    "clearFilters": "Clear filters",
+    "count": "{count, plural, one {# rating} other {# ratings}}",
+    "listLabel": "Feedback"
+  },
+  "userChats": {
+    "untitled": "Untitled",
+    "writing": "Writing an answer",
+    "archived": "Archived",
+    "emptyTitle": "No chats",
+    "emptyDescription": "This account hasn’t started a chat, or deleted every one.",
+    "updating": "Updating",
+    "pageEmptyTitle": "Nothing on this page",
+    "pageEmptyDescription": "The list is shorter than this page number.",
+    "tableLabel": "Chats",
+    "columns": {
+      "chat": "Chat",
+      "lastMessage": "Last message",
+      "started": "Started",
+      "messages": "Messages",
+      "model": "Model"
+    }
+  },
+  "chatView": {
+    "noteCaption": "The user’s note on this answer, with a {rating, select, up {thumbs up} other {thumbs down}}",
+    "readOnly": "A read-only view of <name>{owner}</name>’s chat, as they see it. Nothing can be sent or changed here. Opening it was recorded in the audit log.",
+    "emptyTitle": "No messages",
+    "emptyDescription": "This chat has no stored messages on this version.",
+    "conversation": "Conversation",
+    "stillWriting": "This answer was still being written when you opened the chat. Reload to see more of it."
+  }
+}

@@ -1,6 +1,7 @@
 "use server";
 
 import { z } from "zod";
+import { messageKey } from "@/i18n/keys";
 import {
   MAX_CREDIT_ADJUSTMENT_CREDITS,
   MAX_CREDIT_MARKUP_BPS,
@@ -23,18 +24,21 @@ const NANO_USD_PER_USD = 1_000_000_000;
 /** The highest per-user daily cap an admin can set, in dollars. */
 const MAX_CAP_USD = 100_000;
 
-const userIdSchema = z.object({ userId: z.uuid("Unknown user.") });
+const unknownUser = messageKey("admin.errors.unknownUser");
+const reasonRequired = messageKey("admin.errors.reasonRequired");
+const reasonTooLong = messageKey("admin.errors.reasonTooLong");
+
+const userIdSchema = z.object({ userId: z.uuid(unknownUser) });
 
 const banSchema = z.object({
-  userId: z.uuid("Unknown user."),
-  reason: z
-    .string()
-    .trim()
-    .min(1, "Give a reason (only admins see it).")
-    .max(500, "Use 500 characters or fewer."),
+  userId: z.uuid(unknownUser),
+  reason: z.string().trim().min(1, reasonRequired).max(500, reasonTooLong),
   /** ISO date-time; omitted or null: until lifted. */
   expiresAt: z.iso
-    .datetime({ offset: true, message: "Pick a valid end date." })
+    .datetime({
+      offset: true,
+      message: messageKey("admin.errors.invalidEndDate"),
+    })
     .nullish(),
 });
 
@@ -80,13 +84,13 @@ export async function revokeUserSessions(
 }
 
 const spendCapSchema = z.object({
-  userId: z.uuid("Unknown user."),
+  userId: z.uuid(unknownUser),
   /** Dollars per UTC day; 0 blocks spending; null restores the default. */
   capUsd: z
-    .number("Enter an amount in dollars.")
+    .number(messageKey("admin.errors.capNotNumber"))
     .finite()
-    .min(0, "The cap cannot be negative.")
-    .max(MAX_CAP_USD, `Use at most ${MAX_CAP_USD} dollars.`)
+    .min(0, messageKey("admin.errors.capNegative"))
+    .max(MAX_CAP_USD, messageKey("admin.errors.capTooHigh"))
     .nullable(),
 });
 
@@ -145,13 +149,13 @@ export async function setChatEnabled(
 
 /** Percent with at most two decimals: basis points are whole numbers. */
 const percent = z
-  .number("Enter a percentage.")
+  .number(messageKey("admin.errors.markupNotNumber"))
   .finite()
-  .min(0, "The markup cannot be negative.")
-  .max(MAX_CREDIT_MARKUP_BPS / 100, "Use at most 1000%.")
+  .min(0, messageKey("admin.errors.markupNegative"))
+  .max(MAX_CREDIT_MARKUP_BPS / 100, messageKey("admin.errors.markupTooHigh"))
   .refine(
     (value) => Math.abs(value * 100 - Math.round(value * 100)) < 1e-6,
-    "Use at most two decimals.",
+    messageKey("admin.errors.markupDecimals"),
   );
 
 const markupSchema = z.object({
@@ -180,13 +184,10 @@ export async function setCreditMarkup(
 const signupCreditsSchema = z.object({
   /** Whole credits for each new account; null restores the default. */
   credits: z
-    .number("Enter a number of credits.")
-    .int("Use whole credits.")
-    .min(0, "The grant cannot be negative.")
-    .max(
-      MAX_SIGNUP_CREDITS,
-      `Use at most ${MAX_SIGNUP_CREDITS.toLocaleString("en-US")} credits.`,
-    )
+    .number(messageKey("admin.errors.creditsNotNumber"))
+    .int(messageKey("admin.errors.creditsWhole"))
+    .min(0, messageKey("admin.errors.signupNegative"))
+    .max(MAX_SIGNUP_CREDITS, messageKey("admin.errors.signupTooHigh"))
     .nullable(),
 });
 
@@ -209,21 +210,17 @@ export async function setSignupCredits(
 }
 
 const adjustCreditsSchema = z.object({
-  userId: z.uuid("Unknown user."),
+  userId: z.uuid(unknownUser),
   /** Whole credits: positive adds, negative removes. */
   credits: z
-    .number("Enter a number of credits.")
-    .int("Use whole credits.")
-    .refine((value) => value !== 0, "Enter a number other than 0.")
+    .number(messageKey("admin.errors.creditsNotNumber"))
+    .int(messageKey("admin.errors.creditsWhole"))
+    .refine((value) => value !== 0, messageKey("admin.errors.creditsZero"))
     .refine(
       (value) => Math.abs(value) <= MAX_CREDIT_ADJUSTMENT_CREDITS,
-      `Use at most ${MAX_CREDIT_ADJUSTMENT_CREDITS.toLocaleString("en-US")} credits at a time.`,
+      messageKey("admin.errors.adjustmentTooHigh"),
     ),
-  reason: z
-    .string()
-    .trim()
-    .min(1, "Give a reason (only admins see it).")
-    .max(500, "Use 500 characters or fewer."),
+  reason: z.string().trim().min(1, reasonRequired).max(500, reasonTooLong),
 });
 
 /** Add or remove one user's credits (sudo). */

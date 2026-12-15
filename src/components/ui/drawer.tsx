@@ -3,6 +3,7 @@
 import { Drawer as DrawerPrimitive } from "@base-ui/react/drawer";
 import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "cn";
+import { useTranslations } from "next-intl";
 import * as React from "react";
 import {
   DialogCloseIcon,
@@ -136,6 +137,7 @@ function DrawerContent({
   showCloseButton?: boolean;
 }) {
   const { hasSnapPoints, modal, showSwipeHandle, swipeDirection } = useDrawer();
+  const t = useTranslations("common.actions");
   const swipeAxis =
     swipeDirection === "down" || swipeDirection === "up" ? "y" : "x";
 
@@ -200,7 +202,7 @@ function DrawerContent({
           {showCloseButton && (
             <DrawerPrimitive.Close
               data-slot="drawer-close"
-              aria-label="Close"
+              aria-label={t("close")}
               className={cn(dialogCloseButtonClassName, "end-3 top-3")}
             >
               <DialogCloseIcon />

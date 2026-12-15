@@ -1,0 +1,128 @@
+{
+  "header": {
+    "openSidebar": "Open sidebar",
+    "newChat": "New chat"
+  },
+  "sidebar": {
+    "toggle": "Toggle sidebar",
+    "newChat": "New chat",
+    "search": "Search chats"
+  },
+  "list": {
+    "label": "Conversations",
+    "untitled": "New chat",
+    "running": "Answer in progress",
+    "unread": "New answer",
+    "titleLabel": "Chat title",
+    "options": "Options for {title}",
+    "unarchive": "Unarchive",
+    "rename": "Rename",
+    "pin": "Pin",
+    "unpin": "Unpin",
+    "archive": "Archive",
+    "delete": "Delete",
+    "empty": "Your conversations will show up here.",
+    "groups": {
+      "pinned": "Pinned",
+      "today": "Today",
+      "yesterday": "Yesterday",
+      "week": "Previous 7 days",
+      "month": "Previous 30 days",
+      "older": "Older"
+    }
+  },
+  "listActions": {
+    "archived": "Chat archived",
+    "undo": "Undo",
+    "archiveFailed": "Couldn't archive the chat.",
+    "renameFailed": "Couldn't rename the chat.",
+    "pinFailed": "Couldn't pin the chat.",
+    "deleted": "Chat deleted",
+    "deleteFailed": "Couldn't delete the chat."
+  },
+  "deleteDialog": {
+    "title": "Delete this chat?",
+    "body": "<strong>{title}</strong> and its messages, attachments and run history will be deleted for good. To keep it out of the way instead, archive it.",
+    "confirm": "Delete chat"
+  },
+  "archived": {
+    "title": "Archived chats",
+    "description": "Out of the sidebar until you bring them back.",
+    "emptyTitle": "No archived chats",
+    "emptyDescription": "Archive a chat from its menu to tidy the sidebar without deleting it.",
+    "unarchive": "Unarchive {title}",
+    "delete": "Delete {title}",
+    "showMore": "Show more"
+  },
+  "search": {
+    "title": "Search chats",
+    "description": "Find a conversation by its title or what was said in it, archived ones included.",
+    "placeholder": "Search chats…",
+    "label": "Search chats",
+    "noMatch": "No chats match “{query}”.",
+    "actions": "Actions",
+    "newChat": "New chat",
+    "chats": "Chats",
+    "recent": "Recent",
+    "you": "You:",
+    "archivedBadge": "Archived"
+  },
+  "shortcuts": {
+    "title": "Keyboard shortcuts",
+    "description": "Work through your chats without the mouse.",
+    "items": {
+      "newChat": "New chat",
+      "search": "Search chats",
+      "toggleSidebar": "Toggle sidebar",
+      "focusComposer": "Focus the message box",
+      "stop": "Stop the answer",
+      "send": "Send",
+      "newLine": "New line",
+      "help": "Keyboard shortcuts"
+    }
+  },
+  "userMenu": {
+    "account": "Account: {name}",
+    "settings": "Settings",
+    "archived": "Archived chats",
+    "shortcuts": "Keyboard shortcuts",
+    "language": "Language",
+    "signOut": "Sign out"
+  },
+  "theme": {
+    "label": "Theme",
+    "light": "Light",
+    "dark": "Dark",
+    "system": "System"
+  },
+  "creditMeter": {
+    "plan": "{plan} plan",
+    "compactLabel": "{plan} plan. {summary}",
+    "barLabel": "Credits used",
+    "plans": {
+      "free": "Free"
+    },
+    "status": {
+      "normal": "{left} left",
+      "low": "Running low",
+      "exhausted": "Out of credits",
+      "empty": "No credits",
+      "unlimited": "Not limited"
+    },
+    "figures": {
+      "used": "{amount} of {granted} credits used",
+      "usedShort": "{amount} of {granted} used",
+      "left": "{amount} of {granted} credits left",
+      "leftShort": "{amount} of {granted} left",
+      "unlimited": "{used} credits used",
+      "empty": "Your plan has no credits"
+    },
+    "summary": {
+      "normal": "{used} of {granted} credits used, {left} left.",
+      "low": "Running low: {left} of {granted} credits left.",
+      "exhausted": "Out of credits: {used} of {granted} used, so new answers can't be written.",
+      "empty": "Your plan has no credits, so new answers can't be written.",
+      "unlimited": "{used} credits used. Your usage is metered, not limited."
+    }
+  }
+}

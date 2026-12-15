@@ -1,15 +1,16 @@
 "use client";
 
 import { cn } from "cn";
-import type { Route } from "next";
-import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 import { AppHeader } from "@/components/app-shell/app-header";
+import type { AppHref } from "@/i18n/navigation";
+import { Link } from "@/i18n/navigation";
 
-const NAV: { href: Route; label: string }[] = [
-  { href: "/settings", label: "Profile" },
-  { href: "/settings/security", label: "Security" },
+const NAV: { href: AppHref; label: "profile" | "security" }[] = [
+  { href: "/settings", label: "profile" },
+  { href: "/settings/security", label: "security" },
 ];
 
 /**
@@ -25,15 +26,18 @@ export function SettingsShell({
   /** Overrides the current path (stories). */
   activeHref?: string;
 }) {
+  const t = useTranslations("settings.shell");
   const pathname = usePathname();
   const current = activeHref ?? pathname;
   return (
     <div className="flex min-h-dvh flex-col">
-      <AppHeader title="Settings" />
+      <AppHeader title={t("title")} />
       <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-6 px-4 pt-4 pb-[max(3rem,env(safe-area-inset-bottom))] sm:px-6 sm:pt-8">
         <div className="flex flex-col gap-4">
-          <h1 className="font-semibold text-2xl tracking-tight">Settings</h1>
-          <nav aria-label="Settings sections">
+          <h1 className="font-semibold text-2xl tracking-tight">
+            {t("title")}
+          </h1>
+          <nav aria-label={t("sectionsLabel")}>
             <ul className="flex gap-1 rounded-2xl bg-surface-secondary p-1 sm:w-fit">
               {NAV.map((item) => {
                 const active = current === item.href;
@@ -49,7 +53,7 @@ export function SettingsShell({
                           : "text-muted-foreground hover:text-foreground",
                       )}
                     >
-                      {item.label}
+                      {t(item.label)}
                     </Link>
                   </li>
                 );

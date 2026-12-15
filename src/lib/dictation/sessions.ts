@@ -1,8 +1,8 @@
 import "server-only";
 import { z } from "zod";
 import { env } from "@/env";
-import { CHAT_PAUSED_MESSAGE, readAppSettings } from "@/lib/admin/enforcement";
-import { spendLimitRefusal } from "@/lib/ai/chat/spend-limit";
+import { readAppSettings } from "@/lib/admin/enforcement";
+import { spendLimitReached } from "@/lib/ai/chat/spend-limit";
 import {
   DICTATION_MAX_SESSION_SECONDS,
   DICTATION_MODEL,
@@ -12,7 +12,11 @@ import { consumeRateLimit } from "@/lib/auth/rate-limit";
 import type { SessionUser } from "@/lib/auth/session";
 import { getCreditBalance } from "@/lib/credits/balance";
 import { isDictationEnabled } from "./config";
-import type { DictationError, DictationSession } from "./protocol";
+import type {
+  DictationError,
+  DictationRefusalReason,
+  DictationSession,
+} from "./protocol";
 import {
   abandonDictationSession,
   endDictationSession,
@@ -38,14 +42,19 @@ const STATUS: Record<DictationError["error"], number> = {
 
 const NO_STORE = { "Cache-Control": "no-store" } as const;
 
+/**
+ * `{ error, reason, retryAfter? }` with the code's status. No sentence:
+ * the client says `chat.dictation.reasons.<reason>` in the viewer's
+ * language.
+ */
 function refuse(
   error: DictationError["error"],
-  message: string,
+  reason: DictationRefusalReason,
   retryAfter?: number,
 ): Response {
   const body: DictationError = {
     error,
-    message,
+    reason,
     ...(retryAfter === undefined ? {} : { retryAfter }),
   };
   return Response.json(body, {
@@ -57,8 +66,6 @@ function refuse(
   });
 }
 
-const UNAVAILABLE_MESSAGE = "Dictation isn't available right now.";
-
 /**
  * Why the user may not start a session now, as the response to send, or
  * null. In order: the feature, the admin's pause, the start rate, credits
@@ -67,33 +74,26 @@ const UNAVAILABLE_MESSAGE = "Dictation isn't available right now.";
  */
 async function refusal(user: SessionUser): Promise<Response | null> {
   if (!isDictationEnabled()) {
-    return refuse("unavailable", UNAVAILABLE_MESSAGE);
+    return refuse("unavailable", "unavailable");
   }
   // Admins are paused too: the switch stops all new provider spend.
   if (!(await readAppSettings()).chatEnabled) {
-    return refuse("paused", CHAT_PAUSED_MESSAGE);
+    return refuse("paused", "paused");
   }
   const limit = await consumeRateLimit(
     `dictation:start:${user.id}`,
     DICTATION_START_RATE_LIMIT,
   );
   if (!limit.allowed) {
-    return refuse(
-      "rate-limit",
-      "You are starting dictation too often. Wait a moment and try again.",
-      limit.retryAfter,
-    );
+    return refuse("rate-limit", "rateLimited", limit.retryAfter);
   }
   // Also issues the sign-up grant on an account's first use.
   if (!user.isAdmin && (await getCreditBalance(user.id)).remainingMicros <= 0) {
-    return refuse(
-      "out-of-credits",
-      "You've used all of your plan's credits, so dictation can't start.",
-    );
+    return refuse("out-of-credits", "outOfCredits");
   }
-  const spendLimited = await spendLimitRefusal(user.id);
-  if (spendLimited) {
-    return refuse("spend-limit", spendLimited);
+  const spendLimit = await spendLimitReached(user.id);
+  if (spendLimit) {
+    return refuse("spend-limit", spendLimit);
   }
   return null;
 }
@@ -115,7 +115,7 @@ export async function startDictationSession(
     const apiKey = await mintSonioxKey(id);
     if (!apiKey) {
       await abandonDictationSession(user.id, id);
-      return refuse("unavailable", UNAVAILABLE_MESSAGE);
+      return refuse("unavailable", "unavailable");
     }
     session = {
       id,

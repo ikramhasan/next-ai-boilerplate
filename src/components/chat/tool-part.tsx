@@ -14,7 +14,9 @@ import {
   stepStateOf,
   type ToolPresentation,
   type ToolStep,
+  type ToolWords,
   toolNameOf,
+  useToolWords,
 } from "./tool-presentation";
 
 /*
@@ -71,11 +73,12 @@ function stepOf(part: ToolPartData): ToolStep<unknown, unknown> {
 function detailsOf(
   part: ToolPartData,
   presentation: ToolPresentation,
+  words: ToolWords,
 ): ReactNode {
   const preview =
     part.state === "input-streaming"
       ? undefined
-      : presentation.preview?.(stepOf(part));
+      : presentation.preview?.(stepOf(part), words);
   const error =
     part.state === "output-error" && part.errorText ? (
       <ChatToolError>{part.errorText}</ChatToolError>
@@ -105,11 +108,12 @@ function detailsOf(
 }
 
 export function ToolPart({ part }: { part: ToolPartData }) {
+  const words = useToolWords();
   const state = cardStateOf(part);
   const name = toolNameOf(part);
   const presentation = presentationOf(name);
   const Icon = presentation.icon;
-  const details = detailsOf(part, presentation);
+  const details = detailsOf(part, presentation, words);
 
   return (
     <ChatTool state={state} data-tool={name} className="max-w-xl">
@@ -120,7 +124,7 @@ export function ToolPart({ part }: { part: ToolPartData }) {
           ) : undefined}
         </ChatToolStatusIcon>
         <span className="min-w-0 truncate">
-          {presentation.label(stepOf(part))}
+          {presentation.label(stepOf(part), words)}
         </span>
       </ChatToolTrigger>
       {details ? <ChatToolContent>{details}</ChatToolContent> : null}

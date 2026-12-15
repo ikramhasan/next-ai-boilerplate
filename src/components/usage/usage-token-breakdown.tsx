@@ -1,4 +1,5 @@
 import { cn } from "cn";
+import { useTranslations } from "next-intl";
 import {
   Widget,
   WidgetContent,
@@ -7,9 +8,8 @@ import {
   WidgetTitle,
 } from "@/components/ui/widget";
 import type { UsageTotals } from "@/lib/ai/chat/data";
-import { formatTokens } from "@/lib/ai/pricing/format";
-import { formatCount, formatShare } from "./usage-format";
 import { TOKEN_SERIES } from "./usage-series";
+import { useUsageFormat } from "./use-usage-format";
 
 /**
  * The range's tokens split by type: a thin segmented bar (one whole, the
@@ -23,6 +23,8 @@ export function UsageTokenBreakdown({
   totals: UsageTotals;
   className?: string;
 }) {
+  const t = useTranslations("usage");
+  const format = useUsageFormat();
   const total = TOKEN_SERIES.reduce(
     (sum, series) => sum + totals[series.key],
     0,
@@ -30,17 +32,19 @@ export function UsageTokenBreakdown({
   return (
     <Widget className={className}>
       <WidgetHeader>
-        <WidgetTitle>Tokens by type</WidgetTitle>
+        <WidgetTitle>{t("tokens.title")}</WidgetTitle>
         <WidgetDescription className="tabular-nums">
-          {formatCount(totals.totalTokens)} total
+          {t("tokens.total", { total: format.count(totals.totalTokens) })}
         </WidgetDescription>
       </WidgetHeader>
       <WidgetContent className="flex flex-col gap-4">
         <div
           role="img"
-          aria-label={TOKEN_SERIES.map(
-            (series) =>
-              `${series.label} ${formatShare(total ? totals[series.key] / total : 0)}`,
+          aria-label={TOKEN_SERIES.map((series) =>
+            t("tokens.part", {
+              label: t(`series.${series.key}`),
+              share: format.share(total ? totals[series.key] / total : 0),
+            }),
           ).join(", ")}
           // The 2px gaps show the surface; an empty bar is a default track.
           className={cn(
@@ -73,20 +77,22 @@ export function UsageTokenBreakdown({
                   className="size-2.5 shrink-0 rounded-full"
                   style={{ backgroundColor: series.color }}
                 />
-                <span className="truncate">{series.label}</span>
+                <span className="truncate">{t(`series.${series.key}`)}</span>
               </dt>
               <dd className="flex items-baseline gap-1.5">
                 <span className="text-xl font-semibold tracking-tight text-foreground">
-                  {formatTokens(totals[series.key])}
+                  {format.tokens(totals[series.key])}
                 </span>
                 <span className="text-xs text-muted-foreground tabular-nums">
-                  {formatShare(total ? totals[series.key] / total : 0)}
+                  {format.share(total ? totals[series.key] / total : 0)}
                 </span>
               </dd>
               <dd className="truncate text-xs text-muted-foreground tabular-nums">
                 {series.key === "outputTokens"
-                  ? `incl. ${formatTokens(totals.reasoningTokens)} reasoning`
-                  : formatCount(totals[series.key])}
+                  ? t("tokens.inclReasoning", {
+                      tokens: format.tokens(totals.reasoningTokens),
+                    })
+                  : format.count(totals[series.key])}
               </dd>
             </div>
           ))}

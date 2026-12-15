@@ -1,4 +1,4 @@
-import { sql } from "drizzle-orm";
+import { type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import {
   type AnyPgColumn,
   bigint,
@@ -9,6 +9,7 @@ import {
   integer,
   jsonb,
   pgTable,
+  pgView,
   text,
   unique,
   uniqueIndex,
@@ -23,16 +24,18 @@ import { user } from "./auth";
  *
  *   chat ─┬─ message (a tree: parent_id; branches are siblings)
  *         └─ run (one per workflow run = one assistant turn or continuation)
- *               ├─ model_call (every provider call that completed, billed)
- *               ├─ tool_call  (one per tool call id in the run)
+ *               ├─ model_call  (every provider call that completed, billed)
+ *               ├─ tool_charge (every paid request a tool made, billed)
+ *               ├─ tool_call   (one per tool call id in the run)
  *               └─ trace_event (the run's telemetry, metadata only)
  *
  *   model_call of purpose `dictation`: one voice dictation session, no run
  *
 
  * Deleting a user or a chat cascades through every table here except
- * `model_call` (the credit ledger and the spend caps' record), which keeps
- * its rows with `run_id` (and, for a deleted user, `user_id`) null. The
+ * `model_call` and `tool_charge` (the credit ledger and the spend caps'
+ * record, read together through the `charge` view), which keep their rows
+ * with `run_id` (and, for a deleted user, `user_id`) null. The
  * workflow
  * runtime keeps its own copy of a run (inputs, the stream) in the `workflow`
  * schema; that copy expires through WORKFLOW_POSTGRES_*_RETENTION_DAYS.
@@ -99,6 +102,19 @@ export const TOOL_APPROVAL_STATES = [
 
 const inList = (values: readonly string[]) =>
   sql.raw(values.map((value) => `'${value}'`).join(", "));
+
+/**
+ * The words of a message's `text` parts (what the user typed and the
+ * answer's prose; never reasoning, tool input or output, or files), as a
+ * `simple` (language-neutral, unstemmed) tsvector. The GIN index on
+ * `message` is built on exactly this expression, and full-text search
+ * (`src/lib/ai/chat/search.ts`) matches against it, so the planner uses the
+ * index. Changing it means a new index (and migration) and the same change
+ * in the search.
+ */
+export function messageTextVector(parts: SQLWrapper): SQL {
+  return sql`jsonb_to_tsvector('simple'::regconfig, jsonb_path_query_array(${parts}, '$[*] ? (@.type == "text").text'::jsonpath), '["string"]'::jsonb)`;
+}
 
 export const chat = pgTable(
   "chat",
@@ -172,6 +188,11 @@ export const message = pgTable(
   (table) => [
     index("message_chat_id_created_at_idx").on(table.chatId, table.createdAt),
     index("message_parent_id_idx").on(table.parentId),
+    // Full-text search over the text parts (`messageTextVector`).
+    index("message_text_search_idx").using(
+      "gin",
+      messageTextVector(table.parts),
+    ),
     check(
       "message_role_check",
       sql`${table.role} in (${inList(MESSAGE_ROLES)})`,
@@ -469,6 +490,83 @@ export const modelCall = pgTable(
       sql`${table.status} in (${inList(MODEL_CALL_STATUSES)})`,
     ),
   ],
+);
+
+/**
+ * What tools paid providers for (a web search, a page read): one row per
+ * provider request a tool step made, priced from `TOOL_PRICES`
+ * (`src/lib/ai/tools/tool-prices.ts`) and charged in credits like a model
+ * call. Append-only; written by `recordToolCharge` after the provider
+ * answered. A step the runtime re-ran makes its requests again, and they
+ * are billed again, so each execution has its own rows (`charge_key`).
+ *
+ * Like `model_call` it outlives its chat and its user (`run_id`, `user_id`
+ * set null) and holds no content: no query, no URL, no result.
+ */
+export const toolCharge = pgTable(
+  "tool_charge",
+  {
+    id: primaryId(),
+    /** Null once the run's chat was deleted. */
+    runId: text().references(() => run.id, { onDelete: "set null" }),
+    /** Null once the account was deleted. */
+    userId: uuid().references(() => user.id, { onDelete: "set null" }),
+    /** `<runId>:<toolCallId>:<attempt>:<operation>`: one row per request kind and step execution. */
+    chargeKey: text().notNull(),
+    toolName: text().notNull(),
+    /** The priced operation (`TOOL_PRICES`), e.g. `tinyfish.search`. */
+    operation: text().notNull(),
+    /** Billed units (requests, or pages for a multi-page fetch). */
+    units: integer().notNull(),
+    /** The price per 1,000 units in force, in nano-dollars (frozen). */
+    pricePerThousandNanoUsd: bigint({ mode: "number" }).notNull(),
+    /** What the provider charges for it: units × price. */
+    costNanoUsd: bigint({ mode: "number" }).notNull(),
+    /** The markup in force when it was charged, frozen. */
+    creditMarkupBps: integer().notNull(),
+    /** Micro-credits charged: the cost with the frozen markup, rounded up. */
+    creditMicros: bigint({ mode: "number" }).notNull(),
+    createdAt: timestamptz().notNull().defaultNow(),
+  },
+  (table) => [
+    unique("tool_charge_charge_key_key").on(table.chargeKey),
+    index("tool_charge_run_id_idx").on(table.runId),
+    // The same index-only sums as `model_call`: a user's credits used, a
+    // user's spend since a time, everyone's spend in a window.
+    index("tool_charge_user_id_credit_micros_idx").on(
+      table.userId,
+      table.creditMicros,
+    ),
+    index("tool_charge_user_id_created_at_cost_idx").on(
+      table.userId,
+      table.createdAt,
+      table.costNanoUsd,
+    ),
+    index("tool_charge_created_at_user_id_cost_idx").on(
+      table.createdAt,
+      table.userId,
+      table.costNanoUsd,
+    ),
+    check("tool_charge_units_check", sql`${table.units} > 0`),
+  ],
+);
+
+/**
+ * Everything billed, model calls and tool requests together: what the
+ * credit balance, the spend caps and the admin's spend figures sum. Any new
+ * query about money reads this, never `model_call` alone; token and model
+ * figures stay on `model_call`.
+ */
+export const charge = pgView("charge", {
+  source: text({ enum: ["model", "tool"] }).notNull(),
+  userId: uuid(),
+  runId: text(),
+  createdAt: timestamptz().notNull(),
+  /** Null for a model call whose price was unknown (like `model_call`). */
+  costNanoUsd: bigint({ mode: "number" }),
+  creditMicros: bigint({ mode: "number" }).notNull(),
+}).as(
+  sql`select 'model'::text as source, user_id, run_id, created_at, cost_nano_usd, credit_micros from ${modelCall} union all select 'tool'::text as source, user_id, run_id, created_at, cost_nano_usd, credit_micros from ${toolCharge}`,
 );
 
 export const toolCall = pgTable(

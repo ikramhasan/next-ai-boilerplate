@@ -1,5 +1,6 @@
 "use client";
 
+import { useTranslations } from "next-intl";
 import { type FormEvent, useState } from "react";
 import { AuthCard, AuthLink } from "@/components/auth/auth-card";
 import { FormMessage, type SubmitResult } from "@/components/auth/form-parts";
@@ -28,6 +29,8 @@ export function TwoFactorView({
   onVerifyTotp,
   onVerifyBackupCode,
 }: TwoFactorViewProps) {
+  const t = useTranslations("auth.twoFactor");
+  const tCommon = useTranslations("auth.common");
   const [mode, setMode] = useState<Mode>(defaultMode);
   const [code, setCode] = useState("");
   const [pending, setPending] = useState(false);
@@ -50,7 +53,7 @@ export function TwoFactorView({
         setPending(false);
       }
     } catch {
-      setError("Something went wrong. Try again.");
+      setError(tCommon("genericError"));
       setPending(false);
     }
   }
@@ -68,20 +71,18 @@ export function TwoFactorView({
 
   return (
     <AuthCard
-      title="Two-factor authentication"
+      title={t("title")}
       description={
-        mode === "totp"
-          ? "Enter the 6-digit code from your authenticator app."
-          : "Enter one of the backup codes you saved when you set up two-factor authentication. Each code works once."
+        mode === "totp" ? t("totpDescription") : t("backupDescription")
       }
-      footer={<AuthLink href="/sign-in">Back to sign in</AuthLink>}
+      footer={<AuthLink href="/sign-in">{tCommon("backToSignIn")}</AuthLink>}
     >
       {error ? <FormMessage>{error}</FormMessage> : null}
       <form className="flex flex-col gap-4" onSubmit={submit}>
         {mode === "totp" ? (
           <Field>
             <FieldLabel htmlFor="two-factor-code" className="sr-only">
-              Authentication code
+              {t("codeLabel")}
             </FieldLabel>
             <InputOTP
               id="two-factor-code"
@@ -105,7 +106,9 @@ export function TwoFactorView({
           </Field>
         ) : (
           <Field>
-            <FieldLabel htmlFor="two-factor-backup">Backup code</FieldLabel>
+            <FieldLabel htmlFor="two-factor-backup">
+              {t("backupLabel")}
+            </FieldLabel>
             <Input
               id="two-factor-backup"
               name="backup-code"
@@ -118,9 +121,7 @@ export function TwoFactorView({
               onChange={(event) => setCode(event.target.value)}
               aria-invalid={error ? true : undefined}
             />
-            <FieldDescription>
-              Ten characters with a dash, like aB3dE-fG4hI.
-            </FieldDescription>
+            <FieldDescription>{t("backupHint")}</FieldDescription>
           </Field>
         )}
         <Button
@@ -129,7 +130,7 @@ export function TwoFactorView({
           disabled={pending || code.trim().length === 0}
         >
           {pending ? <Spinner /> : null}
-          Verify
+          {t("verify")}
         </Button>
         <Button
           type="button"
@@ -137,9 +138,7 @@ export function TwoFactorView({
           className="w-full"
           onClick={() => switchMode(mode === "totp" ? "backup" : "totp")}
         >
-          {mode === "totp"
-            ? "Use a backup code instead"
-            : "Use your authenticator app"}
+          {mode === "totp" ? t("useBackup") : t("useApp")}
         </Button>
       </form>
     </AuthCard>

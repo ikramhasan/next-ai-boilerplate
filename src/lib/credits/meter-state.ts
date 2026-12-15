@@ -1,8 +1,11 @@
+import type { Locale } from "@/i18n/config";
 import { formatCredits } from "./format";
 
 /*
  * What the sidebar's credit meter says, from a balance. Pure and
- * client-safe; every figure is in credits (never dollars or tokens).
+ * client-safe; every figure is in credits (never dollars or tokens). The
+ * words come from the `shell.creditMeter` messages through the translator
+ * the component passes in.
  */
 
 /** From this share of the grant used, the meter warns. */
@@ -39,53 +42,78 @@ export interface CreditMeterReading {
   summary: string;
 }
 
+type CreditMeterMessage =
+  | `status.${CreditMeterLevel}`
+  | `summary.${CreditMeterLevel}`
+  | "figures.used"
+  | "figures.usedShort"
+  | "figures.left"
+  | "figures.leftShort"
+  | "figures.unlimited"
+  | "figures.empty";
+
+/**
+ * The `shell.creditMeter` messages: `useTranslations("shell.creditMeter")`
+ * in a component, `createTranslator(...)` in a test.
+ */
+export type CreditMeterTranslator = (
+  key: CreditMeterMessage,
+  values?: Record<string, string>,
+) => string;
+
 /** Longer figures lines drop the word "credits" to stay on one line. */
 const FIGURES_MAX_CHARS = 28;
 
 function figuresLine(
+  t: CreditMeterTranslator,
   amount: string,
   granted: string,
   verb: "used" | "left",
 ): string {
-  const full = `${amount} of ${granted} credits ${verb}`;
+  const full = t(`figures.${verb}`, { amount, granted });
   return full.length <= FIGURES_MAX_CHARS
     ? full
-    : `${amount} of ${granted} ${verb}`;
+    : t(`figures.${verb}Short`, { amount, granted });
 }
 
 export function readCreditMeter(
   balance: CreditMeterBalance,
-  options: { unlimited?: boolean } = {},
+  {
+    unlimited,
+    locale,
+    t,
+  }: { unlimited?: boolean; locale: Locale; t: CreditMeterTranslator },
 ): CreditMeterReading {
-  const used = formatCredits(Math.max(balance.usedMicros, 0));
-  const granted = formatCredits(Math.max(balance.grantedMicros, 0));
-  const left = formatCredits(Math.max(balance.remainingMicros, 0));
+  const used = formatCredits(Math.max(balance.usedMicros, 0), locale);
+  const granted = formatCredits(Math.max(balance.grantedMicros, 0), locale);
+  const left = formatCredits(Math.max(balance.remainingMicros, 0), locale);
+  const values = { used, granted, left };
 
-  if (options.unlimited) {
+  if (unlimited) {
     return {
       level: "unlimited",
       ratio: 0,
-      status: "Not limited",
-      figures: `${used} credits used`,
-      summary: `${used} credits used. Your usage is metered, not limited.`,
+      status: t("status.unlimited"),
+      figures: t("figures.unlimited", values),
+      summary: t("summary.unlimited", values),
     };
   }
   if (balance.grantedMicros <= 0 && balance.remainingMicros <= 0) {
     return {
       level: "empty",
       ratio: 0,
-      status: "No credits",
-      figures: "Your plan has no credits",
-      summary: "Your plan has no credits, so new answers can't be written.",
+      status: t("status.empty"),
+      figures: t("figures.empty"),
+      summary: t("summary.empty"),
     };
   }
   if (balance.remainingMicros <= 0) {
     return {
       level: "exhausted",
       ratio: 1,
-      status: "Out of credits",
-      figures: figuresLine(used, granted, "used"),
-      summary: `Out of credits: ${used} of ${granted} used, so new answers can't be written.`,
+      status: t("status.exhausted"),
+      figures: figuresLine(t, used, granted, "used"),
+      summary: t("summary.exhausted", values),
     };
   }
   const ratio = Math.min(
@@ -96,17 +124,17 @@ export function readCreditMeter(
     return {
       level: "low",
       ratio,
-      status: "Running low",
+      status: t("status.low"),
       // The figure that matters now is what is left.
-      figures: figuresLine(left, granted, "left"),
-      summary: `Running low: ${left} of ${granted} credits left.`,
+      figures: figuresLine(t, left, granted, "left"),
+      summary: t("summary.low", values),
     };
   }
   return {
     level: "normal",
     ratio,
-    status: `${left} left`,
-    figures: figuresLine(used, granted, "used"),
-    summary: `${used} of ${granted} credits used, ${left} left.`,
+    status: t("status.normal", values),
+    figures: figuresLine(t, used, granted, "used"),
+    summary: t("summary.normal", values),
   };
 }

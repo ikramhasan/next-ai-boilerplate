@@ -1,7 +1,14 @@
 "use client";
 
 import { FlaskConicalIcon, ImageUpIcon } from "lucide-react";
-import { type ReactNode, useEffectEvent, useRef, useState } from "react";
+import { useTranslations } from "next-intl";
+import {
+  type ReactNode,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+} from "react";
 import {
   MessageScroller,
   MessageScrollerButton,
@@ -9,6 +16,7 @@ import {
   MessageScrollerItem,
   MessageScrollerProvider,
   MessageScrollerViewport,
+  useMessageScroller,
 } from "@/components/ui/message-scroller";
 import {
   PromptSuggestion,
@@ -20,6 +28,10 @@ import { Skeleton } from "@/components/ui/skeleton";
 import type { ChatUIMessage } from "@/lib/ai/chat/types";
 import type { AskUserOutput } from "@/lib/ai/tools/schemas";
 import type { RequestErrorInfo } from "@/lib/chat-ui/errors";
+import type {
+  MessageFeedbackRating,
+  MessageFeedbackValue,
+} from "@/lib/feedback/types";
 import {
   AssistantMessage,
   type BranchInfo,
@@ -49,15 +61,31 @@ export interface ConversationProps {
   /** Answer an `askUser` call. */
   onAnswer?: (toolCallId: string, output: AskUserOutput) => void;
   loadTrace?: (messageId: string) => Promise<RunData | null>;
+  /** Ratings by message id; with `onRate` the answers can be rated. */
+  feedback?: Readonly<Record<string, MessageFeedbackValue | null>>;
+  onRate?: (messageId: string, rating: MessageFeedbackRating | null) => void;
   /** A request the server refused (shown under the last message). */
   requestError?: RequestErrorInfo | null;
   onRetryRequest?: () => void;
   busy?: boolean;
   /** Shown instead of the list when there are no messages. */
   empty?: ReactNode;
+  /**
+   * Scroll to this message and highlight it briefly (a search result),
+   * then call `onFocusHandled`. A message not in the list is ignored.
+   */
+  focusMessageId?: string | null;
+  onFocusHandled?: () => void;
 }
 
 export const CONTENT_WIDTH = "mx-auto w-full max-w-3xl px-4 sm:px-6";
+
+// The tint of a message opened from search: on at once, then it fades
+// (opacity only, so it stays off the main thread). Behind the content
+// (`isolate`, `-z-10`), within the item's padding box: `content-visibility`
+// clips anything outside it.
+const FOCUS_TINT =
+  "relative isolate -my-2 py-2 before:pointer-events-none before:absolute before:inset-0 before:-z-10 before:rounded-2xl before:bg-primary-soft before:opacity-0 before:transition-opacity before:duration-700 before:ease-out data-search-focus:before:opacity-100 data-search-focus:before:duration-0";
 
 function PendingAnswer() {
   return (
@@ -69,8 +97,66 @@ function PendingAnswer() {
   );
 }
 
+/** How long a message opened from search stays highlighted. */
+const FOCUS_HIGHLIGHT_MS = 1600;
+
+/**
+ * Scrolls to `messageId` once (instantly: the user asked to go there) and
+ * reports it for the highlight. Inside the scroller's provider.
+ */
+function FocusMessage({
+  messageId,
+  present,
+  onFocus,
+  onHandled,
+}: {
+  messageId: string;
+  present: boolean;
+  onFocus: (messageId: string) => void;
+  onHandled?: () => void;
+}) {
+  const { scrollToMessage } = useMessageScroller();
+  const focus = useEffectEvent((id: string) => {
+    if (present) {
+      const element = document.querySelector(
+        `[data-message-id="${CSS.escape(id)}"]`,
+      );
+      const viewport = element?.closest(
+        '[data-slot="message-scroller-viewport"]',
+      );
+      // A short message is centred; a long one shows from its start.
+      const tall =
+        element && viewport
+          ? element.getBoundingClientRect().height > viewport.clientHeight * 0.6
+          : true;
+      scrollToMessage(id, {
+        align: tall ? "start" : "center",
+        behavior: "instant",
+      });
+      onFocus(id);
+    }
+    onHandled?.();
+  });
+  useEffect(() => {
+    focus(messageId);
+  }, [messageId]);
+  return null;
+}
+
 export function MessageList(props: ConversationProps) {
+  const t = useTranslations("chat.conversation");
   const { messages, streamingId, submitted, busy } = props;
+  const [highlighted, setHighlighted] = useState<string | null>(null);
+  const highlight = (messageId: string) => {
+    setHighlighted(messageId);
+  };
+  useEffect(() => {
+    if (!highlighted) {
+      return;
+    }
+    const timer = setTimeout(() => setHighlighted(null), FOCUS_HIGHLIGHT_MS);
+    return () => clearTimeout(timer);
+  }, [highlighted]);
   const branchFor = (id: string): BranchInfo | undefined => {
     const info = props.branches?.[id];
     const onChange = props.onBranchChange;
@@ -78,13 +164,35 @@ export function MessageList(props: ConversationProps) {
       ? { ...info, onIndexChange: (next) => onChange(id, next) }
       : undefined;
   };
+  const feedbackFor = (id: string) => {
+    const onRate = props.onRate;
+    if (!(props.feedback || onRate)) {
+      return undefined;
+    }
+    return {
+      value: props.feedback?.[id] ?? null,
+      onRate: onRate
+        ? (rating: MessageFeedbackRating | null) => onRate(id, rating)
+        : undefined,
+    };
+  };
   const last = messages.at(-1);
   const waiting = submitted && last?.role === "user";
   return (
     <MessageScrollerProvider autoScroll defaultScrollPosition="end">
       <MessageScroller className="flex-1">
+        {props.focusMessageId ? (
+          <FocusMessage
+            messageId={props.focusMessageId}
+            present={messages.some(
+              (message) => message.id === props.focusMessageId,
+            )}
+            onFocus={highlight}
+            onHandled={props.onFocusHandled}
+          />
+        ) : null}
         <MessageScrollerViewport
-          aria-label="Conversation"
+          aria-label={t("label")}
           aria-busy={streamingId !== null || submitted}
           className="overscroll-y-contain"
         >
@@ -97,13 +205,14 @@ export function MessageList(props: ConversationProps) {
                 key={message.id}
                 messageId={message.id}
                 scrollAnchor={message.role === "user"}
+                data-search-focus={message.id === highlighted || undefined}
                 // The streaming answer must never be skipped by
                 // `content-visibility`, or its height jumps when it scrolls in.
-                className={
+                className={`${FOCUS_TINT} ${
                   message.id === streamingId
                     ? "[content-visibility:visible]"
-                    : undefined
-                }
+                    : ""
+                }`}
               >
                 {message.role === "user" ? (
                   <UserMessage message={message} />
@@ -121,6 +230,7 @@ export function MessageList(props: ConversationProps) {
                     }
                     onApproval={props.onApproval}
                     onAnswer={props.onAnswer}
+                    feedback={feedbackFor(message.id)}
                     loadTrace={
                       props.loadTrace
                         ? () =>
@@ -157,7 +267,7 @@ export function MessageList(props: ConversationProps) {
             ) : null}
           </MessageScrollerContent>
         </MessageScrollerViewport>
-        <MessageScrollerButton aria-label="Jump to latest" />
+        <MessageScrollerButton aria-label={t("jumpToLatest")} />
       </MessageScroller>
     </MessageScrollerProvider>
   );
@@ -165,26 +275,8 @@ export function MessageList(props: ConversationProps) {
 
 // --- New chat ----------------------------------------------------------------
 
-const SUGGESTIONS = [
-  {
-    title: "Explain a concept",
-    prompt: "Explain how vector databases work, with a small example.",
-  },
-  {
-    title: "Draft a message",
-    prompt:
-      "Write a friendly note to my team announcing that our launch moved to Friday.",
-  },
-  {
-    title: "Plan something",
-    prompt:
-      "Plan a three-day trip to Lisbon for someone who loves food and walking.",
-  },
-  {
-    title: "Review code",
-    prompt: "What are common mistakes when using useEffect in React?",
-  },
-] as const;
+/** The suggestions, by their keys in `chat.welcome.suggestions`. */
+const SUGGESTIONS = ["explain", "draft", "plan", "review"] as const;
 
 export function NewChatWelcome({
   name,
@@ -193,6 +285,7 @@ export function NewChatWelcome({
   name?: string;
   onSuggestion: (prompt: string) => void;
 }) {
+  const t = useTranslations("chat.welcome");
   return (
     <div
       className={`${CONTENT_WIDTH} flex flex-1 flex-col justify-end pb-6 sm:justify-center sm:pb-10`}
@@ -200,24 +293,26 @@ export function NewChatWelcome({
       <PromptSuggestion className="gap-6">
         <div className="flex flex-col gap-1.5">
           <h1 className="text-2xl font-semibold tracking-tight text-balance text-foreground sm:text-3xl">
-            {name ? `What's on your mind, ${name}?` : "What's on your mind?"}
+            {name ? t("greetingNamed", { name }) : t("greeting")}
           </h1>
           <p className="text-sm text-pretty text-muted-foreground">
-            Ask anything, or attach files to talk about them.
+            {t("hint")}
           </p>
         </div>
         <PromptSuggestionItems>
-          {SUGGESTIONS.map((suggestion, index) => (
+          {SUGGESTIONS.map((key, index) => (
             <PromptSuggestionItem
-              key={suggestion.title}
+              key={key}
               // Two on a phone keep the composer in reach.
               className={index >= 2 ? "max-sm:hidden" : undefined}
-              onClick={() => onSuggestion(suggestion.prompt)}
+              onClick={() => onSuggestion(t(`suggestions.${key}.prompt`))}
             >
               <span className="flex min-w-0 flex-col gap-0.5">
-                <span className="font-medium">{suggestion.title}</span>
+                <span className="font-medium">
+                  {t(`suggestions.${key}.title`)}
+                </span>
                 <span className="line-clamp-2 text-muted-foreground">
-                  {suggestion.prompt}
+                  {t(`suggestions.${key}.prompt`)}
                 </span>
               </span>
             </PromptSuggestionItem>
@@ -231,6 +326,7 @@ export function NewChatWelcome({
 // --- Banner, drop target -------------------------------------------------------
 
 export function MockBanner() {
+  const t = useTranslations("chat.conversation");
   return (
     <div
       role="note"
@@ -240,7 +336,7 @@ export function MockBanner() {
         aria-hidden="true"
         className="size-3.5 shrink-0 text-warning"
       />
-      <span>Demo mode: replies come from a mock model.</span>
+      <span>{t("mockBanner")}</span>
     </div>
   );
 }
@@ -266,6 +362,7 @@ export function FileDropArea({
   className?: string;
   children: ReactNode;
 }) {
+  const t = useTranslations("chat.conversation");
   const [dragging, setDragging] = useState(false);
   const depth = useRef(0);
   const take = useEffectEvent((files: File[]) => {
@@ -348,9 +445,7 @@ export function FileDropArea({
         className="pointer-events-none absolute inset-2 z-30 flex flex-col items-center justify-center gap-2 rounded-3xl border-2 border-dashed border-primary bg-primary-soft/90 text-primary-soft-foreground opacity-0 transition-opacity duration-150 ease-out data-dragging:opacity-100 motion-reduce:transition-none"
       >
         <ImageUpIcon className="size-8" />
-        <span className="text-sm font-medium">
-          Drop images or PDFs to attach
-        </span>
+        <span className="text-sm font-medium">{t("dropFiles")}</span>
       </div>
     </div>
   );
@@ -360,9 +455,10 @@ export function FileDropArea({
 
 /** The conversation while it loads: the same column, header and composer. */
 export function ConversationSkeleton() {
+  const t = useTranslations("chat.conversation");
   return (
     <div className="flex min-h-0 flex-1 flex-col" aria-busy="true">
-      <span className="sr-only">Loading the conversation…</span>
+      <span className="sr-only">{t("loading")}</span>
       <div
         className={`${CONTENT_WIDTH} flex flex-1 flex-col gap-8 overflow-hidden pt-6`}
       >

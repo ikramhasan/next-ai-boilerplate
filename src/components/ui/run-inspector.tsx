@@ -12,6 +12,7 @@ import {
   UnplugIcon,
   WrenchIcon,
 } from "lucide-react";
+import { useLocale, useTranslations } from "next-intl";
 import {
   type ComponentProps,
   createContext,
@@ -44,11 +45,7 @@ import {
   DrawerHeader,
   DrawerTitle,
 } from "@/components/ui/drawer";
-import {
-  formatCost,
-  formatDuration,
-  formatTokenCount,
-} from "@/components/ui/message-usage";
+import { useUsageFormat } from "@/components/ui/message-usage";
 import {
   Sheet,
   SheetBody,
@@ -60,6 +57,7 @@ import {
 import { Spinner } from "@/components/ui/spinner";
 import { useHighlightedCode } from "@/hooks/use-highlighted-code";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { intlLocale, type Locale } from "@/i18n/config";
 
 // Run inspector: the trace of one assistant turn. On desktop it is a 512px
 // side sheet, on phones a bottom drawer (swipe down to close); the choice is
@@ -206,14 +204,15 @@ function RunInspector({
 function RunInspectorTrigger({
   onClick,
   children,
-  "aria-label": ariaLabel = "Run details",
+  "aria-label": ariaLabel,
   ...props
 }: ComponentProps<typeof ChatMessageAction>) {
   const { open, setOpen } = use(RunInspectorContext);
+  const t = useTranslations("usage.runInspector");
   return (
     <ChatMessageAction
       data-slot="run-inspector-trigger"
-      aria-label={ariaLabel}
+      aria-label={ariaLabel ?? t("title")}
       aria-haspopup="dialog"
       aria-expanded={open}
       onClick={(event) => {
@@ -229,7 +228,7 @@ function RunInspectorTrigger({
 
 // The panel: a side sheet from `md`, a bottom drawer below.
 function RunInspectorContent({
-  title = "Run details",
+  title: titleProp,
   description,
   className,
   children,
@@ -241,6 +240,8 @@ function RunInspectorContent({
 }) {
   const { open, setOpen } = use(RunInspectorContext);
   const isMobile = useIsMobile();
+  const t = useTranslations("usage.runInspector");
+  const title = titleProp ?? t("title");
 
   if (isMobile) {
     return (
@@ -326,7 +327,9 @@ function RunInspectorSummary({
     run.requestedModel !== undefined &&
     run.model !== undefined &&
     run.requestedModel !== run.model;
-  const cost = formatCost(run.cost, run.currency);
+  const t = useTranslations("usage.runInspector");
+  const format = useUsageFormat();
+  const cost = format.cost(run.cost, run.currency);
   const modelCalls = run.steps.filter((step) => step.type === "model").length;
   const toolCalls = run.steps.length - modelCalls;
   const errors = run.steps.filter((step) => step.status === "error").length;
@@ -334,55 +337,59 @@ function RunInspectorSummary({
   return (
     <section
       data-slot="run-inspector-summary"
-      aria-label="Totals"
+      aria-label={t("totals")}
       className={cn("flex flex-col gap-3", className)}
       {...props}
     >
       {run.model ? (
         <div className="flex min-w-0 flex-col gap-0.5">
           <span className="text-[11px] font-medium text-muted-foreground">
-            {fellBack ? "Answered by" : "Model"}
+            {fellBack ? t("answeredBy") : t("model")}
           </span>
           <span className="text-sm font-medium wrap-anywhere">{run.model}</span>
           {fellBack ? (
             <span className="text-xs wrap-anywhere text-muted-foreground">
-              Requested {run.requestedModel}
+              {t("requested", { model: run.requestedModel ?? "" })}
             </span>
           ) : null}
         </div>
       ) : null}
       <dl className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
         <RunInspectorStat
-          label="Duration"
+          label={t("duration")}
           value={
-            run.durationMs === undefined ? "—" : formatDuration(run.durationMs)
+            run.durationMs === undefined ? "—" : format.duration(run.durationMs)
           }
           muted={run.durationMs === undefined}
         />
         <RunInspectorStat
-          label="Tokens"
+          label={t("tokens")}
           value={
             run.totalTokens === undefined
               ? "—"
-              : formatTokenCount(run.totalTokens)
+              : format.tokenCount(run.totalTokens)
           }
           muted={run.totalTokens === undefined}
         />
         <RunInspectorStat
-          label="Cost"
-          value={cost ?? "Unknown"}
+          label={t("cost")}
+          value={cost ?? t("unknown")}
           muted={cost === undefined}
         />
         <RunInspectorStat
-          label="Steps"
+          label={t("steps")}
           value={
             <span
-              title={`${modelCalls} model ${modelCalls === 1 ? "call" : "calls"}, ${toolCalls} tool ${toolCalls === 1 ? "call" : "calls"}${errors ? `, ${errors} failed` : ""}`}
+              title={
+                errors
+                  ? t("stepsTitleFailed", { modelCalls, toolCalls, errors })
+                  : t("stepsTitle", { modelCalls, toolCalls })
+              }
             >
-              {run.steps.length}
+              {format.tokenCount(run.steps.length)}
               {errors ? (
                 <span className="ms-1.5 text-xs font-normal text-danger">
-                  {errors} failed
+                  {t("failedCount", { errors })}
                 </span>
               ) : null}
             </span>
@@ -394,9 +401,7 @@ function RunInspectorSummary({
           data-slot="run-inspector-interrupted"
           className="text-xs text-muted-foreground text-pretty"
         >
-          {run.interruptedCalls === 1
-            ? "1 interrupted call with unknown usage. Its input is counted when it was known; its output is not, so the real cost is a little higher."
-            : `${run.interruptedCalls} interrupted calls with unknown usage. Their input is counted when it was known; their output is not, so the real cost is a little higher.`}
+          {t("interrupted", { count: run.interruptedCalls })}
         </p>
       ) : null}
     </section>
@@ -414,15 +419,16 @@ function RunInspectorTimeline({
   /** Length of the run, for the waterfall bars. */
   durationMs?: number;
 }) {
+  const t = useTranslations("usage.runInspector");
   return (
     <RunContext value={{ durationMs }}>
       <section
         data-slot="run-inspector-timeline"
-        aria-label="Steps"
+        aria-label={t("steps")}
         className="flex flex-col gap-2"
       >
         <h3 className="text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
-          Timeline
+          {t("timeline")}
         </h3>
         <ol className={cn("flex min-w-0 flex-col", className)} {...props}>
           {children}
@@ -482,16 +488,24 @@ function stepTitle(step: RunStep) {
   return step.type === "model" ? step.model : step.name;
 }
 
-function stepFacts(step: RunStep) {
+type RunInspectorTranslator = ReturnType<
+  typeof useTranslations<"usage.runInspector">
+>;
+
+function stepFacts(
+  step: RunStep,
+  t: RunInspectorTranslator,
+  format: ReturnType<typeof useUsageFormat>,
+) {
   const facts: string[] = [];
   if (step.attempt && (step.attempt > 1 || step.status === "retried")) {
-    facts.push(`Attempt ${step.attempt}`);
+    facts.push(t("attempt", { attempt: step.attempt }));
   }
   if (step.type === "model") {
-    if (step.status === "retried") facts.push("Failed, retried");
+    if (step.status === "retried") facts.push(t("failedRetried"));
     if (step.status === "interrupted") {
       // Short: the facts line truncates on phones. The summary explains.
-      facts.push("Interrupted");
+      facts.push(t("interruptedFact"));
     }
     // An interrupted call cut off before its response started measured
     // nothing: no token line.
@@ -506,22 +520,25 @@ function stepFacts(step: RunStep) {
         (step.cacheWriteTokens ?? 0);
       facts.push(
         step.status === "interrupted"
-          ? `${formatTokenCount(input)} in`
-          : `${formatTokenCount(input)} in · ${formatTokenCount(step.outputTokens ?? 0)} out`,
+          ? t("tokensIn", { input: format.tokenCount(input) })
+          : t("tokensInOut", {
+              input: format.tokenCount(input),
+              output: format.tokenCount(step.outputTokens ?? 0),
+            }),
       );
     }
-    const cost = formatCost(step.cost);
+    const cost = format.cost(step.cost);
     if (cost) facts.push(cost);
     if (step.finishReason) facts.push(step.finishReason);
   } else {
     facts.push(
       step.status === "running"
-        ? "Running"
+        ? t("running")
         : step.status === "error"
-          ? "Failed"
+          ? t("failed")
           : step.status === "retried"
-            ? "Failed, retried"
-            : "Succeeded",
+            ? t("failedRetried")
+            : t("succeeded"),
     );
   }
   return facts.join(" · ");
@@ -540,6 +557,8 @@ function RunInspectorStep({
   children?: ReactNode;
 }) {
   const { durationMs: runDuration } = use(RunContext);
+  const t = useTranslations("usage.runInspector");
+  const format = useUsageFormat();
   const showBar =
     runDuration !== undefined &&
     runDuration > 0 &&
@@ -594,7 +613,7 @@ function RunInspectorStep({
                   ? step.status === "running"
                     ? ""
                     : "—"
-                  : formatDuration(step.durationMs)}
+                  : format.duration(step.durationMs)}
               </span>
               <CollapsibleIndicator className="ms-0 size-3.5 text-muted-foreground" />
             </span>
@@ -607,7 +626,7 @@ function RunInspectorStep({
             >
               {step.status === "error" && step.error
                 ? step.error
-                : stepFacts(step)}
+                : stepFacts(step, t, format)}
             </span>
             {showBar ? (
               <span
@@ -671,13 +690,18 @@ function DetailRow({
   );
 }
 
-function tokenDetail(label: string, value: number | undefined, inset = false) {
+function tokenDetail(
+  label: string,
+  value: number | undefined,
+  format: ReturnType<typeof useUsageFormat>,
+  inset = false,
+) {
   if (value === undefined) return null;
   return (
     <DetailRow
       key={label}
       label={label}
-      value={formatTokenCount(value)}
+      value={format.tokenCount(value)}
       inset={inset}
       muted={value === 0}
     />
@@ -688,43 +712,48 @@ const detailListClassName =
   "grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-1 rounded-xl bg-fill px-3 py-2.5 text-xs";
 
 function RunInspectorModelDetails({ step }: { step: RunModelStep }) {
-  const cost = formatCost(step.cost);
+  const t = useTranslations("usage.runInspector");
+  const format = useUsageFormat();
+  const cost = format.cost(step.cost);
   return (
     <>
       {step.error ? <RunInspectorError>{step.error}</RunInspectorError> : null}
-      <dl className={detailListClassName} aria-label="Tokens">
-        {tokenDetail("Input", step.inputTokens)}
-        {tokenDetail("Cache read", step.cacheReadTokens)}
-        {tokenDetail("Cache write", step.cacheWriteTokens)}
-        {tokenDetail("Output", step.outputTokens)}
-        {tokenDetail("Reasoning", step.reasoningTokens, true)}
+      <dl className={detailListClassName} aria-label={t("tokens")}>
+        {tokenDetail(t("input"), step.inputTokens, format)}
+        {tokenDetail(t("cacheRead"), step.cacheReadTokens, format)}
+        {tokenDetail(t("cacheWrite"), step.cacheWriteTokens, format)}
+        {tokenDetail(t("output"), step.outputTokens, format)}
+        {tokenDetail(t("reasoning"), step.reasoningTokens, format, true)}
         {step.cost !== undefined ? (
           <DetailRow
-            label="Cost"
-            value={cost ?? "Price unavailable"}
+            label={t("cost")}
+            value={cost ?? t("priceUnavailable")}
             muted={cost === undefined}
           />
         ) : null}
       </dl>
-      <dl className={detailListClassName} aria-label="Latency">
+      <dl className={detailListClassName} aria-label={t("latency")}>
         {step.durationMs !== undefined ? (
-          <DetailRow label="Duration" value={formatDuration(step.durationMs)} />
+          <DetailRow
+            label={t("duration")}
+            value={format.duration(step.durationMs)}
+          />
         ) : null}
         {step.timeToFirstTokenMs !== undefined ? (
           <DetailRow
-            label="Time to first token"
-            value={formatDuration(step.timeToFirstTokenMs)}
+            label={t("timeToFirstToken")}
+            value={format.duration(step.timeToFirstTokenMs)}
           />
         ) : null}
         {step.finishReason ? (
           <DetailRow
-            label="Finish reason"
+            label={t("finishReason")}
             value={<span className="font-mono">{step.finishReason}</span>}
           />
         ) : null}
         {step.requestId ? (
           <DetailRow
-            label="Request"
+            label={t("request")}
             value={
               <span className="font-mono select-all">{step.requestId}</span>
             }
@@ -736,18 +765,19 @@ function RunInspectorModelDetails({ step }: { step: RunModelStep }) {
 }
 
 function RunInspectorToolDetails({ step }: { step: RunToolStep }) {
+  const t = useTranslations("usage.runInspector");
   return (
     <>
       {step.input !== undefined ? (
-        <RunInspectorPayload label="Input" value={step.input} />
+        <RunInspectorPayload label={t("input")} value={step.input} />
       ) : null}
       {step.error ? <RunInspectorError>{step.error}</RunInspectorError> : null}
       {step.output !== undefined ? (
-        <RunInspectorPayload label="Output" value={step.output} />
+        <RunInspectorPayload label={t("output")} value={step.output} />
       ) : null}
       {step.input === undefined && step.output === undefined && !step.error ? (
         <p className="text-xs text-muted-foreground">
-          {step.status === "running" ? "Waiting for output…" : "No payload."}
+          {step.status === "running" ? t("waitingForOutput") : t("noPayload")}
         </p>
       ) : null}
     </>
@@ -784,11 +814,38 @@ function stringify(value: unknown) {
   }
 }
 
-function sizeLabel(length: number) {
-  if (length < 1000) return `${length} chars`;
-  if (length < 1_000_000)
-    return `${(length / 1000).toFixed(length < 10_000 ? 1 : 0)} KB`;
-  return `${(length / 1_000_000).toFixed(1)} MB`;
+const sizeFormats = new Map<
+  Locale,
+  { whole: Intl.NumberFormat; tenths: Intl.NumberFormat }
+>();
+
+function sizeLabel(length: number, locale: Locale, t: RunInspectorTranslator) {
+  let formats = sizeFormats.get(locale);
+  if (!formats) {
+    const tag = intlLocale(locale);
+    formats = {
+      whole: new Intl.NumberFormat(tag, {
+        maximumFractionDigits: 0,
+        useGrouping: false,
+      }),
+      tenths: new Intl.NumberFormat(tag, {
+        minimumFractionDigits: 1,
+        maximumFractionDigits: 1,
+        useGrouping: false,
+      }),
+    };
+    sizeFormats.set(locale, formats);
+  }
+  if (length < 1000) {
+    return t("sizeChars", { size: formats.whole.format(length) });
+  }
+  if (length < 1_000_000) {
+    const kb = length / 1000;
+    return t("sizeKb", {
+      size: (length < 10_000 ? formats.tenths : formats.whole).format(kb),
+    });
+  }
+  return t("sizeMb", { size: formats.tenths.format(length / 1_000_000) });
 }
 
 // A tool input or output: highlighted JSON when small, plain text when big,
@@ -805,6 +862,9 @@ function RunInspectorPayload({
   language?: string;
   className?: string;
 }) {
+  const locale = useLocale();
+  const t = useTranslations("usage.runInspector");
+  const format = useUsageFormat();
   const text = stringify(value);
   const small = text.length <= HIGHLIGHT_LIMIT;
   const highlighted = useHighlightedCode(
@@ -832,7 +892,7 @@ function RunInspectorPayload({
             {label}
           </CodeBlockTitle>
           <span className="ms-auto text-[11px] text-muted-foreground tabular-nums">
-            {sizeLabel(text.length)}
+            {sizeLabel(text.length, locale, t)}
           </span>
           <CodeBlockActions className="ms-0">
             <CodeBlockCopyButton value={text} />
@@ -847,16 +907,18 @@ function RunInspectorPayload({
         {hiddenLines > 0 ? (
           <CodeBlockFooter className="justify-between pt-1">
             <span className="tabular-nums">
-              {formatTokenCount(hiddenLines)} more{" "}
-              {hiddenLines === 1 ? "line" : "lines"}
+              {t("moreLines", {
+                count: hiddenLines,
+                lines: format.tokenCount(hiddenLines),
+              })}
             </span>
             <span className="flex gap-1">
               <PayloadButton onClick={() => setLimit(limit + MORE_LINES)}>
-                Show more
+                {t("showMore")}
               </PayloadButton>
               {hiddenLines > MORE_LINES ? (
                 <PayloadButton onClick={() => setLimit(totalLines)}>
-                  Show all
+                  {t("showAll")}
                 </PayloadButton>
               ) : null}
             </span>

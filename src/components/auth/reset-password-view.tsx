@@ -1,7 +1,7 @@
 "use client";
 
 import { CircleAlertIcon } from "lucide-react";
-import Link from "next/link";
+import { useTranslations } from "next-intl";
 import { type FormEvent, useState } from "react";
 import { AuthCard, AuthLink } from "@/components/auth/auth-card";
 import {
@@ -17,7 +17,11 @@ import {
   FieldLabel,
 } from "@/components/ui/field";
 import { Spinner } from "@/components/ui/spinner";
+import { Link } from "@/i18n/navigation";
 import { PASSWORD_RULES } from "@/lib/auth/config";
+
+/** How long a reset link works (`RESET_PASSWORD_TTL` in auth.ts). */
+const LINK_MINUTES = 30;
 
 export type ResetPasswordViewProps = {
   /** False when the link has no token (or Better Auth flagged it invalid). */
@@ -31,6 +35,8 @@ export function ResetPasswordView({
   defaultError,
   onSubmit,
 }: ResetPasswordViewProps) {
+  const t = useTranslations("auth.resetPassword");
+  const tCommon = useTranslations("auth.common");
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [pending, setPending] = useState(false);
@@ -39,9 +45,9 @@ export function ResetPasswordView({
   if (!hasToken) {
     return (
       <AuthCard
-        title="This link does not work"
-        description="Reset links work once and expire after 30 minutes. Request a new one."
-        footer={<AuthLink href="/sign-in">Back to sign in</AuthLink>}
+        title={t("invalidTitle")}
+        description={t("invalidDescription", { minutes: LINK_MINUTES })}
+        footer={<AuthLink href="/sign-in">{tCommon("backToSignIn")}</AuthLink>}
       >
         <div className="flex justify-center py-2">
           <span className="flex size-12 items-center justify-center rounded-full bg-danger-soft text-danger-soft-foreground">
@@ -52,7 +58,7 @@ export function ResetPasswordView({
           href="/forgot-password"
           className={buttonVariants({ className: "w-full" })}
         >
-          Request a new link
+          {t("requestNew")}
         </Link>
       </AuthCard>
     );
@@ -61,7 +67,7 @@ export function ResetPasswordView({
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (password !== confirm) {
-      setError({ message: "The passwords do not match.", field: "confirm" });
+      setError({ message: t("mismatch"), field: "confirm" });
       return;
     }
     setPending(true);
@@ -73,16 +79,16 @@ export function ResetPasswordView({
         setPending(false);
       }
     } catch {
-      setError({ message: "Something went wrong. Try again." });
+      setError({ message: tCommon("genericError") });
       setPending(false);
     }
   }
 
   return (
     <AuthCard
-      title="Choose a new password"
-      description="Resetting signs you out on every device."
-      footer={<AuthLink href="/sign-in">Back to sign in</AuthLink>}
+      title={t("title")}
+      description={t("description")}
+      footer={<AuthLink href="/sign-in">{tCommon("backToSignIn")}</AuthLink>}
     >
       {error && !error.field ? (
         <FormMessage>{error.message}</FormMessage>
@@ -99,7 +105,7 @@ export function ResetPasswordView({
           readOnly
         />
         <Field data-invalid={error?.field === "password" || undefined}>
-          <FieldLabel htmlFor="reset-password">New password</FieldLabel>
+          <FieldLabel htmlFor="reset-password">{t("newPassword")}</FieldLabel>
           <PasswordInput
             id="reset-password"
             name="new-password"
@@ -114,13 +120,13 @@ export function ResetPasswordView({
             <FieldError>{error.message}</FieldError>
           ) : (
             <FieldDescription>
-              At least {PASSWORD_RULES.min} characters.
+              {t("passwordHint", { min: PASSWORD_RULES.min })}
             </FieldDescription>
           )}
         </Field>
         <Field data-invalid={error?.field === "confirm" || undefined}>
           <FieldLabel htmlFor="reset-password-confirm">
-            Confirm new password
+            {t("confirmPassword")}
           </FieldLabel>
           <PasswordInput
             id="reset-password-confirm"
@@ -141,7 +147,7 @@ export function ResetPasswordView({
           disabled={pending || !password || !confirm}
         >
           {pending ? <Spinner /> : null}
-          Reset password
+          {t("submit")}
         </Button>
       </form>
     </AuthCard>

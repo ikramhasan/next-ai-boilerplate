@@ -3,7 +3,8 @@
  * yesterday, the previous 7 days, the previous 30 days and older. Day
  * boundaries are computed in the user's time zone, which the server and
  * the browser both know (from the `tz` cookie), so the server-rendered
- * list and the hydrated one agree.
+ * list and the hydrated one agree. Groups carry a key only; the list
+ * names them in the page's language (`shell.list.groups.<key>`).
  */
 
 export type ChatGroupKey =
@@ -13,15 +14,6 @@ export type ChatGroupKey =
   | "week"
   | "month"
   | "older";
-
-const CHAT_GROUP_LABELS: Record<ChatGroupKey, string> = {
-  pinned: "Pinned",
-  today: "Today",
-  yesterday: "Yesterday",
-  week: "Previous 7 days",
-  month: "Previous 30 days",
-  older: "Older",
-};
 
 const ORDER: readonly ChatGroupKey[] = [
   "pinned",
@@ -98,7 +90,6 @@ export function groupKeyOf(
 
 export interface ChatGroup<T> {
   key: ChatGroupKey;
-  label: string;
   items: T[];
 }
 
@@ -115,9 +106,7 @@ export function groupChats<
   }
   return ORDER.flatMap((key) => {
     const bucket = buckets.get(key);
-    return bucket
-      ? [{ key, label: CHAT_GROUP_LABELS[key], items: bucket }]
-      : [];
+    return bucket ? [{ key, items: bucket }] : [];
   });
 }
 

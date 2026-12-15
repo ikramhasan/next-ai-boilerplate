@@ -24,6 +24,7 @@ import {
   setChatPinned,
 } from "@/lib/ai/chat/data";
 import { reconnectToChat, stopChat } from "@/lib/ai/chat/reconnect";
+import { searchChats } from "@/lib/ai/chat/search";
 import { startChatTurn } from "@/lib/ai/chat/start-turn";
 import type { SessionUser } from "@/lib/auth/session";
 import {
@@ -305,13 +306,7 @@ describe("listChats", () => {
     expect(second.nextCursor).toBeNull();
   });
 
-  it("searches titles and lists archived chats on request", async () => {
-    const trips = await listChats(alice.id, { query: "TRIP" });
-    expect(trips.items.map((item) => item.title).sort()).toEqual([
-      "Older trip",
-      "Trip planning",
-    ]);
-    expect((await listChats(alice.id, { query: "%" })).items).toEqual([]);
+  it("lists archived chats on request", async () => {
     const archived = await listChats(alice.id, { archived: true });
     expect(archived.items.map((item) => item.id)).toEqual([others.archived]);
   });
@@ -319,6 +314,156 @@ describe("listChats", () => {
   it("shows nothing of another user's", async () => {
     expect((await listChats(bob.id)).items).toEqual([]);
     expect((await listChats(bob.id, { archived: true })).items).toEqual([]);
+  });
+});
+
+describe("searchChats", () => {
+  /** A chat of its own: root -> (onBranch selected, offBranch newer). */
+  const search = {
+    chatId: id(),
+    root: id(),
+    onBranch: id(),
+    offBranch: id(),
+    hidden: id(),
+  };
+
+  beforeAll(async () => {
+    await db.insert(chat).values({
+      id: search.chatId,
+      userId: alice.id,
+      title: "Comparing databases",
+      modelId: "claude-opus-5-5",
+      effort: "medium",
+      lastMessageAt: at(35),
+    });
+    await db.insert(message).values([
+      {
+        id: search.root,
+        chatId: search.chatId,
+        role: "user",
+        parts: [
+          { type: "text", text: "Which database for the zebrafish app?" },
+        ],
+        status: "completed",
+        createdAt: at(31),
+      },
+      {
+        id: search.onBranch,
+        chatId: search.chatId,
+        parentId: search.root,
+        role: "assistant",
+        parts: [
+          { type: "reasoning", text: "thinking about quokkas" },
+          {
+            type: "text",
+            text: "## Postgres\n\nIt has **full-text search** built in, and the migrations stay simple.",
+          },
+        ],
+        status: "completed",
+        createdAt: at(32),
+      },
+      {
+        id: search.offBranch,
+        chatId: search.chatId,
+        parentId: search.root,
+        role: "assistant",
+        parts: [{ type: "text", text: "Postgres with trigram indexes." }],
+        status: "completed",
+        createdAt: at(33),
+      },
+      {
+        id: search.hidden,
+        chatId: search.chatId,
+        parentId: search.onBranch,
+        role: "assistant",
+        parts: [
+          {
+            type: "tool-sendNote",
+            toolCallId: "toolu_search",
+            state: "output-available",
+            input: { text: "wombat" },
+            output: { sent: "wombat" },
+          },
+        ],
+        status: "completed",
+        createdAt: at(34),
+      },
+    ]);
+    await db
+      .update(chat)
+      .set({ selectedLeafId: search.onBranch })
+      .where(eq(chat.id, search.chatId));
+  });
+
+  it("finds words in messages, by prefix, with a snippet", async () => {
+    const results = await searchChats(alice.id, "MIGRAT postgres");
+    expect(results.map((result) => result.id)).toEqual([search.chatId]);
+    const match = results[0]?.match;
+    expect(match).toMatchObject({
+      messageId: search.onBranch,
+      role: "assistant",
+    });
+    expect(match?.snippet.segments.filter((s) => s.hit)).toEqual([
+      { text: "Postgres", hit: true },
+      { text: "migrations", hit: true },
+    ]);
+    // Markdown markers are gone; the snippet is the whole text here.
+    const text = match?.snippet.segments.map((s) => s.text).join("");
+    expect(text).toBe(
+      "Postgres It has full-text search built in, and the migrations stay simple",
+    );
+    expect(match?.snippet).toMatchObject({ cutStart: false, cutEnd: false });
+  });
+
+  it("points at the branch on screen before a newer match elsewhere", async () => {
+    const [result] = await searchChats(alice.id, "postgres");
+    expect(result?.match?.messageId).toBe(search.onBranch);
+    const [trigram] = await searchChats(alice.id, "trigram");
+    expect(trigram?.match?.messageId).toBe(search.offBranch);
+  });
+
+  it("finds the user's own words", async () => {
+    const [result] = await searchChats(alice.id, "zebrafish");
+    expect(result?.match).toMatchObject({
+      messageId: search.root,
+      role: "user",
+    });
+  });
+
+  it("never searches reasoning or tool input and output", async () => {
+    expect(await searchChats(alice.id, "quokkas")).toEqual([]);
+    expect(await searchChats(alice.id, "wombat")).toEqual([]);
+  });
+
+  it("still matches titles by substring, without a message match", async () => {
+    const trips = await searchChats(alice.id, "TRIP");
+    expect(trips.map((item) => item.title)).toEqual([
+      "Trip planning",
+      "Older trip",
+    ]);
+    // "Older trip" has no messages: the title alone matched.
+    expect(trips[1]?.match).toBeNull();
+    expect((await searchChats(alice.id, "rip plan"))[0]?.id).toBe(main.chatId);
+    expect(await searchChats(alice.id, "%")).toEqual([]);
+    expect(await searchChats(alice.id, "   ")).toEqual([]);
+  });
+
+  it("lists archived matches after the active ones", async () => {
+    const results = await searchChats(alice.id, "a");
+    const archived = results.findIndex((item) => item.archived);
+    expect(archived).toBeGreaterThan(-1);
+    expect(results.slice(archived).every((item) => item.archived)).toBe(true);
+  });
+
+  it("treats tsquery syntax as text", async () => {
+    for (const query of ["postgres & !", "'", "\\", ":*", "a | b", "(x"]) {
+      await expect(searchChats(alice.id, query)).resolves.toBeInstanceOf(Array);
+    }
+  });
+
+  it("shows nothing of another user's", async () => {
+    expect(await searchChats(bob.id, "postgres")).toEqual([]);
+    expect(await searchChats(bob.id, "trip")).toEqual([]);
   });
 });
 
@@ -384,7 +529,7 @@ describe("changes", () => {
 
 describe("run inspector", () => {
   it("shapes a run as RunData", async () => {
-    const trace = await getRunTrace(alice.id, main.run1);
+    const trace = await getRunTrace(alice.id, main.run1, "en");
     expect(trace?.requestedModel).toBeUndefined();
     expect(trace).toMatchObject({
       model: "claude-opus-5-5",
@@ -418,11 +563,11 @@ describe("run inspector", () => {
   });
 
   it("merges the runs of one message, and hides another user's", async () => {
-    expect((await getMessageTrace(alice.id, main.answer1))?.steps.length).toBe(
-      4,
-    );
-    expect(await getRunTrace(bob.id, main.run1)).toBeNull();
-    expect(await getMessageTrace(bob.id, main.answer1)).toBeNull();
+    expect(
+      (await getMessageTrace(alice.id, main.answer1, "en"))?.steps.length,
+    ).toBe(4);
+    expect(await getRunTrace(bob.id, main.run1, "en")).toBeNull();
+    expect(await getMessageTrace(bob.id, main.answer1, "en")).toBeNull();
   });
 });
 

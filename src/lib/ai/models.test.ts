@@ -55,14 +55,14 @@ describe("parseModelSelection", () => {
   it("rejects unknown models and efforts instead of substituting", () => {
     expect(parseModelSelection("gpt-9")).toEqual({
       ok: false,
-      error: "Unknown model.",
+      error: "unknownModel",
     });
     expect(parseModelSelection({ id: "claude-opus-5-5" })).toMatchObject({
       ok: false,
     });
     expect(parseModelSelection("claude-opus-5-5", "extreme")).toEqual({
       ok: false,
-      error: "Unsupported effort for this model.",
+      error: "unsupportedEffort",
     });
   });
 });

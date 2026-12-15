@@ -5,6 +5,7 @@ import {
   desc,
   eq,
   gte,
+  inArray,
   isNotNull,
   isNull,
   lt,
@@ -14,6 +15,7 @@ import {
 } from "drizzle-orm";
 import { db } from "@/db/client";
 import { type AdminEvent, adminEvent } from "@/db/schema/admin";
+import { chat } from "@/db/schema/chat";
 import { type AdminContext, assertAdmin } from "@/lib/auth/session";
 import { type AdminEventFilters, dayBounds } from "./filters";
 
@@ -37,6 +39,11 @@ export interface AdminEventRow {
   details: Record<string, unknown> | null;
   ip: string | null;
   userAgent: string | null;
+  /**
+   * For `chat.view`: the chat, when it still exists and is still the
+   * target's (the entry links to it); null otherwise.
+   */
+  liveChatId: string | null;
 }
 
 export function toAdminEventRow(row: AdminEvent): AdminEventRow {
@@ -51,7 +58,47 @@ export function toAdminEventRow(row: AdminEvent): AdminEventRow {
     details: row.details ?? null,
     ip: row.ip,
     userAgent: row.userAgent,
+    liveChatId: null,
   };
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/**
+ * `liveChatId` for the `chat.view` rows whose chat still exists and is the
+ * target's. Reads chat ids and owners only, never a title.
+ */
+export async function withLiveChats(
+  rows: AdminEventRow[],
+): Promise<AdminEventRow[]> {
+  const wanted = new Set<string>();
+  for (const row of rows) {
+    const chatId = row.details?.chatId;
+    if (
+      row.action === "chat.view" &&
+      typeof chatId === "string" &&
+      UUID.test(chatId)
+    ) {
+      wanted.add(chatId);
+    }
+  }
+  if (wanted.size === 0) {
+    return rows;
+  }
+  const found = await db
+    .select({ id: chat.id, userId: chat.userId })
+    .from(chat)
+    .where(inArray(chat.id, [...wanted]));
+  const owners = new Map(found.map((entry) => [entry.id, entry.userId]));
+  return rows.map((row) => {
+    const chatId = row.details?.chatId;
+    return row.action === "chat.view" &&
+      typeof chatId === "string" &&
+      row.targetUserId !== null &&
+      owners.get(chatId) === row.targetUserId
+      ? { ...row, liveChatId: chatId }
+      : row;
+  });
 }
 
 export interface AdminEventList {
@@ -103,7 +150,7 @@ export async function listAdminEvents(
   ]);
   const totalCount = total?.total ?? 0;
   return {
-    rows: rows.map(toAdminEventRow),
+    rows: await withLiveChats(rows.map(toAdminEventRow)),
     total: totalCount,
     page: filters.page,
     pageSize: filters.pageSize,

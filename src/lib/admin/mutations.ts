@@ -9,7 +9,7 @@ import {
   userLimit,
 } from "@/db/schema/admin";
 import { session, user } from "@/db/schema/auth";
-import { chat, modelCall } from "@/db/schema/chat";
+import { charge, chat } from "@/db/schema/chat";
 import { creditGrant } from "@/db/schema/credit";
 import { type ChatControl, chatHookToken } from "@/lib/ai/chat/control";
 import {
@@ -52,20 +52,17 @@ async function lockTarget(
     .where(eq(user.id, userId))
     .for("update");
   if (!target) {
-    throw new ActionError(404, "That user does not exist.");
+    throw new ActionError(404, "admin.errors.userMissing");
   }
   if (target.id === admin.user.id) {
-    throw new ActionError(400, "You cannot do this to your own account.");
+    throw new ActionError(400, "admin.errors.ownAccount");
   }
   const [granted] = await tx
     .select({ userId: adminTable.userId })
     .from(adminTable)
     .where(eq(adminTable.userId, target.id));
   if (granted) {
-    throw new ActionError(
-      403,
-      "Admins cannot be changed here. Revoke their admin access with the CLI first.",
-    );
+    throw new ActionError(403, "admin.errors.targetIsAdmin");
   }
   return target;
 }
@@ -118,7 +115,7 @@ export async function banUser(
 ): Promise<{ sessionsRevoked: number; turnsStopped: number }> {
   assertAdmin(admin);
   if (input.expiresAt && input.expiresAt.getTime() <= Date.now()) {
-    throw new ActionError(400, "The end of the ban must be in the future.");
+    throw new ActionError(400, "admin.errors.banEndPast");
   }
   const origin = await requestOrigin();
   const revoked = await db.transaction(async (tx) => {
@@ -325,7 +322,9 @@ export async function setCreditMarkup(
     bps !== null &&
     !(Number.isSafeInteger(bps) && bps >= 0 && bps <= MAX_CREDIT_MARKUP_BPS)
   ) {
-    throw new ActionError(400, "The markup must be from 0% to 1000%.");
+    throw new ActionError(400, "admin.errors.markupRange", {
+      max: MAX_CREDIT_MARKUP_BPS / 10_000,
+    });
   }
   const origin = await requestOrigin();
   return db.transaction(async (tx) => {
@@ -375,10 +374,9 @@ export async function setSignupCredits(
       micros <= MAX_SIGNUP_CREDITS * MICRO_CREDITS_PER_CREDIT
     )
   ) {
-    throw new ActionError(
-      400,
-      `The sign-up grant must be whole credits from 0 to ${MAX_SIGNUP_CREDITS.toLocaleString("en-US")}.`,
-    );
+    throw new ActionError(400, "admin.errors.signupRange", {
+      max: MAX_SIGNUP_CREDITS,
+    });
   }
   const origin = await requestOrigin();
   return db.transaction(async (tx) => {
@@ -434,14 +432,13 @@ export async function adjustUserCredits(
     amountMicros % MICRO_CREDITS_PER_CREDIT !== 0 ||
     Math.abs(amountMicros) > limit
   ) {
-    throw new ActionError(
-      400,
-      `Add or remove whole credits, at most ${MAX_CREDIT_ADJUSTMENT_CREDITS.toLocaleString("en-US")} at a time.`,
-    );
+    throw new ActionError(400, "admin.errors.adjustmentRange", {
+      max: MAX_CREDIT_ADJUSTMENT_CREDITS,
+    });
   }
   const reason = input.reason.trim();
   if (reason === "" || reason.length > 500) {
-    throw new ActionError(400, "Give a reason of at most 500 characters.");
+    throw new ActionError(400, "admin.errors.reasonLength", { max: 500 });
   }
   const origin = await requestOrigin();
   return db.transaction(async (tx) => {
@@ -463,8 +460,8 @@ export async function adjustUserCredits(
       select
         (select coalesce(sum(${creditGrant.amountMicros}), 0)
           from ${creditGrant} where ${creditGrant.userId} = ${target.id})
-        - (select coalesce(sum(${modelCall.creditMicros}), 0)
-          from ${modelCall} where ${modelCall.userId} = ${target.id})
+        - (select coalesce(sum(${charge.creditMicros}), 0)
+          from ${charge} where ${charge.userId} = ${target.id})
         as remaining`);
     const remainingMicros = Number(result.rows[0]?.remaining ?? 0);
     await insertAdminEvent(tx, {

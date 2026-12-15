@@ -2,6 +2,7 @@
 
 import { cn } from "cn";
 import { PencilIcon, RotateCcwIcon, Trash2Icon, XIcon } from "lucide-react";
+import { useLocale, useTranslations } from "next-intl";
 import {
   type KeyboardEvent,
   type ReactNode,
@@ -48,11 +49,12 @@ import {
 } from "@/components/ui/prompt-input";
 import { SpeechInput, SpeechInputField } from "@/components/ui/speech-input";
 import { Spinner } from "@/components/ui/spinner";
+import type { Locale } from "@/i18n/config";
 import type { Effort, ModelId } from "@/lib/ai/models";
 import {
   isConvertedUpload,
   UPLOAD_ACCEPT,
-  uploadTypeLabel,
+  uploadTypeOf,
 } from "@/lib/attachments/file-types";
 import type { ConnectionState } from "@/lib/chat-ui/chat-session";
 import type { DictationClient } from "@/lib/dictation/client";
@@ -142,12 +144,16 @@ export interface ComposerProps {
   dictation?: ComposerDictation;
 }
 
-function plural(count: number, noun: string) {
-  return `${count} ${noun}${count === 1 ? "" : "s"}`;
-}
+type AttachmentTranslator = ReturnType<
+  typeof useTranslations<"chat.attachment">
+>;
 
 /** The card's detail line, and its full text when the line may truncate. */
-function attachmentDetail(item: DraftAttachment): {
+function attachmentDetail(
+  item: DraftAttachment,
+  t: AttachmentTranslator,
+  locale: Locale,
+): {
   text: string;
   title?: string;
   tone?: "warning";
@@ -158,13 +164,17 @@ function attachmentDetail(item: DraftAttachment): {
   };
   switch (item.state) {
     case "uploading":
-      return { text: `Uploading… ${Math.round(item.progress * 100)}%` };
+      return {
+        text: t("uploading", {
+          progress: Math.round(item.progress * 100) / 100,
+        }),
+      };
     case "processing":
       return {
-        text: isConvertedUpload(file) ? "Converting…" : "Processing…",
+        text: isConvertedUpload(file) ? t("converting") : t("processing"),
       };
     case "error": {
-      const text = item.error ?? "Upload failed";
+      const text = item.error ?? t("uploadFailed");
       return { text, title: text };
     }
     default: {
@@ -172,16 +182,16 @@ function attachmentDetail(item: DraftAttachment): {
       // The size of the file the user picked (and gets back), not of what
       // the model reads.
       const facts = [
-        uploadTypeLabel(file),
-        pages ? plural(pages, "page") : null,
-        formatFileSize(item.size),
+        t(`types.${uploadTypeOf(file)}`),
+        pages ? t("pages", { count: pages }) : null,
+        formatFileSize(item.size, locale),
       ]
         .filter(Boolean)
         .join(" · ");
       if (item.uploaded?.truncated) {
         return {
-          text: "Only the first part is read",
-          title: `${facts}. Too long to read in full: only the first part is read. You can still send it.`,
+          text: t("truncated"),
+          title: t("truncatedDetail", { facts }),
           tone: "warning",
         };
       }
@@ -199,7 +209,9 @@ function AttachmentCard({
   onRemove: () => void;
   onRetry: () => void;
 }) {
-  const detail = attachmentDetail(item);
+  const t = useTranslations("chat.attachment");
+  const locale = useLocale();
+  const detail = attachmentDetail(item, t, locale);
   const kind = fileKindOf(
     item.uploaded?.mediaType ?? item.mediaType,
     item.name,
@@ -247,13 +259,18 @@ function AttachmentCard({
       </AttachmentContent>
       <AttachmentActions>
         {item.state === "error" && !item.rejected ? (
-          <AttachmentAction aria-label={`Retry ${item.name}`} onClick={onRetry}>
+          <AttachmentAction
+            aria-label={t("retry", { name: item.name })}
+            onClick={onRetry}
+          >
             <RotateCcwIcon />
           </AttachmentAction>
         ) : null}
         <AttachmentAction
           aria-label={
-            isInFlight(item) ? `Cancel ${item.name}` : `Remove ${item.name}`
+            isInFlight(item)
+              ? t("cancel", { name: item.name })
+              : t("remove", { name: item.name })
           }
           onClick={onRemove}
         >
@@ -273,21 +290,21 @@ function Queue({
   onRemove: (id: string) => void;
   onEdit: (id: string) => void;
 }) {
+  const t = useTranslations("chat.composer");
   return (
-    <PromptInputQueue aria-label="Queued messages" actionsVisibility="hover">
+    <PromptInputQueue aria-label={t("queueLabel")} actionsVisibility="hover">
       <PromptInputQueueList>
         {queue.map((item) => (
           <PromptInputQueueItem key={item.id}>
             <PromptInputQueueItemBody className="ps-1">
               <PromptInputQueueItemIcon />
               <PromptInputQueueItemContent>
-                {item.text ||
-                  `${item.files} attachment${item.files === 1 ? "" : "s"}`}
+                {item.text || t("queuedAttachments", { count: item.files })}
               </PromptInputQueueItemContent>
             </PromptInputQueueItemBody>
             <PromptInputQueueItemActions>
               <PromptInputQueueItemAction
-                aria-label="Edit queued message"
+                aria-label={t("editQueued")}
                 onClick={() => onEdit(item.id)}
               >
                 <PencilIcon />
@@ -418,7 +435,7 @@ function ComposerShell({
         {/* The field and, while dictating, its mirror in one grid cell. */}
         <div ref={fieldRef} className="grid *:[grid-area:1/1]">
           {textarea}
-          <DictationMirror store={speech.store} placeholder="Listening…" />
+          <DictationMirror store={speech.store} />
         </div>
       </SpeechInputField>
       <PromptInputToolbar>
@@ -442,10 +459,10 @@ function sendState(state: {
   uploading: boolean;
   canSubmit: boolean;
   disabled: boolean;
-}): { label: string; disabled: boolean | undefined } {
+}): { label: SendLabel; disabled: boolean | undefined } {
   if (state.dictating) {
     return {
-      label: "Send message",
+      label: "send",
       disabled: state.disabled || state.uploading,
     };
   }
@@ -468,14 +485,21 @@ function runningSendDisabled(
     : undefined;
 }
 
-function sendLabel(running: boolean, hasContent: boolean, stopping: boolean) {
+/** The send button's name, a key of `chat.composer`. */
+type SendLabel = "queueMessage" | "stopping" | "stop" | "send";
+
+function sendLabel(
+  running: boolean,
+  hasContent: boolean,
+  stopping: boolean,
+): SendLabel {
   if (running && hasContent) {
-    return "Queue message";
+    return "queueMessage";
   }
   if (running) {
-    return stopping ? "Stopping…" : "Stop";
+    return stopping ? "stopping" : "stop";
   }
-  return "Send message";
+  return "send";
 }
 
 export function Composer(props: ComposerProps) {
@@ -509,6 +533,7 @@ function ComposerBody(
     fieldRef?: RefObject<HTMLDivElement | null>;
   },
 ) {
+  const t = useTranslations("chat.composer");
   const { speech } = props;
   const dictating = speech?.live ?? false;
   const {
@@ -544,11 +569,11 @@ function ComposerBody(
     }
   }
 
-  const placeholder = props.placeholder ?? "Ask anything";
+  const placeholder = props.placeholder ?? t("placeholder");
   const textarea = (
     <PromptInputTextarea
       placeholder={placeholder}
-      aria-label="Message"
+      aria-label={t("messageLabel")}
       dir="auto"
       // While dictating the words arrive in the mirror above it; the field
       // keeps focus (Enter sends, Escape cancels) but takes no typing.
@@ -565,7 +590,7 @@ function ComposerBody(
   );
   const toolbarStart = (
     <>
-      <PromptInputAttach tooltip="Attach images, documents or spreadsheets" />
+      <PromptInputAttach tooltip={t("attachTooltip")} />
       <ModelPicker
         model={props.model}
         effort={props.effort}
@@ -574,7 +599,7 @@ function ComposerBody(
     </>
   );
   const attachmentCards = (
-    <PromptInputAttachments aria-label="Attachments">
+    <PromptInputAttachments aria-label={t("attachmentsLabel")}>
       {attachments.map((item) => (
         <AttachmentCard
           key={item.localId}
@@ -587,7 +612,7 @@ function ComposerBody(
   );
   const send = (
     <PromptInputSend
-      aria-label={sendButton.label}
+      aria-label={t(sendButton.label)}
       disabled={sendButton.disabled}
     />
   );

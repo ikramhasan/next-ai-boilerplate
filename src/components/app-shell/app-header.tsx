@@ -1,6 +1,7 @@
 "use client";
 
 import { SquarePenIcon } from "lucide-react";
+import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { SidebarTrigger } from "@/components/ui/sidebar";
@@ -19,10 +20,11 @@ export function AppHeader({
   onNewChat?: () => void;
   actions?: ReactNode;
 }) {
+  const t = useTranslations("shell.header");
   return (
     <header className="sticky top-0 z-20 shrink-0 bg-background/85 pt-[env(safe-area-inset-top)] backdrop-blur-md supports-[backdrop-filter]:bg-background/70">
       <div className="flex h-12 items-center gap-1 px-2 md:px-4">
-        <SidebarTrigger className="md:hidden" aria-label="Open sidebar" />
+        <SidebarTrigger className="md:hidden" aria-label={t("openSidebar")} />
         <div className="min-w-0 flex-1 truncate px-1 text-sm font-medium text-foreground">
           {title}
         </div>
@@ -31,7 +33,7 @@ export function AppHeader({
           <Button
             variant="ghost"
             size="icon-sm"
-            aria-label="New chat"
+            aria-label={t("newChat")}
             onClick={onNewChat}
             className="md:hidden"
           >

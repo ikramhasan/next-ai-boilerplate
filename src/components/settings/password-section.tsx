@@ -1,5 +1,6 @@
 "use client";
 
+import { useTranslations } from "next-intl";
 import { type FormEvent, useState } from "react";
 import {
   FormMessage,
@@ -29,6 +30,8 @@ export function PasswordSection({
   email,
   onChangePassword,
 }: PasswordSectionProps) {
+  const t = useTranslations("settings.password");
+  const tErrors = useTranslations("errors");
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
   const [confirm, setConfirm] = useState("");
@@ -44,7 +47,7 @@ export function PasswordSection({
     if (next !== confirm) {
       setStatus({
         tone: "error",
-        text: "The new passwords do not match.",
+        text: t("mismatch"),
         field: "confirm",
       });
       return;
@@ -62,13 +65,13 @@ export function PasswordSection({
         setConfirm("");
         setStatus({
           tone: "success",
-          text: "Password changed. Your other devices were signed out.",
+          text: t("changed"),
         });
       } else {
         setStatus({ tone: "error", text: result.error, field: result.field });
       }
     } catch {
-      setStatus({ tone: "error", text: "Something went wrong. Try again." });
+      setStatus({ tone: "error", text: tErrors("generic") });
     } finally {
       setPending(false);
     }
@@ -82,8 +85,8 @@ export function PasswordSection({
   return (
     <SettingsSection
       id="password"
-      title="Password"
-      description="Changing it signs you out on your other devices."
+      title={t("title")}
+      description={t("description")}
     >
       {status && !status.field ? (
         <FormMessage tone={status.tone}>{status.text}</FormMessage>
@@ -98,7 +101,7 @@ export function PasswordSection({
           hidden
         />
         <Field data-invalid={status?.field === "currentPassword" || undefined}>
-          <FieldLabel htmlFor="password-current">Current password</FieldLabel>
+          <FieldLabel htmlFor="password-current">{t("current")}</FieldLabel>
           <PasswordInput
             id="password-current"
             name="current-password"
@@ -109,7 +112,7 @@ export function PasswordSection({
           {fieldError("currentPassword")}
         </Field>
         <Field data-invalid={status?.field === "password" || undefined}>
-          <FieldLabel htmlFor="password-new">New password</FieldLabel>
+          <FieldLabel htmlFor="password-new">{t("new")}</FieldLabel>
           <PasswordInput
             id="password-new"
             name="new-password"
@@ -120,14 +123,12 @@ export function PasswordSection({
           />
           {fieldError("password") ?? (
             <FieldDescription>
-              At least {PASSWORD_RULES.min} characters.
+              {t("minLength", { min: PASSWORD_RULES.min })}
             </FieldDescription>
           )}
         </Field>
         <Field data-invalid={status?.field === "confirm" || undefined}>
-          <FieldLabel htmlFor="password-confirm">
-            Confirm new password
-          </FieldLabel>
+          <FieldLabel htmlFor="password-confirm">{t("confirm")}</FieldLabel>
           <PasswordInput
             id="password-confirm"
             name="confirm-password"
@@ -144,7 +145,7 @@ export function PasswordSection({
           disabled={pending || !current || !next || !confirm}
         >
           {pending ? <Spinner /> : null}
-          Change password
+          {t("submit")}
         </Button>
       </form>
     </SettingsSection>

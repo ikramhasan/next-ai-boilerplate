@@ -1,7 +1,28 @@
+import { createTranslator } from "next-intl";
 import { describe, expect, it } from "vitest";
+import { MESSAGES } from "@/i18n/messages";
 import { DOCUMENT_TYPES, UPLOAD_ACCEPT } from "@/lib/attachments/file-types";
 import { MAX_PDF_PAGES, MAX_UPLOAD_BYTES } from "@/lib/attachments/limits";
-import { rejectReason, uploadErrorMessage } from "./uploads";
+import {
+  rejectReason as rejectProblem,
+  TOO_MANY_FILES,
+  type UploadProblem,
+  uploadErrorMessage as uploadProblem,
+  uploadProblemText,
+} from "./uploads";
+
+const t = createTranslator({
+  locale: "en",
+  messages: MESSAGES.en,
+  namespace: "chat.uploadErrors",
+});
+const say = (problem: UploadProblem | null) =>
+  problem && uploadProblemText(t, problem);
+// The English sentences the composer shows.
+const rejectReason = (file: { name: string; type: string; size: number }) =>
+  say(rejectProblem(file));
+const uploadErrorMessage = (status: number, body: string) =>
+  say(uploadProblem(status, body));
 
 const file = (name: string, type: string, size = 1000) => ({
   name,
@@ -67,6 +88,12 @@ describe("rejectReason", () => {
     for (const token of [".docx", ".pptx", ".xlsx", ".csv", ".md", ".txt"]) {
       expect(UPLOAD_ACCEPT.split(",")).toContain(token);
     }
+  });
+});
+
+describe("too many files", () => {
+  it("says the cap", () => {
+    expect(say(TOO_MANY_FILES)).toBe("Up to 10 files per message.");
   });
 });
 

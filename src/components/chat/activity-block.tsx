@@ -1,6 +1,7 @@
 "use client";
 
 import { CircleAlertIcon } from "lucide-react";
+import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
 import {
   Reasoning,
@@ -20,7 +21,9 @@ import {
   presentationOf,
   stepStateOf,
   type ToolStep,
+  type ToolWords,
   toolNameOf,
+  useToolWords,
 } from "./tool-presentation";
 
 /*
@@ -125,10 +128,11 @@ function stepOf(part: ToolPartData): ToolStep<unknown, unknown> {
 }
 
 function ToolLine({ part }: { part: ToolPartData }) {
+  const words = useToolWords();
   const presentation = presentationOf(toolNameOf(part));
   const step = stepOf(part);
-  const label = presentation.label(step);
-  const detail = presentation.detail?.(step);
+  const label = presentation.label(step, words);
+  const detail = presentation.detail?.(step, words);
   const Icon = presentation.icon;
   let mark = <Icon />;
   if (step.state === "running") {
@@ -161,12 +165,15 @@ function ToolLine({ part }: { part: ToolPartData }) {
 }
 
 /** The closed label when there was no reasoning, only tools. */
-function toolsSummary(tools: readonly ToolPartData[]): string {
+function toolsSummary(
+  tools: readonly ToolPartData[],
+  words: ToolWords,
+): string {
   const [only] = tools;
   if (tools.length === 1 && only) {
-    return presentationOf(toolNameOf(only)).label(stepOf(only));
+    return presentationOf(toolNameOf(only)).label(stepOf(only), words);
   }
-  return `Used ${tools.length} tools`;
+  return words.t("usedTools", { count: tools.length });
 }
 
 export function ActivityBlock({
@@ -187,6 +194,9 @@ export function ActivityBlock({
     item.kind === "tool" ? [item.part] : [],
   );
   const thinkingMs = useThinkingMs(reasoning);
+  const words = useToolWords();
+  const tThinking = useTranslations("chat.thinking");
+  const locale = useLocale();
   const last = items.at(-1);
   const runningTool =
     active && last?.kind === "tool" && stepStateOf(last.part) === "running"
@@ -210,7 +220,7 @@ export function ActivityBlock({
       duration={
         thinkingMs === undefined
           ? undefined
-          : formatThinkingDuration(thinkingMs)
+          : formatThinkingDuration(thinkingMs, tThinking, locale)
       }
       data-slot="activity"
     >
@@ -223,12 +233,13 @@ export function ActivityBlock({
                 <TextShimmer>
                   {presentationOf(toolNameOf(runningTool)).label(
                     stepOf(runningTool),
+                    words,
                   )}
                 </TextShimmer>
               );
             }
             if (status === "complete" && reasoning.length === 0) {
-              return toolsSummary(tools);
+              return toolsSummary(tools, words);
             }
             return defaultChildren;
           }}

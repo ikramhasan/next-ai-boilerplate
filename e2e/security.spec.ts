@@ -306,8 +306,17 @@ test("someone else's objects answer exactly like missing ones", async ({
       await ask(bob, method, missing),
     );
   }
-  // Alice still has all of it.
-  expect((await ask(alice, "GET", upload.url)).status).toBe(200);
+  // Alice still has all of it. Her file goes out under the policy that lets
+  // an upload load and run nothing, not under the app's own
+  // (`next.config.ts` repeats it for this path: a header set there wins).
+  const own = await fetch(`${baseURL}${upload.url}`, {
+    headers: { cookie: alice.session.cookie },
+  });
+  expect(own.status).toBe(200);
+  expect(own.headers.get("content-security-policy")).toBe(
+    "default-src 'none'; sandbox",
+  );
+  expect(own.headers.get("x-content-type-options")).toBe("nosniff");
   expect((await ask(alice, "GET", `/api/chats/${chatId}`)).status).toBe(200);
   expect((await alice.stop(chatId)).status).toBe(202);
   await waitForIdle(db, chatId);

@@ -3,6 +3,7 @@
 import { Collapsible as CollapsiblePrimitive } from "@base-ui/react/collapsible";
 import { cn } from "cn";
 import { ChevronDownIcon } from "lucide-react";
+import { useTranslations } from "next-intl";
 import {
   Children,
   createContext,
@@ -66,24 +67,25 @@ type Glyph =
   | "skipped"
   | "interrupted";
 
-const RUN_LABELS: Record<AgentProgressStatus, string> = {
-  planning: "Planning",
-  running: "Running",
-  "awaiting-input": "Needs input",
-  complete: "Done",
-  stopped: "Stopped",
-  error: "Needs retry",
-};
+// Message keys under `ui.agentProgress.run` and `ui.agentProgress.task`.
+const RUN_LABELS = {
+  planning: "planning",
+  running: "running",
+  "awaiting-input": "awaitingInput",
+  complete: "complete",
+  stopped: "stopped",
+  error: "error",
+} as const satisfies Record<AgentProgressStatus, string>;
 
-const TASK_LABELS: Record<AgentProgressTaskDisplayStatus, string> = {
-  pending: "Not started",
-  active: "In progress",
-  complete: "Completed",
-  error: "Failed",
-  skipped: "Skipped",
-  "requires-action": "Needs approval",
-  interrupted: "Didn't finish",
-};
+const TASK_LABELS = {
+  pending: "pending",
+  active: "active",
+  complete: "complete",
+  error: "error",
+  skipped: "skipped",
+  "requires-action": "requiresAction",
+  interrupted: "interrupted",
+} as const satisfies Record<AgentProgressTaskDisplayStatus, string>;
 
 const RUN_GLYPHS: Record<AgentProgressStatus, Glyph | null> = {
   planning: null,
@@ -345,7 +347,8 @@ function AgentProgressSummary({
   statusLabel?: ReactNode;
 }) {
   const { status } = use(AgentProgressContext);
-  const word = statusLabel === undefined ? RUN_LABELS[status] : statusLabel;
+  const t = useTranslations("ui.agentProgress.run");
+  const word = statusLabel === undefined ? t(RUN_LABELS[status]) : statusLabel;
   // A running plan's default word is read but not shown.
   const hidden = statusLabel === undefined && status === "running";
   const hasDetail = children !== undefined && children !== null;
@@ -521,7 +524,8 @@ function AgentProgressTask({
     status === "active" && (run.status === "stopped" || run.status === "error")
       ? "interrupted"
       : status;
-  const defaultLabel = TASK_LABELS[displayStatus];
+  const t = useTranslations("ui.agentProgress");
+  const defaultLabel = t(`task.${TASK_LABELS[displayStatus]}`);
   const label =
     list.statusLabel?.({ status: displayStatus, defaultLabel }) || defaultLabel;
 
@@ -534,7 +538,9 @@ function AgentProgressTask({
     const title = ref.current?.querySelector(
       "[data-slot=agent-progress-task-title]",
     )?.textContent;
-    run.announce(title ? `${title}, ${defaultLabel}` : defaultLabel);
+    run.announce(
+      title ? t("announcement", { title, status: defaultLabel }) : defaultLabel,
+    );
   });
 
   const items = Children.toArray(children);

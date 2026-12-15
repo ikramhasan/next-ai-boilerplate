@@ -1,9 +1,8 @@
 import { z } from "zod";
 import { env } from "@/env";
-import {
-  readAppSettings,
-  SIGNUPS_CLOSED_MESSAGE,
-} from "@/lib/admin/enforcement";
+import { LOCALE_COOKIE, type Locale, localeOfRequest } from "@/i18n/config";
+import { type MessageKey, messageKey } from "@/i18n/keys";
+import { readAppSettings } from "@/lib/admin/enforcement";
 import { getAuth } from "@/lib/auth/auth";
 import { withPendingAvatar } from "@/lib/auth/avatar";
 import { withTrustedClientIp } from "@/lib/auth/client-ip";
@@ -15,6 +14,7 @@ import {
   MAX_PHOTO_FORM_BYTES,
   readMultipart,
   readPhoto,
+  translate,
 } from "@/lib/auth/upload";
 
 /*
@@ -27,45 +27,76 @@ import {
  * Nobody can upload a file without also passing the captcha and creating an
  * account, and the response is identical whether or not the email was
  * already registered.
+ *
+ * Errors carry a stable `error` code and a `message` in the requester's
+ * language (`localeOfRequest`: the language the sign-up page is shown in).
  */
 
+// Issue messages are message keys, translated in `parseFields`.
 const fieldsSchema = z.object({
   name: nameSchema,
-  email: z.email("Enter a valid email address.").max(254),
+  email: z
+    .email(messageKey("auth.errors.invalidEmail"))
+    .max(254, messageKey("auth.errors.invalidEmail")),
   password: z
     .string()
-    .min(PASSWORD_RULES.min, `Use at least ${PASSWORD_RULES.min} characters.`)
-    .max(PASSWORD_RULES.max, `Use ${PASSWORD_RULES.max} characters or fewer.`),
-  captcha: z.string().min(1, "Complete the human check first.").max(4096),
+    .min(PASSWORD_RULES.min, messageKey("auth.errors.passwordTooShort"))
+    .max(PASSWORD_RULES.max, messageKey("auth.errors.passwordTooLong")),
+  captcha: z
+    .string()
+    .min(1, messageKey("auth.errors.captchaMissing"))
+    .max(4096),
 });
+
+/** The arguments the messages above may use. */
+const RULE_VALUES = { min: PASSWORD_RULES.min, max: PASSWORD_RULES.max };
 
 type Fields = z.infer<typeof fieldsSchema>;
 
-/** Better Auth codes a user can act on, and the field each belongs to. */
-const ACTIONABLE_CODES: Record<string, { field: string; message?: string }> = {
-  PASSWORD_COMPROMISED: { field: "password" },
-  PASSWORD_TOO_SHORT: { field: "password" },
-  PASSWORD_TOO_LONG: { field: "password" },
-  INVALID_EMAIL: { field: "email" },
+/**
+ * Better Auth codes a user can act on, the field each belongs to, and its
+ * message (none: Better Auth's own, already in the requester's language,
+ * see `checkInput` in security-plugin.ts).
+ */
+const ACTIONABLE_CODES: Record<
+  string,
+  { field: string; message?: MessageKey }
+> = {
+  PASSWORD_COMPROMISED: {
+    field: "password",
+    message: messageKey("auth.errors.passwordCompromised"),
+  },
+  PASSWORD_TOO_SHORT: {
+    field: "password",
+    message: messageKey("auth.errors.passwordTooShort"),
+  },
+  PASSWORD_TOO_LONG: {
+    field: "password",
+    message: messageKey("auth.errors.passwordTooLong"),
+  },
+  INVALID_EMAIL: {
+    field: "email",
+    message: messageKey("auth.errors.invalidEmail"),
+  },
   INVALID_NAME: { field: "name" },
   VERIFICATION_FAILED: {
     field: "captcha",
-    message: "The human check failed. Try again.",
+    message: messageKey("auth.errors.captchaFailed"),
   },
   MISSING_RESPONSE: {
     field: "captcha",
-    message: "Complete the human check first.",
+    message: messageKey("auth.errors.captchaMissing"),
   },
 };
 
-function serverError() {
+function serverError(locale: Locale) {
   return json(500, {
     error: "server_error",
-    message: "Something went wrong. Try again.",
+    message: translate(locale, messageKey("auth.errors.generic")),
   });
 }
 
-function parseFields(form: FormData): Fields | Response {
+function parseFields(form: FormData, locale: Locale): Fields | Response {
   const parsed = fieldsSchema.safeParse({
     name: form.get("name"),
     email: form.get("email"),
@@ -79,12 +110,21 @@ function parseFields(form: FormData): Fields | Response {
   return json(400, {
     error: "invalid_input",
     field: issue?.path[0] ?? null,
-    message: issue?.message ?? "Check the form and try again.",
+    message: translate(
+      locale,
+      (issue?.message as MessageKey | undefined) ??
+        messageKey("auth.server.checkForm"),
+      RULE_VALUES,
+    ),
   });
 }
 
 /** Run Better Auth's own sign-up endpoint, with all its protections. */
-function callBetterAuth(request: Request, fields: Fields): Promise<Response> {
+function callBetterAuth(
+  request: Request,
+  fields: Fields,
+  locale: Locale,
+): Promise<Response> {
   const headers = withTrustedClientIp(
     request.headers,
     env.TRUST_CLOUDFLARE_PROXY,
@@ -92,7 +132,10 @@ function callBetterAuth(request: Request, fields: Fields): Promise<Response> {
   headers.set("content-type", "application/json");
   headers.set("x-captcha-response", fields.captcha);
   headers.delete("content-length");
-  headers.delete("cookie");
+  // No session cookie reaches the sign-up, only the language: the new
+  // account (and the confirmation email sent next) takes the language this
+  // page was shown in.
+  headers.set("cookie", `${LOCALE_COOKIE}=${locale}`);
   return getAuth().handler(
     new Request(new URL("/api/auth/sign-up/email", env.BETTER_AUTH_URL), {
       method: "POST",
@@ -107,7 +150,10 @@ function callBetterAuth(request: Request, fields: Fields): Promise<Response> {
 }
 
 /** Map Better Auth's answer to ours, without account-existence hints. */
-async function toClientResponse(response: Response): Promise<Response> {
+async function toClientResponse(
+  response: Response,
+  locale: Locale,
+): Promise<Response> {
   if (response.ok) {
     // Same body for a new and an already-registered email.
     return json(200, { ok: true });
@@ -120,67 +166,73 @@ async function toClientResponse(response: Response): Promise<Response> {
   if (response.status === 429 || code === "TOO_MANY_REQUESTS") {
     return json(
       429,
-      { error: "rate_limited", message: "Too many attempts. Try again later." },
+      {
+        error: "rate_limited",
+        message: translate(locale, messageKey("auth.server.tooManyAttempts")),
+      },
       { "Retry-After": response.headers.get("x-retry-after") ?? "60" },
     );
   }
   if (code === "SIGNUPS_CLOSED") {
-    return signupsClosed();
+    return signupsClosed(locale);
   }
   const actionable = ACTIONABLE_CODES[code];
   if (actionable) {
     return json(400, {
       error: code.toLowerCase(),
       field: actionable.field,
-      message:
-        actionable.message ?? body?.message ?? "Check the form and try again.",
+      message: actionable.message
+        ? translate(locale, actionable.message, RULE_VALUES)
+        : (body?.message ??
+          translate(locale, messageKey("auth.server.checkForm"))),
     });
   }
   console.error("[sign-up] unexpected response", response.status, code);
-  return serverError();
+  return serverError(locale);
 }
 
-function signupsClosed() {
+function signupsClosed(locale: Locale) {
   return json(403, {
     error: "signups_closed",
-    message: SIGNUPS_CLOSED_MESSAGE,
+    message: translate(locale, messageKey("auth.errors.signupsClosed")),
   });
 }
 
-async function signUp(request: Request): Promise<Response> {
+async function signUp(request: Request, locale: Locale): Promise<Response> {
   // Before the body is read: a closed sign-up costs nothing to refuse.
   // Better Auth refuses too (security-plugin.ts, the user-create hook).
   if (!(await readAppSettings()).signupsEnabled) {
-    return signupsClosed();
+    return signupsClosed(locale);
   }
-  const form = await readMultipart(request, MAX_PHOTO_FORM_BYTES);
+  const form = await readMultipart(request, MAX_PHOTO_FORM_BYTES, locale);
   if (form instanceof Response) {
     return form;
   }
-  const fields = parseFields(form);
+  const fields = parseFields(form, locale);
   if (fields instanceof Response) {
     return fields;
   }
-  const avatar = await readPhoto(form, { required: false });
+  const avatar = await readPhoto(form, { required: false, locale });
   if (avatar instanceof Response) {
     return avatar;
   }
   const response = await withPendingAvatar(avatar, () =>
-    callBetterAuth(request, fields),
+    callBetterAuth(request, fields, locale),
   );
-  return toClientResponse(response);
+  return toClientResponse(response, locale);
 }
 
 export async function POST(request: Request): Promise<Response> {
   if (!isSameOriginRequest(request)) {
     return forbiddenResponse();
   }
+  const locale = localeOfRequest(request.headers);
   try {
     // Better Auth's sign-up pads its own response time (security-plugin.ts),
     // so a new and an existing email take the same time.
-    return await signUp(request);
+    return await signUp(request, locale);
   } catch (error) {
     console.error("[sign-up] error", error);
-    return serverError();
+    return serverError(locale);
   }
 }

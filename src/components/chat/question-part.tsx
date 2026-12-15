@@ -5,6 +5,7 @@ import {
   MessageCircleQuestionIcon,
   PencilIcon,
 } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { type FormEvent, useState } from "react";
 import {
   ChatTool,
@@ -42,7 +43,8 @@ import type { ToolPartData } from "./tool-part";
  * An `askUser` call in an assistant message. While the message waits for
  * the answers it is the questionnaire itself, one question at a time; once
  * answered (or left behind for a new message) it becomes a plain card of
- * each question with its answer.
+ * each question with its answer. Read by someone else (`readOnly`), a
+ * questionnaire still waiting is that card, saying it waits for the user.
  *
  * Questions come from the model: they are only ever rendered as text. The
  * answers sent back are the picked option ids, typed text, or a skip; the
@@ -160,6 +162,7 @@ function advanceAfterPick(input: HTMLInputElement) {
 
 /** Typing an answer picks "Something else"; Enter or the arrow moves on. */
 function OtherChoice({ question }: { question: AskUserQuestion }) {
+  const t = useTranslations("chat.questions");
   const single = question.type === "single";
   return (
     <QuestionnaireChoice
@@ -176,14 +179,14 @@ function OtherChoice({ question }: { question: AskUserQuestion }) {
       className="py-1.5 *:data-[slot=questionnaire-choice-arrow]:hidden"
     >
       {/* Names the radio; the field has its own label. */}
-      <span className="sr-only">Something else</span>
+      <span className="sr-only">{t("somethingElse")}</span>
       <span className="flex min-w-0 items-center gap-2">
         <input
           type="text"
           data-slot="question-other"
           name={otherFieldName(question)}
-          aria-label="Something else"
-          placeholder="Something else"
+          aria-label={t("somethingElse")}
+          placeholder={t("somethingElse")}
           autoComplete="off"
           maxLength={ASK_USER_LIMITS.answerChars}
           // Above the choice's full-row input, so it takes the click.
@@ -205,7 +208,7 @@ function OtherChoice({ question }: { question: AskUserQuestion }) {
         {single ? (
           <button
             type="button"
-            aria-label="Use this answer"
+            aria-label={t("useThisAnswer")}
             className="relative z-20 -my-1 -me-1.5 flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground no-highlight outline-none [transition:background-color_150ms_var(--ease-smooth),color_150ms_var(--ease-smooth)] peer-placeholder-shown/other:invisible hover:bg-default hover:text-foreground focus-visible:focus-ring motion-reduce:transition-none [&>svg]:size-4"
             onClick={(event) => advance(event.currentTarget.form)}
           >
@@ -218,6 +221,7 @@ function OtherChoice({ question }: { question: AskUserQuestion }) {
 }
 
 function QuestionField({ question }: { question: AskUserQuestion }) {
+  const t = useTranslations("chat.questions");
   return (
     <QuestionnaireItem
       name={question.id}
@@ -234,7 +238,7 @@ function QuestionField({ question }: { question: AskUserQuestion }) {
       {question.type === "text" ? (
         <QuestionnaireInput
           maxLength={ASK_USER_LIMITS.answerChars}
-          placeholder="Type your answer"
+          placeholder={t("typeAnswer")}
           autoComplete="off"
         />
       ) : (
@@ -282,6 +286,8 @@ function QuestionForm({
   disabled: boolean;
   onSubmit: (output: AskUserOutput) => void;
 }) {
+  const t = useTranslations("chat.questions");
+  const tActions = useTranslations("common.actions");
   const [active, setActive] = useState(questions[0]?.id);
   // A pick moves a single-choice question on, so it needs no button.
   const picksAdvance =
@@ -295,7 +301,7 @@ function QuestionForm({
   return (
     <Questionnaire
       className="max-w-120"
-      aria-label="Questions from the assistant"
+      aria-label={t("formLabel")}
       data-slot="question-form"
       onItemChange={setActive}
       onSubmit={submit}
@@ -305,19 +311,21 @@ function QuestionForm({
       ))}
       <QuestionnaireActions className="min-h-10 py-1">
         {questions.length > 1 ? <QuestionnaireProgress /> : null}
-        <QuestionnairePrevious disabled={disabled}>Back</QuestionnairePrevious>
+        <QuestionnairePrevious disabled={disabled}>
+          {tActions("back")}
+        </QuestionnairePrevious>
         <QuestionnaireSkip disabled={disabled} />
         <QuestionnaireNext
           disabled={disabled}
           className={picksAdvance ? "hidden" : undefined}
         >
-          Continue
+          {tActions("continue")}
         </QuestionnaireNext>
         <QuestionnaireSubmit
           disabled={disabled}
           className={picksAdvance ? "hidden" : undefined}
         >
-          Send answers
+          {t("sendAnswers")}
         </QuestionnaireSubmit>
       </QuestionnaireActions>
     </Questionnaire>
@@ -334,18 +342,38 @@ function answerText(answer: AskUserAnswer | undefined): string | null {
   ].join(", ");
 }
 
-/** The settled questions with their answers ("Skipped", "Not answered"). */
+/**
+ * The settled questions with their answers ("Skipped", "Not answered").
+ * Read by someone else (`readOnly`) it speaks of "the user", and `pending`
+ * questions say they still wait for the user's answers.
+ */
 function QuestionList({
   questions,
   answers,
+  readOnly = false,
+  pending = false,
 }: {
   questions: AskUserQuestion[];
   answers: AskUserAnswer[] | null;
+  readOnly?: boolean;
+  /** Still waiting for the user (read by someone else). */
+  pending?: boolean;
 }) {
+  const t = useTranslations("chat.questions");
+  const tReadOnly = useTranslations("chat.readOnly");
+  let label = answers ? t("yourAnswers") : t("notAnsweredLabel");
+  let unanswered = t("notAnswered");
+  if (readOnly && answers) {
+    label = tReadOnly("userAnswers");
+  }
+  if (pending) {
+    label = tReadOnly("questionsWaiting");
+    unanswered = tReadOnly("awaitingAnswers");
+  }
   return (
     <AnswerCard
       tool="askUser"
-      label={answers ? "Your answers" : "Questions not answered"}
+      label={label}
       items={questions.map((question) => {
         const text = answers
           ? answerText(answers.find((answer) => answer.id === question.id))
@@ -353,7 +381,7 @@ function QuestionList({
         return {
           key: question.id,
           question: question.question,
-          answer: text ?? (answers ? "Skipped" : "Not answered"),
+          answer: text ?? (answers ? t("skipped") : unanswered),
           muted: text === null,
         };
       })}
@@ -371,6 +399,7 @@ export function QuestionPart({
   waiting,
   disabled = false,
   onAnswer,
+  readOnly = false,
 }: {
   part: ToolPartData;
   /** The message is waiting for these answers (the chat's latest turn). */
@@ -378,7 +407,10 @@ export function QuestionPart({
   /** No answers while another request is in flight. */
   disabled?: boolean;
   onAnswer?: (toolCallId: string, output: AskUserOutput) => void;
+  /** Someone else's chat: waiting questions are shown, never answerable. */
+  readOnly?: boolean;
 }) {
+  const t = useTranslations("chat.questions");
   const questions = questionsOf(part.input);
 
   if (part.state === "input-streaming" || questions.length === 0) {
@@ -392,13 +424,20 @@ export function QuestionPart({
           <ChatToolStatusIcon>
             <MessageCircleQuestionIcon />
           </ChatToolStatusIcon>
-          <span className="min-w-0 truncate">Writing questions</span>
+          <span className="min-w-0 truncate">{t("writing")}</span>
         </ChatToolTrigger>
       </ChatTool>
     );
   }
 
-  if (part.state === "input-available" && waiting && onAnswer) {
+  const pending = part.state === "input-available" && waiting;
+  if (pending && readOnly) {
+    return (
+      <QuestionList questions={questions} answers={null} readOnly pending />
+    );
+  }
+
+  if (pending && onAnswer) {
     return (
       <QuestionForm
         questions={questions}
@@ -413,6 +452,7 @@ export function QuestionPart({
     <QuestionList
       questions={questions}
       answers={output?.status === "answered" ? output.answers : null}
+      readOnly={readOnly}
     />
   );
 }

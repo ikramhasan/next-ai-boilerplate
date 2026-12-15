@@ -1,8 +1,9 @@
+import { useTranslations } from "next-intl";
 import type { UsageSummary as UsageSummaryData } from "@/lib/ai/chat/data";
 import { UsageChart, type UsageDay } from "./usage-chart";
 import { UsageEmpty } from "./usage-empty";
 import { UsageModelTable } from "./usage-model-table";
-import { daysBetween, USAGE_RANGES, type UsageRange } from "./usage-range";
+import { daysBetween, type UsageRange, usageRangeDays } from "./usage-range";
 import {
   UsageRangeBody,
   UsageRangeControl,
@@ -11,6 +12,7 @@ import {
 import { UsageSummary } from "./usage-summary";
 import { UsageToday, type UsageTodayData } from "./usage-today";
 import { UsageTokenBreakdown } from "./usage-token-breakdown";
+import { UsageToolTable } from "./usage-tool-table";
 
 /*
  * Everything under the usage page's title, from plain props: the range
@@ -52,25 +54,23 @@ function everyDay(summary: UsageSummaryData): UsageDay[] {
 }
 
 export function UsageDashboard({ range, summary, today }: UsageDashboardProps) {
-  const label =
-    USAGE_RANGES.find((entry) => entry.value === range)?.label ?? "30 days";
+  const t = useTranslations("usage.range");
+  const days = usageRangeDays(range);
   return (
     <UsageRangeProvider>
       <div className="@container flex flex-col gap-3">
         <UsageToolbar range={range} />
         <UsageRangeBody className="flex flex-col gap-3">
           {summary.totals.modelCalls === 0 ? (
-            <UsageEmpty
-              rangeLabel={`the last ${label}`}
-              capNanoUsd={today.capNanoUsd}
-            />
+            <UsageEmpty days={days} capNanoUsd={today.capNanoUsd} />
           ) : (
             <>
               <div className="grid grid-cols-1 gap-3 @4xl:grid-cols-3">
                 <UsageSummary
                   totals={summary.totals}
                   credits={summary.credits}
-                  rangeLabel={`Last ${label}`}
+                  tools={summary.tools}
+                  rangeLabel={t("last", { days })}
                   className="@4xl:col-span-2"
                 />
                 <UsageToday today={today} />
@@ -84,6 +84,9 @@ export function UsageDashboard({ range, summary, today }: UsageDashboardProps) {
                 models={summary.byModel}
                 totalCostNanoUsd={summary.totals.costNanoUsd}
               />
+              {summary.tools && summary.tools.byOperation.length > 0 ? (
+                <UsageToolTable tools={summary.tools} />
+              ) : null}
             </>
           )}
         </UsageRangeBody>
@@ -94,6 +97,7 @@ export function UsageDashboard({ range, summary, today }: UsageDashboardProps) {
 
 /** The range switch and the UTC note (also drawn by the skeleton). */
 export function UsageToolbar({ range }: { range?: UsageRange }) {
+  const t = useTranslations("usage.range");
   return (
     <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
       {range ? (
@@ -104,9 +108,7 @@ export function UsageToolbar({ range }: { range?: UsageRange }) {
           className="h-9 w-[15.5rem] rounded-3xl bg-default md:h-8"
         />
       )}
-      <p className="text-xs text-muted-foreground">
-        Days are UTC, like the daily limit.
-      </p>
+      <p className="text-xs text-muted-foreground">{t("utcNote")}</p>
     </div>
   );
 }

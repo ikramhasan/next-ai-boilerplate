@@ -52,10 +52,25 @@ const DICTATION_ERROR_CODES = [
   "unavailable",
 ] as const;
 
+/**
+ * The sentence the client shows for a refusal, in the viewer's language:
+ * `chat.dictation.reasons.<reason>`. The server never sends the words.
+ */
+const DICTATION_REFUSAL_REASONS = [
+  "outOfCredits",
+  "rateLimited",
+  "userSpendLimit",
+  "globalSpendLimit",
+  "paused",
+  "unavailable",
+] as const;
+
+export type DictationRefusalReason = (typeof DICTATION_REFUSAL_REASONS)[number];
+
 export const dictationErrorSchema = z.object({
   error: z.enum(DICTATION_ERROR_CODES),
-  /** A sentence for the user (credits only: no dollars, prices or tokens). */
-  message: z.string(),
+  // A reason this client does not know falls back to the code's own.
+  reason: z.enum(DICTATION_REFUSAL_REASONS).optional().catch(undefined),
   retryAfter: z.number().optional(),
 });
 

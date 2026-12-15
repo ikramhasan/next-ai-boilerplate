@@ -1,5 +1,6 @@
 "use client";
 
+import { useTranslations } from "next-intl";
 import { type FormEvent, type ReactNode, useId, useState } from "react";
 import { PasswordInput, type SubmitResult } from "@/components/auth/form-parts";
 import { Button } from "@/components/ui/button";
@@ -42,6 +43,9 @@ export function PasswordDialog({
   children?: ReactNode;
   onSubmit: (password: string) => Promise<SubmitResult>;
 }) {
+  const t = useTranslations("settings.passwordDialog");
+  const tActions = useTranslations("common.actions");
+  const tErrors = useTranslations("errors");
   const id = useId();
   const [password, setPassword] = useState("");
   const [pending, setPending] = useState(false);
@@ -73,7 +77,7 @@ export function PasswordDialog({
       }
     } catch {
       setPending(false);
-      setError("Something went wrong. Try again.");
+      setError(tErrors("generic"));
     }
   }
 
@@ -98,7 +102,9 @@ export function PasswordDialog({
               />
             ) : null}
             <Field data-invalid={error ? true : undefined}>
-              <FieldLabel htmlFor={`${id}-password`}>Password</FieldLabel>
+              <FieldLabel htmlFor={`${id}-password`}>
+                {t("password")}
+              </FieldLabel>
               <PasswordInput
                 id={`${id}-password`}
                 name="password"
@@ -119,7 +125,7 @@ export function PasswordDialog({
               onClick={() => change(false)}
               disabled={pending}
             >
-              Cancel
+              {tActions("cancel")}
             </Button>
             <Button
               type="submit"

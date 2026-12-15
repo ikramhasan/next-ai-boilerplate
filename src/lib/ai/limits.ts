@@ -57,8 +57,27 @@ export const MAX_MESSAGE_PARTS = 40;
  */
 export const MAX_REQUEST_BODY_BYTES = 2 * 1024 * 1024;
 
-/** Agent steps (model calls) in one run, tool loops included. */
-export const MAX_STEPS_PER_RUN = 8;
+/**
+ * Agent steps (model calls) in one run, tool loops included. Room for a
+ * researched answer: a search, the pages it found, a second search, its
+ * pages, and the answer, with a little to spare.
+ */
+export const MAX_STEPS_PER_RUN = 12;
+
+/**
+ * Web lookups (`searchWeb` and `readWebPage` together) in one run. Each is
+ * a provider request (charged at its `TOOL_PRICES` price, 0 for TinyFish)
+ * and adds to the context; past this the tool tells the model to answer
+ * with what it has.
+ */
+export const MAX_WEB_CALLS_PER_RUN = 15;
+
+/** TinyFish request timeouts (milliseconds), one attempt each. */
+export const WEB_TIMEOUTS = {
+  searchMs: 30_000,
+  /** TinyFish loads the page in a browser: give it longer. */
+  readMs: 45_000,
+} as const;
 
 /**
  * `max_tokens` per model call. Streaming keeps long outputs safe, but a

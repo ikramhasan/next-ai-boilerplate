@@ -63,6 +63,8 @@ export async function startToolCall(input: {
     messageId: owner.messageId,
     runId: input.runId,
     toolCallId: input.toolCallId,
+    toolName: input.toolName,
+    attempt: input.attempt,
     timeZone: owner.timeZone,
   };
 }

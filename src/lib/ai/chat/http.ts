@@ -2,9 +2,10 @@ import "server-only";
 import type { ModelCallStreamPart } from "@ai-sdk/workflow";
 import { createUIMessageStreamResponse } from "ai";
 import type { run } from "@/db/schema/chat";
+import { MESSAGES } from "@/i18n/messages";
 import type { UsageSums } from "./metadata";
 import { type StreamDecoration, toUIChunkStream } from "./stream";
-import type { ChatErrorKind } from "./types";
+import type { ChatErrorKind, ChatRefusalReason } from "./types";
 import { redactChunks, type UsageViewer } from "./usage-visibility";
 
 /*
@@ -62,14 +63,25 @@ const STATUS: Record<ChatErrorCode, number> = {
   "server-error": 500,
 };
 
+const REFUSALS = MESSAGES.en.chat.refusals;
+
+/** Whether `value` names a refusal sentence (`chat.refusals.<reason>`). */
+export function isRefusalReason(value: unknown): value is ChatRefusalReason {
+  return typeof value === "string" && Object.hasOwn(REFUSALS, value);
+}
+
 /**
- * `{ error: { code, kind, message, retryAfter? } }` with the code's status.
- * `kind` is the `ChatError` preset to show.
+ * `{ error: { code, kind, reason, message, retryAfter? } }` with the code's
+ * status. `kind` is the `ChatError` preset to show; `reason` names the
+ * sentence the client shows in the viewer's language
+ * (`chat.refusals.<reason>`). `message` is that sentence in English (or a
+ * more technical `detail`), for API clients only.
  */
 export function chatErrorResponse(
   code: ChatErrorCode,
-  message: string,
+  reason: ChatRefusalReason,
   retryAfter?: number,
+  detail?: string,
 ): Response {
   const headers: Record<string, string> = { "Cache-Control": "no-store" };
   if (retryAfter !== undefined) {
@@ -80,7 +92,8 @@ export function chatErrorResponse(
       error: {
         code,
         kind: KIND[code],
-        message,
+        reason,
+        message: detail ?? REFUSALS[reason],
         ...(retryAfter === undefined ? {} : { retryAfter }),
       },
     },

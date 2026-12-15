@@ -117,9 +117,8 @@ const ALERTS: { label: string; alert: DictationAlert }[] = [
     label: "Out of credits",
     alert: {
       kind: "out-of-credits",
-      title: "You're out of credits",
-      message:
-        "You've used all of your plan's credits, so dictation can't start.",
+      title: "outOfCredits",
+      reason: "outOfCredits",
       retryable: false,
     },
   },
@@ -127,8 +126,8 @@ const ALERTS: { label: string; alert: DictationAlert }[] = [
     label: "Rate limited",
     alert: {
       kind: "rate-limited",
-      title: "You're starting dictation too often",
-      message: "Wait a moment, then try again.",
+      title: "rateLimited",
+      reason: "rateLimited",
       retryAfter: 20,
       retryable: true,
     },
@@ -137,9 +136,8 @@ const ALERTS: { label: string; alert: DictationAlert }[] = [
     label: "Connection lost",
     alert: {
       kind: "network",
-      title: "Dictation stopped",
-      message:
-        "The connection to the transcription service was lost. What you said before that is in your message.",
+      title: "stopped",
+      reason: "connectionLost",
       retryable: true,
     },
   },

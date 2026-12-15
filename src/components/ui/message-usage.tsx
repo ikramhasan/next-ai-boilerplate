@@ -3,6 +3,7 @@
 import type { Popover as PopoverPrimitive } from "@base-ui/react/popover";
 import { cn } from "cn";
 import { ChartNoAxesColumnIcon } from "lucide-react";
+import { useLocale, useTranslations } from "next-intl";
 import { type ComponentProps, createContext, type ReactNode, use } from "react";
 import { ChatMessageAction } from "@/components/ui/chat-message-actions";
 import {
@@ -10,6 +11,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
+import { intlLocale, type Locale } from "@/i18n/config";
 import { formatCredits } from "@/lib/credits/format";
 
 // Message usage: a quiet footer action that opens a popover with the turn's
@@ -32,8 +34,9 @@ import { formatCredits } from "@/lib/credits/format";
 //
 // The formatters (`formatTokenCount`, `formatCompactTokenCount`, `formatCost`,
 // `formatDuration`) are exported for the other usage surfaces (context meter,
-// run inspector). They format in en-US on purpose: the server and the browser
-// must print the same string, or hydration fails.
+// run inspector), and bundled for the page's locale by `useUsageFormat`. They
+// format in the page's locale (`intlLocale`), never the browser's: the server
+// and the browser must print the same string, or hydration fails.
 
 interface MessageUsageData {
   /** The model that answered. */
@@ -64,24 +67,57 @@ interface MessageUsageData {
   toolCalls?: number;
 }
 
-const LOCALE = "en-US";
+/** Units and the summary line, from `usage.format`. */
+type UsageFormatTranslator = ReturnType<typeof useTranslations<"usage.format">>;
 
-const integerFormat = new Intl.NumberFormat(LOCALE, {
-  maximumFractionDigits: 0,
-});
-const compactFormat = new Intl.NumberFormat(LOCALE, {
-  notation: "compact",
-  maximumFractionDigits: 1,
-});
+interface NumberFormats {
+  integer: Intl.NumberFormat;
+  /** Whole numbers without grouping, for durations ("1000ms"). */
+  plain: Intl.NumberFormat;
+  compact: Intl.NumberFormat;
+  tenths: Intl.NumberFormat;
+  twoDigits: Intl.NumberFormat;
+}
+
+const numberFormats = new Map<Locale, NumberFormats>();
+
+function numberFormatsFor(locale: Locale): NumberFormats {
+  let formats = numberFormats.get(locale);
+  if (!formats) {
+    const tag = intlLocale(locale);
+    formats = {
+      integer: new Intl.NumberFormat(tag, { maximumFractionDigits: 0 }),
+      plain: new Intl.NumberFormat(tag, {
+        maximumFractionDigits: 0,
+        useGrouping: false,
+      }),
+      compact: new Intl.NumberFormat(tag, {
+        notation: "compact",
+        maximumFractionDigits: 1,
+      }),
+      tenths: new Intl.NumberFormat(tag, {
+        minimumFractionDigits: 1,
+        maximumFractionDigits: 1,
+        useGrouping: false,
+      }),
+      twoDigits: new Intl.NumberFormat(tag, {
+        minimumIntegerDigits: 2,
+        useGrouping: false,
+      }),
+    };
+    numberFormats.set(locale, formats);
+  }
+  return formats;
+}
 
 /** 1234567 → "1,234,567". */
-function formatTokenCount(value: number) {
-  return integerFormat.format(value);
+function formatTokenCount(value: number, locale: Locale) {
+  return numberFormatsFor(locale).integer.format(value);
 }
 
 /** 1234 → "1.2K", 1234567 → "1.2M", 999 → "999". */
-function formatCompactTokenCount(value: number) {
-  return compactFormat.format(value);
+function formatCompactTokenCount(value: number, locale: Locale) {
+  return numberFormatsFor(locale).compact.format(value);
 }
 
 /**
@@ -89,18 +125,23 @@ function formatCompactTokenCount(value: number) {
  * from a dollar, cents ("$1.24"); anything under a hundredth of a cent reads
  * "<$0.0001". `null`/`undefined` returns `undefined`.
  */
-function formatCost(cost: number | null | undefined, currency = "USD") {
+function formatCost(
+  cost: number | null | undefined,
+  locale: Locale,
+  currency = "USD",
+) {
   if (cost === null || cost === undefined || !Number.isFinite(cost)) {
     return undefined;
   }
+  const tag = intlLocale(locale);
   if (cost === 0) {
-    return new Intl.NumberFormat(LOCALE, {
+    return new Intl.NumberFormat(tag, {
       style: "currency",
       currency,
     }).format(0);
   }
   if (cost > 0 && cost < 0.0001) {
-    return `<${new Intl.NumberFormat(LOCALE, {
+    return `<${new Intl.NumberFormat(tag, {
       style: "currency",
       currency,
       maximumFractionDigits: 4,
@@ -109,14 +150,14 @@ function formatCost(cost: number | null | undefined, currency = "USD") {
   if (cost < 1) {
     // Two significant digits, at least cents: $0.0042, $0.014, $0.24, $0.50.
     const digits = Math.max(2, 1 - Math.floor(Math.log10(cost)));
-    return new Intl.NumberFormat(LOCALE, {
+    return new Intl.NumberFormat(tag, {
       style: "currency",
       currency,
       minimumFractionDigits: 2,
       maximumFractionDigits: Math.min(digits, 6),
     }).format(cost);
   }
-  return new Intl.NumberFormat(LOCALE, {
+  return new Intl.NumberFormat(tag, {
     style: "currency",
     currency,
     minimumFractionDigits: 2,
@@ -125,18 +166,35 @@ function formatCost(cost: number | null | undefined, currency = "USD") {
 }
 
 /** 840 → "840ms", 4210 → "4.2s", 42000 → "42s", 125000 → "2m 05s", 3720000 → "1h 02m". */
-function formatDuration(ms: number) {
+function formatDuration(ms: number, locale: Locale, t: UsageFormatTranslator) {
   if (!Number.isFinite(ms) || ms < 0) return "—";
-  if (ms < 1000) return `${Math.round(ms)}ms`;
+  const formats = numberFormatsFor(locale);
+  if (ms < 1000) {
+    return t("milliseconds", { value: formats.plain.format(Math.round(ms)) });
+  }
   const seconds = ms / 1000;
-  if (seconds < 10) return `${(Math.floor(seconds * 10) / 10).toFixed(1)}s`;
-  if (seconds < 60) return `${Math.floor(seconds)}s`;
+  if (seconds < 10) {
+    return t("seconds", {
+      value: formats.tenths.format(Math.floor(seconds * 10) / 10),
+    });
+  }
+  if (seconds < 60) {
+    return t("seconds", { value: formats.plain.format(Math.floor(seconds)) });
+  }
   const totalSeconds = Math.floor(seconds);
   const hours = Math.floor(totalSeconds / 3600);
   const minutes = Math.floor((totalSeconds % 3600) / 60);
   const rest = totalSeconds % 60;
-  if (hours > 0) return `${hours}h ${String(minutes).padStart(2, "0")}m`;
-  return `${minutes}m ${String(rest).padStart(2, "0")}s`;
+  if (hours > 0) {
+    return t("hoursMinutes", {
+      hours: formats.plain.format(hours),
+      minutes: formats.twoDigits.format(minutes),
+    });
+  }
+  return t("minutesSeconds", {
+    minutes: formats.plain.format(minutes),
+    seconds: formats.twoDigits.format(rest),
+  });
 }
 
 function totalTokensOf(usage: MessageUsageData) {
@@ -161,17 +219,43 @@ function hasTokens(usage: MessageUsageData) {
 }
 
 /** The compact inline form: "1.2K tokens · $0.0042". */
-function formatUsageSummary(usage: MessageUsageData) {
+function formatUsageSummary(
+  usage: MessageUsageData,
+  locale: Locale,
+  t: UsageFormatTranslator,
+) {
   const parts: string[] = [];
   if (hasTokens(usage)) {
     const total = totalTokensOf(usage);
     parts.push(
-      `${formatCompactTokenCount(total)} ${total === 1 ? "token" : "tokens"}`,
+      t("tokens", {
+        count: total,
+        total: formatCompactTokenCount(total, locale),
+      }),
     );
   }
-  const cost = formatCost(usage.cost, usage.currency);
+  const cost = formatCost(usage.cost, locale, usage.currency);
   if (cost) parts.push(cost);
   return parts.join(" · ");
+}
+
+/**
+ * The formatters above for the page's locale: what every usage surface
+ * (this footer, the context meter, the run inspector) calls.
+ */
+function useUsageFormat() {
+  const locale = useLocale();
+  const t = useTranslations("usage.format");
+  return {
+    tokenCount: (value: number) => formatTokenCount(value, locale),
+    compactTokenCount: (value: number) =>
+      formatCompactTokenCount(value, locale),
+    cost: (cost: number | null | undefined, currency?: string) =>
+      formatCost(cost, locale, currency),
+    duration: (ms: number) => formatDuration(ms, locale, t),
+    summary: (usage: MessageUsageData) => formatUsageSummary(usage, locale, t),
+    credits: (micros: number) => formatCredits(micros, locale),
+  };
 }
 
 const MessageUsageContext = createContext<MessageUsageData>({});
@@ -196,7 +280,7 @@ function MessageUsage({
 // `md`, "always" and "never" do what they say. Children replace the content.
 function MessageUsageTrigger({
   summary = "auto",
-  tooltip = "Usage",
+  tooltip,
   className,
   children,
   ...props
@@ -204,14 +288,16 @@ function MessageUsageTrigger({
   summary?: "auto" | "always" | "never";
 }) {
   const usage = use(MessageUsageContext);
-  const text = formatUsageSummary(usage);
+  const t = useTranslations("usage.message");
+  const format = useUsageFormat();
+  const text = format.summary(usage);
 
   return (
     <ChatMessageAction
       data-slot="message-usage-trigger"
       data-summary={summary}
-      aria-label={text ? `Usage: ${text}` : "Usage"}
-      tooltip={tooltip}
+      aria-label={text ? t("ariaLabel", { summary: text }) : t("label")}
+      tooltip={tooltip ?? t("label")}
       render={<PopoverTrigger />}
       className={cn(
         "gap-1.5 text-xs font-normal tabular-nums",
@@ -241,13 +327,14 @@ function MessageUsageTrigger({
 // The compact text on its own, for a custom trigger or a list row.
 function MessageUsageSummary({ className, ...props }: ComponentProps<"span">) {
   const usage = use(MessageUsageContext);
+  const format = useUsageFormat();
   return (
     <span
       data-slot="message-usage-summary"
       className={cn("tabular-nums", className)}
       {...props}
     >
-      {formatUsageSummary(usage)}
+      {format.summary(usage)}
     </span>
   );
 }
@@ -332,6 +419,7 @@ function MessageUsageRow({
 function tokenRow(
   label: string,
   value: number | undefined,
+  locale: Locale,
   options: { inset?: boolean; emphasis?: boolean } = {},
 ) {
   if (value === undefined) return null;
@@ -339,7 +427,7 @@ function tokenRow(
     <MessageUsageRow
       key={label}
       label={label}
-      value={formatTokenCount(value)}
+      value={formatTokenCount(value, locale)}
       muted={value === 0}
       {...options}
     />
@@ -349,11 +437,14 @@ function tokenRow(
 // The default popover body: the model header and every known number.
 function MessageUsageDetails({ className, ...props }: ComponentProps<"div">) {
   const usage = use(MessageUsageContext);
+  const locale = useLocale();
+  const t = useTranslations("usage.message");
+  const format = useUsageFormat();
   const fellBack =
     usage.requestedModel !== undefined &&
     usage.model !== undefined &&
     usage.requestedModel !== usage.model;
-  const cost = formatCost(usage.cost, usage.currency);
+  const cost = format.cost(usage.cost, usage.currency);
   const hasTiming =
     usage.durationMs !== undefined || usage.timeToFirstTokenMs !== undefined;
   const hasCalls =
@@ -371,76 +462,80 @@ function MessageUsageDetails({ className, ...props }: ComponentProps<"div">) {
           className="flex flex-col gap-0.5 border-b border-separator px-4 pt-3.5 pb-3"
         >
           <span className="text-[11px] font-medium text-muted-foreground">
-            {fellBack ? "Answered by" : "Model"}
+            {fellBack ? t("answeredBy") : t("model")}
           </span>
           <span className="text-sm font-medium wrap-anywhere text-foreground">
             {usage.model}
           </span>
           {fellBack ? (
             <span className="text-xs wrap-anywhere text-muted-foreground">
-              You picked {usage.requestedModel}
+              {t("youPicked", { model: usage.requestedModel ?? "" })}
             </span>
           ) : null}
         </div>
       ) : null}
       {hasTokens(usage) ? (
-        <MessageUsageGroup aria-label="Tokens">
-          {tokenRow("Input", usage.inputTokens)}
-          {tokenRow("Cache read", usage.cacheReadTokens)}
-          {tokenRow("Cache write", usage.cacheWriteTokens)}
-          {tokenRow("Output", usage.outputTokens)}
-          {tokenRow("Reasoning", usage.reasoningTokens, { inset: true })}
-          {tokenRow("Total", totalTokensOf(usage), { emphasis: true })}
+        <MessageUsageGroup aria-label={t("tokens")}>
+          {tokenRow(t("input"), usage.inputTokens, locale)}
+          {tokenRow(t("cacheRead"), usage.cacheReadTokens, locale)}
+          {tokenRow(t("cacheWrite"), usage.cacheWriteTokens, locale)}
+          {tokenRow(t("output"), usage.outputTokens, locale)}
+          {tokenRow(t("reasoning"), usage.reasoningTokens, locale, {
+            inset: true,
+          })}
+          {tokenRow(t("total"), totalTokensOf(usage), locale, {
+            emphasis: true,
+          })}
         </MessageUsageGroup>
       ) : null}
       {usage.cost !== undefined || usage.creditMicros !== undefined ? (
-        <MessageUsageGroup aria-label="Cost">
+        <MessageUsageGroup aria-label={t("cost")}>
           {usage.cost !== undefined ? (
             <MessageUsageRow
-              label="Cost"
-              value={cost ?? "Price unavailable"}
+              label={t("cost")}
+              value={cost ?? t("priceUnavailable")}
               muted={cost === undefined || usage.cost === 0}
               emphasis={cost !== undefined}
             />
           ) : null}
           {usage.creditMicros !== undefined ? (
             <MessageUsageRow
-              label="Credits charged"
-              value={formatCredits(usage.creditMicros)}
+              label={t("creditsCharged")}
+              value={format.credits(usage.creditMicros)}
               muted={usage.creditMicros === 0}
             />
           ) : null}
         </MessageUsageGroup>
       ) : null}
       {hasTiming ? (
-        <MessageUsageGroup aria-label="Timing">
+        <MessageUsageGroup aria-label={t("timing")}>
           {usage.durationMs !== undefined ? (
             <MessageUsageRow
-              label="Duration"
-              value={formatDuration(usage.durationMs)}
+              label={t("duration")}
+              value={format.duration(usage.durationMs)}
             />
           ) : null}
           {usage.timeToFirstTokenMs !== undefined ? (
             <MessageUsageRow
-              label="Time to first token"
-              value={formatDuration(usage.timeToFirstTokenMs)}
+              label={t("timeToFirstToken")}
+              value={format.duration(usage.timeToFirstTokenMs)}
             />
           ) : null}
         </MessageUsageGroup>
       ) : null}
       {hasCalls ? (
-        <MessageUsageGroup aria-label="Calls">
+        <MessageUsageGroup aria-label={t("calls")}>
           {usage.modelCalls !== undefined ? (
             <MessageUsageRow
-              label="Model calls"
-              value={formatTokenCount(usage.modelCalls)}
+              label={t("modelCalls")}
+              value={format.tokenCount(usage.modelCalls)}
               muted={usage.modelCalls === 0}
             />
           ) : null}
           {usage.toolCalls !== undefined ? (
             <MessageUsageRow
-              label="Tool calls"
-              value={formatTokenCount(usage.toolCalls)}
+              label={t("toolCalls")}
+              value={format.tokenCount(usage.toolCalls)}
               muted={usage.toolCalls === 0}
             />
           ) : null}
@@ -464,4 +559,6 @@ export {
   MessageUsageRow,
   MessageUsageSummary,
   MessageUsageTrigger,
+  type UsageFormatTranslator,
+  useUsageFormat,
 };

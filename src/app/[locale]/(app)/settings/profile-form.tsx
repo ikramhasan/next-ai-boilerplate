@@ -1,0 +1,67 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useTranslations } from "next-intl";
+import { ProfileView } from "@/components/settings/profile-view";
+import { removeAvatar } from "@/lib/auth/actions";
+import { authClient } from "@/lib/auth/client";
+import { describeAuthError } from "@/lib/auth/errors";
+
+export function ProfileForm({
+  user,
+}: {
+  user: { name: string; email: string; image: string | null };
+}) {
+  const t = useTranslations("settings.profile");
+  const tAuth = useTranslations("auth.errors");
+  const router = useRouter();
+
+  return (
+    <ProfileView
+      user={user}
+      onUploadPhoto={async (file) => {
+        const form = new FormData();
+        form.set("photo", file);
+        const response = await fetch("/api/avatar", {
+          method: "POST",
+          body: form,
+        });
+        if (!response.ok) {
+          const body = (await response.json().catch(() => null)) as {
+            message?: string;
+          } | null;
+          return {
+            ok: false,
+            error: body?.message ?? t("photoFailed"),
+          };
+        }
+        router.refresh();
+        return { ok: true };
+      }}
+      onRemovePhoto={async () => {
+        const result = await removeAvatar({});
+        if (!result.ok) {
+          return result;
+        }
+        router.refresh();
+        return { ok: true };
+      }}
+      onSaveName={async (name) => {
+        const { error } = await authClient.updateUser({ name });
+        if (error) {
+          return { ok: false, ...describeAuthError(error, tAuth) };
+        }
+        router.refresh();
+        return { ok: true };
+      }}
+      onDeleteAccount={async (password) => {
+        const { error } = await authClient.deleteUser({ password });
+        if (error) {
+          return { ok: false, ...describeAuthError(error, tAuth) };
+        }
+        window.location.assign("/sign-up");
+        return { ok: true };
+      }}
+    />
+  );
+}

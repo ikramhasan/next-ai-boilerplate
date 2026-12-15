@@ -2,6 +2,7 @@
 
 import { MessageSquareIcon, UserPlusIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
+import { useTranslations } from "next-intl";
 import { type FormEvent, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -20,7 +21,7 @@ import { Switch } from "@/components/ui/switch";
 import { toast } from "@/components/ui/toast";
 import { setChatEnabled, setSignupsEnabled } from "@/lib/admin/actions";
 import type { ActionResult } from "@/lib/auth/action";
-import { formatDateTime } from "./admin-format";
+import { useAdminFormat } from "./use-admin-format";
 import { type ConfirmPassword, useAdminSudo } from "./use-admin-sudo";
 
 /*
@@ -42,65 +43,14 @@ const SERVER_ACTIONS: AdminSwitchHandlers = {
   setChatEnabled,
 };
 
-const COPY: Record<
-  SwitchName,
-  {
-    title: string;
-    icon: typeof UserPlusIcon;
-    on: string;
-    off: string;
-    effectOn: string;
-    effectOff: string;
-    turnOff: { title: string; body: string; confirm: string; done: string };
-    turnOn: { title: string; body: string; confirm: string; done: string };
-  }
-> = {
-  signups: {
-    title: "Sign-ups",
-    icon: UserPlusIcon,
-    on: "Open",
-    off: "Closed",
-    effectOn: "Anyone can create an account.",
-    effectOff:
-      "No one can create an account. The sign-up page says so; existing accounts sign in as usual.",
-    turnOff: {
-      title: "Close sign-ups?",
-      body: "No new accounts can be created, by any method, until you open them again. The sign-up page tells visitors so. Everyone who already has an account keeps signing in and chatting.",
-      confirm: "Close sign-ups",
-      done: "Sign-ups are closed",
-    },
-    turnOn: {
-      title: "Open sign-ups?",
-      body: "Anyone can create an account again, right away.",
-      confirm: "Open sign-ups",
-      done: "Sign-ups are open",
-    },
-  },
-  chat: {
-    title: "Chat",
-    icon: MessageSquareIcon,
-    on: "Running",
-    off: "Paused",
-    effectOn: "Everyone can start new answers.",
-    effectOff:
-      "No one can start a new answer, admins included. Answers already running finish.",
-    turnOff: {
-      title: "Pause chat for everyone?",
-      body: "No one can send a message or start an answer until you resume it, admins included. Answers already being written finish. People can still sign in and read their chats.",
-      confirm: "Pause chat",
-      done: "Chat is paused for everyone",
-    },
-    turnOn: {
-      title: "Resume chat?",
-      body: "Everyone can send messages again, right away.",
-      confirm: "Resume chat",
-      done: "Chat is running again",
-    },
-  },
+/** Words: `admin.switches.<name>`. */
+const ICONS: Record<SwitchName, typeof UserPlusIcon> = {
+  signups: UserPlusIcon,
+  chat: MessageSquareIcon,
 };
 
 function ShownIcon({ name }: { name: SwitchName }) {
-  const Icon = COPY[name].icon;
+  const Icon = ICONS[name];
   return <Icon />;
 }
 
@@ -117,6 +67,10 @@ export function AdminSwitches({
   adminEmail?: string;
   handlers?: AdminSwitchHandlers;
 }) {
+  const t = useTranslations("admin.switches");
+  const tCommon = useTranslations("common");
+  const tErrors = useTranslations("errors");
+  const format = useAdminFormat();
   const router = useRouter();
   const [asking, setAsking] = useState<SwitchName | null>(null);
   const [pending, setPending] = useState(false);
@@ -138,7 +92,7 @@ export function AdminSwitches({
     setShown({ name: asking, target: !state[asking] });
   }
   const target = shown.target;
-  const copy = target ? COPY[shown.name].turnOn : COPY[shown.name].turnOff;
+  const step = `${shown.name}.${target ? "turnOn" : "turnOff"}` as const;
 
   async function confirm(event: FormEvent) {
     event.preventDefault();
@@ -154,14 +108,14 @@ export function AdminSwitches({
     try {
       const result = await runSudo(action);
       if (result.ok) {
-        toast.add({ title: copy.done, type: "success" });
+        toast.add({ title: t(`${step}.done`), type: "success" });
         setAsking(null);
         router.refresh();
       } else if (!("cancelled" in result)) {
         setError(result.error);
       }
     } catch {
-      setError("Something went wrong. Try again.");
+      setError(tErrors("generic"));
     }
     setPending(false);
   }
@@ -171,7 +125,7 @@ export function AdminSwitches({
       <ul className="flex flex-col overflow-hidden rounded-3xl bg-surface shadow-surface">
         {(["chat", "signups"] as const).map((name) => {
           const on = state[name];
-          const { title, icon: Icon } = COPY[name];
+          const Icon = ICONS[name];
           return (
             <li
               key={name}
@@ -187,18 +141,18 @@ export function AdminSwitches({
                     id={`switch-${name}`}
                     className="font-medium text-foreground text-sm"
                   >
-                    {title}
+                    {t(`${name}.title`)}
                   </span>
                   <Badge
                     variant="soft"
                     color={on ? "success" : "warning"}
                     size="sm"
                   >
-                    {on ? COPY[name].on : COPY[name].off}
+                    {on ? t(`${name}.on`) : t(`${name}.off`)}
                   </Badge>
                 </span>
                 <span className="text-pretty text-muted-foreground text-sm">
-                  {on ? COPY[name].effectOn : COPY[name].effectOff}
+                  {on ? t(`${name}.effectOn`) : t(`${name}.effectOff`)}
                 </span>
               </div>
               <Switch
@@ -216,8 +170,7 @@ export function AdminSwitches({
       </ul>
       {updatedAt ? (
         <p className="text-muted-foreground text-xs">
-          Last changed {formatDateTime(updatedAt)}. Every change is in the audit
-          log.
+          {t("lastChanged", { date: format.dateTime(updatedAt) })}
         </p>
       ) : null}
       <Dialog
@@ -240,10 +193,10 @@ export function AdminSwitches({
               >
                 <ShownIcon name={shown.name} />
               </DialogIcon>
-              <DialogTitle>{copy.title}</DialogTitle>
+              <DialogTitle>{t(`${step}.title`)}</DialogTitle>
             </DialogHeader>
             <DialogBody className="flex flex-col gap-3">
-              <p className="text-pretty">{copy.body}</p>
+              <p className="text-pretty">{t(`${step}.body`)}</p>
               {error ? <FieldError>{error}</FieldError> : null}
             </DialogBody>
             <DialogFooter>
@@ -253,11 +206,11 @@ export function AdminSwitches({
                 disabled={pending}
                 onClick={() => setAsking(null)}
               >
-                Cancel
+                {tCommon("actions.cancel")}
               </Button>
               <Button type="submit" disabled={pending}>
                 {pending ? <Spinner /> : null}
-                {copy.confirm}
+                {t(`${step}.confirm`)}
               </Button>
             </DialogFooter>
           </form>

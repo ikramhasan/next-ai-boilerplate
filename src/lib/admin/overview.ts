@@ -153,7 +153,7 @@ async function totals(now: Date, windows: ReturnType<typeof windowsFor>) {
         coalesce(sum(cost_nano_usd) filter (where created_at >= ${windows.today.from}), 0) as today,
         coalesce(sum(cost_nano_usd) filter (where created_at >= ${since7}), 0) as last7d,
         coalesce(sum(cost_nano_usd), 0) as last30d
-      from model_call where created_at >= ${since30}
+      from charge where created_at >= ${since30}
     ) spend`);
   return result.rows[0] ?? {};
 }
@@ -174,13 +174,22 @@ async function dailySeries(range: UsageRange, now: Date) {
         select distinct ${day("started_at")} as d, user_id
         from run where started_at >= ${from} and started_at < ${to}) x
       group by d`),
+    // Spend is everything billed (model calls and tool requests, the
+    // `charge` view); tokens are the model calls'.
     db.execute<{ day: string; cost: string; tokens: string }>(sql`
-      select to_char(d, 'YYYY-MM-DD') as day, cost, tokens from (
+      select to_char(d, 'YYYY-MM-DD') as day, sum(cost) as cost,
+        sum(tokens) as tokens
+      from (
         select ${day("created_at")} as d,
-          coalesce(sum(cost_nano_usd), 0) as cost,
+          coalesce(sum(cost_nano_usd), 0) as cost, 0 as tokens
+        from charge where created_at >= ${from} and created_at < ${to}
+        group by 1
+        union all
+        select ${day("created_at")} as d, 0 as cost,
           coalesce(sum(total_tokens), 0) as tokens
         from model_call where created_at >= ${from} and created_at < ${to}
-        group by 1) x`),
+        group by 1) x
+      group by d`),
   ]);
   const byDay = <T extends { day: string }>(rows: T[]) =>
     new Map(rows.map((row) => [row.day, row]));

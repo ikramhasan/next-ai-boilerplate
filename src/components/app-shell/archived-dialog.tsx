@@ -1,7 +1,7 @@
 "use client";
 
 import { ArchiveIcon, ArchiveRestoreIcon, Trash2Icon } from "lucide-react";
-import Link from "next/link";
+import { useLocale, useTranslations } from "next-intl";
 import {
   useEffect,
   useEffectEvent,
@@ -26,19 +26,15 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty";
 import { Skeleton } from "@/components/ui/skeleton";
+import { intlLocale } from "@/i18n/config";
+import { Link } from "@/i18n/navigation";
 import type { ChatListItem } from "@/lib/chat-ui/list-store";
-import { UNTITLED } from "./conversation-list";
+import { useChatTitle } from "./conversation-list";
 
 /*
  * Archived chats: out of the sidebar, never deleted. Open one, bring it
  * back, or delete it.
  */
-
-const dateFormat = new Intl.DateTimeFormat("en-US", {
-  month: "short",
-  day: "numeric",
-  year: "numeric",
-});
 
 export function ArchivedList({
   items,
@@ -57,6 +53,13 @@ export function ArchivedList({
   hasMore: boolean;
   onLoadMore: () => void;
 }) {
+  const t = useTranslations("shell.archived");
+  const chatTitle = useChatTitle();
+  const dateFormat = new Intl.DateTimeFormat(intlLocale(useLocale()), {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  });
   if (loading && items.length === 0) {
     return (
       <div className="flex flex-col gap-2" aria-busy="true">
@@ -73,11 +76,8 @@ export function ArchivedList({
           <EmptyMedia variant="icon">
             <ArchiveIcon />
           </EmptyMedia>
-          <EmptyTitle>No archived chats</EmptyTitle>
-          <EmptyDescription>
-            Archive a chat from its menu to tidy the sidebar without deleting
-            it.
-          </EmptyDescription>
+          <EmptyTitle>{t("emptyTitle")}</EmptyTitle>
+          <EmptyDescription>{t("emptyDescription")}</EmptyDescription>
         </EmptyHeader>
       </Empty>
     );
@@ -96,7 +96,7 @@ export function ArchivedList({
             className="flex min-w-0 flex-1 flex-col rounded-lg px-1 py-1.5 outline-none focus-visible:focus-ring"
           >
             <span className="truncate text-sm font-medium text-foreground">
-              {item.title ?? UNTITLED}
+              {chatTitle(item.title)}
             </span>
             <span className="text-xs text-muted-foreground tabular-nums">
               {dateFormat.format(new Date(item.lastMessageAt))}
@@ -105,7 +105,7 @@ export function ArchivedList({
           <Button
             variant="ghost"
             size="icon-sm"
-            aria-label={`Unarchive ${item.title ?? UNTITLED}`}
+            aria-label={t("unarchive", { title: chatTitle(item.title) })}
             onClick={() => onUnarchive(item.id)}
           >
             <ArchiveRestoreIcon />
@@ -113,7 +113,7 @@ export function ArchivedList({
           <Button
             variant="ghost"
             size="icon-sm"
-            aria-label={`Delete ${item.title ?? UNTITLED}`}
+            aria-label={t("delete", { title: chatTitle(item.title) })}
             onClick={() => onDelete(item.id)}
             className="hover:text-danger"
           >
@@ -124,7 +124,7 @@ export function ArchivedList({
       {hasMore ? (
         <li className="flex justify-center pt-2">
           <Button variant="ghost" size="sm" onClick={onLoadMore}>
-            Show more
+            {t("showMore")}
           </Button>
         </li>
       ) : null}
@@ -143,6 +143,7 @@ export function ArchivedDialog({
   onUnarchive: (id: string) => void;
   onDelete: (id: string) => void;
 }) {
+  const t = useTranslations("shell.archived");
   const app = useChatApp();
   const snapshot = useSyncExternalStore(
     app.archived.subscribe,
@@ -166,10 +167,8 @@ export function ArchivedDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent size="md">
         <DialogHeader>
-          <DialogTitle>Archived chats</DialogTitle>
-          <DialogDescription>
-            Out of the sidebar until you bring them back.
-          </DialogDescription>
+          <DialogTitle>{t("title")}</DialogTitle>
+          <DialogDescription>{t("description")}</DialogDescription>
         </DialogHeader>
         <DialogBody>
           <ArchivedList

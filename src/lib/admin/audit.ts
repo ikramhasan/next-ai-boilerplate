@@ -6,11 +6,15 @@ import { type AdminContext, authRequestHeaders } from "@/lib/auth/session";
 
 /*
  * The admin audit log (`admin_event`). Rows are only ever inserted, inside
- * the transaction of the change they record; the app has no code that
- * updates or deletes them. Details hold no secrets.
+ * the transaction of the change they record (or, for `chat.list` and
+ * `chat.view`, before the conversation content they record is read:
+ * `src/lib/admin/chats.ts`); the app has no code that updates or deletes
+ * them. Details hold no secrets and no conversation content.
  */
 
 export type AdminAction =
+  | "chat.list"
+  | "chat.view"
   | "user.ban"
   | "user.unban"
   | "user.revoke_sessions"

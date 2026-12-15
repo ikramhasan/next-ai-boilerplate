@@ -271,8 +271,9 @@ describe("starting a session", () => {
     expect(response.status).toBe(402);
     const error = dictationErrorSchema.parse(body);
     expect(error.error).toBe("out-of-credits");
-    expect(error.message).toMatch(/credits/);
-    expect(error.message).not.toMatch(/\$|dollar|token|price/i);
+    // A code and the name of a sentence, never the words (or a price).
+    expect(error.reason).toBe("outOfCredits");
+    expect(JSON.stringify(body)).not.toMatch(/\$|dollar|token|price/i);
     expect(await dictationRows(userId)).toHaveLength(0);
 
     const adminId = await seedUser("dictation-admin");

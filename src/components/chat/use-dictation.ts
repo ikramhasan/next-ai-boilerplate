@@ -12,6 +12,7 @@ import type {
   SpeechInputStreamHandle,
   SpeechInputStreamSession,
 } from "@/components/ui/speech-input";
+import type { Messages } from "@/i18n/messages";
 import {
   type AudioCapture,
   SPEECH_CONSTRAINTS,
@@ -68,8 +69,10 @@ export interface DictationAlert {
     | "paused"
     | "network"
     | "generic";
-  title: string;
-  message: string;
+  /** The heading: `chat.dictation.titles.<title>`. */
+  title: keyof Messages["chat"]["dictation"]["titles"];
+  /** The sentence under it: `chat.dictation.reasons.<reason>`. */
+  reason: keyof Messages["chat"]["dictation"]["reasons"];
   retryAfter?: number;
   /** Starting again may work (not for credits, limits or a pause). */
   retryable: boolean;
@@ -138,33 +141,28 @@ const REFUSAL: Record<
 > = {
   "out-of-credits": {
     kind: "out-of-credits",
-    title: "You're out of credits",
+    title: "outOfCredits",
     retryable: false,
   },
-  "rate-limit": {
-    kind: "rate-limited",
-    title: "You're starting dictation too often",
-    retryable: true,
-  },
-  "spend-limit": {
-    kind: "spend-limit",
-    title: "You've reached today's limit",
-    retryable: false,
-  },
-  paused: { kind: "paused", title: "Dictation is paused", retryable: false },
-  unavailable: {
-    kind: "generic",
-    title: "Dictation isn't available right now",
-    retryable: true,
-  },
+  "rate-limit": { kind: "rate-limited", title: "rateLimited", retryable: true },
+  "spend-limit": { kind: "spend-limit", title: "spendLimit", retryable: false },
+  paused: { kind: "paused", title: "paused", retryable: false },
+  unavailable: { kind: "generic", title: "unavailable", retryable: true },
 };
 
-/** What the user is told when a session could not start or broke. */
+/**
+ * What the user is told when a session could not start or broke, as
+ * message keys: `DictationAlertBlock` says it in the viewer's language.
+ */
 function alertFor(error: unknown): DictationAlert | null {
   if (error instanceof DictationRefusedError) {
     return {
       ...REFUSAL[error.code],
-      message: error.message,
+      // The server never reached: say so instead of "not available".
+      ...(error.reason === "connectionFailed"
+        ? { kind: "network" as const, title: "couldNotStart" as const }
+        : {}),
+      reason: error.reason,
       retryAfter: error.retryAfter,
     };
   }
@@ -174,11 +172,9 @@ function alertFor(error: unknown): DictationAlert | null {
   if (error instanceof DictationStreamError) {
     return {
       kind: "network",
-      title: "Dictation stopped",
-      message:
-        error.type === "max_duration_reached"
-          ? "It reached its time limit. What you said before that is in your message."
-          : "The connection to the transcription service was lost. What you said before that is in your message.",
+      title: "stopped",
+      reason:
+        error.type === "max_duration_reached" ? "timeLimit" : "connectionLost",
       retryable: true,
     };
   }
@@ -187,8 +183,8 @@ function alertFor(error: unknown): DictationAlert | null {
   }
   return {
     kind: "generic",
-    title: "Dictation couldn't start",
-    message: "Something went wrong with the microphone audio. Try again.",
+    title: "couldNotStart",
+    reason: "microphoneProblem",
     retryable: true,
   };
 }

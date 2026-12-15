@@ -115,12 +115,18 @@ async function expectHidden(baseURL: string, cookie?: string) {
     "",
     "/users",
     "/settings",
+    "/feedback",
     `/users/${crypto.randomUUID()}`,
+    `/users/${crypto.randomUUID()}/chats`,
+    `/users/${crypto.randomUUID()}/chats/${crypto.randomUUID()}`,
   ]) {
     for (const probe of probes(baseURL)) {
       // Each action probe logs a "failed to find server action" line on
       // the server (for the unknown URL just the same): two paths suffice.
-      if (probe.method === "POST" && suffix.startsWith("/users")) {
+      if (
+        probe.method === "POST" &&
+        (suffix.startsWith("/users") || suffix === "/feedback")
+      ) {
         continue;
       }
       const label = `${probe.label} /admin${suffix}`;
@@ -230,36 +236,53 @@ test("admin actions refuse a POST without the app's Origin", async ({
   });
 });
 
-/** Strings that exist only in the admin area's client code. */
+/**
+ * Strings that exist only in the admin area's client code and messages
+ * (`src/i18n/messages/<locale>/admin.json`; the suite browses in English).
+ */
 const ADMIN_MARKERS = [
   "Admin changes need your password",
   "Pause chat for everyone?",
   "Close sign-ups?",
   "Lift the ban on",
+  // A user's chat list and the read-only chat view.
+  "started a chat, or deleted every one",
+  "Opening it was recorded in the audit log",
+  // The feedback list.
+  "From an account that no longer exists",
 ];
 
+/** What a browser received: scripts by URL, pages' HTML by path. */
+type Received = { scripts: Set<string>; documents: Map<string, string> };
+
 /**
- * Every script the page loaded or references, by URL. Pages with the
- * Turnstile widget never go quiet, so those wait for `load` only.
+ * Every script the page loaded or references, by URL, and the page's own
+ * HTML (its inline RSC payload carries the messages the page may show).
+ * Pages with the Turnstile widget never go quiet, so those wait for
+ * `load` only.
  */
-async function scriptsOf(page: Page, loaded: Set<string>, path: string) {
-  await page.goto(path, {
+async function scriptsOf(page: Page, received: Received, path: string) {
+  const response = await page.goto(path, {
     waitUntil: path.startsWith("/sign-") ? "load" : "networkidle",
   });
+  received.documents.set(path, (await response?.text()) ?? "");
   for (const match of (await page.content()).matchAll(
     /\/_next\/static\/[^"'\\\s]+?\.js/g,
   )) {
-    loaded.add(new URL(match[0], page.url()).href);
+    received.scripts.add(new URL(match[0], page.url()).href);
   }
 }
 
-async function adminCodeIn(scripts: Set<string>) {
+async function adminCodeIn(received: Received) {
   const found: string[] = [];
-  for (const url of scripts) {
-    const text = await (await fetch(url)).text();
+  const sources: [string, string][] = [...received.documents];
+  for (const url of received.scripts) {
+    sources.push([url, await (await fetch(url)).text()]);
+  }
+  for (const [source, text] of sources) {
     for (const marker of ADMIN_MARKERS) {
       if (text.includes(marker)) {
-        found.push(`${marker} in ${url}`);
+        found.push(`${marker} in ${source}`);
       }
     }
   }
@@ -270,20 +293,20 @@ async function visit(
   browser: import("@playwright/test").Browser,
   session: Session | AdminSession | null,
   paths: string[],
-) {
+): Promise<Received> {
   const context = await browser.newContext();
   if (session) {
     await addCookies(context, session);
   }
   const page = await context.newPage();
-  const loaded = new Set<string>();
+  const received: Received = { scripts: new Set(), documents: new Map() };
   page.on("response", (response) => {
     if (response.request().resourceType() === "script") {
-      loaded.add(response.url());
+      received.scripts.add(response.url());
     }
   });
   for (const path of paths) {
-    await scriptsOf(page, loaded, path);
+    await scriptsOf(page, received, path);
   }
   if (session && !("totpSecret" in session)) {
     // The account menu, where admins find their links.
@@ -295,7 +318,7 @@ async function visit(
     await page.waitForLoadState("networkidle");
   }
   await context.close();
-  return loaded;
+  return received;
 }
 
 test("no page a non-admin can open references admin code", async ({
@@ -304,6 +327,12 @@ test("no page a non-admin can open references admin code", async ({
 }) => {
   const base = baseURL ?? "";
   const user = await signIn(db, base, "hidden-chunks");
+  // A chat of theirs, so the admin's view of it has something to render.
+  const chatId = crypto.randomUUID();
+  await db.query(
+    "insert into chat (id, user_id, model_id, effort) values ($1, $2, 'claude-opus-5-5', 'medium')",
+    [chatId, user.userId],
+  );
   const pages = [
     "/",
     `/chat/${crypto.randomUUID()}`,
@@ -312,10 +341,14 @@ test("no page a non-admin can open references admin code", async ({
     "/admin",
     "/admin/users",
     `/admin/users/${user.userId}`,
+    `/admin/users/${user.userId}/chats`,
+    `/admin/users/${user.userId}/chats/${chatId}`,
     "/admin/settings",
+    "/admin/feedback",
+    `/admin/feedback?user=${user.userId}`,
   ];
   const asUser = await visit(browser, user, pages);
-  expect(asUser.size).toBeGreaterThan(5);
+  expect(asUser.scripts.size).toBeGreaterThan(5);
   expect(await adminCodeIn(asUser)).toEqual([]);
   const anonymous = await visit(browser, null, [
     "/sign-in",
@@ -329,7 +362,10 @@ test("no page a non-admin can open references admin code", async ({
   const admin = await signInAdmin(db, base, "hidden-chunks-admin");
   const asAdmin = await visit(browser, admin, [
     "/admin/settings",
+    "/admin/feedback",
     `/admin/users/${user.userId}`,
+    `/admin/users/${user.userId}/chats`,
+    `/admin/users/${user.userId}/chats/${chatId}`,
   ]);
   const found = await adminCodeIn(asAdmin);
   for (const marker of ADMIN_MARKERS) {

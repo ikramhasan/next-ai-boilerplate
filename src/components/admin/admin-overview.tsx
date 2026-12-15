@@ -1,7 +1,6 @@
 import { cn } from "cn";
 import { ArrowRightIcon, PauseCircleIcon, UserXIcon } from "lucide-react";
-import type { Route } from "next";
-import Link from "next/link";
+import { useTranslations } from "next-intl";
 import {
   Alert,
   AlertAction,
@@ -24,24 +23,20 @@ import {
   WidgetHeader,
   WidgetTitle,
 } from "@/components/ui/widget";
-import {
-  formatCount,
-  formatShare,
-  plural,
-} from "@/components/usage/usage-format";
-import { USAGE_RANGES, type UsageRange } from "@/components/usage/usage-range";
+import { usageRangeDays } from "@/components/usage/usage-range";
 import {
   UsageRangeBody,
   UsageRangeControl,
   UsageRangeProvider,
 } from "@/components/usage/usage-range-control";
+import type { AppHref } from "@/i18n/navigation";
+import { Link } from "@/i18n/navigation";
 import type { AdminEventRow } from "@/lib/admin/events";
 import type { AdminOverview } from "@/lib/admin/overview";
-import { formatCost, formatTokens } from "@/lib/ai/pricing/format";
 import { AdminEventList } from "./admin-event";
-import { formatPercent } from "./admin-format";
 import { AdminDelta, AdminStat } from "./admin-stat";
 import { AdminTrendChart } from "./admin-trend-chart";
+import { useAdminFormat } from "./use-admin-format";
 
 /*
  * The admin home, from plain props (the page passes the data, stories
@@ -78,18 +73,14 @@ function failureTone(rate: number | null): "default" | "warning" | "danger" {
   return rate >= 0.1 ? "danger" : "warning";
 }
 
-function rangeLabel(range: UsageRange) {
-  return (
-    USAGE_RANGES.find((entry) => entry.value === range)?.label ?? "30 days"
-  );
-}
-
 export function AdminOverviewView({
   overview,
   events,
   switches,
   now,
 }: AdminOverviewProps) {
+  const t = useTranslations("admin.overview");
+  const format = useAdminFormat();
   const { users, newUsers, activeUsers, spend, turns, failures7d } = overview;
   const spendShare =
     spend.globalCapNanoUsd > 0
@@ -99,69 +90,83 @@ export function AdminOverviewView({
   return (
     <div className="flex flex-col gap-6">
       <SwitchNotices switches={switches} />
-      <section aria-label="Key figures" className="@container">
+      <section aria-label={t("keyFigures")} className="@container">
         <div className="grid grid-cols-2 gap-3 @3xl:grid-cols-3">
           <AdminStat
-            label="Total users"
-            value={formatCount(users.total)}
+            label={t("totalUsers")}
+            value={format.count(users.total)}
             delta={
               <AdminDelta
                 current={users.total}
                 previous={users.total - newUsers.last30d.current}
-                period="30 days ago"
+                period={t("periods.thirtyDaysAgo")}
               />
             }
-            footer={`${formatCount(newUsers.last30d.current)} joined in the last 30 days`}
+            footer={t("joined30d", { count: newUsers.last30d.current })}
           />
           <AdminStat
-            label="New users · 7d"
-            value={formatCount(newUsers.last7d.current)}
+            label={t("newUsers7d")}
+            value={format.count(newUsers.last7d.current)}
             delta={
               <AdminDelta
                 current={newUsers.last7d.current}
                 previous={newUsers.last7d.previous}
-                period="the 7 days before"
+                period={t("periods.sevenDaysBefore")}
               />
             }
-            footer={`Today ${formatCount(newUsers.today.current)} · 30 days ${formatCount(newUsers.last30d.current)}`}
+            footer={t("todayAnd30d", {
+              today: format.count(newUsers.today.current),
+              month: format.count(newUsers.last30d.current),
+            })}
           />
           <AdminStat
-            label="Active users · 7d"
-            value={formatCount(activeUsers.last7d.current)}
+            label={t("activeUsers7d")}
+            value={format.count(activeUsers.last7d.current)}
             delta={
               <AdminDelta
                 current={activeUsers.last7d.current}
                 previous={activeUsers.last7d.previous}
-                period="the 7 days before"
+                period={t("periods.sevenDaysBefore")}
               />
             }
-            footer={`Today ${formatCount(activeUsers.today.current)} · 30 days ${formatCount(activeUsers.last30d.current)}`}
+            footer={t("todayAnd30d", {
+              today: format.count(activeUsers.today.current),
+              month: format.count(activeUsers.last30d.current),
+            })}
           />
           <AdminStat
-            label="Spend today"
-            value={formatCost(spend.todayNanoUsd)}
-            footer={`of the ${formatCost(spend.globalCapNanoUsd)} global daily cap · resets 00:00 UTC`}
+            label={t("spendToday")}
+            value={format.cost(spend.todayNanoUsd)}
+            footer={t("ofGlobalCap", {
+              cap: format.cost(spend.globalCapNanoUsd),
+            })}
           >
             <Progress
               size="sm"
               value={Math.min(100, spendShare * 100)}
               color={meterColor(spendShare)}
-              aria-label="Spend today against the global daily cap"
-              aria-valuetext={`${formatCost(spend.todayNanoUsd)} of ${formatCost(spend.globalCapNanoUsd)}`}
+              aria-label={t("spendMeterLabel")}
+              aria-valuetext={t("spentOfCap", {
+                spent: format.cost(spend.todayNanoUsd),
+                cap: format.cost(spend.globalCapNanoUsd),
+              })}
             />
           </AdminStat>
           <AdminStat
-            label="Running now"
-            value={formatCount(turns.runningNow)}
-            footer={`${formatCount(turns.last30d)} turns in the last 30 days`}
+            label={t("runningNow")}
+            value={format.count(turns.runningNow)}
+            footer={t("turns30d", { count: turns.last30d })}
           />
           <AdminStat
-            label="Failure rate · 7d"
-            value={formatPercent(failureRate)}
+            label={t("failureRate7d")}
+            value={format.percent(failureRate)}
             footer={
               failures7d.ended === 0
-                ? "No finished turns in the last 7 days"
-                : `${formatCount(failures7d.failed)} of ${plural(failures7d.ended, "finished turn", "finished turns")}`
+                ? t("noFinishedTurns")
+                : t("failedOf", {
+                    failed: format.count(failures7d.failed),
+                    count: failures7d.ended,
+                  })
             }
             tone={failureTone(failureRate)}
           />
@@ -174,7 +179,7 @@ export function AdminOverviewView({
         >
           <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
             <h2 id="overview-trends" className="font-semibold text-base">
-              Last {rangeLabel(overview.range)}
+              {t("lastDays", { days: usageRangeDays(overview.range) })}
             </h2>
             <UsageRangeControl value={overview.range} />
           </div>
@@ -192,12 +197,12 @@ export function AdminOverviewView({
       </UsageRangeProvider>
       <Widget>
         <WidgetHeader>
-          <WidgetTitle>Recent admin activity</WidgetTitle>
+          <WidgetTitle>{t("recentActivity")}</WidgetTitle>
           <Link
             href="/admin/audit"
             className="flex items-center gap-1 rounded-md text-muted-foreground text-xs outline-none hover:text-foreground focus-visible:focus-ring"
           >
-            Audit log
+            {t("auditLog")}
             <ArrowRightIcon aria-hidden className="size-3" />
           </Link>
         </WidgetHeader>
@@ -205,9 +210,9 @@ export function AdminOverviewView({
           {events.length === 0 ? (
             <Empty size="sm">
               <EmptyHeader>
-                <EmptyTitle>Nothing yet</EmptyTitle>
+                <EmptyTitle>{t("activityEmptyTitle")}</EmptyTitle>
                 <EmptyDescription>
-                  Bans, cap changes and switch flips will show up here.
+                  {t("activityEmptyDescription")}
                 </EmptyDescription>
               </EmptyHeader>
             </Empty>
@@ -225,6 +230,7 @@ function SwitchNotices({
 }: {
   switches: { signupsEnabled: boolean; chatEnabled: boolean };
 }) {
+  const t = useTranslations("admin.overview.switches");
   if (switches.signupsEnabled && switches.chatEnabled) {
     return null;
   }
@@ -234,7 +240,7 @@ function SwitchNotices({
         href="/admin/settings"
         className={buttonVariants({ variant: "tertiary", size: "sm" })}
       >
-        Settings
+        {t("settings")}
       </Link>
     </AlertAction>
   );
@@ -243,21 +249,16 @@ function SwitchNotices({
       {switches.chatEnabled ? null : (
         <Alert variant="warning" role="status">
           <PauseCircleIcon />
-          <AlertTitle>Chat is paused for everyone</AlertTitle>
-          <AlertDescription>
-            No one can start a new answer, admins included. Answers already
-            running finish.
-          </AlertDescription>
+          <AlertTitle>{t("chatPausedTitle")}</AlertTitle>
+          <AlertDescription>{t("chatPausedDescription")}</AlertDescription>
           {settings}
         </Alert>
       )}
       {switches.signupsEnabled ? null : (
         <Alert variant="warning" role="status">
           <UserXIcon />
-          <AlertTitle>Sign-ups are closed</AlertTitle>
-          <AlertDescription>
-            No new accounts can be created. Existing accounts sign in as usual.
-          </AlertDescription>
+          <AlertTitle>{t("signupsClosedTitle")}</AlertTitle>
+          <AlertDescription>{t("signupsClosedDescription")}</AlertDescription>
           {settings}
         </Alert>
       )}
@@ -266,40 +267,42 @@ function SwitchNotices({
 }
 
 function AccountsBreakdown({ users }: { users: AdminOverview["users"] }) {
+  const t = useTranslations("admin.overview.accounts");
+  const format = useAdminFormat();
   const rows: {
-    label: string;
+    label: "verified" | "unverified" | "twoFactor" | "banned" | "admins";
     count: number;
-    href: Route;
+    href: AppHref;
     color: string;
   }[] = [
     {
-      label: "Verified email",
+      label: "verified",
       count: users.verified,
-      href: "/admin/users?status=active" as Route,
+      href: "/admin/users?status=active",
       color: "var(--success)",
     },
     {
-      label: "Unverified",
+      label: "unverified",
       count: users.unverified,
-      href: "/admin/users?status=unverified" as Route,
+      href: "/admin/users?status=unverified",
       color: "var(--warning)",
     },
     {
-      label: "Two-step on",
+      label: "twoFactor",
       count: users.twoFactor,
-      href: "/admin/users?twoFactor=on" as Route,
+      href: "/admin/users?twoFactor=on",
       color: "var(--primary)",
     },
     {
-      label: "Banned",
+      label: "banned",
       count: users.banned,
-      href: "/admin/users?status=banned" as Route,
+      href: "/admin/users?status=banned",
       color: "var(--danger)",
     },
     {
-      label: "Admins",
+      label: "admins",
       count: users.admins,
-      href: "/admin/users?role=admin" as Route,
+      href: "/admin/users?role=admin",
       color: "var(--foreground)",
     },
   ];
@@ -307,9 +310,9 @@ function AccountsBreakdown({ users }: { users: AdminOverview["users"] }) {
   return (
     <Widget>
       <WidgetHeader>
-        <WidgetTitle>Accounts</WidgetTitle>
+        <WidgetTitle>{t("title")}</WidgetTitle>
         <WidgetDescription className="tabular-nums">
-          {plural(users.total, "account", "accounts")}
+          {t("count", { count: users.total })}
         </WidgetDescription>
       </WidgetHeader>
       <WidgetContent className="flex flex-col gap-1 p-2">
@@ -321,13 +324,15 @@ function AccountsBreakdown({ users }: { users: AdminOverview["users"] }) {
                 className="group/row flex flex-col gap-1.5 rounded-xl px-2 py-2 outline-none transition-colors duration-150 hover:bg-default/60 focus-visible:focus-ring"
               >
                 <span className="flex items-baseline justify-between gap-3 text-sm">
-                  <span className="truncate text-foreground">{row.label}</span>
+                  <span className="truncate text-foreground">
+                    {t(`rows.${row.label}`)}
+                  </span>
                   <span className="shrink-0 tabular-nums">
                     <span className="font-medium text-foreground">
-                      {formatCount(row.count)}
+                      {format.count(row.count)}
                     </span>{" "}
                     <span className="text-muted-foreground text-xs">
-                      {formatShare(share(row.count))}
+                      {format.share(share(row.count))}
                     </span>
                   </span>
                 </span>
@@ -353,28 +358,30 @@ function AccountsBreakdown({ users }: { users: AdminOverview["users"] }) {
 }
 
 function ActivityTotals({ overview }: { overview: AdminOverview }) {
+  const t = useTranslations("admin.overview.activity");
+  const format = useAdminFormat();
   const rows = [
     {
-      label: "Chats",
+      label: "chats",
       total: overview.chats.total,
       recent: overview.chats.last30d,
     },
     {
-      label: "Messages",
+      label: "messages",
       total: overview.messages.total,
       recent: overview.messages.last30d,
     },
     {
-      label: "Turns",
+      label: "turns",
       total: overview.turns.total,
       recent: overview.turns.last30d,
     },
-  ];
+  ] as const;
   return (
     <Widget>
       <WidgetHeader>
-        <WidgetTitle>Activity</WidgetTitle>
-        <WidgetDescription>All time · last 30 days</WidgetDescription>
+        <WidgetTitle>{t("title")}</WidgetTitle>
+        <WidgetDescription>{t("description")}</WidgetDescription>
       </WidgetHeader>
       <WidgetContent className="p-0">
         <dl className="grid grid-cols-3 divide-x divide-separator">
@@ -383,16 +390,18 @@ function ActivityTotals({ overview }: { overview: AdminOverview }) {
               key={row.label}
               className="flex min-w-0 flex-col gap-0.5 px-4 py-3"
             >
-              <dt className="text-muted-foreground text-xs">{row.label}</dt>
+              <dt className="text-muted-foreground text-xs">
+                {t(`rows.${row.label}`)}
+              </dt>
               <dd className="flex flex-col tabular-nums">
                 <span
                   className="truncate font-semibold text-foreground text-lg"
-                  title={formatCount(row.total)}
+                  title={format.count(row.total)}
                 >
-                  {formatTokens(row.total)}
+                  {format.tokens(row.total)}
                 </span>
                 <span className="truncate text-muted-foreground text-xs">
-                  +{formatTokens(row.recent)}
+                  {t("recent", { count: format.tokens(row.recent) })}
                 </span>
               </dd>
             </div>
@@ -418,28 +427,30 @@ function SpenderRow({
   rank: number;
   most: number;
 }) {
+  const t = useTranslations("admin.overview.spenders");
+  const format = useAdminFormat();
   const deleted = row.userId === null || row.email === null;
   const className =
     "grid grid-cols-[1.5rem_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 rounded-xl px-2 py-2";
   const content = (
     <>
       <span className="text-center text-muted-foreground text-xs tabular-nums">
-        {rank}
+        {format.count(rank)}
       </span>
       <span className="flex min-w-0 flex-col leading-tight">
         <span className="truncate font-medium text-foreground text-sm">
-          {deleted ? "Deleted accounts" : row.name?.trim() || "Unnamed"}
+          {deleted ? t("deleted") : row.name?.trim() || t("unnamed")}
         </span>
         <span className="truncate text-muted-foreground text-xs">
-          {deleted ? "Usage kept after deletion" : row.email}
+          {deleted ? t("deletedDetail") : row.email}
         </span>
       </span>
       <span className="flex flex-col items-end leading-tight tabular-nums">
         <span className="font-medium text-foreground text-sm">
-          {formatCost(row.costNanoUsd)}
+          {format.cost(row.costNanoUsd)}
         </span>
         <span className="text-muted-foreground text-xs">
-          {formatTokens(row.totalTokens)} tokens
+          {t("tokens", { count: format.tokens(row.totalTokens) })}
         </span>
       </span>
       <span
@@ -460,7 +471,7 @@ function SpenderRow({
   }
   return (
     <Link
-      href={`/admin/users/${row.userId}` as Route}
+      href={`/admin/users/${row.userId}`}
       // Account pages are heavy and per request: open on click.
       prefetch={false}
       className={cn(
@@ -474,18 +485,20 @@ function SpenderRow({
 }
 
 function TopSpenders({ overview }: { overview: AdminOverview }) {
+  const t = useTranslations("admin.overview.spenders");
+  const days = usageRangeDays(overview.range);
   // Enough to spot an outlier; the usage page has everyone.
   const top = overview.topSpenders.slice(0, TOP_SHOWN);
   const most = top[0]?.costNanoUsd ?? 0;
   return (
     <Widget>
       <WidgetHeader>
-        <WidgetTitle>Top spenders</WidgetTitle>
+        <WidgetTitle>{t("title")}</WidgetTitle>
         <Link
           href="/admin/usage"
           className="flex items-center gap-1 rounded-md text-muted-foreground text-xs outline-none hover:text-foreground focus-visible:focus-ring"
         >
-          All usage
+          {t("allUsage")}
           <ArrowRightIcon aria-hidden className="size-3" />
         </Link>
       </WidgetHeader>
@@ -493,10 +506,9 @@ function TopSpenders({ overview }: { overview: AdminOverview }) {
         {top.length === 0 ? (
           <Empty size="sm">
             <EmptyHeader>
-              <EmptyTitle>No spend in this range</EmptyTitle>
+              <EmptyTitle>{t("emptyTitle")}</EmptyTitle>
               <EmptyDescription>
-                Nobody has used the model in the last{" "}
-                {rangeLabel(overview.range)}.
+                {t("emptyDescription", { days })}
               </EmptyDescription>
             </EmptyHeader>
           </Empty>
@@ -512,7 +524,7 @@ function TopSpenders({ overview }: { overview: AdminOverview }) {
       </WidgetContent>
       {top.length > 0 ? (
         <WidgetFooter className="pt-0 pb-3 text-muted-foreground text-xs">
-          By spend over the last {rangeLabel(overview.range)}
+          {t("footer", { days })}
         </WidgetFooter>
       ) : null}
     </Widget>

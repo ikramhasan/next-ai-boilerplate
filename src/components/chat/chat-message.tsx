@@ -1,7 +1,7 @@
 "use client";
 
 import { ArrowRightLeftIcon, RefreshCwIcon, SquareIcon } from "lucide-react";
-import Link from "next/link";
+import { useTranslations } from "next-intl";
 import { type ReactNode, useState } from "react";
 import { BranchNavigator } from "@/components/ui/branch-navigator";
 import { Bubble, BubbleContent } from "@/components/ui/bubble";
@@ -48,17 +48,23 @@ import {
 } from "@/components/ui/run-inspector";
 import { Skeleton } from "@/components/ui/skeleton";
 import { TextShimmer } from "@/components/ui/text-shimmer";
+import { Link } from "@/i18n/navigation";
 import {
-  type ChatErrorInfo,
+  type ChatErrorKind,
   type ChatUIMessage,
   isFullUsage,
 } from "@/lib/ai/chat/types";
 import { isModelId, MODELS } from "@/lib/ai/models";
 import { ASK_USER_TOOL, type AskUserOutput } from "@/lib/ai/tools/schemas";
+import { chatErrorText } from "@/lib/chat-ui/errors";
+import { isRatableStatus } from "@/lib/feedback/types";
 import { ActivityBlock, type ActivityItem } from "./activity-block";
 import { ApprovalPart } from "./approval-part";
+import { MessageFeedback, type MessageFeedbackProps } from "./message-feedback";
 import { type FilePartData, FileParts } from "./message-parts";
+import { MessageSourcesAction } from "./message-sources";
 import { QuestionPart } from "./question-part";
+import { sourcesOf } from "./sources";
 import { ToolPart, type ToolPartData } from "./tool-part";
 import {
   isBackgroundTool,
@@ -70,16 +76,17 @@ import {
  * One message of the conversation, from a `ChatUIMessage`: every part in
  * order through the design system, plus what the message's status adds
  * (an error with a retry, a "stopped" notice, a fallback notice) and the
- * footer (copy, regenerate, versions, run details, usage). Parts it does
+ * footer (copy, rating, regenerate, versions, run details, usage). Parts it does
  * not know render nothing.
  *
  * Presentational: everything it does goes through the callbacks, so the
  * storyboard can show any state from fixtures.
  */
 
-function modelName(id: string | undefined): string {
+/** A model's display name; an id the app no longer offers as is. */
+function modelName(id: string | undefined, unknown: string): string {
   if (!id) {
-    return "the model";
+    return unknown;
   }
   return isModelId(id) ? MODELS[id].name : id;
 }
@@ -107,6 +114,17 @@ export interface AssistantMessageProps {
   loadTrace?: () => Promise<RunData | null>;
   /** Approval buttons and retries wait while another request runs. */
   busy?: boolean;
+  /**
+   * Thumbs up and down on an answer that finished with content. Absent:
+   * nothing renders; without `onRate`: the rating as a read-only mark.
+   */
+  feedback?: MessageFeedbackProps;
+  /**
+   * Someone else reads this chat (no handlers): the wording speaks of "the
+   * user", and a question or approval still waiting on the latest turn
+   * says so instead of showing controls.
+   */
+  readOnly?: boolean;
 }
 
 type Part = ChatUIMessage["parts"][number];
@@ -135,13 +153,14 @@ function hasVisibleContent(message: ChatUIMessage): boolean {
 
 /** Before the first token: the same row the reasoning trigger will use. */
 function ThinkingIndicator() {
+  const t = useTranslations("chat.message");
   return (
     <div
       data-slot="thinking-indicator"
       className="flex h-8 items-center gap-2 text-sm font-medium text-muted-foreground"
     >
       <Loader variant="grid" size="sm" aria-hidden="true" />
-      <TextShimmer>Thinking</TextShimmer>
+      <TextShimmer>{t("thinking")}</TextShimmer>
     </div>
   );
 }
@@ -161,6 +180,7 @@ function AssistantPart({
   onAnswer,
   waiting,
   busy,
+  readOnly,
 }: {
   part: Part;
   /** The text part the caret follows. */
@@ -170,6 +190,7 @@ function AssistantPart({
   /** The message waits for the user's answers or approval. */
   waiting: boolean;
   busy?: boolean;
+  readOnly?: boolean;
 }) {
   if (part.type === "text") {
     return part.text ? (
@@ -188,6 +209,7 @@ function AssistantPart({
         waiting={waiting}
         disabled={busy}
         onAnswer={onAnswer}
+        readOnly={readOnly}
       />
     );
   }
@@ -198,6 +220,7 @@ function AssistantPart({
         waiting={waiting}
         disabled={busy}
         onApproval={onApproval}
+        readOnly={readOnly}
       />
     );
   }
@@ -243,9 +266,16 @@ function AssistantParts({
   onApproval,
   onAnswer,
   busy,
+  readOnly,
 }: Pick<
   AssistantMessageProps,
-  "message" | "streaming" | "isLast" | "onApproval" | "onAnswer" | "busy"
+  | "message"
+  | "streaming"
+  | "isLast"
+  | "onApproval"
+  | "onAnswer"
+  | "busy"
+  | "readOnly"
 >) {
   // Only the chat's latest turn can still be answered.
   const status = message.metadata?.status;
@@ -285,6 +315,7 @@ function AssistantParts({
             onAnswer={onAnswer}
             waiting={waiting}
             busy={busy}
+            readOnly={readOnly}
           />
         ),
       )}
@@ -299,15 +330,26 @@ const ERROR_LINK = buttonVariants({
   className: "text-muted-foreground hover:text-foreground",
 });
 
-function errorAction(kind: ChatErrorInfo["kind"]): ReactNode {
+function errorAction(kind: ChatErrorKind, label: string): ReactNode {
   if (kind === "context-length") {
     return (
       <Link href="/" className={ERROR_LINK}>
-        Start a new chat
+        {label}
       </Link>
     );
   }
   return null;
+}
+
+/**
+ * What failed, as the block shows it: a turn's error from the message's
+ * metadata (`kind`), or a refused request (`kind` and its `reason`). The
+ * text is always the viewer's language, never the server's `message`.
+ */
+interface TurnErrorInfo {
+  kind: ChatErrorKind;
+  reason?: string;
+  retryAfter?: number;
 }
 
 export function TurnError({
@@ -316,11 +358,13 @@ export function TurnError({
   retryable = true,
   busy = false,
 }: {
-  error: ChatErrorInfo;
+  error: TurnErrorInfo;
   onRetry?: () => void;
   retryable?: boolean;
   busy?: boolean;
 }) {
+  const t = useTranslations("chat");
+  const action = errorAction(error.kind, t("message.startNewChat"));
   const canRetry =
     retryable &&
     onRetry !== undefined &&
@@ -331,9 +375,9 @@ export function TurnError({
       <ChatErrorHeader>
         <ChatErrorIcon />
         <ChatErrorTitle />
-        <ChatErrorDescription>{error.message}</ChatErrorDescription>
+        <ChatErrorDescription>{chatErrorText(t, error)}</ChatErrorDescription>
       </ChatErrorHeader>
-      {canRetry || errorAction(error.kind) ? (
+      {canRetry || action ? (
         <ChatErrorActions>
           {canRetry ? (
             <ChatErrorRetry
@@ -342,14 +386,22 @@ export function TurnError({
               onClick={onRetry}
             />
           ) : null}
-          {errorAction(error.kind)}
+          {action}
         </ChatErrorActions>
       ) : null}
     </ChatError>
   );
 }
 
-function StatusNotices({ message }: { message: ChatUIMessage }) {
+function StatusNotices({
+  message,
+  readOnly = false,
+}: {
+  message: ChatUIMessage;
+  readOnly?: boolean;
+}) {
+  const t = useTranslations("chat.message");
+  const tReadOnly = useTranslations("chat.readOnly");
   const metadata = message.metadata;
   const usage = metadata?.usage;
   const fellBack =
@@ -364,8 +416,10 @@ function StatusNotices({ message }: { message: ChatUIMessage }) {
             <ArrowRightLeftIcon />
           </ChatNoticeIcon>
           <ChatNoticeText>
-            Answered by {modelName(usage.model)} because{" "}
-            {modelName(usage.requestedModel)} was unavailable.
+            {t("fallback", {
+              model: modelName(usage.model, t("theModel")),
+              requested: modelName(usage.requestedModel, t("theModel")),
+            })}
           </ChatNoticeText>
         </ChatNotice>
       ) : null}
@@ -374,7 +428,9 @@ function StatusNotices({ message }: { message: ChatUIMessage }) {
           <ChatNoticeIcon>
             <SquareIcon />
           </ChatNoticeIcon>
-          <ChatNoticeText>You stopped this response.</ChatNoticeText>
+          <ChatNoticeText>
+            {readOnly ? tReadOnly("stopped") : t("stopped")}
+          </ChatNoticeText>
         </ChatNotice>
       ) : null}
     </>
@@ -386,6 +442,7 @@ function RunDetails({
 }: {
   loadTrace: () => Promise<RunData | null>;
 }) {
+  const t = useTranslations("chat.message");
   const [trace, setTrace] = useState<
     { state: "idle" | "loading" | "error" } | { state: "ready"; run: RunData }
   >({ state: "idle" });
@@ -418,9 +475,7 @@ function RunDetails({
           </div>
         ) : null}
         {trace.state === "error" ? (
-          <RunInspectorError>
-            The details of this run couldn't be loaded.
-          </RunInspectorError>
+          <RunInspectorError>{t("traceFailed")}</RunInspectorError>
         ) : null}
       </RunInspectorContent>
     </RunInspector>
@@ -441,9 +496,9 @@ function FooterUsage({
       <MessageUsage
         usage={{
           ...usage,
-          model: usage.model ? modelName(usage.model) : undefined,
+          model: usage.model ? modelName(usage.model, usage.model) : undefined,
           requestedModel: usage.requestedModel
-            ? modelName(usage.requestedModel)
+            ? modelName(usage.requestedModel, usage.requestedModel)
             : undefined,
         }}
       >
@@ -466,7 +521,9 @@ function AssistantFooter({
   onRegenerate,
   loadTrace,
   busy,
-}: Omit<AssistantMessageProps, "onApproval" | "onAnswer">) {
+  feedback,
+}: Omit<AssistantMessageProps, "onApproval" | "onAnswer" | "readOnly">) {
+  const t = useTranslations("chat.message");
   const text = textOf(message);
   return (
     <MessageFooter
@@ -475,7 +532,8 @@ function AssistantFooter({
       inert={streaming}
       className="min-h-8 data-pending:invisible"
     >
-      <ChatMessageActions>
+      {/* Wraps on a phone: versions, five actions and the credits do not fit. */}
+      <ChatMessageActions className="flex-wrap">
         {branch ? (
           <BranchNavigator
             index={branch.index}
@@ -486,9 +544,12 @@ function AssistantFooter({
           />
         ) : null}
         {text ? <ChatMessageCopyAction value={text} /> : null}
+        {feedback && !streaming && isRatableStatus(message.metadata?.status) ? (
+          <MessageFeedback value={feedback.value} onRate={feedback.onRate} />
+        ) : null}
         {onRegenerate && isLast ? (
           <ChatMessageAction
-            aria-label="Regenerate"
+            aria-label={t("regenerate")}
             disabled={busy}
             onClick={onRegenerate}
           >
@@ -498,6 +559,7 @@ function AssistantFooter({
         {loadTrace && message.metadata?.runId ? (
           <RunDetails loadTrace={loadTrace} />
         ) : null}
+        <MessageSourcesAction sources={sourcesOf(message.parts)} />
         <FooterUsage usage={message.metadata?.usage} />
       </ChatMessageActions>
     </MessageFooter>
@@ -519,11 +581,12 @@ export function AssistantMessage(props: AssistantMessageProps) {
           onApproval={props.onApproval}
           onAnswer={props.onAnswer}
           busy={busy}
+          readOnly={props.readOnly}
         />
         {streaming && !hasVisibleContent(message) ? (
           <ThinkingIndicator />
         ) : null}
-        <StatusNotices message={message} />
+        <StatusNotices message={message} readOnly={props.readOnly} />
         {failed ? (
           <TurnError
             error={error}

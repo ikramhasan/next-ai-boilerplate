@@ -10,6 +10,7 @@ import {
   Volume2Icon,
   VolumeXIcon,
 } from "lucide-react";
+import { useLocale, useTranslations } from "next-intl";
 import {
   type ComponentProps,
   type CSSProperties,
@@ -27,6 +28,7 @@ import {
 } from "react";
 import { Button } from "@/components/ui/button";
 import { WaveformParentContext } from "@/components/ui/waveform";
+import { DEFAULT_LOCALE, intlLocale, type Locale } from "@/i18n/config";
 
 // HeroUI Pro Audio Player: plays one clip through a hidden <audio>.
 // - Card: a `bg-surface shadow-surface` panel, 24px radius, 16px padding, 12px
@@ -157,16 +159,38 @@ function AudioPlayerWaveformBridge({ children }: { children: ReactNode }) {
   );
 }
 
-/** m:ss, or h:mm:ss for clips of an hour or more. */
-function formatTime(seconds: number, withHours = false) {
+type ClockDigits = { plain: Intl.NumberFormat; padded: Intl.NumberFormat };
+
+const clockDigitsByLocale = new Map<Locale, ClockDigits>();
+
+// The locale's digits (Bengali ০-৯ in `bn`), without grouping.
+function clockDigits(locale: Locale): ClockDigits {
+  let digits = clockDigitsByLocale.get(locale);
+  if (!digits) {
+    const tag = intlLocale(locale);
+    digits = {
+      plain: new Intl.NumberFormat(tag, { useGrouping: false }),
+      padded: new Intl.NumberFormat(tag, {
+        useGrouping: false,
+        minimumIntegerDigits: 2,
+      }),
+    };
+    clockDigitsByLocale.set(locale, digits);
+  }
+  return digits;
+}
+
+/** m:ss, or h:mm:ss for clips of an hour or more, in the locale's digits. */
+function formatTime(seconds: number, withHours: boolean, locale: Locale) {
+  const { plain, padded } = clockDigits(locale);
   const total = Math.max(0, Math.floor(seconds));
   const hours = Math.floor(total / 3600);
   const minutes = Math.floor((total % 3600) / 60);
-  const secs = String(total % 60).padStart(2, "0");
+  const secs = padded.format(total % 60);
   if (hours > 0 || withHours) {
-    return `${hours}:${String(minutes).padStart(2, "0")}:${secs}`;
+    return `${plain.format(hours)}:${padded.format(minutes)}:${secs}`;
   }
-  return `${minutes}:${secs}`;
+  return `${plain.format(minutes)}:${secs}`;
 }
 
 // Audio elements of mounted exclusive players: starting one pauses the others.
@@ -714,6 +738,7 @@ function AudioPlayerPlayButton({
     focusTarget,
     toggle,
   } = useAudioPlayer();
+  const t = useTranslations("ui.audioPlayer");
   const button = useRef<HTMLButtonElement>(null);
 
   // Back from an error (Retry had focus): focus returns here once visible.
@@ -747,7 +772,9 @@ function AudioPlayerPlayButton({
             : "ghost"
       }
       size="icon"
-      aria-label={status === "error" ? "Retry" : playing ? "Pause" : "Play"}
+      aria-label={
+        status === "error" ? t("retry") : playing ? t("pause") : t("play")
+      }
       disabled={disabled || !hasSource}
       onClick={toggle}
       className={cn(playButtonVariants({ variant, color }), className)}
@@ -789,6 +816,7 @@ function AudioPlayerTime({
   type?: "progress" | "elapsed" | "remaining";
 }) {
   const { variant, status, duration, time } = useAudioPlayer();
+  const locale = useLocale();
   // Whole seconds only, so this re-renders once a second while playing.
   const seconds = useSyncExternalStore(
     time.subscribe,
@@ -820,19 +848,19 @@ function AudioPlayerTime({
         (resolvedType === "progress" ? (
           <>
             <span data-slot="audio-player-time-current">
-              {formatTime(seconds, withHours)}
+              {formatTime(seconds, withHours, locale)}
             </span>
             {duration !== undefined && (
               <span
                 data-slot="audio-player-time-total"
                 className="text-muted-foreground group-data-[color=current]/audio-player:text-current/65"
               >
-                {` / ${formatTime(duration, withHours)}`}
+                {` / ${formatTime(duration, withHours, locale)}`}
               </span>
             )}
           </>
         ) : (
-          `${resolvedType === "remaining" ? "-" : ""}${formatTime(shown, withHours)}`
+          `${resolvedType === "remaining" ? "-" : ""}${formatTime(shown, withHours, locale)}`
         ))}
     </time>
   );
@@ -852,6 +880,7 @@ function AudioPlayerSpeedButton({
 }) {
   const { playbackRate, setPlaybackRate, duration, disabled } =
     useAudioPlayer();
+  const t = useTranslations("ui.audioPlayer");
   if (duration !== undefined && duration < 10) return null;
 
   const next = rates[(rates.indexOf(playbackRate) + 1) % rates.length];
@@ -870,14 +899,14 @@ function AudioPlayerSpeedButton({
     >
       {children ?? (
         <>
-          <span className="sr-only">Playback speed </span>
+          <span className="sr-only">{`${t("speed")} `}</span>
           {/* Keyed so a new rate mounts and rolls in (see globals.css). */}
           <span
             key={playbackRate}
             data-slot="audio-player-speed-value"
             className="inline-block"
           >
-            {`${playbackRate}x`}
+            {t("rate", { rate: playbackRate })}
           </span>
         </>
       )}
@@ -892,6 +921,7 @@ function AudioPlayerVolumeButton({
   ...props
 }: Omit<ComponentProps<typeof Button>, "variant" | "size">) {
   const { muted, toggleMuted, disabled } = useAudioPlayer();
+  const t = useTranslations("ui.audioPlayer");
   const Icon = muted ? VolumeXIcon : Volume2Icon;
   return (
     <Button
@@ -899,7 +929,7 @@ function AudioPlayerVolumeButton({
       data-muted={muted || undefined}
       variant="ghost"
       size="icon-sm"
-      aria-label={muted ? "Unmute" : "Mute"}
+      aria-label={muted ? t("unmute") : t("mute")}
       disabled={disabled}
       onClick={toggleMuted}
       className={cn(
@@ -921,8 +951,8 @@ function AudioPlayerVolumeButton({
 
 /** Replaces the controls row while the audio can't load, with a Retry button. */
 function AudioPlayerError({
-  title = "Audio unavailable",
-  description = "The file could not be loaded.",
+  title,
+  description,
   className,
   children,
   ...props
@@ -931,6 +961,7 @@ function AudioPlayerError({
   description?: ReactNode;
 }) {
   const { status } = useAudioPlayer();
+  const t = useTranslations("ui.audioPlayer");
   if (status !== "error") return null;
   return (
     <div
@@ -958,13 +989,13 @@ function AudioPlayerError({
               data-slot="audio-player-error-title"
               className="truncate text-sm leading-5 font-medium text-foreground"
             >
-              {title}
+              {title === undefined ? t("errorTitle") : title}
             </div>
             <div
               data-slot="audio-player-error-description"
               className="truncate text-xs leading-4 text-muted-foreground"
             >
-              {description}
+              {description === undefined ? t("errorDescription") : description}
             </div>
           </div>
           <AudioPlayerRetryButton />
@@ -976,6 +1007,7 @@ function AudioPlayerError({
 
 function AudioPlayerRetryButton() {
   const { retry, focusTarget } = useAudioPlayer();
+  const t = useTranslations("ui.audioPlayer");
   const button = useRef<HTMLButtonElement>(null);
 
   // The error hid a focused control: focus moves here.
@@ -996,7 +1028,7 @@ function AudioPlayerRetryButton() {
       className="h-8 shrink-0 gap-1.5 ps-2.5 pe-3 text-[13px] leading-5 font-medium text-foreground md:h-8"
     >
       <RotateCcwIcon aria-hidden="true" className="size-4" />
-      Retry
+      {t("retry")}
     </Button>
   );
 }

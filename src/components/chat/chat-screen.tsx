@@ -2,6 +2,8 @@
 
 import { Chat, useChat } from "@ai-sdk/react";
 import type { FileUIPart } from "ai";
+import { useSearchParams } from "next/navigation";
+import { useTranslations } from "next-intl";
 import {
   useEffect,
   useEffectEvent,
@@ -22,9 +24,11 @@ import {
 } from "@/lib/chat-ui/chat-session";
 import type { ChatSnapshot } from "@/lib/chat-ui/chat-snapshot";
 import { parseRequestError, type RequestErrorInfo } from "@/lib/chat-ui/errors";
+import { FOCUS_MESSAGE_PARAM } from "@/lib/chat-ui/focus-message";
 import { rememberModelChoice } from "@/lib/chat-ui/preferences";
 import type { UploadedAttachment } from "@/lib/chat-ui/uploads";
 import { dictationClient } from "@/lib/dictation/client";
+import type { ChatFeedback } from "@/lib/feedback/types";
 import { newListItem, useChatApp } from "./chat-app-provider";
 import {
   Composer,
@@ -39,10 +43,12 @@ import {
   MockBanner,
   NewChatWelcome,
 } from "./conversation";
+import { FeedbackDialog } from "./feedback-dialog";
 import { type ReasoningTimes, ReasoningTimesProvider } from "./message-parts";
 import { useChatShortcuts } from "./use-chat-shortcuts";
 import { clearDraft, useDraft } from "./use-draft";
 import { useDraftAttachments } from "./use-draft-attachments";
+import { useMessageFeedback } from "./use-message-feedback";
 
 /*
  * A conversation wired to the durable backend. The page hands it what the
@@ -81,6 +87,8 @@ export interface ChatScreenProps {
   showUsage: boolean;
   /** The server offers dictation (`isDictationEnabled()`): a microphone. */
   dictation?: boolean;
+  /** The user's ratings of this chat's answers (none for a new chat). */
+  initialFeedback?: ChatFeedback;
 }
 
 const PLACEHOLDER_ID = "00000000-0000-4000-8000-000000000000";
@@ -256,6 +264,7 @@ function useTurnEnd(
   onEnd: () => void,
 ) {
   const app = useChatApp();
+  const t = useTranslations("chat.screen");
   const previous = useRef(status);
   const changed = useEffectEvent((next: string) => {
     const was = previous.current;
@@ -263,7 +272,7 @@ function useTurnEnd(
     if ((was === "streaming" || was === "submitted") && next !== was) {
       onEnd();
       if (next === "ready") {
-        app.announce("The answer is complete.");
+        app.announce(t("answerComplete"));
       }
       if (saved) {
         // Now, and once more after the run's last save and the title.
@@ -429,6 +438,15 @@ function savedOnServer(
   );
 }
 
+/** Drop `?m=` once handled: a reload or a copied link opens the chat plainly. */
+function dropFocusParam() {
+  const url = new URL(window.location.href);
+  if (url.searchParams.has(FOCUS_MESSAGE_PARAM)) {
+    url.searchParams.delete(FOCUS_MESSAGE_PARAM);
+    window.history.replaceState(null, "", `${url.pathname}${url.search}`);
+  }
+}
+
 /**
  * Point the address bar at the chat once the server has it (`saved`), so
  * a reload or a shared link never asks for a chat that does not exist yet.
@@ -463,6 +481,7 @@ function useDictationOption(
 }
 
 export function ChatScreen(props: ChatScreenProps) {
+  const t = useTranslations("chat.screen");
   const app = useChatApp();
   const { session, setSession, chat } = useSession(props);
   const {
@@ -487,6 +506,7 @@ export function ChatScreen(props: ChatScreenProps) {
     measuring: () => session?.live ?? true,
   };
   const rootRef = useRef<HTMLDivElement>(null);
+  const focusMessageId = useSearchParams().get(FOCUS_MESSAGE_PARAM);
   const connection = useSyncExternalStore(
     session?.connection.subscribe ?? noSubscribe,
     () => session?.connection.get() ?? CONNECTED,
@@ -511,6 +531,7 @@ export function ChatScreen(props: ChatScreenProps) {
   useTurnEnd(status, saved, reload, () => setStopping(false));
 
   const { branches, changeBranch } = useBranches(chatId, copy.branches, reload);
+  const feedback = useMessageFeedback(props.initialFeedback, chatId !== null);
   function focusComposer() {
     rootRef.current?.querySelector("textarea")?.focus();
   }
@@ -592,7 +613,7 @@ export function ChatScreen(props: ChatScreenProps) {
                 data-slot="chat-title"
                 className="transition-opacity duration-200"
               >
-                {title ?? "New chat"}
+                {title ?? t("untitled")}
               </span>
             ) : null
           }
@@ -636,8 +657,12 @@ export function ChatScreen(props: ChatScreenProps) {
               ).catch(() => undefined);
             }}
             loadTrace={traceLoaderFor(props.showUsage)}
+            feedback={feedback.feedback}
+            onRate={feedback.onRate}
             requestError={requestError}
             onRetryRequest={() => retryUnsent(session)}
+            focusMessageId={focusMessageId}
+            onFocusHandled={dropFocusParam}
           />
         )}
         <div
@@ -680,10 +705,11 @@ export function ChatScreen(props: ChatScreenProps) {
             onReconnect={() => {
               reload();
             }}
-            footer="AI can make mistakes. Check important information."
+            footer={t("disclaimer")}
             dictation={dictation}
           />
         </div>
+        <FeedbackDialog {...feedback.dialog} />
       </FileDropArea>
     </ReasoningTimesProvider>
   );

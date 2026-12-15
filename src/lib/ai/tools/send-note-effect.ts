@@ -4,6 +4,7 @@ import { db } from "@/db/client";
 import { user } from "@/db/schema/auth";
 import { toolEffect } from "@/db/schema/chat";
 import { env } from "@/env";
+import { DEFAULT_LOCALE, isLocale } from "@/i18n/config";
 import { sendEmail } from "@/lib/email/send";
 import { noteToSelfTemplate } from "@/lib/email/templates";
 import type { SendNoteOutput } from "./schemas";
@@ -34,7 +35,7 @@ export async function sendNoteOnce(input: {
     return existing.result as SendNoteOutput;
   }
   const [owner] = await db
-    .select({ email: user.email })
+    .select({ email: user.email, locale: user.locale })
     .from(user)
     .where(eq(user.id, input.userId));
   if (!owner) {
@@ -53,7 +54,12 @@ export async function sendNoteOnce(input: {
   const domain = new URL(env.BETTER_AUTH_URL).hostname || "localhost";
   await sendEmail(
     owner.email,
-    noteToSelfTemplate({ subject: input.subject, body: input.body }),
+    noteToSelfTemplate({
+      subject: input.subject,
+      body: input.body,
+      // The account's language; the browser's is unknown in a tool step.
+      locale: isLocale(owner.locale) ? owner.locale : DEFAULT_LOCALE,
+    }),
     { messageId: `<note-${input.toolCallId}@${domain}>` },
   );
   const result: SendNoteOutput = {

@@ -1,5 +1,5 @@
 import { ChartColumnIcon } from "lucide-react";
-import Link from "next/link";
+import { useTranslations } from "next-intl";
 import { buttonVariants } from "@/components/ui/button";
 import {
   Empty,
@@ -9,33 +9,34 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@/components/ui/empty";
-import { formatCost } from "@/lib/ai/pricing/format";
+import { Link } from "@/i18n/navigation";
+import { useUsageFormat } from "./use-usage-format";
 
 /** No model calls in the range (or ever). */
 export function UsageEmpty({
-  rangeLabel,
+  days,
   capNanoUsd,
 }: {
-  /** e.g. "the last 30 days". */
-  rangeLabel: string;
+  /** The range's length: "the last 30 days". */
+  days: number;
   capNanoUsd: number;
 }) {
+  const t = useTranslations("usage.empty");
+  const format = useUsageFormat();
   return (
     <Empty className="rounded-2xl bg-surface-secondary" size="lg">
       <EmptyHeader>
         <EmptyMedia variant="icon">
           <ChartColumnIcon />
         </EmptyMedia>
-        <EmptyTitle>No usage in {rangeLabel}</EmptyTitle>
+        <EmptyTitle>{t("title", { days })}</EmptyTitle>
         <EmptyDescription className="max-w-sm text-pretty">
-          Every message you send is counted here: tokens by type, cost and the
-          model that answered. Your daily limit is {formatCost(capNanoUsd)},
-          reset at 00:00 UTC.
+          {t("description", { cap: format.cost(capNanoUsd) })}
         </EmptyDescription>
       </EmptyHeader>
       <EmptyContent>
         <Link href="/" className={buttonVariants({ size: "sm" })}>
-          Start a chat
+          {t("action")}
         </Link>
       </EmptyContent>
     </Empty>

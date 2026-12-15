@@ -1,5 +1,6 @@
 "use client";
 
+import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import {
   ChatTool,
@@ -13,6 +14,7 @@ import {
   stepStateOf,
   type ToolStep,
   toolNameOf,
+  useToolWords,
 } from "./tool-presentation";
 
 /*
@@ -22,7 +24,9 @@ import {
  * on the questionnaire's surface card (title, what it changes, Decline and
  * Approve); once answered, or once the chat moved on, the answer card with
  * the request and its outcome. The wording comes from the presentation; the
- * model's text is only ever rendered as text.
+ * model's text is only ever rendered as text. Read by someone else
+ * (`readOnly`), a request still waiting says it waits for the user, with no
+ * buttons.
  */
 
 function stepOf(part: ToolPartData): ToolStep<unknown, unknown> {
@@ -47,12 +51,14 @@ function RequestCard({
   disabled: boolean;
   onApproval?: (approvalId: string, approved: boolean) => void;
 }) {
+  const words = useToolWords();
+  const { t } = words;
   const name = toolNameOf(part);
   const presentation = presentationOf(name);
   const step = stepOf(part);
-  const title = presentation.approval?.title(step) ?? "Approve this?";
+  const title = presentation.approval?.title(step, words) ?? t("approveThis");
   const description = presentation.approval?.description?.(step);
-  const preview = presentation.preview?.(step);
+  const preview = presentation.preview?.(step, words);
   return (
     <section
       data-tool={name}
@@ -87,14 +93,14 @@ function RequestCard({
           disabled={disabled}
           onClick={() => onApproval?.(approvalId, false)}
         >
-          Decline
+          {t("decline")}
         </Button>
         <Button
           size="sm"
           disabled={disabled}
           onClick={() => onApproval?.(approvalId, true)}
         >
-          {presentation.approval?.approve ?? "Approve"}
+          {presentation.approval?.approve(words) ?? t("approve")}
         </Button>
       </div>
     </section>
@@ -106,6 +112,7 @@ export function ApprovalPart({
   waiting,
   disabled = false,
   onApproval,
+  readOnly = false,
 }: {
   part: ToolPartData;
   /** The message waits for the user (the chat's latest turn). */
@@ -113,7 +120,12 @@ export function ApprovalPart({
   /** No answers while another request is in flight. */
   disabled?: boolean;
   onApproval?: (approvalId: string, approved: boolean) => void;
+  /** Someone else's chat: a waiting request is shown, never answerable. */
+  readOnly?: boolean;
 }) {
+  const words = useToolWords();
+  const { t } = words;
+  const tReadOnly = useTranslations("chat.readOnly");
   const name = toolNameOf(part);
   const presentation = presentationOf(name);
   const Icon = presentation.icon;
@@ -126,13 +138,35 @@ export function ApprovalPart({
           <ChatToolStatusIcon>
             <Icon />
           </ChatToolStatusIcon>
-          <span className="min-w-0 truncate">Preparing a request</span>
+          <span className="min-w-0 truncate">{t("preparingRequest")}</span>
         </ChatToolTrigger>
       </ChatTool>
     );
   }
 
-  if (part.state === "approval-requested" && approvalId && waiting) {
+  const pending = part.state === "approval-requested" && waiting;
+  if (pending && readOnly) {
+    const step = stepOf(part);
+    const title =
+      presentation.approval?.title(step, words) ??
+      presentation.label(step, words);
+    return (
+      <AnswerCard
+        tool={name}
+        label={title}
+        items={[
+          {
+            key: part.toolCallId,
+            question: title,
+            answer: tReadOnly("awaitingApproval"),
+            muted: true,
+          },
+        ]}
+      />
+    );
+  }
+
+  if (pending && approvalId) {
     return (
       <RequestCard
         part={part}
@@ -150,7 +184,9 @@ export function ApprovalPart({
     part.state === "output-denied" ||
     part.state === "approval-requested" ||
     part.approval?.approved === false;
-  const title = presentation.approval?.title(step) ?? presentation.label(step);
+  const title =
+    presentation.approval?.title(step, words) ??
+    presentation.label(step, words);
   return (
     <AnswerCard
       tool={name}
@@ -160,8 +196,8 @@ export function ApprovalPart({
           key: part.toolCallId,
           question: title,
           answer:
-            presentation.approval?.outcome({ ...step, declined }) ??
-            (declined ? "Declined" : "Approved"),
+            presentation.approval?.outcome({ ...step, declined }, words) ??
+            (declined ? t("declined") : t("approved")),
           muted: declined,
         },
       ]}

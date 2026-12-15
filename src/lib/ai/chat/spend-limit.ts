@@ -5,7 +5,7 @@ import { spendCapReached } from "./chat-store";
 /*
  * The daily spend caps as a refusal, shared by everything that starts new
  * spend: a chat turn (`startChatTurn`) and a dictation session
- * (`startDictationSession`). Sentences for users: no dollars.
+ * (`startDictationSession`).
  */
 
 const NANO_USD_PER_USD = 1_000_000_000;
@@ -26,19 +26,19 @@ function logGlobalCapTrip(spentNanoUsd: number) {
 }
 
 /**
- * The sentence to refuse new spend with when the user's or everyone's
- * daily cap is reached, else null.
+ * Which daily cap refuses new spend now, as the name of its sentence
+ * (`chat.refusals.<reason>`): the user's, everyone's, or null.
  */
-export async function spendLimitRefusal(
+export async function spendLimitReached(
   userId: string,
-): Promise<string | null> {
+): Promise<"userSpendLimit" | "globalSpendLimit" | null> {
   const capped = await spendCapReached(userId);
   if (capped?.scope === "user") {
-    return "You have reached today's usage limit.";
+    return "userSpendLimit";
   }
   if (capped?.scope === "global") {
     logGlobalCapTrip(capped.spentNanoUsd);
-    return "The service has reached today's usage limit. Try again after 00:00 UTC.";
+    return "globalSpendLimit";
   }
   return null;
 }

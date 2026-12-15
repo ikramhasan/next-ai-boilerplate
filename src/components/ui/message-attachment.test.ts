@@ -5,7 +5,9 @@ import {
   FileTextIcon,
   PresentationIcon,
 } from "lucide-react";
+import { createTranslator } from "next-intl";
 import { describe, expect, it } from "vitest";
+import { MESSAGES } from "@/i18n/messages";
 import {
   DOCUMENT_TYPES,
   type DocumentFormat,
@@ -98,5 +100,42 @@ describe("fileKindOf", () => {
       tone: "default",
     });
     expect(fileKindOf(undefined, "build.gradle").label).toBe("GRADLE");
+  });
+
+  it("translates the word labels, and keeps the English as it was", () => {
+    const en = createTranslator({
+      locale: "en",
+      messages: MESSAGES.en,
+      namespace: "ui.messageAttachment.kinds",
+    });
+    const bn = createTranslator({
+      locale: "bn",
+      messages: MESSAGES.bn,
+      namespace: "ui.messageAttachment.kinds",
+    });
+    const words: Array<[string | undefined, string]> = [
+      ["image/png", "chart.png"],
+      ["application/vnd.oasis.opendocument.presentation", "a.odp"],
+      ["application/vnd.oasis.opendocument.spreadsheet", "a.ods"],
+      ["application/zip", "assets.zip"],
+      ["text/html", "page.html"],
+      ["audio/mpeg", "talk.mp3"],
+      ["video/mp4", "clip.mp4"],
+      ["text/plain", "notes.txt"],
+      ["application/rtf", "letter.rtf"],
+      [undefined, "LICENSE"],
+    ];
+    for (const [type, name] of words) {
+      const kind = fileKindOf(type, name);
+      expect(kind.labelKey).toBeDefined();
+      if (!kind.labelKey) continue;
+      expect(en(kind.labelKey)).toBe(kind.label);
+      expect(bn(kind.labelKey)).not.toBe(kind.label);
+    }
+    // Format names are not translated.
+    expect(
+      fileKindOf("application/pdf", "report.pdf").labelKey,
+    ).toBeUndefined();
+    expect(fileKindOf(undefined, "build.gradle").labelKey).toBeUndefined();
   });
 });

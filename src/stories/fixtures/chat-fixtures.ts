@@ -245,6 +245,209 @@ export const TOOL_THREAD: ChatUIMessage[] = [
   ),
 ];
 
+const SEARCH_RESULTS = [
+  {
+    title: "Durable execution, explained",
+    url: "https://useworkflow.dev/docs/foundations/workflows-and-steps",
+    site: "Workflow DevKit",
+    snippet:
+      "A durable workflow records the result of every step, so after a crash it replays from its history instead of starting over.",
+    date: "2026-11-02",
+  },
+  {
+    title: "Postgres as a job queue: what to watch for",
+    url: "https://www.postgresql.org/docs/current/sql-select.html",
+    site: "PostgreSQL Docs",
+    snippet:
+      "SKIP LOCKED makes Postgres a dependable queue for moderate volumes. Watch table bloat and keep transactions short.",
+  },
+  {
+    title: "Streaming responses that survive a reload",
+    url: "https://developer.mozilla.org/en-US/docs/Web/API/Streams_API",
+    site: "developer.mozilla.org",
+    snippet:
+      "Write every chunk to storage before it reaches the client, and let a reconnecting client replay the log.",
+  },
+  {
+    title: "Idempotency keys in practice",
+    url: "https://stripe.com/blog/idempotency",
+    site: "Stripe",
+    snippet:
+      "Claim the key before doing the side effect, and record the result under the same key.",
+  },
+];
+
+/** A researched answer: two searches, a page read, inline citations. */
+export const SEARCH_THREAD: ChatUIMessage[] = [
+  user("How do durable workflows survive a server crash?"),
+  assistant(
+    [
+      { type: "step-start" },
+      {
+        type: "reasoning",
+        text: "I should check current sources rather than rely on memory.",
+        state: "done",
+      },
+      {
+        type: "tool-searchWeb",
+        toolCallId: "call-s1",
+        state: "output-available",
+        input: { query: "durable workflow crash recovery" },
+        output: {
+          query: "durable workflow crash recovery",
+          results: SEARCH_RESULTS,
+        },
+      },
+      {
+        type: "tool-searchWeb",
+        toolCallId: "call-s2",
+        state: "output-available",
+        input: { query: "postgres job queue skip locked" },
+        output: { query: "postgres job queue skip locked", results: [] },
+      },
+      { type: "step-start" },
+      {
+        type: "tool-readWebPage",
+        toolCallId: "call-r1",
+        state: "output-available",
+        input: {
+          url: "https://useworkflow.dev/docs/foundations/workflows-and-steps",
+        },
+        output: {
+          url: "https://useworkflow.dev/docs/foundations/workflows-and-steps",
+          title: "Durable execution, explained",
+          site: "useworkflow.dev",
+          description:
+            "How workflows record each step and replay after a crash.",
+          text: "# Durable execution, explained\n\n…",
+          truncated: false,
+        },
+      },
+      { type: "step-start" },
+      {
+        type: "reasoning",
+        text: "The docs explain the replay; the blog covers the queue.",
+        state: "done",
+      },
+      {
+        type: "text",
+        text: "A durable workflow stores the result of every step before it starts the next one. When the server dies, another process picks the run up and **replays its history**: finished steps return their stored results, and only the interrupted step runs again [Workflow DevKit](https://useworkflow.dev/docs/foundations/workflows-and-steps).\n\nThe queue underneath can be Postgres itself, using `SKIP LOCKED` so two workers never take the same job [PostgreSQL Docs](https://www.postgresql.org/docs/current/sql-select.html). Steps with side effects must be idempotent, since a step can run twice.",
+        state: "done",
+      },
+    ],
+    {
+      status: "completed",
+      runId: "run-s",
+      usage: USAGE,
+      reasoningMs: [900, 500],
+    },
+  ),
+];
+
+/** Mid-answer: a search running in the thinking block. */
+export const SEARCHING_THREAD: ChatUIMessage[] = [
+  user("How do durable workflows survive a server crash?"),
+  assistant(
+    [
+      { type: "step-start" },
+      {
+        type: "reasoning",
+        text: "I should check current sources rather than rely on memory.",
+        state: "done",
+      },
+      {
+        type: "tool-searchWeb",
+        toolCallId: "call-sw",
+        state: "input-available",
+        input: { query: "durable workflow crash recovery" },
+      },
+    ],
+    { status: "streaming", runId: "run-sw" },
+  ),
+];
+
+const LONG_TITLE =
+  "An extraordinarily long article title that keeps going well past any reasonable length to see whether the preview card clamps it to two lines as it should";
+
+/** Worst case: many sources, long and unbreakable names, every script. */
+export const WORST_CASE_SEARCH_THREAD: ChatUIMessage[] = [
+  user("Find me everything about it"),
+  assistant(
+    [
+      { type: "step-start" },
+      {
+        type: "tool-searchWeb",
+        toolCallId: "call-wc1",
+        state: "output-available",
+        input: {
+          query:
+            "a very long search query with many words that will not fit on one line of the thinking block at all",
+        },
+        output: {
+          query: "long",
+          results: [
+            {
+              title: LONG_TITLE,
+              url: "https://a-very-long-subdomain-name-for-testing.example.com/path/that/goes/on/and/on/without/any/breaks/whatsoever",
+              site: "Supercalifragilisticexpialidocious Engineering Weblog International",
+              snippet: "x".repeat(400),
+            },
+            {
+              title: "日本語のタイトル：耐久性のあるワークフロー",
+              url: "https://jp.example.com/記事",
+              site: "日本経済新聞",
+              snippet: "クラッシュ後も処理を続けます。",
+            },
+            {
+              title: "عنوان باللغة العربية",
+              url: "https://ar.example.com/مقال",
+              site: "مثال",
+              snippet: "نص تجريبي من اليمين إلى اليسار.",
+            },
+            {
+              title: "Заголовок на русском",
+              url: "https://ru.example.com/statya",
+              site: "Пример",
+              snippet: "Пример текста.",
+            },
+            {
+              title: "🚀 Emoji title 🎉",
+              url: "https://emoji.example.com/",
+              site: "🚀",
+              snippet: "",
+            },
+            {
+              title: "X",
+              url: "https://x.example.com/x",
+              site: "X",
+              snippet: "X",
+            },
+            ...Array.from({ length: 8 }, (_, index) => ({
+              title: `Result ${index + 7}`,
+              url: `https://site${index + 7}.example.org/page`,
+              site: `site${index + 7}.example.org`,
+              snippet: "Another result.",
+            })),
+          ],
+        },
+      },
+      {
+        type: "tool-readWebPage",
+        toolCallId: "call-wc2",
+        state: "output-error",
+        input: { url: "https://blocked.example.com/paywalled" },
+        errorText: "The page could not be read.",
+      },
+      {
+        type: "text",
+        text: `Here is the long one [${LONG_TITLE}](https://a-very-long-subdomain-name-for-testing.example.com/path/that/goes/on/and/on/without/any/breaks/whatsoever), the Japanese one [日本経済新聞](https://jp.example.com/記事), and a link that is not a source [elsewhere](https://elsewhere.example.com/).`,
+        state: "done",
+      },
+    ],
+    { status: "completed", runId: "run-wc", usage: USAGE },
+  ),
+];
+
 /** Mid-answer: thinking done, a background tool still running. */
 export const WORKING_THREAD: ChatUIMessage[] = [
   user("What time is it in Tokyo?"),

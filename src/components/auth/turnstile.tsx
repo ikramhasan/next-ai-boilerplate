@@ -1,7 +1,9 @@
 "use client";
 
+import { useLocale } from "next-intl";
 import { useEffect, useRef, useState } from "react";
 import { env } from "@/env";
+import type { Locale } from "@/i18n/config";
 
 /*
  * Cloudflare Turnstile, rendered explicitly so React owns the lifecycle.
@@ -27,6 +29,15 @@ declare global {
 
 const SCRIPT_SRC =
   "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
+
+/**
+ * The widget's own language for each of ours. Turnstile has no Bengali:
+ * "auto" lets it follow the browser, then fall back to English.
+ */
+const WIDGET_LANGUAGE: Record<Locale, string> = {
+  en: "en",
+  bn: "auto",
+};
 
 let scriptPromise: Promise<TurnstileApi> | null = null;
 
@@ -56,6 +67,7 @@ function Turnstile({
   onToken,
   resetKey = 0,
   action,
+  language,
 }: {
   siteKey: string;
   /** A fresh token, or null when it expired, failed or was reset. */
@@ -63,6 +75,8 @@ function Turnstile({
   /** Change to request a new token. */
   resetKey?: number;
   action?: string;
+  /** Turnstile's `language` option. */
+  language: string;
 }) {
   const container = useRef<HTMLDivElement>(null);
   const widgetId = useRef<string | null>(null);
@@ -82,6 +96,7 @@ function Turnstile({
           api.render(container.current, {
             sitekey: siteKey,
             action,
+            language,
             theme: "auto",
             size: "flexible",
             callback: (token: string) => onTokenRef.current(token),
@@ -101,7 +116,7 @@ function Turnstile({
       }
       widgetId.current = null;
     };
-  }, [siteKey, action]);
+  }, [siteKey, action, language]);
 
   useEffect(() => {
     if (resetKey > 0 && widgetId.current && window.turnstile) {
@@ -116,6 +131,7 @@ function Turnstile({
 
 /** Token state for a form protected by Turnstile. */
 export function useCaptcha() {
+  const locale = useLocale();
   const [token, setToken] = useState<string | null>(null);
   const [resetKey, setResetKey] = useState(0);
   return {
@@ -126,6 +142,7 @@ export function useCaptcha() {
         siteKey={env.NEXT_PUBLIC_TURNSTILE_SITE_KEY}
         onToken={setToken}
         resetKey={resetKey}
+        language={WIDGET_LANGUAGE[locale]}
       />
     ),
     /** Tokens are single-use: call after every submit. */

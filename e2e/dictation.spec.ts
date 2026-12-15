@@ -215,3 +215,36 @@ test("without credits, dictation is refused the way the chat is", async ({
   // the 402 status).
   expect(problems.filter((text) => !text.includes("402"))).toEqual([]);
 });
+
+test("in Bengali, the microphone and a refusal speak Bengali", async ({
+  page,
+  baseURL,
+}) => {
+  const session = await signIn(db, baseURL ?? "", "dictation-bn");
+  await db.query(
+    "insert into credit_grant (user_id, kind, amount_micros) values ($1, 'signup', 0)",
+    [session.userId],
+  );
+  // The account's language wins over the browser's on a signed-in page.
+  await db.query(`update "user" set locale = 'bn' where id = $1`, [
+    session.userId,
+  ]);
+  const problems = watchConsole(page);
+  await addCookies(page.context(), session);
+  await page
+    .context()
+    .addCookies([{ name: "app_locale", value: "bn", url: session.baseURL }]);
+  await page.goto("/", { waitUntil: "networkidle" });
+  await expect(page.locator("html")).toHaveAttribute("lang", "bn");
+  await page.getByRole("button", { name: "বলে লিখুন" }).click();
+  // The server sent a code and the name of a sentence, never English words.
+  const alert = page.locator('[data-slot="dictation-alert"]');
+  await expect(alert).toContainText("আপনার ক্রেডিট শেষ", { timeout: 20_000 });
+  await expect(alert).toContainText(
+    "আপনার প্ল্যানের সব ক্রেডিট ব্যবহার হয়ে গেছে, তাই বলে লেখা শুরু করা যাবে না।",
+  );
+  await expect(alert).not.toContainText(/[A-Za-z]{4,}/);
+  await alert.getByRole("button", { name: "বন্ধ করুন" }).click();
+  await expect(alert).toHaveCount(0);
+  expect(problems.filter((text) => !text.includes("402"))).toEqual([]);
+});

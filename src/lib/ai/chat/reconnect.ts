@@ -18,7 +18,7 @@ import { chatErrorResponse, decorationOf, runStreamResponse } from "./http";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function notFound() {
-  return chatErrorResponse("not-found", "Chat not found.");
+  return chatErrorResponse("not-found", "chatNotFound");
 }
 
 function noContent() {
@@ -45,10 +45,7 @@ export async function reconnectToChat(
 ): Promise<Response> {
   const startIndex = startIndexOf(request);
   if (startIndex === null) {
-    return chatErrorResponse(
-      "invalid-request",
-      "startIndex must be a non-negative integer.",
-    );
+    return chatErrorResponse("invalid-request", "invalidStartIndex");
   }
   if (!UUID.test(target.chatId)) {
     return notFound();

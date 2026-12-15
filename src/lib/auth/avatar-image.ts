@@ -1,5 +1,6 @@
 import "server-only";
 import sharp from "sharp";
+import { type MessageKey, messageKey } from "@/i18n/keys";
 import { inspectImage, untrustedImageOptions } from "@/lib/images/inspect";
 
 /** Largest upload we accept, before decoding. */
@@ -26,11 +27,11 @@ export class AvatarImageError extends Error {
   }
 }
 
-/** User-facing text for each rejection; never echoes the input. */
-export const avatarErrorMessages: Record<AvatarImageErrorCode, string> = {
-  too_large: "That photo is larger than 5 MB.",
-  unsupported: "Use a JPEG, PNG, WebP, GIF, AVIF or HEIC photo.",
-  invalid: "That file could not be read as a photo.",
+/** The user-facing text for each rejection (a message key); never echoes the input. */
+export const avatarErrorKeys: Record<AvatarImageErrorCode, MessageKey> = {
+  too_large: messageKey("auth.photo.errors.tooLarge"),
+  unsupported: messageKey("auth.photo.errors.unsupported"),
+  invalid: messageKey("auth.photo.errors.invalid"),
 };
 
 /**

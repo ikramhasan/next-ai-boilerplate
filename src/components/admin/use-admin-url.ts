@@ -1,8 +1,9 @@
 "use client";
 
-import type { Route } from "next";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import { useTransition } from "react";
+import type { AppHref } from "@/i18n/navigation";
+import { useAppRouter } from "@/i18n/use-app-router";
 
 /*
  * A list's state lives in the URL (shareable, back and forward work). This
@@ -12,12 +13,12 @@ import { useTransition } from "react";
  * ready (`pending` dims them meanwhile).
  */
 export function useAdminUrl(keys: readonly string[]) {
-  const router = useRouter();
+  const router = useAppRouter();
   const pathname = usePathname();
   const search = useSearchParams();
   const [pending, start] = useTransition();
 
-  function hrefWith(params: URLSearchParams): Route {
+  function hrefWith(params: URLSearchParams): AppHref {
     const next = new URLSearchParams(search.toString());
     for (const key of keys) {
       next.delete(key);
@@ -26,7 +27,7 @@ export function useAdminUrl(keys: readonly string[]) {
       next.set(key, value);
     }
     const query = next.toString();
-    return (query ? `${pathname}?${query}` : pathname) as Route;
+    return (query ? `${pathname}?${query}` : pathname) as AppHref;
   }
 
   function navigate(
