@@ -29,6 +29,7 @@ const LISTED = [
   "/forgot-password",
   "/reset-password",
   "/settings",
+  "/settings/dictation",
   "/settings/permissions",
   "/settings/security",
   "/sign-in",

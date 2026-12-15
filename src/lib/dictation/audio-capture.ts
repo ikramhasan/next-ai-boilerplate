@@ -19,15 +19,37 @@ export interface AudioCapture {
   stop: () => void;
 }
 
-/** The constraints for speech: one channel, the browser's voice processing. */
-export const SPEECH_CONSTRAINTS: MediaStreamConstraints = {
-  audio: {
-    channelCount: 1,
-    echoCancellation: true,
-    noiseSuppression: true,
-    autoGainControl: true,
-  },
-};
+/**
+ * The constraints for speech: one channel, the browser's voice processing,
+ * and the chosen device (`null` for the system default).
+ */
+export function speechConstraints(
+  deviceId: string | null,
+): MediaStreamConstraints {
+  return {
+    audio: {
+      channelCount: 1,
+      echoCancellation: true,
+      noiseSuppression: true,
+      autoGainControl: true,
+      ...(deviceId ? { deviceId: { exact: deviceId } } : {}),
+    },
+  };
+}
+
+// Contexts that have the worklet: a switch of microphone mid-session
+// captures again on the same context without loading it twice.
+const loaded = new WeakMap<BaseAudioContext, Promise<void>>();
+
+function loadWorklet(context: BaseAudioContext): Promise<void> {
+  let loading = loaded.get(context);
+  if (!loading) {
+    loading = context.audioWorklet.addModule(WORKLET_URL);
+    loading.catch(() => loaded.delete(context));
+    loaded.set(context, loading);
+  }
+  return loading;
+}
 
 export async function startAudioCapture(
   stream: MediaStream,
@@ -37,7 +59,7 @@ export async function startAudioCapture(
   if (context.state === "suspended") {
     await context.resume().catch(() => undefined);
   }
-  await context.audioWorklet.addModule(WORKLET_URL);
+  await loadWorklet(context);
   const source = context.createMediaStreamSource(stream);
   const node = new AudioWorkletNode(context, "pcm-capture", {
     numberOfInputs: 1,

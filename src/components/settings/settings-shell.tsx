@@ -3,7 +3,7 @@
 import { cn } from "cn";
 import { usePathname } from "next/navigation";
 import { useTranslations } from "next-intl";
-import type { ReactNode } from "react";
+import { createContext, type ReactNode, use } from "react";
 import { AppHeader } from "@/components/app-shell/app-header";
 import type { AppHref } from "@/i18n/navigation";
 import { Link } from "@/i18n/navigation";
@@ -17,16 +17,49 @@ const NAV: {
   { href: "/settings/permissions", label: "permissions" },
 ];
 
+const CurrentPathContext = createContext<string | null>(null);
+
+/** One section tab. Optional sections render theirs from the server. */
+export function SettingsNavItem({
+  href,
+  label,
+}: {
+  href: AppHref;
+  label: string;
+}) {
+  const active = use(CurrentPathContext) === href;
+  return (
+    <li className="flex-1 sm:flex-none">
+      <Link
+        href={href}
+        aria-current={active ? "page" : undefined}
+        className={cn(
+          "flex h-9 items-center justify-center rounded-xl px-4 font-medium text-sm outline-none transition-[background-color,color,box-shadow] duration-150 focus-visible:focus-ring",
+          active
+            ? "bg-surface text-foreground shadow-surface"
+            : "text-muted-foreground hover:text-foreground",
+        )}
+      >
+        {label}
+      </Link>
+    </li>
+  );
+}
+
 /**
  * The settings pages inside the app shell: the shell's header bar, the
  * section tabs, and the page. The account menu, theme and sign-out live in
- * the sidebar.
+ * the sidebar. Tabs of optional features (dictation) come in `moreItems`,
+ * decided per request on the server.
  */
 export function SettingsShell({
   children,
+  moreItems,
   activeHref,
 }: {
   children: ReactNode;
+  /** More `SettingsNavItem`s after the fixed ones. */
+  moreItems?: ReactNode;
   /** Overrides the current path (stories). */
   activeHref?: string;
 }) {
@@ -43,25 +76,16 @@ export function SettingsShell({
           </h1>
           <nav aria-label={t("sectionsLabel")}>
             <ul className="flex gap-1 rounded-2xl bg-surface-secondary p-1 sm:w-fit">
-              {NAV.map((item) => {
-                const active = current === item.href;
-                return (
-                  <li key={item.href} className="flex-1 sm:flex-none">
-                    <Link
-                      href={item.href}
-                      aria-current={active ? "page" : undefined}
-                      className={cn(
-                        "flex h-9 items-center justify-center rounded-xl px-4 font-medium text-sm outline-none transition-[background-color,color,box-shadow] duration-150 focus-visible:focus-ring",
-                        active
-                          ? "bg-surface text-foreground shadow-surface"
-                          : "text-muted-foreground hover:text-foreground",
-                      )}
-                    >
-                      {t(item.label)}
-                    </Link>
-                  </li>
-                );
-              })}
+              <CurrentPathContext value={current}>
+                {NAV.map((item) => (
+                  <SettingsNavItem
+                    key={item.href}
+                    href={item.href}
+                    label={t(item.label)}
+                  />
+                ))}
+                {moreItems}
+              </CurrentPathContext>
             </ul>
           </nav>
         </div>

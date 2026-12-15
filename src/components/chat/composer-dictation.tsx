@@ -1,13 +1,17 @@
 "use client";
 
 import { cn } from "cn";
+import { ChevronDownIcon } from "lucide-react";
 import { useTranslations } from "next-intl";
 import {
   type ReactNode,
   useLayoutEffect,
   useRef,
+  useState,
   useSyncExternalStore,
 } from "react";
+import { MicrophoneOptions } from "@/components/dictation/microphone-options";
+import type { DictationMicrophone } from "@/components/dictation/use-dictation-microphone";
 import {
   ChatError,
   ChatErrorAction,
@@ -19,6 +23,13 @@ import {
   ChatErrorTitle,
 } from "@/components/ui/chat-error";
 import { Kbd, KbdGroup } from "@/components/ui/kbd";
+import {
+  MicSelector,
+  type MicSelectorDevice,
+  MicSelectorPopover,
+  MicSelectorTrigger,
+  useMicSelector,
+} from "@/components/ui/mic-selector";
 import {
   PromptInputTextareaMirror,
   PromptInputToolbarStart,
@@ -54,7 +65,10 @@ import type { DictationAlert, DictationViewStore } from "./use-dictation";
  * - `DictationToolbarStart`: the toolbar's start (attach, model) and the
  *   recording bar (dot, timer, a compact waveform, notices, Cancel) share
  *   one grid cell and cross-fade.
- * - `DictationButton`: the microphone, and Stop in the same slot.
+ * - `DictationButton`: one pill with the microphone (Stop in the same slot
+ *   while dictating) and a narrow chevron that opens the microphone menu.
+ *   Nothing heard at the start (`nudge`): the pill gets a ring and a tip
+ *   opens over the chevron by itself.
  * - `DictationAlertBlock`: a refused session or a broken stream, as the
  *   chat shows a refused message (`ChatError`).
  */
@@ -160,10 +174,36 @@ function ShortcutKeys() {
   );
 }
 
-export function DictationButton({ disabled }: { disabled: boolean }) {
+/** What the microphone menu needs from the composer. */
+export interface DictationMicrophoneMenu {
+  microphone: DictationMicrophone;
+  /** Nothing heard at the start of a session. */
+  nudge: boolean;
+  onDismissNudge: () => void;
+  /** A device was picked while dictating: listen to it now. */
+  onSwitch: (deviceId: string | null) => void;
+  /** A fixed list in place of the browser's (stories). */
+  devices?: readonly MicSelectorDevice[];
+  /** Opens a device for the menu's level meter (stories). */
+  getStream?: (deviceId: string | null) => Promise<MediaStream>;
+}
+
+const HALF = "bg-transparent hover:bg-default-hover active:bg-default-hover";
+
+export function DictationButton({
+  disabled,
+  menu,
+}: {
+  disabled: boolean;
+  menu: DictationMicrophoneMenu;
+}) {
   const t = useTranslations("chat.dictation");
   return (
-    <>
+    <div
+      data-slot="dictation-button"
+      data-nudge={menu.nudge || undefined}
+      className="inline-flex shrink-0 items-center rounded-full bg-default text-default-foreground transition-shadow duration-200 ease-out data-nudge:ring-2 data-nudge:ring-primary motion-reduce:transition-none"
+    >
       <Tooltip>
         <TooltipTrigger
           delay={0}
@@ -172,7 +212,7 @@ export function DictationButton({ disabled }: { disabled: boolean }) {
               shortcut={DICTATION_SHORTCUT}
               aria-label={t("dictate")}
               disabled={disabled}
-              className="bg-default text-default-foreground hover:bg-default-hover"
+              className={cn(HALF, "rounded-e-none")}
             />
           }
         />
@@ -181,7 +221,123 @@ export function DictationButton({ disabled }: { disabled: boolean }) {
           <ShortcutKeys />
         </TooltipContent>
       </Tooltip>
-      <SpeechInputConfirmButton variant="tertiary" />
+      <SpeechInputConfirmButton
+        variant="tertiary"
+        className={cn(HALF, "rounded-e-none")}
+      />
+      <MicrophoneMenu disabled={disabled} menu={menu} />
+    </div>
+  );
+}
+
+/**
+ * The chevron and its menu. While dictating, the menu's meter reads the
+ * live microphone (no second one opens) and a pick switches at once. A
+ * chosen device that is unplugged is not forgotten: the selector's own
+ * fallback (a null while the menu is closed) is ignored, and the choice
+ * resolves to the default until the device is back.
+ */
+function MicrophoneMenu({
+  disabled,
+  menu,
+}: {
+  disabled: boolean;
+  menu: DictationMicrophoneMenu;
+}) {
+  const speech = useSpeechInput();
+  const [open, setOpen] = useState(false);
+  return (
+    <MicSelector
+      variant="icon"
+      deviceId={menu.microphone.deviceId}
+      onDeviceChange={(deviceId) => {
+        if (deviceId === null && !open) {
+          return;
+        }
+        menu.microphone.choose(deviceId);
+        menu.onSwitch(deviceId);
+      }}
+      devices={menu.devices}
+      getStream={menu.getStream}
+      stream={speech.stream}
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (next) {
+          menu.onDismissNudge();
+        }
+      }}
+      disabled={disabled}
+    >
+      <MicrophoneTrigger
+        nudge={menu.nudge && !open}
+        onDismissNudge={menu.onDismissNudge}
+      />
+      <MicSelectorPopover side="top" align="end">
+        <MicrophoneOptions />
+      </MicSelectorPopover>
+    </MicSelector>
+  );
+}
+
+function MicrophoneTrigger({
+  nudge,
+  onDismissNudge,
+}: {
+  nudge: boolean;
+  onDismissNudge: () => void;
+}) {
+  const t = useTranslations("chat.dictation.microphone");
+  const { open, device, shownStatus } = useMicSelector();
+  const [hovered, setHovered] = useState(false);
+  const name = shownStatus === "ready" ? device?.label : undefined;
+  const tip = name ? t("nudge.body", { name }) : t("nudge.bodyWithoutName");
+  return (
+    <>
+      <Tooltip
+        open={!open && (nudge || hovered)}
+        onOpenChange={(next) => {
+          setHovered(next);
+          if (!next && nudge) {
+            onDismissNudge();
+          }
+        }}
+      >
+        <TooltipTrigger
+          delay={0}
+          render={
+            <MicSelectorTrigger
+              aria-label={t("choose")}
+              data-nudge={nudge || undefined}
+              className={cn(
+                HALF,
+                "h-10 w-6 rounded-s-none rounded-e-full pe-0.5 md:h-9 [&>svg]:size-3.5 [&>svg]:text-muted-foreground data-nudge:[&>svg]:text-primary",
+              )}
+            />
+          }
+        >
+          <ChevronDownIcon aria-hidden="true" />
+        </TooltipTrigger>
+        <TooltipContent
+          side="top"
+          align="end"
+          className={cn(nudge && "max-w-64 flex-col items-start gap-0.5 p-2.5")}
+        >
+          {nudge ? (
+            <>
+              <span className="font-medium text-foreground">
+                {t("nudge.title")}
+              </span>
+              <span className="text-muted-foreground">{tip}</span>
+            </>
+          ) : (
+            t("choose")
+          )}
+        </TooltipContent>
+      </Tooltip>
+      <span role="status" className="sr-only">
+        {nudge ? t("nudge.announcement", { tip }) : null}
+      </span>
     </>
   );
 }

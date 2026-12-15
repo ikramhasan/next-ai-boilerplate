@@ -4,7 +4,8 @@
     "sectionsLabel": "Settings sections",
     "profile": "Profile",
     "security": "Security",
-    "permissions": "Permissions"
+    "permissions": "Permissions",
+    "dictation": "Dictation"
   },
   "profile": {
     "title": "Profile",
@@ -125,5 +126,12 @@
     "groupLabel": "When the assistant acts",
     "askNote": "You'll see what the assistant wants to do and can allow or deny each action. An answer already being written keeps the choice it started with.",
     "bypassNote": "Reading and searching never ask. Actions in your apps happen right away, and some can't be undone from here, like a sent message or a deleted file. An answer already being written keeps the choice it started with."
+  },
+  "dictation": {
+    "pageTitle": "Dictation",
+    "title": "Microphone",
+    "description": "The microphone dictation listens to. Open the list and speak to check the level.",
+    "label": "Microphone",
+    "note": "Saved in this browser only, since each computer has its own microphones. When the one you chose isn't connected, dictation uses the system default."
   }
 }

@@ -801,6 +801,24 @@ as the user speaks, in any of Soniox's 60+ languages (model `stt-rt-v6`).
   `client_reference_id` = the session id and nothing else. Soniox drops the
   stream at the cap.
 
+**Which microphone.** The system default, unless the user picks one: in
+the composer, the chevron beside the mic (one pill) opens the device menu
+(`MicSelector`, `src/components/dictation/microphone-options.tsx`), and
+Settings → Dictation (`/settings/dictation`, only where dictation is on)
+holds the same choice. It is saved in the browser only
+(`src/lib/dictation/microphone.ts`, `localStorage`): a device id means
+nothing on another computer, so it never reaches the server or the
+account. `useDictationMicrophone` resolves it against the inputs present
+now, by id and then by name (some browsers reissue ids); a chosen device
+that is unplugged is remembered and the default is used until it is back.
+Picking the default row clears the choice. A pick while dictating switches
+in place (`switchMicrophone` in `use-dictation.ts`): the new device is
+captured on the same AudioContext into the same provider stream, then the
+old one stops (`replaceStream` on SpeechInput), with no new session and no
+second charge. If nothing has been heard 3 seconds after the stream opened,
+the pill gets a ring and a tip over the chevron suggests switching; only
+at the start, never on a pause later.
+
 **A session's life.**
 
 1. Start, in order: dictation enabled (a key, or `AI_MOCK`), else
