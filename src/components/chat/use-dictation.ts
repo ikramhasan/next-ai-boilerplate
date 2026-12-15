@@ -44,7 +44,7 @@ import {
  *         → words: final text goes into the message through
  *           `onValueChange` (so the saved draft never holds provisional
  *           words), provisional words only into the mirror (`view`)
- *         → Stop / maxSeconds / 30 s without new words → flush → caret
+ *         → Stop / maxSeconds / 10 s without new words → flush → caret
  *           after the words → end route
  *
  * Every session that was opened is ended (`…/end`, keepalive) exactly when
@@ -55,7 +55,7 @@ import {
  */
 
 /** Stop listening after this long without a new word (the user pays by time). */
-const IDLE_MS = 30_000;
+const IDLE_MS = 10_000;
 /** Finish this long before the provider's limit, so the flush still lands. */
 const FINISH_MARGIN_S = 5;
 /** Audio kept while the session opens: about 30 s of 16 kHz PCM16. */

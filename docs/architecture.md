@@ -691,7 +691,7 @@ as the user speaks, in any of Soniox's 60+ languages (model `stt-rt-v6`).
   tone until Soniox confirms them. The language is detected automatically,
   with hints from the interface language and the browser's languages. The
   browser stops the session
-  shortly before the cap and after a long silence.
+  shortly before the cap and after 10 seconds without a new word.
 - The server never sees audio or text. It opens a session
   (`POST /api/dictation/sessions`, `src/lib/dictation/sessions.ts`) and
   closes it (`POST /api/dictation/sessions/<id>/end`). The contract is
