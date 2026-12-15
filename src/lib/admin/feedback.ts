@@ -35,7 +35,6 @@ export interface AdminFeedbackUser {
   id: string;
   name: string;
   email: string;
-  image: string | null;
 }
 
 export interface AdminFeedbackRow {
@@ -135,7 +134,6 @@ export async function listAdminFeedback(
         userId: user.id,
         userName: user.name,
         userEmail: user.email,
-        userImage: user.image,
         modelId: MODEL_OF_MESSAGE,
       })
       .from(messageFeedback)
@@ -155,7 +153,6 @@ export async function listAdminFeedback(
             id: user.id,
             name: user.name,
             email: user.email,
-            image: user.image,
           })
           .from(user)
           .where(eq(user.id, filters.user))
@@ -175,7 +172,6 @@ export async function listAdminFeedback(
         id: row.userId,
         name: row.userName,
         email: row.userEmail,
-        image: row.userImage,
       },
       modelId: row.modelId,
       chatId: row.chatId,

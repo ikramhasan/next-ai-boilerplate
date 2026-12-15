@@ -392,6 +392,16 @@ test("the picker's choice is saved: reload, a new chat, the settings page, other
   const other = await page.context().newPage();
   await other.goto("/", { waitUntil: "networkidle" });
   await expect(picker(other)).toHaveAttribute("data-mode", "bypass");
+  // The server's HTML already says so: open and close the menu to know the
+  // tab is live (hydrated, so listening for other tabs) before changing.
+  await picker(other).click();
+  await expect(
+    other.getByRole("menuitemradio", { name: /^Ask first/ }),
+  ).toBeVisible();
+  await other.keyboard.press("Escape");
+  await expect(
+    other.getByRole("menuitemradio", { name: /^Ask first/ }),
+  ).toHaveCount(0);
   await page.getByRole("radio", { name: "Ask first", exact: true }).click();
   await expect(page.getByText("Saving")).toHaveCount(0);
   await expect(picker(other)).toHaveAttribute("data-mode", "ask");

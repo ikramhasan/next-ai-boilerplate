@@ -37,7 +37,6 @@ export interface AdminUserRow {
   id: string;
   name: string;
   email: string;
-  image: string | null;
   emailVerified: boolean;
   twoFactorEnabled: boolean;
   /** Granted by the CLI (admin power also needs 2FA, see `isAdmin`). */
@@ -262,7 +261,6 @@ type RowData = {
   id: string;
   name: string;
   email: string;
-  image: string | null;
   email_verified: boolean;
   two_factor_enabled: boolean | null;
   is_admin: boolean;
@@ -308,7 +306,7 @@ export async function userRowsByIds(
   );
   const result = await db.execute<RowData>(sql`
     select
-      u.id, u.name, u.email, u.image, u.email_verified, u.two_factor_enabled,
+      u.id, u.name, u.email, u.email_verified, u.two_factor_enabled,
       exists (select 1 from admin a where a.user_id = u.id) as is_admin,
       b.reason as ban_reason, b.created_at as ban_created_at,
       b.expires_at as ban_expires_at, ${ACTIVE_BAN} as ban_active,
@@ -337,7 +335,6 @@ export async function userRowsByIds(
     id: row.id,
     name: row.name,
     email: row.email,
-    image: row.image,
     emailVerified: row.email_verified,
     twoFactorEnabled: row.two_factor_enabled === true,
     admin: row.is_admin,

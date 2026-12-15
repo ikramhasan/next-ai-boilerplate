@@ -195,7 +195,12 @@ async function toClientResponse(
           translate(locale, messageKey("auth.server.checkForm"))),
     });
   }
-  console.error("[sign-up] unexpected response", response.status, code);
+  console.error(
+    "[sign-up] unexpected response",
+    response.status,
+    code,
+    body?.message ?? "",
+  );
   return serverError(locale);
 }
 

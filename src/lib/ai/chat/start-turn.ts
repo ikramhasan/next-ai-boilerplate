@@ -3,7 +3,7 @@ import type { ModelCallStreamPart } from "@ai-sdk/workflow";
 import { and, eq, inArray } from "drizzle-orm";
 import { cookies } from "next/headers";
 import { getRun, type Run, resumeHook, start } from "workflow/api";
-import { HookConflictError } from "workflow/errors";
+import { HookConflictError, WorkflowRunNotFoundError } from "workflow/errors";
 import { db } from "@/db/client";
 import { chat, message, run, toolCall, turnStart } from "@/db/schema/chat";
 import { env } from "@/env";
@@ -406,6 +406,44 @@ async function runEnded(runId: string, timeoutMs: number): Promise<boolean> {
   }
 }
 
+/** How long a turn waits for the chat's previous run to finish saving. */
+const PREVIOUS_RUN_WAIT_MS = 10_000;
+
+/**
+ * The chat once its previous run has saved. A run's stream closes before
+ * its last step saves the message (`finalizeTurn`), so the browser can
+ * answer an approval, answer a question or send the next message while the
+ * stored copy still says `streaming` and lacks the answer's parts. Planning
+ * from that copy would refuse the answer ("nothing waiting") or leave the
+ * answer out of the history. Wait for the run to end (its save clears
+ * `activeRunId` in the same transaction), then read the chat again. A run
+ * that is still going after the wait is a turn in progress: `run-active`.
+ */
+async function afterPreviousRun(userId: string, existing: Chat): Promise<Chat> {
+  if (!existing.activeRunId) {
+    return existing;
+  }
+  const ended = await runEnded(
+    existing.activeRunId,
+    PREVIOUS_RUN_WAIT_MS,
+  ).catch((error: unknown) => {
+    // A run that died without saving, since removed from workflow storage:
+    // nothing left to wait for.
+    if (WorkflowRunNotFoundError.is(error)) {
+      return true;
+    }
+    throw error;
+  });
+  if (!ended) {
+    refuse("run-active", "runActive");
+  }
+  const fresh = await findOwnedChat(userId, existing.id);
+  if (!fresh) {
+    refuse("not-found", "chatNotFound");
+  }
+  return fresh;
+}
+
 /**
  * Start the run with the chat's hook token. A previous run keeps the token
  * for a moment after its last chunk (its final step is still saving, and a
@@ -427,7 +465,7 @@ async function startRun(
     if (
       !(
         error.conflictingRunId &&
-        (await runEnded(error.conflictingRunId, 10_000))
+        (await runEnded(error.conflictingRunId, PREVIOUS_RUN_WAIT_MS))
       )
     ) {
       return null;
@@ -654,21 +692,41 @@ export async function startChatTurn(
   }
 }
 
+/**
+ * The turn against the stored conversation, once the chat's previous run
+ * has saved (`afterPreviousRun`), within the attachment budget, with the
+ * memory snapshot when one is due. Whether memory is on is decided here,
+ * once per turn, on the server: the tools, the prompt paragraph and the
+ * snapshot follow it.
+ */
+async function planTurn(
+  user: SessionUser,
+  body: ChatRequest,
+  found: Chat | null,
+): Promise<{ turn: TurnPlan; memory: boolean }> {
+  const existing = found && (await afterPreviousRun(user.id, found));
+  const memory = await isMemoryEnabled(user.id);
+  const planned = await plan(user, body, existing);
+  await checkAttachmentBudget(user, planned);
+  const turn = memory ? await withMemorySnapshot(user, planned) : planned;
+  return { turn, memory };
+}
+
 async function startChatTurnOrRefuse(
   request: Request,
   user: SessionUser,
 ): Promise<Response> {
   const body = await parseBody(request);
-  const existing = await findOwnedChat(user.id, body.id);
+  const found = await findOwnedChat(user.id, body.id);
   // Someone else's chat looks exactly like a missing one... except that a
   // missing id can be claimed by a first message. Claiming an id that is
   // taken fails like any unknown chat.
-  if (!existing && (await chatExists(body.id))) {
+  if (!found && (await chatExists(body.id))) {
     refuse("not-found", "chatNotFound");
   }
   const selection = parseModelSelection(
-    body.model ?? existing?.modelId ?? DEFAULT_MODEL_ID,
-    body.effort ?? (body.model ? undefined : existing?.effort),
+    body.model ?? found?.modelId ?? DEFAULT_MODEL_ID,
+    body.effort ?? (body.model ? undefined : found?.effort),
   );
   if (!selection.ok) {
     refuse("invalid-request", selection.error);
@@ -677,12 +735,7 @@ async function startChatTurnOrRefuse(
   if (limited) {
     return limited;
   }
-  // Decided once per turn, on the server: the tools, the prompt paragraph
-  // and the snapshot follow it.
-  const memory = await isMemoryEnabled(user.id);
-  const planned = await plan(user, body, existing);
-  await checkAttachmentBudget(user, planned);
-  const turn = memory ? await withMemorySnapshot(user, planned) : planned;
+  const { turn, memory } = await planTurn(user, body, found);
   const assistantMessageId = turn.continueFrom
     ? turn.continueFrom.id
     : crypto.randomUUID();
@@ -708,7 +761,7 @@ async function startChatTurnOrRefuse(
     recorded = await recordOrStop({
       user,
       chatId: body.id,
-      isNewChat: !existing,
+      isNewChat: !found,
       plan: turn,
       runId: started.runId,
       assistantMessageId,

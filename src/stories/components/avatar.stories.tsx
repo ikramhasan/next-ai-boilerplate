@@ -10,17 +10,18 @@ import {
   AvatarImage,
 } from "@/components/ui/avatar";
 import { Separator } from "@/components/ui/separator";
+import { PORTRAITS, portrait } from "@/stories/fixtures/portraits";
 
-const CDN = "https://heroui-assets.nyc3.cdn.digitaloceanspaces.com/avatars";
-const face = (id: number) =>
-  `https://img.heroui.chat/image/avatar?w=400&h=400&u=${id}`;
+// Fails to decode without any network request (an unreachable URL would
+// log a failed load to the console): the fallback shows.
+const BROKEN_IMAGE = "data:image/png;base64,bm90IGFuIGltYWdl";
 
 const USERS = [
-  { name: "John Doe", image: `${CDN}/blue.jpg` },
-  { name: "Kate Wilson", image: `${CDN}/green.jpg` },
-  { name: "Emily Chen", image: `${CDN}/purple.jpg` },
-  { name: "Michael Brown", image: `${CDN}/orange.jpg` },
-  { name: "Olivia Davis", image: `${CDN}/red.jpg` },
+  { name: "John Doe", image: PORTRAITS.blue },
+  { name: "Kate Wilson", image: PORTRAITS.green },
+  { name: "Emily Chen", image: PORTRAITS.purple },
+  { name: "Michael Brown", image: PORTRAITS.orange },
+  { name: "Olivia Davis", image: PORTRAITS.red },
 ] as const;
 
 const COLORS = ["accent", "default", "success", "warning", "danger"] as const;
@@ -52,7 +53,7 @@ function GreenAvatar({
 }) {
   return (
     <Avatar size={size}>
-      <AvatarImage alt="John Doe" src={`${CDN}/green.jpg`} />
+      <AvatarImage alt="John Doe" src={PORTRAITS.green} />
       <AvatarFallback>JD</AvatarFallback>
       {children}
     </Avatar>
@@ -84,14 +85,14 @@ function OverlapDemo({ overlap }: { overlap: "clip" | "ring" }) {
     <div className={`inline-flex rounded-xl p-6 ${STRIPES}`}>
       <AvatarGroup overlap={overlap} size="lg">
         <Avatar>
-          <AvatarImage alt="John" src={`${CDN}/blue.jpg`} />
+          <AvatarImage alt="John" src={PORTRAITS.blue} />
           <AvatarFallback>JD</AvatarFallback>
         </Avatar>
         <Avatar>
           <AvatarFallback>AB</AvatarFallback>
         </Avatar>
         <Avatar>
-          <AvatarImage alt="Emily" src={`${CDN}/purple.jpg`} />
+          <AvatarImage alt="Emily" src={PORTRAITS.purple} />
           <AvatarFallback>EC</AvatarFallback>
         </Avatar>
         <Avatar>
@@ -112,11 +113,11 @@ export const stories: StoryFile = {
       render: () => (
         <>
           <Avatar>
-            <AvatarImage alt="John Doe" src={face(3)} />
+            <AvatarImage alt="John Doe" src={portrait(3)} />
             <AvatarFallback>JD</AvatarFallback>
           </Avatar>
           <Avatar>
-            <AvatarImage alt="Blue" src={`${CDN}/blue.jpg`} />
+            <AvatarImage alt="Blue" src={PORTRAITS.blue} />
             <AvatarFallback>B</AvatarFallback>
           </Avatar>
           <Avatar>
@@ -130,15 +131,15 @@ export const stories: StoryFile = {
       render: () => (
         <>
           <Avatar size="sm">
-            <AvatarImage alt="Small Avatar" src={`${CDN}/blue.jpg`} />
+            <AvatarImage alt="Small Avatar" src={PORTRAITS.blue} />
             <AvatarFallback>SM</AvatarFallback>
           </Avatar>
           <Avatar>
-            <AvatarImage alt="Medium Avatar" src={`${CDN}/purple.jpg`} />
+            <AvatarImage alt="Medium Avatar" src={PORTRAITS.purple} />
             <AvatarFallback>MD</AvatarFallback>
           </Avatar>
           <Avatar size="lg">
-            <AvatarImage alt="Large Avatar" src={`${CDN}/red.jpg`} />
+            <AvatarImage alt="Large Avatar" src={PORTRAITS.red} />
             <AvatarFallback>LG</AvatarFallback>
           </Avatar>
         </>
@@ -193,7 +194,7 @@ export const stories: StoryFile = {
                       <>
                         <AvatarImage
                           alt={`Avatar ${color}`}
-                          src={face([3, 4, 5, 8, 16][index] ?? 3)}
+                          src={portrait([3, 4, 5, 8, 16][index] ?? 3)}
                         />
                         <AvatarFallback>
                           {color.charAt(0).toUpperCase()}
@@ -223,10 +224,7 @@ export const stories: StoryFile = {
             </AvatarFallback>
           </Avatar>
           <Avatar>
-            <AvatarImage
-              alt="Delayed Avatar"
-              src="https://invalid-url-to-show-fallback.invalid/image.jpg"
-            />
+            <AvatarImage alt="Delayed Avatar" src={BROKEN_IMAGE} />
             <AvatarFallback delay={600}>NA</AvatarFallback>
           </Avatar>
           <Avatar>
@@ -305,12 +303,12 @@ export const stories: StoryFile = {
             </AvatarBadge>
           </GreenAvatar>
           <Avatar>
-            <AvatarImage alt="Orange" src={`${CDN}/orange.jpg`} />
+            <AvatarImage alt="Orange" src={PORTRAITS.orange} />
             <AvatarFallback>AB</AvatarFallback>
             <AvatarBadge placement="top-right">New</AvatarBadge>
           </Avatar>
           <Avatar>
-            <AvatarImage alt="Blue" src={`${CDN}/blue.jpg`} />
+            <AvatarImage alt="Blue" src={PORTRAITS.blue} />
             <AvatarFallback>CD</AvatarFallback>
             <AvatarBadge color="success" />
           </Avatar>

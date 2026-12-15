@@ -1,7 +1,13 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { type FormEvent, type ReactNode, useEffect, useState } from "react";
+import {
+  type FormEvent,
+  type ReactNode,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { AuthCard, AuthLink } from "@/components/auth/auth-card";
 import {
   AvatarPicker,
@@ -21,6 +27,7 @@ import {
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
+import { useEarlyInput } from "@/hooks/use-early-input";
 import type { AppHref } from "@/i18n/navigation";
 import { PASSWORD_RULES } from "@/lib/auth/config";
 
@@ -59,6 +66,13 @@ export function SignUpView({
   const [name, setName] = useState(defaultValues?.name ?? "");
   const [email, setEmail] = useState(defaultValues?.email ?? "");
   const [password, setPassword] = useState(defaultValues?.password ?? "");
+  // What was typed (or autofilled) before hydration counts.
+  const nameInput = useRef<HTMLInputElement>(null);
+  const emailInput = useRef<HTMLInputElement>(null);
+  const passwordInput = useRef<HTMLInputElement>(null);
+  useEarlyInput(nameInput, name, setName);
+  useEarlyInput(emailInput, email, setEmail);
+  useEarlyInput(passwordInput, password, setPassword);
   const [photo, setPhoto] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(defaultPhotoUrl);
   const [pending, setPending] = useState(false);
@@ -138,6 +152,7 @@ export function SignUpView({
         <Field data-invalid={invalid("name")}>
           <FieldLabel htmlFor="sign-up-name">{t("name")}</FieldLabel>
           <Input
+            ref={nameInput}
             id="sign-up-name"
             name="name"
             autoComplete="name"
@@ -152,6 +167,7 @@ export function SignUpView({
         <Field data-invalid={invalid("email")}>
           <FieldLabel htmlFor="sign-up-email">{tCommon("email")}</FieldLabel>
           <Input
+            ref={emailInput}
             id="sign-up-email"
             name="email"
             type="email"
@@ -172,6 +188,7 @@ export function SignUpView({
             {tCommon("password")}
           </FieldLabel>
           <PasswordInput
+            ref={passwordInput}
             id="sign-up-password"
             name="password"
             autoComplete="new-password"

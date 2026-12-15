@@ -37,6 +37,7 @@ import {
   verifyEmailUrl,
 } from "@/lib/auth/links";
 import { emailLocale, notifyPasswordChanged } from "@/lib/auth/notices";
+import { passwordCheckRetry } from "@/lib/auth/password-check-retry";
 import { appSecurity } from "@/lib/auth/security-plugin";
 import { deleteAllUserConnections } from "@/lib/connections/accounts";
 import { connectionsEnabled } from "@/lib/connections/config";
@@ -401,6 +402,8 @@ function createAuth() {
         customPasswordCompromisedMessage:
           "This password appears in a known data breach. Choose a different one.",
       }),
+      // Right after it: retries that check when the service fails.
+      passwordCheckRetry(),
       twoFactor({
         issuer: siteConfig.name,
         backupCodeOptions: { amount: 10, length: 10 },

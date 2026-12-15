@@ -24,7 +24,7 @@ import {
   WaveformPlayheadLabel,
 } from "@/components/ui/waveform";
 import { getAudioPeaks } from "@/lib/audio-peaks";
-import { sampleVoiceUrl } from "@/stories/sample-voice";
+import { sampleVoiceBlob, sampleVoiceUrl } from "@/stories/sample-voice";
 
 // Fails to decode without any network request, for the error story.
 const BROKEN_AUDIO = "data:audio/wav;base64,bm90IGF1ZGlv";
@@ -40,7 +40,9 @@ function useVoice(seconds: number, seed: number) {
     const url = sampleVoiceUrl({ seconds, seed });
     setSrc(url);
     const controller = new AbortController();
-    getAudioPeaks(url, 96, { signal: controller.signal })
+    getAudioPeaks(sampleVoiceBlob({ seconds, seed }), 96, {
+      signal: controller.signal,
+    })
       .then(setPeaks)
       .catch(() => {
         // Aborted on unmount.

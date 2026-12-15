@@ -1,5 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import type { Client } from "pg";
+import sharp from "sharp";
 import { ADMIN_READY, addCookies, passSudo } from "./admin-helpers.mts";
 import {
   type AdminSession,
@@ -56,7 +57,8 @@ function watchConsole(page: Page) {
       (message.type() === "error" || message.type() === "warning") &&
       !ownStatus
     ) {
-      problems.push(message.text());
+      // A failed resource names no URL in its text: add where it came from.
+      problems.push(`${message.text()} (${message.location().url})`);
     }
   });
   page.on("pageerror", (error) => problems.push(error.message));
@@ -189,8 +191,45 @@ test("an admin sees the admin area, usage and run details", async ({
   expect(JSON.stringify(turn.chunks)).toMatch(USAGE_KEY);
   await waitForIdle(db, chatId);
 
+  // Someone with a profile photo: a photo is served only to its owner, so
+  // the admin's list shows their initials, never a picture it cannot load.
+  const pictured = await signIn(db, baseURL ?? "", "admin-pictured");
+  const photo = new FormData();
+  photo.set(
+    "photo",
+    new Blob([
+      new Uint8Array(
+        await sharp({
+          create: { width: 64, height: 64, channels: 3, background: "#4f7cff" },
+        })
+          .png()
+          .toBuffer(),
+      ),
+    ]),
+    "me.png",
+  );
+  const uploaded = await fetch(`${baseURL}/api/avatar`, {
+    method: "POST",
+    headers: { cookie: pictured.cookie, origin: baseURL ?? "" },
+    body: photo,
+  });
+  expect(uploaded.status).toBe(200);
+
   const problems = watchConsole(page);
   await addCookies(page.context(), admin);
+  const avatarRequests: string[] = [];
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname === "/api/avatar") {
+      avatarRequests.push(request.url());
+    }
+  });
+  await page.goto(`/admin/users?q=${encodeURIComponent(pictured.email)}`, {
+    waitUntil: "networkidle",
+  });
+  await expect(
+    page.getByRole("row").filter({ hasText: pictured.email }),
+  ).toBeVisible();
+  expect(avatarRequests).toEqual([]);
   for (const path of [...ADMIN_PAGES, `/admin/users/${admin.userId}`]) {
     await page.goto(path);
     await expect(adminNav(page), path).toBeVisible();
@@ -258,6 +297,10 @@ test("a banned user is signed out, cannot sign back in, and their answer stops",
   await userPage
     .getByRole("textbox", { name: "Message" })
     .fill("Take your time mock:slow");
+  // The page has hydrated once Send lights up; Enter before that is lost.
+  await expect(
+    userPage.getByRole("button", { name: "Send message" }),
+  ).toBeEnabled();
   await userPage.getByRole("textbox", { name: "Message" }).press("Enter");
   await expect(userPage).toHaveURL(/\/chat\/[0-9a-f-]{36}$/);
   const chatId = userPage.url().split("/").at(-1) ?? "";

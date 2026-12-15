@@ -51,15 +51,70 @@ function loadWorklet(context: BaseAudioContext): Promise<void> {
   return loading;
 }
 
+/** How long the audio pipeline may take to start before it counts as broken. */
+export const CAPTURE_START_TIMEOUT_MS = 10_000;
+
+export class AudioUnavailableError extends Error {
+  constructor() {
+    super("The audio pipeline did not start.");
+    this.name = "AudioUnavailableError";
+  }
+}
+
+/**
+ * `step`, unless the context reports its audio device broken (Chrome's
+ * `error` event) or the step takes longer than `timeoutMs`: a context
+ * whose device failed never resumes and never loads its worklet, and
+ * waiting on it forever would leave dictation stuck with nothing said.
+ */
+function whileAudioWorks<T>(
+  context: BaseAudioContext,
+  step: Promise<T>,
+  timeoutMs: number,
+): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const fail = () => {
+      cleanup();
+      reject(new AudioUnavailableError());
+    };
+    const timer = setTimeout(fail, timeoutMs);
+    context.addEventListener("error", fail);
+    const cleanup = () => {
+      clearTimeout(timer);
+      context.removeEventListener("error", fail);
+    };
+    step.then(
+      (value) => {
+        cleanup();
+        resolve(value);
+      },
+      (error: unknown) => {
+        cleanup();
+        reject(error);
+      },
+    );
+  });
+}
+
 export async function startAudioCapture(
   stream: MediaStream,
   context: AudioContext,
   onChunk: (chunk: ArrayBuffer) => void,
+  timeoutMs = CAPTURE_START_TIMEOUT_MS,
 ): Promise<AudioCapture> {
+  const deadline = Date.now() + timeoutMs;
   if (context.state === "suspended") {
-    await context.resume().catch(() => undefined);
+    await whileAudioWorks(
+      context,
+      context.resume().catch(() => undefined),
+      timeoutMs,
+    );
   }
-  await loadWorklet(context);
+  await whileAudioWorks(
+    context,
+    loadWorklet(context),
+    Math.max(0, deadline - Date.now()),
+  );
   const source = context.createMediaStreamSource(stream);
   const node = new AudioWorkletNode(context, "pcm-capture", {
     numberOfInputs: 1,

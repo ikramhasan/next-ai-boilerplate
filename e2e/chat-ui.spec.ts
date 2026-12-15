@@ -2,7 +2,13 @@ import { readFile } from "node:fs/promises";
 import { type BrowserContext, expect, type Page, test } from "@playwright/test";
 import type { Client } from "pg";
 import sharp from "sharp";
-import { database, type Session, signIn, signUp } from "./chat-helpers.mts";
+import {
+  database,
+  type Session,
+  signIn,
+  signUp,
+  turnstileFrameNotLoaded,
+} from "./chat-helpers.mts";
 
 /*
  * The chat UI in a real browser against the production build, with the mock
@@ -26,7 +32,10 @@ test.afterAll(async () => {
 function watchConsole(page: Page) {
   const problems: string[] = [];
   page.on("console", (message) => {
-    if (message.type() === "error" || message.type() === "warning") {
+    if (
+      (message.type() === "error" || message.type() === "warning") &&
+      !turnstileFrameNotLoaded(message)
+    ) {
       problems.push(message.text());
     }
   });
@@ -74,6 +83,11 @@ const sidebarChats = (page: Page) =>
 
 async function send(page: Page, text: string) {
   await composer(page).fill(text);
+  // Send lights up once React holds the text: a key pressed before the page
+  // has hydrated reaches no handler.
+  await expect(
+    page.getByRole("button", { name: "Send message" }),
+  ).toBeEnabled();
   // On a touch keyboard Return makes a new line; the button sends.
   if (page.viewportSize()?.width && (page.viewportSize()?.width ?? 0) < 600) {
     await page.getByRole("button", { name: "Send message" }).click();

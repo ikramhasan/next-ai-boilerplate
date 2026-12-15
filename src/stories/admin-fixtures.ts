@@ -32,10 +32,6 @@ import { typicalMonth } from "@/stories/usage-fixtures";
  * the same on the server and in the browser.
  */
 
-/** A picture avatar (inline: stories have no network). */
-const AVATAR =
-  "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' fill='%23f59e0b'/><circle cx='32' cy='26' r='11' fill='%23fff' fill-opacity='.9'/><rect x='14' y='42' width='36' height='22' rx='11' fill='%23fff' fill-opacity='.9'/></svg>";
-
 export const ADMIN_NOW = new Date("2026-12-14T12:00:00Z");
 const DAY = 24 * 60 * 60 * 1000;
 const USD = 1_000_000_000;
@@ -60,7 +56,6 @@ function row(patch: Partial<AdminUserRow>): AdminUserRow {
     id: uuid(),
     name: "Ada Lovelace",
     email: "ada@example.com",
-    image: null,
     emailVerified: true,
     twoFactorEnabled: false,
     admin: false,
@@ -171,7 +166,6 @@ export const worstRows: AdminUserRow[] = [
   row({
     name: "Thurston Howell III",
     email: "th3@example.com",
-    image: AVATAR,
   }),
 ];
 
@@ -867,7 +861,6 @@ function feedback(
       id: `0193b2a4-0000-7000-8000-${String(index % 4).padStart(12, "0")}`,
       name: "Ada Lovelace",
       email: "ada@example.com",
-      image: null,
     },
     modelId: "claude-opus-5-5",
     chatId: feedbackId(1000 + index),
@@ -888,7 +881,6 @@ export const demoFeedback: AdminFeedbackListRow[] = [
       id: "0193b2a4-0000-7000-8000-000000000002",
       name: "Grace Hopper",
       email: "grace@navy.example",
-      image: AVATAR,
     },
     modelId: "claude-sonnet-5-5",
   }),
@@ -899,7 +891,6 @@ export const demoFeedback: AdminFeedbackListRow[] = [
       id: "0193b2a4-0000-7000-8000-000000000003",
       name: "Alan Turing",
       email: "alan@bletchley.example",
-      image: null,
     },
   }),
   feedback(5, {
@@ -922,7 +913,6 @@ export const worstFeedback: AdminFeedbackListRow[] = [
       id: "0193b2a4-0000-7000-8000-000000000011",
       name: "Aleksandra Wiśniewska-Kowalczyk von Hohenzollern-Sigmaringen",
       email: "bartholomew.fitzgerald@northwind-industries-holdings.example.com",
-      image: null,
     },
   }),
   feedback(2, {
@@ -932,7 +922,6 @@ export const worstFeedback: AdminFeedbackListRow[] = [
       id: "0193b2a4-0000-7000-8000-000000000012",
       name: "J",
       email: "j@x.io",
-      image: null,
     },
     modelId: "claude-some-retired-model-2024-01-01",
   }),
@@ -943,7 +932,6 @@ export const worstFeedback: AdminFeedbackListRow[] = [
       id: "0193b2a4-0000-7000-8000-000000000013",
       name: "🦊",
       email: "fox@example.com",
-      image: null,
     },
     modelId: null,
   }),
@@ -953,7 +941,6 @@ export const worstFeedback: AdminFeedbackListRow[] = [
       id: "0193b2a4-0000-7000-8000-000000000014",
       name: "   ",
       email: "no-name@example.com",
-      image: null,
     },
   }),
   feedback(5, {

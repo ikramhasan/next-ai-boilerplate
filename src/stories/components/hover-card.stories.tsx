@@ -6,6 +6,7 @@ import {
   HoverCardContent,
   HoverCardTrigger,
 } from "@/components/ui/hover-card";
+import { LOGO_MARK } from "@/stories/fixtures/portraits";
 
 const SIDES = ["top", "bottom", "left", "right"] as const;
 
@@ -25,10 +26,7 @@ function Profile() {
     <>
       <div className="flex items-center gap-3">
         <Avatar size="sm">
-          <AvatarImage
-            alt="HeroUI"
-            src="https://heroui-assets.nyc3.cdn.digitaloceanspaces.com/docs/heroui_isotipo.png"
-          />
+          <AvatarImage alt="HeroUI" src={LOGO_MARK} />
           <AvatarFallback>H</AvatarFallback>
         </Avatar>
         <div className="flex flex-col items-start justify-center">

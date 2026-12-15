@@ -3,7 +3,7 @@
 import { cn } from "cn";
 import { ImagePlusIcon, UserIcon } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { useId, useRef } from "react";
+import { useEffect, useEffectEvent, useId, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 
@@ -95,6 +95,21 @@ export function AvatarPicker({
   const inputId = useId();
   const input = useRef<HTMLInputElement>(null);
   const letters = initials(name);
+
+  // A photo chosen before the page hydrated sits in the input with no
+  // change handler to see it: take it over once, on mount.
+  const adoptEarlyFile = useEffectEvent((element: HTMLInputElement) => {
+    const file = element.files?.[0];
+    element.value = "";
+    if (file) {
+      onSelect(file);
+    }
+  });
+  useEffect(() => {
+    if (input.current?.files?.length) {
+      adoptEarlyFile(input.current);
+    }
+  }, []);
 
   return (
     <div className="flex items-center gap-4">
