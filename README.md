@@ -1,133 +1,323 @@
 # Next AI Boilerplate
 
-The starting point for AI SaaS products: accounts, a durable Claude chat
-with usage and cost tracking, file attachments, and the path to a production
-deployment, built strictly (zero warnings, typed end to end, tested).
+**A production-ready starting point for AI SaaS products.** Accounts, a
+durable Claude chat that survives reloads and server crashes, credits and
+metering, an admin area, file attachments, web search, voice dictation,
+connected apps, two languages, and a path to production. It is built
+strictly: typed end to end, zero lint or type warnings, and tested at every
+layer.
 
-## What's included
+```
+Next.js 16 · React 19 · TypeScript (strict) · Tailwind CSS v4 · shadcn/ui on Base UI
+Drizzle + Postgres 18 · Better Auth · AI SDK 7 · Workflow SDK · Biome · Vitest · Playwright
+```
 
-- **Accounts** (Better Auth): email and password with verification, password
-  reset, two-factor (TOTP and backup codes), passkeys, avatars, session
-  management, optional Google sign-in, Cloudflare Turnstile, rate limits, an
-  audit log.
-- **Durable Claude chat** (AI SDK 7 on the Workflow SDK's Postgres World):
-  every answer is a workflow run that survives reloads, closed tabs, the stop
-  button and server crashes. Branches, regenerate, model and effort picker,
-  reasoning, tools with approval, a run inspector, titles.
-- **Usage and cost:** every model call metered and priced (models.dev),
-  per-user and global daily spend caps. Usage, cost and run traces are
-  admin-only.
-- **Admin:** CLI-granted admins (two-step verification required) with an
-  admin area (`/admin`): an overview (users, activity, spend against the
-  caps, trends, top spenders), a users list with URL-driven search, filters,
-  sorting and paging, each account's usage, runs, sessions and admin history
-  with ban / unban / sign out / daily cap (password-confirmed, audited),
-  usage across users, the audit log, and the sign-up and chat switches.
-- **Attachments:** images, PDFs, Word, PowerPoint, Excel, CSV and text
-  files, identified from their bytes and turned once, at upload, into what
-  the model reads (Word and PowerPoint become PDFs in an isolated document
-  converter); stored in S3 or R2, served privately, cleaned up hourly.
-- **UI:** shadcn/ui on Base UI restyled as one design system, with a
-  storyboard of every component and page.
-- **Production:** a Docker image, migrations as a one-shot job, a Compose
-  file for one server behind Cloudflare, graceful shutdown, and a request
-  guard that keeps the Workflow SDK's internal routes closed to everything
-  but the server's own worker however the server is reached.
+---
 
-**Stack:** Next.js 16 (App Router, Cache Components, React Compiler, typed
-routes) · React 19 · TypeScript (strict) · Tailwind CSS v4 · Drizzle on
-Postgres 18 · Better Auth · AI SDK 7 · Workflow SDK · Biome · Vitest ·
-Playwright · knip · Lefthook · GitHub Actions.
+## Contents
 
-Docs: [`docs/architecture.md`](./docs/architecture.md) (how the durable chat
-works, known limits, what to check with a real Claude key),
-[`docs/deployment.md`](./docs/deployment.md) (production),
-[`AGENTS.md`](./AGENTS.md) (the rules for changing the code, for people and
-coding agents).
+- [Features](#features)
+- [How the chat works](#how-the-chat-works)
+- [Getting started](#getting-started)
+- [Configuration](#configuration)
+- [Scripts](#scripts)
+- [Project layout](#project-layout)
+- [Quality gates](#quality-gates)
+- [Deploying](#deploying)
+- [Starting a new project from this template](#starting-a-new-project-from-this-template)
+- [Documentation](#documentation)
+
+## Features
+
+### Chat
+
+- **Durable answers.** Each answer runs as a Workflow SDK run stored in
+  Postgres. It keeps going after a reload, a closed tab or a server crash,
+  and the client reconnects to the stream where it left off. The stop button
+  stops the run on the server.
+- **Claude models** (Opus, Fable, Sonnet, Haiku) with a model and effort
+  picker, visible reasoning, branches, regenerate, generated titles and a
+  run inspector.
+- **Tools with approval.** Tools that change something ask the user first,
+  unless the user chooses "Bypass". The model can ask the user structured
+  questions (`askUser`) and can ask before starting large jobs
+  (`requestApproval`).
+- **Web search and page reading** (TinyFish). The pages it used show up as
+  sources on the answer. It can only read addresses that already appeared
+  in the chat.
+- **Search** across all of a user's chats (⌘K) with Postgres full-text
+  search and highlighted snippets.
+- **Feedback.** Users can rate an answer up or down and add a note.
+  Admins see the ratings on one page.
+
+### Connections
+
+Users connect outside apps (Gmail, Slack, Google Docs, …) through Composio,
+and the chat can then use them. There is a searchable catalogue, connect
+and disconnect, and per-user permission modes. Writes ask before they run
+and run at most once. Connections are optional: with no key, the feature
+does not appear anywhere.
+
+### Attachments
+
+Images, PDFs, Word, PowerPoint, Excel, CSV and text files. Each file is
+identified from its bytes, not its name, and is converted once at upload
+into what the model reads: WebP, PDF or text. Word and PowerPoint files are
+converted in an isolated document converter. Files are stored privately in
+S3 or R2 and cleaned up hourly.
+
+### Voice dictation
+
+Live speech-to-text with Soniox. The browser streams audio straight to
+Soniox with a single-use key, so neither audio nor transcripts touch the
+server. Each session is metered by the time the server measures and
+charged in credits.
+
+### Accounts
+
+Better Auth with email and password (including verification and reset),
+two-factor (TOTP and backup codes), passkeys, avatars, session management,
+optional Google sign-in, Cloudflare Turnstile, rate limits and an audit log.
+
+### Credits and metering
+
+- Every model call, paid tool request and dictation session is metered and
+  priced from models.dev. Per-user and global daily spend caps apply.
+- Users see **credits**, never dollars or token counts. 1 credit is $0.01 of
+  marked-up price. Accounts get a sign-up grant (once per mailbox), and
+  admins can adjust balances and set the markup.
+- The balance is always recomputed from an append-only ledger. There is no
+  balance column to drift.
+
+### Admin
+
+- Admins are granted from the CLI only and must have two-step verification
+  turned on. Admin power is re-checked from Postgres on every request.
+- The admin area has an overview (users, activity, spend against the caps,
+  trends, top spenders) and a users list with search, filters, sorting and
+  paging in the URL.
+- On a user's page, admins can ban or unban, sign the user out, set a daily
+  cap and adjust credits. Every action needs a fresh password check and is
+  recorded in the audit log.
+- Admins can read a user's chats, read-only. Every read is recorded in the
+  audit log before anything is shown.
+- Admin pages also cover usage across users, feedback, the audit log and
+  the app's switches (sign-ups, chat, credit settings).
+- Non-admins get the ordinary 404 page for every admin URL, and no admin
+  code is ever shipped to their browsers.
+
+### Languages
+
+English and Bengali. Every user-facing string is translated, and a test
+fails when a key is missing. URLs never carry the language: it comes from a
+cookie or the browser's `Accept-Language`.
+
+### UI
+
+shadcn/ui on Base UI, restyled into one design system with light and dark
+themes. The `/storyboard` page renders every component and page story on
+its own, and the e2e suite fails on any console error or warning in any
+story.
+
+### Production
+
+A Docker image, migrations as a one-shot job, and a Compose file for one
+server behind Cloudflare. The server shuts down gracefully. A request guard
+keeps the Workflow SDK's internal routes closed to everything except the
+server's own worker, however the server is reached.
+
+## How the chat works
+
+```mermaid
+flowchart LR
+  B[Browser] -- POST /api/chat --> S[startChatTurn]
+  S -- claims slot, writes run row --> DB[(Postgres)]
+  S -- starts --> W[chat-turn workflow]
+  W -- "use step" --> M[Model step: Claude, metered]
+  W -- "use step" --> T[Tool steps]
+  W -- durable stream --> DB
+  B <-- stream / reconnect from chunk N --> DB
+  K[In-process worker] -- replays after crash --> W
+```
+
+A turn is a durable workflow. Steps do the database, network and model
+work. The workflow only orchestrates, so the runtime can replay it from
+stored history after a restart. The history is sent to Claude byte for byte
+as stored, including signed thinking. For the full picture, see
+[`docs/architecture.md`](./docs/architecture.md).
 
 ## Getting started
 
-Requires Node.js 24.15+, pnpm (the version is pinned in `package.json`;
-`npm install -g pnpm@11.10.0` if you don't have it) and Docker.
+**Requirements:** Node.js 24.15+, pnpm (pinned in `package.json`; run
+`npm install -g pnpm@11.10.0` if you don't have it), and Docker.
 
 ```bash
 pnpm install                  # also installs the git hooks
 cp .env.example .env.local    # then fill in the values it marks
-pnpm services:up              # Postgres, S3, Mailpit, document converter
+pnpm services:up              # Postgres, S3 (RustFS), Mailpit, document converter
 pnpm db:setup                 # migrations + the durable workflow tables
 pnpm dev                      # http://localhost:3000
 ```
 
 In `.env.local`, generate `BETTER_AUTH_SECRET`, `TOOL_APPROVAL_SECRET` and
-the key in `WORKFLOW_POSTGRES_ENCRYPTION_KEYS` with `openssl rand -base64 32`.
-Everything else matches the local services. Sign up at
-`/sign-up`; the verification email lands in Mailpit at
-http://127.0.0.1:54333.
+the key in `WORKFLOW_POSTGRES_ENCRYPTION_KEYS` with
+`openssl rand -base64 32`. All the other values already match the local
+services. Sign up at `/sign-up`. The verification email arrives in Mailpit
+at <http://127.0.0.1:54333>.
 
-**The mock model.** `.env.example` starts with `AI_MOCK=true`: answers come
-from a scripted mock shaped like Claude's stream, no key needed. Put a
-trigger in a message to see a state: `mock:markdown`, `mock:tool`,
-`mock:approval`, `mock:permission`, `mock:question`, `mock:search`, `mock:slow`,
-`mock:refusal`, `mock:rate-limit`, and more (the list is in AGENTS.md).
+### No API key needed to start
 
-**A real Claude key.** Set `ANTHROPIC_API_KEY`, `TINYFISH_API_KEY` (the chat's
-web search, from agent.tinyfish.ai/api-keys) and `AI_MOCK=false` in
-`.env.local`, then restart `pnpm dev`. Optionally `APP_ANTHROPIC_BASE_URL` for a
-proxy such as Cloudflare AI Gateway (not `ANTHROPIC_BASE_URL`: the app ignores
-that name, which coding agents export for their own proxy). The real API has
-never been exercised by this repository's tests: work through "Never run
-against real Claude" in `docs/architecture.md`.
+`.env.example` sets `AI_MOCK=true`, so answers come from a scripted mock
+that is shaped like Claude's stream, and the web tools and dictation use
+fixtures. To see a particular state, put a trigger in a message:
 
-After pulling changes, run `pnpm db:migrate`. A local database created with
-the old `db:push` needs `pnpm db:baseline` once.
+| Trigger                                         | Shows                                    |
+| ----------------------------------------------- | ---------------------------------------- |
+| `mock:markdown`, `mock:long`                    | Rich and long answers                    |
+| `mock:tool`, `mock:approval`, `mock:permission` | Tool calls and approvals                 |
+| `mock:question`                                 | The model asking the user questions      |
+| `mock:search`                                   | Web search with sources                  |
+| `mock:slow`                                     | A ~20 s answer, to try stop and reload   |
+| `mock:rate-limit`, `mock:overloaded`, …         | Provider errors (full list in AGENTS.md) |
+| `mock:connect`, `mock:integration`              | Connections (with `COMPOSIO_MOCK=true`)  |
+
+### Using real Claude
+
+Set `ANTHROPIC_API_KEY`, `TINYFISH_API_KEY` (for web search) and
+`AI_MOCK=false` in `.env.local`, then restart `pnpm dev`. To route calls
+through a proxy such as Cloudflare AI Gateway, set `APP_ANTHROPIC_BASE_URL`.
+
+> [!IMPORTANT]
+> The app ignores `ANTHROPIC_BASE_URL` on purpose, because coding agents
+> export that variable for their own proxy. Also, this repository's tests
+> have never run against the real API. Before relying on it, work through
+> "Never run against real Claude" in
+> [`docs/architecture.md`](./docs/architecture.md).
+
+### Becoming an admin
+
+```bash
+pnpm admin:grant you@example.com   # an existing, verified account
+```
+
+Then turn on two-step verification in settings. For a ready-made dev
+dataset, run `pnpm admin:seed`. It prints a seeded admin's password and TOTP
+secret.
+
+After pulling changes, run `pnpm db:migrate`.
+
+## Configuration
+
+Every variable is declared and validated in [`src/env.ts`](./src/env.ts)
+and documented in [`.env.example`](./.env.example). The optional features
+switch on with their keys:
+
+| Feature         | Variables                                     | When unset                               |
+| --------------- | --------------------------------------------- | ---------------------------------------- |
+| Claude          | `ANTHROPIC_API_KEY`, `APP_ANTHROPIC_BASE_URL` | Required unless `AI_MOCK=true`           |
+| Web search      | `TINYFISH_API_KEY`                            | Required unless `AI_MOCK=true`           |
+| Voice dictation | `SONIOX_API_KEY`, `SONIOX_REGION`             | No microphone button                     |
+| Connections     | `COMPOSIO_API_KEY` (or `COMPOSIO_MOCK=true`)  | No connections page, tools or menu entry |
+| Google sign-in  | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`    | Email, password and passkeys only        |
+| Storyboard      | `ENABLE_STORYBOARD`                           | Off in production builds                 |
+
+App limits (spend caps, rates, concurrency, sizes, credit defaults) are
+constants in [`src/lib/ai/limits.ts`](./src/lib/ai/limits.ts) and
+[`src/lib/attachments/limits.ts`](./src/lib/attachments/limits.ts).
 
 ## Scripts
 
-| Command                                      | What it does                                                                                                  |
-| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| `pnpm dev`                                   | Development server (loads the request guard, `src/request-guard/`).                                           |
-| `pnpm build`                                 | Production build (validates env vars and types).                                                              |
-| `pnpm start`                                 | Serve the production build (with the request guard).                                                          |
-| `pnpm check`                                 | Everything CI checks except the build: lint, typecheck, knip, unit tests.                                     |
-| `pnpm lint` / `lint:fix`                     | Biome lint and format check / apply safe fixes.                                                               |
-| `pnpm format`                                | Format everything with Biome.                                                                                 |
-| `pnpm typecheck`                             | Generate route types and run `tsc`.                                                                           |
-| `pnpm knip`                                  | Unused files, exports and dependencies.                                                                       |
-| `pnpm test` / `test:watch`                   | Unit tests (Vitest).                                                                                          |
-| `pnpm test:integration`                      | Integration tests against the compose services.                                                               |
-| `pnpm test:e2e`                              | Build, start on port 3939, run Playwright (`pnpm exec playwright install chromium` once).                     |
-| `pnpm services:up` / `down` / `reset`        | Start, stop, or delete (with data) the local services.                                                        |
-| `pnpm db:setup`                              | First-time database setup (same as `db:migrate`).                                                             |
-| `pnpm db:migrate`                            | Apply pending migrations and the workflow tables bootstrap. Idempotent.                                       |
-| `pnpm db:generate --name <change>`           | Write a migration for a schema change (AGENTS.md, "Database changes").                                        |
-| `pnpm db:baseline`                           | Adopt a database created by `db:push` before migrations existed (once).                                       |
-| `pnpm db:studio`                             | Browse the database (Drizzle Studio).                                                                         |
-| `pnpm prices:sync`                           | Refresh the bundled models.dev price snapshot.                                                                |
-| `pnpm chat:crash-test [n]`                   | Kill a production server mid-answer `n` times and check each answer recovers (after `pnpm build`; not in CI). |
-| `pnpm usage:seed <email> [days \| --remove]` | Fill a user's usage with sample data (shown on their `/admin/users/<id>` page).                               |
-| `pnpm admin:grant <email>`                   | Make an existing, verified account an admin (`admin:revoke`, `admin:list`; docs/deployment.md section 13).    |
-| `pnpm admin:seed [--users N \| --remove]`    | Seed the dev database with users, activity, bans and an admin (prints its password and TOTP secret).          |
-| `pnpm ui:add <name>`                         | Add a shadcn/ui component (then restyle it).                                                                  |
+| Command                                      | What it does                                                                                  |
+| -------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| `pnpm dev`                                   | Development server (loads the request guard, `src/request-guard/`).                           |
+| `pnpm build`                                 | Production build (validates env vars and types).                                              |
+| `pnpm start`                                 | Serve the production build (with the request guard).                                          |
+| `pnpm check`                                 | Everything CI checks except the build: lint, typecheck, knip, unit tests.                     |
+| `pnpm lint` / `lint:fix`                     | Biome lint and format check / apply safe fixes.                                               |
+| `pnpm format`                                | Format everything with Biome.                                                                 |
+| `pnpm typecheck`                             | Generate route types and run `tsc`.                                                           |
+| `pnpm knip`                                  | Find unused files, exports and dependencies.                                                  |
+| `pnpm test` / `test:watch`                   | Unit tests (Vitest).                                                                          |
+| `pnpm test:integration`                      | Integration tests against the compose services.                                               |
+| `pnpm test:e2e`                              | Build, start on port 3939, run Playwright (`pnpm exec playwright install chromium` once).     |
+| `pnpm services:up` / `down` / `reset`        | Start, stop, or delete (with data) the local services.                                        |
+| `pnpm db:setup` / `db:migrate`               | Apply pending migrations and the workflow tables bootstrap. Idempotent.                       |
+| `pnpm db:generate --name <change>`           | Write a migration for a schema change (AGENTS.md, "Database changes").                        |
+| `pnpm db:studio`                             | Browse the database (Drizzle Studio).                                                         |
+| `pnpm prices:sync`                           | Refresh the bundled models.dev price snapshot.                                                |
+| `pnpm chat:crash-test [n]`                   | Kill a production server mid-answer `n` times and check each answer recovers (after `build`). |
+| `pnpm usage:seed <email> [days \| --remove]` | Fill a user's usage with sample data.                                                         |
+| `pnpm admin:grant` / `revoke` / `list`       | Manage admins (docs/deployment.md, section 13).                                               |
+| `pnpm admin:seed [--users N \| --remove]`    | Seed the dev database with users, activity, bans and an admin.                                |
+| `pnpm ui:add <name>`                         | Add a shadcn/ui component (then restyle it to the design system).                             |
+
+## Project layout
+
+```
+src/
+├─ app/[locale]/        Pages: (app) chat, connections, settings · (auth) · (admin) · storyboard
+├─ app/api/             Route handlers (chat, streams, attachments, dictation, connections, admin)
+├─ workflows/           The durable chat turn ("use workflow")
+├─ lib/
+│  ├─ ai/               Chat turn, model, metering, tools, mock model, limits
+│  ├─ auth/             Sessions, route and action wrappers, client IP
+│  ├─ admin/            Admin reads and audited mutations
+│  ├─ credits/          Credit maths and balance
+│  ├─ attachments/      Detection, conversion, limits
+│  ├─ connections/      Composio backend and catalogue
+│  ├─ dictation/        Soniox sessions and metering
+│  └─ feedback/         Ratings store and actions
+├─ components/          UI (ui/ is the design system), chat, admin, settings, …
+├─ db/schema/           Drizzle tables, one file per feature
+├─ i18n/                Locales, page routes, messages (en, bn)
+├─ request-guard/       Node preload that closes the workflow routes
+├─ stories/             Storyboard stories
+├─ env.ts               The only reader of process.env
+└─ proxy.ts             Locale rewrites, sign-in redirects, admin 404
+drizzle/                Generated migrations (committed)
+e2e/ · integration/     Playwright and integration suites
+deploy/ · docs/         Production Compose file and documentation
+```
 
 ## Quality gates
 
-- **On commit:** Biome formats and lints staged files (Lefthook).
+- **On commit:** Lefthook runs Biome on the staged files (format and lint).
 - **On push:** typecheck, knip, and unit tests.
-- **In CI:** all of the above, a check that migrations match the schema, a
-  production build, the integration tests and the Playwright suite.
+- **In CI (GitHub Actions):** everything above, a check that the
+  migrations match the schema, a production build, the integration tests
+  and the Playwright suite.
+
+The bar is zero errors and zero warnings. Fix the cause; don't suppress the
+warning.
+
+## Deploying
+
+[`docs/deployment.md`](./docs/deployment.md) walks through the Docker
+images, environment, Cloudflare (proxy, Turnstile, R2), email through
+Resend, migrations, retention, running more than one instance, spend
+reconciliation, admins, dictation and connections. It ends with a go-live
+checklist.
 
 ## Starting a new project from this template
 
-1. Rename the package in `package.json`, the compose project in
-   `docker-compose.yml` and `deploy/docker-compose.production.yml`, and set
-   `src/config/site.ts`.
-2. Replace `src/app/[locale]/(app)/page.tsx`'s welcome, `src/app/favicon.ico`, and the
-   system prompt in `src/lib/ai/chat/system-prompt.ts`.
-3. Review the limits in `src/lib/ai/limits.ts` (spend caps, rate, sizes) and
-   the models in `src/lib/ai/models.ts`.
-4. Replace or remove the example tools (`src/lib/ai/tools/`).
+1. Rename the package in `package.json` and the compose project in
+   `docker-compose.yml` and `deploy/docker-compose.production.yml`. Then
+   update `src/config/site.ts`.
+2. Replace the welcome in `src/app/[locale]/(app)/page.tsx`,
+   `src/app/favicon.ico`, and the system prompt in
+   `src/lib/ai/chat/system-prompt.ts`.
+3. Review the limits in `src/lib/ai/limits.ts` and the models in
+   `src/lib/ai/models.ts`.
+4. Replace or remove the example tools in `src/lib/ai/tools/`.
 5. Add each new environment variable to `src/env.ts` and `.env.example`.
-6. Keep `drizzle/` as is: new tables are new migrations on top.
+6. Keep `drizzle/` as it is: new tables go in new migrations on top.
 7. Deploy with `docs/deployment.md`.
 
-Conventions for humans and coding agents live in [`AGENTS.md`](./AGENTS.md).
+## Documentation
+
+- [`docs/architecture.md`](./docs/architecture.md): how the durable chat
+  works, plus admin, credits, connections, attachments, web search, search,
+  languages, dictation, and the known limits.
+- [`docs/deployment.md`](./docs/deployment.md): running it in production.
+- [`AGENTS.md`](./AGENTS.md): the rules for changing the code, for people
+  and coding agents alike.
