@@ -1,0 +1,77 @@
+import { getRequestLocale } from "@/i18n/server";
+import { consumeRateLimit } from "@/lib/auth/rate-limit";
+import { withUser } from "@/lib/auth/route";
+import {
+  exportChat,
+  isExportFormat,
+  isRenderedFormat,
+} from "@/lib/chat-export/export";
+import { ExportBusyError } from "@/lib/chat-export/render";
+import { attachmentDisposition } from "@/lib/http/content-disposition";
+
+/*
+ * The owner's download of one chat: `?format=markdown|pdf|docx|html`
+ * (`src/lib/chat-export/export.ts`). Someone else's chat is a 404 like a
+ * missing one. PDF, DOCX and HTML are compiled on the server and limited
+ * per user; when the server is busy making others, it answers 503 to try
+ * again shortly. Every file is a download, never a page of this site: the
+ * HTML one is also sandboxed should a browser show it anyway.
+ */
+
+/** PDF, DOCX and HTML files one user may make per minute, together. */
+const RENDER_RATE = { window: 60, max: 10 } as const;
+
+function errorResponse(error: string, status: number, retryAfter?: number) {
+  return Response.json(
+    { error },
+    {
+      status,
+      headers: {
+        "Cache-Control": "no-store",
+        ...(retryAfter ? { "Retry-After": String(retryAfter) } : {}),
+      },
+    },
+  );
+}
+
+export const GET = withUser<RouteContext<"/api/chats/[chatId]/export">>(
+  async (request, { params, user }) => {
+    const format = new URL(request.url).searchParams.get("format");
+    if (!isExportFormat(format)) {
+      return errorResponse("unsupported_format", 400);
+    }
+    if (isRenderedFormat(format)) {
+      const limit = await consumeRateLimit(
+        `chat-export-render:${user.id}`,
+        RENDER_RATE,
+      );
+      if (!limit.allowed) {
+        return errorResponse("rate_limited", 429, limit.retryAfter);
+      }
+    }
+    const { chatId } = await params;
+    let file: Awaited<ReturnType<typeof exportChat>>;
+    try {
+      file = await exportChat(user, chatId, format, await getRequestLocale());
+    } catch (error) {
+      if (error instanceof ExportBusyError) {
+        return errorResponse("busy", 503, 5);
+      }
+      throw error;
+    }
+    if (!file) {
+      return errorResponse("not_found", 404);
+    }
+    return new Response(file.body, {
+      headers: {
+        "Content-Type": file.type,
+        "Content-Disposition": attachmentDisposition(file.filename),
+        "Cache-Control": "private, no-store",
+        "X-Content-Type-Options": "nosniff",
+        // Nothing in an export may run as this site, even if shown.
+        "Content-Security-Policy":
+          "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:",
+      },
+    });
+  },
+);

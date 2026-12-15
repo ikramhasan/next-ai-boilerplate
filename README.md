@@ -49,6 +49,9 @@ Drizzle + Postgres 18 · Better Auth · AI SDK 7 · Workflow SDK · Biome · Vit
   search and highlighted snippets.
 - **Feedback.** Users can rate an answer up or down and add a note.
   Admins see the ratings on one page.
+- **Export.** Users can download a chat as Markdown, PDF, Word (.docx) or
+  HTML from its menu in the sidebar; the last three are one Typst document
+  compiled on the server.
 
 ### Connections
 

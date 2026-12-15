@@ -121,6 +121,8 @@ function useListActions(initial: readonly ChatListItem[]) {
       setItems((current) => current.filter((item) => item.id !== id)),
     onDelete: (id) =>
       setItems((current) => current.filter((item) => item.id !== id)),
+    // The storyboard has no chats to download.
+    onExport: () => undefined,
   };
   return { items, actions };
 }

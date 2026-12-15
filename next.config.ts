@@ -119,6 +119,14 @@ const nextConfig: NextConfig = {
   // Let `next dev` serve HMR and dev assets through an opentunnel.xyz tunnel
   // (dev only; production ignores this).
   allowedDevOrigins: ["**.opentunnel.xyz"],
+  // The PDF export's Typst engine runs wasm on worker threads it starts
+  // from its own files: load it from node_modules, not from the bundle.
+  serverExternalPackages: ["@typstream/node"],
+  // The PDF template, logo and fonts `src/lib/chat-export/pdf.ts` reads at
+  // run time, copied into the standalone server beside the route.
+  outputFileTracingIncludes: {
+    "/api/chats/[chatId]/export": ["./src/lib/chat-export/typst/**/*"],
+  },
   turbopack: {
     // Production builds without the storyboard leave every story out
     // (src/stories/registry-disabled.ts).

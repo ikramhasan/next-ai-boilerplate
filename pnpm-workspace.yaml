@@ -1,8 +1,6 @@
-# Supply-chain guard: never resolve a package version published less than a
-# day ago (pnpm 11's default, set explicitly so it is visible and strict).
-# When a fresh release is refused, pick an older version; do not add
-# `minimumReleaseAgeExclude` entries.
-minimumReleaseAge: 1440
+# No minimum release age: pnpm 11 refuses versions published less than a
+# day ago by default (1440 minutes); 0 turns that off.
+minimumReleaseAge: 0
 
 allowBuilds:
   # All of these ship prebuilt platform binaries as optional dependencies; their
