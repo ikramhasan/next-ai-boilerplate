@@ -13,11 +13,7 @@ import {
   isUserBanned,
   readAppSettings,
 } from "@/lib/admin/enforcement";
-import {
-  GLOBAL_DAILY_SPEND_CAP_NANO_USD,
-  MAX_REQUEST_BODY_BYTES,
-  TURN_RATE_LIMIT,
-} from "@/lib/ai/limits";
+import { MAX_REQUEST_BODY_BYTES, TURN_RATE_LIMIT } from "@/lib/ai/limits";
 import {
   DEFAULT_MODEL_ID,
   type Effort,
@@ -49,7 +45,6 @@ import {
   findOwnedChat,
   messagePath,
   releaseTurnStart,
-  spendCapReached,
   toUIMessage,
 } from "./chat-store";
 import { type ChatControl, chatHookToken } from "./control";
@@ -73,6 +68,7 @@ import {
   type UserMessageInput,
   userMessageSchema,
 } from "./request";
+import { spendLimitRefusal } from "./spend-limit";
 import {
   type ChatMessageMetadata,
   type ChatUIMessage,
@@ -330,42 +326,15 @@ async function checkLimits(user: SessionUser): Promise<Response | null> {
   if (!user.isAdmin && (await getCreditBalance(user.id)).remainingMicros <= 0) {
     return chatErrorResponse("out-of-credits", OUT_OF_CREDITS_MESSAGE);
   }
-  const capped = await spendCapReached(user.id);
-  if (capped?.scope === "user") {
-    return chatErrorResponse(
-      "spend-limit",
-      "You have reached today's usage limit.",
-    );
-  }
-  if (capped?.scope === "global") {
-    logGlobalCapTrip(capped.spentNanoUsd);
-    return chatErrorResponse(
-      "spend-limit",
-      "The service has reached today's usage limit. Try again after 00:00 UTC.",
-    );
+  const spendLimited = await spendLimitRefusal(user.id);
+  if (spendLimited) {
+    return chatErrorResponse("spend-limit", spendLimited);
   }
   return null;
 }
 
 const OUT_OF_CREDITS_MESSAGE =
   "You've used all of your plan's credits, so new answers can't be written.";
-
-const NANO_USD_PER_USD = 1_000_000_000;
-let globalCapLoggedAt = 0;
-
-/** One line a minute per process while the global breaker is open. */
-function logGlobalCapTrip(spentNanoUsd: number) {
-  const now = Date.now();
-  if (now - globalCapLoggedAt < 60_000) {
-    return;
-  }
-  globalCapLoggedAt = now;
-  const spent = (spentNanoUsd / NANO_USD_PER_USD).toFixed(2);
-  const cap = (GLOBAL_DAILY_SPEND_CAP_NANO_USD / NANO_USD_PER_USD).toFixed(2);
-  console.warn(
-    `[chat] global daily spend cap reached: ${spent} of ${cap} USD since 00:00 UTC, refusing new turns (GLOBAL_DAILY_SPEND_CAP_NANO_USD in src/lib/ai/limits.ts)`,
-  );
-}
 
 function modelSpec(
   userId: string,

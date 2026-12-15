@@ -20,6 +20,7 @@ import {
   type SpeechInputColor,
   SpeechInputConfirmButton,
   SpeechInputField,
+  SpeechInputIdle,
   SpeechInputIndicator,
   SpeechInputLabel,
   type SpeechInputRecording,
@@ -30,39 +31,8 @@ import {
   SpeechInputTrigger,
 } from "@/components/ui/speech-input";
 import { Waveform } from "@/components/ui/waveform";
-import { playSampleVoice } from "@/stories/sample-voice";
-
-/**
- * A sample voice stands in for the microphone, so the stories need no
- * microphone access. It stops once the recording ends.
- */
-function useSampleMicrophone(seed: number, seconds = 4) {
-  const sample = useRef<ReturnType<typeof playSampleVoice> | null>(null);
-  const stop = () => {
-    sample.current?.stop();
-    sample.current = null;
-  };
-  useEffect(
-    () => () => {
-      sample.current?.stop();
-      sample.current = null;
-    },
-    [],
-  );
-  return {
-    getStream: () => {
-      stop();
-      const next = playSampleVoice({ seed, seconds, audible: false });
-      sample.current = next;
-      return Promise.resolve(next.stream);
-    },
-    onStatusChange: (status: SpeechInputState) => {
-      if (status !== "requesting" && status !== "recording") {
-        stop();
-      }
-    },
-  };
-}
+import { openMockStream } from "@/lib/dictation/mock-stream";
+import { useSampleMicrophone } from "@/stories/sample-microphone";
 
 /** A stand-in transcription service: resolves after a delay, honors abort. */
 function transcribe(text: string, { signal }: SpeechInputRecording) {
@@ -155,6 +125,150 @@ function UsageStory() {
         )}
       </SpeechInput>
     </PromptInput>
+  );
+}
+
+// 100 ms of 16 kHz PCM16: the scripted transcript is clocked by audio.
+const SILENT_CHUNK = new ArrayBuffer(3200);
+
+/**
+ * Streaming: `onStream` gets the open microphone; here a scripted
+ * transcript (`openMockStream`) stands in for the provider, fed a chunk
+ * every 100 ms. Final words go into the prompt as they settle; provisional
+ * ones ride after them until the next response replaces them.
+ */
+function StreamingStory() {
+  const [value, setValue] = useState("");
+  const microphone = useSampleMicrophone(5, 6);
+
+  return (
+    <PromptInput
+      size="lg"
+      value={value}
+      onValueChange={setValue}
+      onSubmit={() => setValue("")}
+      className="w-[640px] max-w-full"
+    >
+      <SpeechInput
+        variant="composer"
+        getStream={microphone.getStream}
+        onStatusChange={microphone.onStatusChange}
+        onStream={({ signal }) => {
+          const before = value ? `${value} ` : "";
+          const stream = openMockStream(
+            {},
+            {
+              onTranscript: ({ final, interim }) =>
+                setValue(before + final.trimStart() + interim),
+              onError: () => undefined,
+            },
+          );
+          const timer = window.setInterval(
+            () => stream.sendAudio(SILENT_CHUNK),
+            100,
+          );
+          signal.addEventListener("abort", () => {
+            window.clearInterval(timer);
+            stream.cancel();
+            setValue(value);
+          });
+          return {
+            finish: async () => {
+              window.clearInterval(timer);
+              await stream.finish();
+            },
+          };
+        }}
+      >
+        <PromptInputShell>
+          <SpeechInputField render={<PromptInputContent />}>
+            <PromptInputTextarea placeholder="Tap the microphone and talk" />
+          </SpeechInputField>
+          <PromptInputToolbar>
+            <div className="grid min-w-0 flex-1 items-center">
+              <SpeechInputIdle render={<PromptInputToolbarStart />}>
+                <PromptInputAction aria-label="Attach file">
+                  <PaperclipIcon />
+                </PromptInputAction>
+              </SpeechInputIdle>
+              <SpeechInputBar className="min-w-0 pe-1">
+                <SpeechInputIndicator className="ms-2" />
+                <SpeechInputTimer />
+                <Waveform className="w-auto max-w-36 min-w-12 flex-1" />
+                <SpeechInputStatus />
+                <SpeechInputRetryButton />
+                <SpeechInputCancelButton size="icon-sm" className="ms-auto" />
+              </SpeechInputBar>
+            </div>
+            <PromptInputToolbarEnd>
+              <SpeechInputTrigger />
+              <SpeechInputConfirmButton variant="tertiary" />
+              <PromptInputSend />
+            </PromptInputToolbarEnd>
+          </PromptInputToolbar>
+        </PromptInputShell>
+      </SpeechInput>
+    </PromptInput>
+  );
+}
+
+const STREAMING_STATES: { label: string; status: SpeechInputState }[] = [
+  { label: "Idle", status: "idle" },
+  { label: "Listening", status: "recording" },
+  { label: "Finishing", status: "transcribing" },
+  { label: "Denied", status: "denied" },
+  { label: "No speech", status: "no-speech" },
+];
+
+function StreamingStatesStory() {
+  return (
+    <div className="flex w-[560px] max-w-full flex-col gap-6">
+      {STREAMING_STATES.map((state) => (
+        <div key={state.label} className="flex flex-col gap-2">
+          <PreviewLevels>
+            <PromptInput defaultValue="Draft a note to the team about">
+              <SpeechInput
+                variant="composer"
+                status={state.status}
+                onStream={() => ({ finish: () => undefined })}
+              >
+                <PromptInputShell>
+                  <SpeechInputField render={<PromptInputContent />}>
+                    <PromptInputTextarea />
+                  </SpeechInputField>
+                  <PromptInputToolbar>
+                    <div className="grid min-w-0 flex-1 items-center">
+                      <SpeechInputIdle render={<PromptInputToolbarStart />}>
+                        <PromptInputAction aria-label="Attach file">
+                          <PaperclipIcon />
+                        </PromptInputAction>
+                      </SpeechInputIdle>
+                      <SpeechInputBar className="min-w-0 pe-1">
+                        <SpeechInputIndicator className="ms-2" />
+                        <SpeechInputTimer>0:07</SpeechInputTimer>
+                        <Waveform className="w-auto max-w-36 min-w-12 flex-1" />
+                        <SpeechInputStatus />
+                        <SpeechInputRetryButton />
+                        <SpeechInputCancelButton
+                          size="icon-sm"
+                          className="ms-auto"
+                        />
+                      </SpeechInputBar>
+                    </div>
+                    <PromptInputToolbarEnd>
+                      <SpeechInputTrigger />
+                      <SpeechInputConfirmButton variant="tertiary" />
+                      <PromptInputSend />
+                    </PromptInputToolbarEnd>
+                  </PromptInputToolbar>
+                </PromptInputShell>
+              </SpeechInput>
+            </PromptInput>
+          </PreviewLevels>
+          <span className="text-xs text-muted-foreground">{state.label}</span>
+        </div>
+      ))}
+    </div>
   );
 }
 
@@ -463,6 +577,18 @@ export const stories: StoryFile = {
       description:
         "Inside PromptInput, the bar takes the field's place while recording and the transcript lands in the prompt. Tap the microphone and a sample voice talks.",
       render: UsageStory,
+    },
+    {
+      name: "Streaming",
+      description:
+        "With `onStream`, words arrive while you talk: the field stays in use and the recording controls take the toolbar's start (`SpeechInputIdle`), with Stop in the microphone's slot. A scripted transcript stands in for the provider.",
+      render: StreamingStory,
+    },
+    {
+      name: "Streaming states",
+      description:
+        "Idle, listening, finishing (the last words are flushed; Stop spins), and two notices, all in the toolbar row: nothing beside them moves.",
+      render: StreamingStatesStory,
     },
     {
       name: "Capsule",

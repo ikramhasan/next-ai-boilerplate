@@ -524,6 +524,31 @@ function PromptInputTextarea({
   );
 }
 
+/**
+ * A read-only copy of the textarea's text with the same box, type, wrapping
+ * and maximum height, for text a textarea cannot style (live dictation's
+ * provisional words). Stack it with the textarea in one grid cell; it grows
+ * with its content, so it may hold more than the textarea's value.
+ */
+function PromptInputTextareaMirror({
+  className,
+  ...props
+}: ComponentProps<"div">) {
+  const context = usePromptInput();
+  return (
+    <div
+      data-slot="prompt-input-textarea-mirror"
+      aria-hidden
+      className={cn(
+        "relative block max-h-(--prompt-input-max-height) w-full cursor-text overflow-y-auto pb-2 text-base wrap-break-word whitespace-pre-wrap text-field-foreground scrollbar-thin sm:text-sm",
+        fieldLayoutClass(context),
+        className,
+      )}
+      {...props}
+    />
+  );
+}
+
 function PromptInputToolbar({ className, ...props }: ComponentProps<"div">) {
   const context = usePromptInput();
   return (
@@ -1790,6 +1815,7 @@ export {
   PromptInputShell,
   type PromptInputStatus,
   PromptInputTextarea,
+  PromptInputTextareaMirror,
   PromptInputTokenInput,
   type PromptInputTokenSegment,
   PromptInputTokenSuggestion,

@@ -7,6 +7,7 @@ import { env } from "@/env";
 import { loadChat } from "@/lib/ai/chat/data";
 import { requireUser } from "@/lib/auth/session";
 import { branchesOf } from "@/lib/chat-ui/chat-snapshot";
+import { isDictationEnabled } from "@/lib/dictation/config";
 
 export const metadata: Metadata = { title: "Chat" };
 
@@ -46,6 +47,8 @@ async function Conversation({
       unread={loaded.chat.unread}
       branches={branchesOf(loaded.messages)}
       showUsage={user.isAdmin}
+      // Read per request, after the session: never in the static shell.
+      dictation={isDictationEnabled()}
     />
   );
 }

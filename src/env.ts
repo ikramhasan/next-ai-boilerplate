@@ -1,5 +1,7 @@
 import { createEnv } from "@t3-oss/env-nextjs";
 import { z } from "zod";
+// Relative, not `@/`: `next.config.ts` loads this file without tsconfig paths.
+import { SONIOX_REGIONS } from "./lib/dictation/soniox-hosts.ts";
 
 /**
  * The single source of truth for environment variables.
@@ -117,6 +119,19 @@ export const env = createEnv({
     APP_ANTHROPIC_BASE_URL: z.url().optional(),
     /** Answer with a scripted mock model instead of calling Anthropic. */
     AI_MOCK: z.stringbool().default(false),
+
+    /**
+     * Soniox project API key for voice dictation (`src/lib/dictation/`).
+     * Optional: without it the composer has no microphone button. The
+     * server only mints short-lived keys with it; the browser streams the
+     * audio to Soniox itself.
+     */
+    SONIOX_API_KEY: z.string().min(1).optional(),
+    /**
+     * The region of the Soniox project the key belongs to (keys are per
+     * region): audio and transcripts are processed and kept there.
+     */
+    SONIOX_REGION: z.enum(SONIOX_REGIONS).default("us"),
 
     /** HMAC key for signed tool-approval tokens. */
     TOOL_APPROVAL_SECRET: z.string().min(32),

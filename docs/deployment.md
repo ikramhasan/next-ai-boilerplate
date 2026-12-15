@@ -97,6 +97,8 @@ Generate every secret separately.
 | `SMTP_*`, `EMAIL_FROM`                                                 | Resend (section 6)                                                                                                                                                                                                                                                                                                                        |
 | `ANTHROPIC_API_KEY`                                                    | From console.anthropic.com. `AI_MOCK=false`.                                                                                                                                                                                                                                                                                              |
 | `APP_ANTHROPIC_BASE_URL`                                               | Optional, e.g. a Cloudflare AI Gateway URL ending in `/v1`                                                                                                                                                                                                                                                                                |
+| `SONIOX_API_KEY`                                                       | Optional: voice dictation (section 14). Without it (and without `AI_MOCK`) there is no microphone button.                                                                                                                                                                                                                                 |
+| `SONIOX_REGION`                                                        | `us` (default), `eu`, `jp` or `in`: the region of the Soniox project the key belongs to (section 14)                                                                                                                                                                                                                                      |
 | `WORKFLOW_TARGET_WORLD`                                                | `@workflow/world-postgres`                                                                                                                                                                                                                                                                                                                |
 | `WORKFLOW_POSTGRES_ENCRYPTION_KEYS`                                    | `[{"id":"k1","from":"<deploy time, UTC>","key":"<openssl rand -base64 32>"}]`. Required in production. Rotate by adding an entry with a later `from`; keep old entries while their runs may still be read (until metadata retention removed them). Losing a key makes its runs unreadable, not the chats: those live in the app's tables. |
 | `WORKFLOW_POSTGRES_JOB_PREFIX`                                         | e.g. `prod_` (section 9)                                                                                                                                                                                                                                                                                                                  |
@@ -362,7 +364,9 @@ group by 1, 2 order by 1, 2;
 ```
 
 Differences should be explained by interrupted calls' output and unpriced
-calls. Individual calls match on `provider_request_id` (Anthropic's
+calls. Rows with `served_model_id = 'soniox/stt-rt-v6'` are dictation
+sessions, not Anthropic calls: compare them with Soniox's usage page instead
+(section 14). Individual calls match on `provider_request_id` (Anthropic's
 `request-id`) and `provider_response_id` (`msg_...`).
 
 ## 12. Operating it
@@ -429,6 +433,41 @@ some software keys) is refused at sign-in; its owner signs in with their
 password and adds it again from Settings > Security (setting a PIN on the
 key first).
 
+## 14. Voice dictation (Soniox)
+
+Dictation is optional. Set `SONIOX_API_KEY` to a project API key from
+console.soniox.com and the composer gets a microphone button; leave it unset
+and there is none. The server only uses the key to mint single-use temporary
+keys (60 seconds to connect, at most `DICTATION_MAX_SESSION_SECONDS`, 10
+minutes, per session); the browser streams the audio to Soniox itself, so
+the app's server never handles audio or transcripts, and neither are stored.
+
+**Region.** A Soniox project, and so its key, belongs to one region (`us`,
+`eu`, `jp`, `in`), and audio and transcripts are processed and kept there
+only through that region's hosts. For EU data residency create the project
+in Soniox's EU region and set its key with `SONIOX_REGION=eu`; a key used
+with another region's hosts is refused. The region is read at runtime; the
+Content-Security-Policy lists every region's real-time origin
+(`wss://stt-rt.soniox.com`, `wss://stt-rt.eu.soniox.com`,
+`wss://stt-rt.jp.soniox.com`, `wss://stt-rt.in.soniox.com`), because the
+headers are fixed at build time. Those origins are the app's one
+third-party connection, and `Permissions-Policy` allows the microphone for
+the app's own origin only.
+
+**Privacy.** Users' voice goes to Soniox: list Soniox as a sub-processor in
+your privacy policy and say that dictation sends the microphone's audio to
+it, in the region you chose. Nothing that identifies the user or the app is
+sent with a key request (its `client_reference_id` is the session id).
+
+**Cost.** Soniox bills real-time transcription by stream time (about $0.12
+an hour at list price), including silence. Each session is charged to the
+user in credits like a model call: the full 10 minutes when it starts,
+settled to the measured time when it ends (docs/architecture.md,
+"Dictation"). It counts toward the spend caps. Set a usage limit in the
+Soniox console too; if Soniox refuses a key (bad key, limit reached) the
+log says `[dictation] Soniox refused a temporary key: <status> <body>` and
+users see "Dictation isn't available right now."
+
 ## Go-live checklist
 
 - [ ] DNS for `app.example.com` points at the tunnel; `https://app.example.com/api/health` answers `{"status":"ok"}`.
@@ -442,6 +481,7 @@ key first).
 - [ ] `AI_MOCK=false` and `ANTHROPIC_API_KEY` set; a chat answers; `/admin/usage` shows the call with a cost.
 - [ ] The first admin granted (`node scripts/admin.mts grant <email>` in the migrate image, section 13), with two-step verification on; `/admin` opens for them and is a "Page not found" for a normal account.
 - [ ] Work through "Never run against real Claude" in docs/architecture.md.
+- [ ] Dictation (if `SONIOX_API_KEY` is set): `SONIOX_REGION` matches the project's region; dictate a sentence and see the text appear; `/admin/usage` shows a `soniox/stt-rt-v6` call; Soniox is in the privacy policy.
 - [ ] Anthropic console: monthly spend limit set; `GLOBAL_DAILY_SPEND_CAP_NANO_USD` reviewed.
 - [ ] `docker compose restart app` during an answer: the answer completes.
 - [ ] Backups scheduled and one restore tested; encryption keys backed up.

@@ -6,6 +6,7 @@ import { NewChatScreen } from "@/components/chat/new-chat-screen";
 import { env } from "@/env";
 import { requireUser } from "@/lib/auth/session";
 import { MODEL_COOKIE, parseModelChoice } from "@/lib/chat-ui/preferences";
+import { isDictationEnabled } from "@/lib/dictation/config";
 
 export const metadata: Metadata = { title: "New chat" };
 
@@ -33,6 +34,8 @@ async function NewChat() {
       effort={choice.effort}
       userName={user.name.trim().split(/\s+/)[0]}
       showUsage={user.isAdmin}
+      // Read per request, after the session: never in the static shell.
+      dictation={isDictationEnabled()}
     />
   );
 }

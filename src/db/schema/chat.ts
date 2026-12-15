@@ -27,6 +27,9 @@ import { user } from "./auth";
  *               ├─ tool_call  (one per tool call id in the run)
  *               └─ trace_event (the run's telemetry, metadata only)
  *
+ *   model_call of purpose `dictation`: one voice dictation session, no run
+ *
+
  * Deleting a user or a chat cascades through every table here except
  * `model_call` (the credit ledger and the spend caps' record), which keeps
  * its rows with `run_id` (and, for a deleted user, `user_id`) null. The
@@ -70,6 +73,7 @@ export const MODEL_CALL_STATUSES = [
   "completed",
   "interrupted",
 ] as const;
+const MODEL_CALL_PURPOSES = ["chat", "title", "dictation"] as const;
 export const RUN_TRIGGERS = [
   "submit",
   "regenerate",
@@ -319,6 +323,24 @@ export const turnStart = pgTable(
  * too, with `user_id` null: the global daily breaker and the admin totals
  * still count a deleted account's spend (cycling accounts must not reset
  * it). The rows hold no message content, only usage, cost and timing.
+ *
+ * A voice dictation session (`src/lib/dictation/session-store.ts`) is one
+ * row of purpose `dictation` with no run, no tokens and the model
+ * `soniox/stt-rt-v6`. Soniox bills stream time and reports no cost per
+ * session, so `cost_nano_usd` is its list price for the time the server
+ * measured (`latency_ms`) and `price` says how it was computed:
+ *
+ * - `started` when the session opens, already charged the full session
+ *   cap (reserve-then-settle). A row that stays `started` is a session
+ *   whose end never arrived and whose user has not dictated since: it
+ *   keeps the full reserve, the worst case Soniox can bill.
+ * - `completed` when the browser reports the end, charged for the time
+ *   from start to that report (whole seconds, rounded up, at most the cap).
+ * - `interrupted` when the user's next session starts first (a tab that
+ *   died, a second tab), charged the same way up to that start.
+ *
+ * A session whose temporary key could not be minted is deleted (nothing
+ * was used), like a request the provider refused.
  */
 export const modelCall = pgTable(
   "model_call",
@@ -328,14 +350,18 @@ export const modelCall = pgTable(
     runId: text().references(() => run.id, { onDelete: "set null" }),
     /** Null once the account was deleted. */
     userId: uuid().references(() => user.id, { onDelete: "set null" }),
-    /** `<runId>:<stepId>:<attempt>`: one row per step execution. */
+    /**
+     * `<runId>:<stepId>:<attempt>`: one row per step execution
+     * (`dictation:<id>` for a dictation session).
+     */
     callKey: text().notNull(),
     stepId: text().notNull(),
     attempt: integer().notNull(),
-    /** `chat` (the answer) or `title` (naming the chat). */
-    purpose: text({ enum: ["chat", "title"] })
-      .notNull()
-      .default("chat"),
+    /**
+     * `chat` (the answer), `title` (naming the chat) or `dictation` (one
+     * voice dictation session, no run).
+     */
+    purpose: text({ enum: MODEL_CALL_PURPOSES }).notNull().default("chat"),
     status: text({ enum: MODEL_CALL_STATUSES }).notNull().default("completed"),
     /** The agent step (0-based) whose output used this call, once kept. */
     stepNumber: integer(),
@@ -364,7 +390,10 @@ export const modelCall = pgTable(
     costCacheReadNanoUsd: nanoUsd(),
     costCacheWriteNanoUsd: nanoUsd(),
     costOutputNanoUsd: nanoUsd(),
-    /** The provider-reported cost; what the admin figures and caps use. */
+    /**
+     * The provider-reported cost (for dictation, the list price of the
+     * measured session time); what the admin figures and caps use.
+     */
     costNanoUsd: nanoUsd(),
     /**
      * Credits (`src/lib/credits/`). The markup in force when the call

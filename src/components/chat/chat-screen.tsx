@@ -24,8 +24,14 @@ import type { ChatSnapshot } from "@/lib/chat-ui/chat-snapshot";
 import { parseRequestError, type RequestErrorInfo } from "@/lib/chat-ui/errors";
 import { rememberModelChoice } from "@/lib/chat-ui/preferences";
 import type { UploadedAttachment } from "@/lib/chat-ui/uploads";
+import { dictationClient } from "@/lib/dictation/client";
 import { newListItem, useChatApp } from "./chat-app-provider";
-import { Composer, type ComposerContext, type QueuedPrompt } from "./composer";
+import {
+  Composer,
+  type ComposerContext,
+  type ComposerDictation,
+  type QueuedPrompt,
+} from "./composer";
 import {
   CONTENT_WIDTH,
   FileDropArea,
@@ -73,9 +79,13 @@ export interface ChatScreenProps {
    * only to admins from the server; nothing to hide here.)
    */
   showUsage: boolean;
+  /** The server offers dictation (`isDictationEnabled()`): a microphone. */
+  dictation?: boolean;
 }
 
 const PLACEHOLDER_ID = "00000000-0000-4000-8000-000000000000";
+/** A dictation is charged as it ends; look again once it has settled. */
+const DICTATION_CREDITS_SETTLE_MS = 3000;
 const CONNECTED: ConnectionState = { status: "connected" };
 const noSubscribe = () => () => undefined;
 
@@ -432,6 +442,26 @@ function useChatUrl(chatId: string | null, saved: boolean) {
   }, [chatId, saved]);
 }
 
+/** Dictation for the composer when the server offers it. */
+function useDictationOption(
+  enabled: boolean | undefined,
+): ComposerDictation | undefined {
+  const app = useChatApp();
+  if (!enabled) {
+    return undefined;
+  }
+  return {
+    client: dictationClient,
+    // The session is charged as it ends: the meter moves, here and in
+    // other tabs.
+    onSessionEnd: () => {
+      app.credits.refresh();
+      setTimeout(() => app.credits.refresh(), DICTATION_CREDITS_SETTLE_MS);
+      app.broadcast({ type: "credits-changed" });
+    },
+  };
+}
+
 export function ChatScreen(props: ChatScreenProps) {
   const app = useChatApp();
   const { session, setSession, chat } = useSession(props);
@@ -547,6 +577,7 @@ export function ChatScreen(props: ChatScreenProps) {
   );
 
   const title = listItem?.title ?? copy.title;
+  const dictation = useDictationOption(props.dictation);
 
   return (
     <ReasoningTimesProvider times={reasoningTimes}>
@@ -650,6 +681,7 @@ export function ChatScreen(props: ChatScreenProps) {
               reload();
             }}
             footer="AI can make mistakes. Check important information."
+            dictation={dictation}
           />
         </div>
       </FileDropArea>

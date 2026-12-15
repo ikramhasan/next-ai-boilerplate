@@ -14,12 +14,14 @@ export function NewChatScreen({
   effort,
   userName,
   showUsage,
+  dictation,
 }: {
   model: ModelId;
   effort: Effort;
   userName?: string;
   /** The viewer is an admin (see `ChatScreenProps`). */
   showUsage: boolean;
+  dictation?: boolean;
 }) {
   const { newChatKey } = useChatApp();
   return (
@@ -35,6 +37,7 @@ export function NewChatScreen({
       branches={NO_BRANCHES}
       userName={userName}
       showUsage={showUsage}
+      dictation={dictation}
     />
   );
 }

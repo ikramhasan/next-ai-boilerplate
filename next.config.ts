@@ -2,6 +2,7 @@ import type { NextConfig } from "next";
 import { withWorkflow } from "workflow/next";
 // Validate env vars at build time: a misconfigured deploy fails fast.
 import { env } from "./src/env";
+import { SONIOX_REALTIME_ORIGINS } from "./src/lib/dictation/soniox-hosts";
 
 /*
  * Content-Security-Policy, static (no nonce). A nonce needs every page
@@ -11,8 +12,16 @@ import { env } from "./src/env";
  * streams its RSC payload in inline <script> tags and the theme script runs
  * inline before paint. The cost: CSP does not stop an injected inline
  * script; React's escaping and never rendering untrusted HTML do. Everything
- * else is locked down (no plugins, no framing, no <base> or form hijacking,
- * no third-party connections).
+ * else is locked down (no plugins, no framing, no <base> or form hijacking).
+ *
+ * One third-party connection is allowed: voice dictation streams the
+ * microphone from the browser straight to Soniox's real-time WebSocket
+ * (`src/lib/dictation/`), so audio never passes through our server. All
+ * four regional origins are listed because these headers are fixed at
+ * build time while `SONIOX_REGION` is a runtime setting. Only the
+ * real-time origins: the REST API (which mints keys) is called by the
+ * server alone. The microphone is allowed for our own origin only
+ * (`Permissions-Policy`); camera and geolocation stay off.
  */
 const isDev = env.NODE_ENV === "development";
 const storyboardInBuild =
@@ -32,7 +41,7 @@ function contentSecurityPolicy(options: {
     `img-src 'self' data: blob:${options.storyboard ? " https:" : ""}`,
     "font-src 'self'",
     "media-src 'self' blob: data:",
-    "connect-src 'self'",
+    `connect-src 'self' ${SONIOX_REALTIME_ORIGINS.join(" ")}`,
     `frame-src ${options.storyboard ? "'self' " : ""}${TURNSTILE}`,
     "worker-src 'self' blob:",
     "manifest-src 'self'",
@@ -54,7 +63,7 @@ const securityHeaders = [
   { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
   {
     key: "Permissions-Policy",
-    value: "camera=(), microphone=(), geolocation=()",
+    value: "camera=(), microphone=(self), geolocation=()",
   },
   {
     key: "Strict-Transport-Security",

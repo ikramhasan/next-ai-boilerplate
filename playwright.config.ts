@@ -18,7 +18,18 @@ export default defineConfig({
   projects: [
     {
       name: "chromium",
-      use: { ...devices["Desktop Chrome"] },
+      use: {
+        ...devices["Desktop Chrome"],
+        // Dictation (e2e/dictation.spec.ts): a fake microphone (a tone)
+        // that needs no prompt, so the real capture path runs headless.
+        permissions: ["microphone"],
+        launchOptions: {
+          args: [
+            "--use-fake-ui-for-media-stream",
+            "--use-fake-device-for-media-stream",
+          ],
+        },
+      },
       testIgnore: /admin-switches\.spec\.ts/,
     },
     {

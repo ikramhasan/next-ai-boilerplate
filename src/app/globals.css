@@ -4385,7 +4385,10 @@
  * timer and status ride the leading edge, and the waveform fades in at the
  * centre after 100ms. Hold mode pops the bar in from 0.95 on a 350ms spring;
  * the composer cross-fades it (rising 4px, 200ms out-quint) with the field in
- * one grid cell. Rules run from least to most specific per part. */
+ * one grid cell. Streaming (`data-streaming`) leaves the field alone: the
+ * bar cross-fades with what it replaces (`speech-input-idle`, a composer's
+ * toolbar start) in one grid cell of the toolbar row, and Confirm takes the
+ * trigger's slot. Rules run from least to most specific per part. */
 @keyframes speech-input-pulse {
   50% {
     opacity: 0.4;
@@ -4634,7 +4637,11 @@
     height: calc(var(--spacing) * 6);
   }
   &[data-variant="composer"]
-    :is([data-slot="speech-input-bar"], [data-slot="speech-input-field"]) {
+    :is(
+      [data-slot="speech-input-bar"],
+      [data-slot="speech-input-field"],
+      [data-slot="speech-input-idle"]
+    ) {
     grid-area: 1 / 1;
   }
   &[data-variant="capsule"] [data-slot="speech-input-bar"] {
@@ -4645,6 +4652,12 @@
     padding-block: var(--speech-input-padding);
     padding-inline: var(--speech-input-inset) var(--speech-input-padding);
     border-radius: var(--speech-input-radius);
+  }
+  /* Streaming: the bar is a row of the toolbar, as tall as its buttons */
+  &[data-variant="composer"][data-streaming] [data-slot="speech-input-bar"] {
+    --speech-input-gap: 10px;
+    height: auto;
+    min-height: 0;
   }
   &[data-variant="composer"]
     [data-slot="speech-input-bar"]:is(
@@ -4691,7 +4704,7 @@
   }
   /* Inside PromptInput the bar takes the textarea's box, per size and layout */
   [data-slot="prompt-input"]
-    &[data-variant="composer"]
+    &[data-variant="composer"]:not([data-streaming])
     [data-slot="speech-input-bar"] {
     box-sizing: content-box;
     margin-bottom: calc(var(--spacing) * 14);
@@ -4720,13 +4733,13 @@
       opacity 60ms linear;
   }
   [data-slot="prompt-input"][data-size="sm"]
-    &[data-variant="composer"]
+    &[data-variant="composer"]:not([data-streaming])
     [data-slot="speech-input-bar"] {
     margin-bottom: calc(var(--spacing) * 10);
     padding-bottom: calc(var(--spacing) * 3);
   }
   [data-slot="prompt-input"][data-size="lg"]
-    &[data-variant="composer"]
+    &[data-variant="composer"]:not([data-streaming])
     [data-slot="speech-input-bar"] {
     padding-bottom: calc(var(--spacing) * 9);
   }
@@ -4734,7 +4747,7 @@
       [data-expanded],
       :has([data-slot="prompt-input-attachments"] > *)
     )
-    &[data-variant="composer"]
+    &[data-variant="composer"]:not([data-streaming])
     [data-slot="speech-input-bar"] {
     margin-bottom: calc(var(--spacing) * 12);
     padding-bottom: calc(var(--spacing) * 9);
@@ -4747,19 +4760,24 @@
         :has([data-slot="prompt-input-attachments"] > *)
       )
     )
-    &[data-variant="composer"]
+    &[data-variant="composer"]:not([data-streaming])
     [data-slot="speech-input-bar"] {
     grid-area: input;
     margin: 0;
     padding: calc(var(--spacing) * 3) calc(var(--spacing) * 2);
   }
 
-  /* Field: fades out of reach while the bar shows, back as it leaves */
-  & [data-slot="speech-input-field"] {
+  /* Field (or idle content): fades out of reach while the bar shows, back as
+   * it leaves */
+  & :is([data-slot="speech-input-field"], [data-slot="speech-input-idle"]) {
     transition: opacity var(--speech-input-exit-duration)
       var(--speech-input-exit-ease);
   }
-  & [data-slot="speech-input-field"][data-hidden] {
+  &
+    :is(
+      [data-slot="speech-input-field"],
+      [data-slot="speech-input-idle"]
+    )[data-hidden] {
     opacity: 0;
     transition: opacity var(--speech-input-swap-duration)
       var(--speech-input-ease);
@@ -4772,7 +4790,7 @@
         :has([data-slot="prompt-input-attachments"] > *)
       )
     )
-    &[data-variant="composer"]
+    &[data-variant="composer"]:not([data-streaming])
     > [data-slot="prompt-input-shell"]:has(> [data-slot="speech-input-field"]) {
     display: grid;
     grid-template: minmax(0, 1fr) / minmax(0, 1fr);
@@ -4887,6 +4905,21 @@
       opacity 40ms linear;
   }
 
+  /* A streaming notice shares the toolbar row: two lines at most */
+  &[data-streaming]
+    [data-slot="speech-input-bar"]
+    [data-slot="speech-input-status"] {
+    --speech-input-text-leading: 16px;
+  }
+  &[data-streaming]
+    [data-slot="speech-input-bar"]
+    [data-slot="speech-input-status-text"] {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+  }
+
   /* Buttons */
   &
     [data-slot="speech-input-cancel-button"]
@@ -4994,7 +5027,7 @@
         :has([data-slot="prompt-input-attachments"] > *)
       )
     )
-    &[data-variant="composer"]
+    &[data-variant="composer"]:not([data-streaming])
     :is(
       [data-exiting] [data-slot="speech-input-field"],
       [data-slot="speech-input-field"][data-hidden]
@@ -5034,10 +5067,14 @@
       [data-slot="speech-input-bar"] {
       transition: opacity var(--speech-input-exit-duration) linear;
     }
-    & [data-slot="speech-input-field"] {
+    & :is([data-slot="speech-input-field"], [data-slot="speech-input-idle"]) {
       transition: opacity var(--speech-input-exit-duration) linear;
     }
-    & [data-slot="speech-input-field"][data-hidden] {
+    &
+      :is(
+        [data-slot="speech-input-field"],
+        [data-slot="speech-input-idle"]
+      )[data-hidden] {
       transition: opacity var(--speech-input-swap-duration) linear;
     }
     &[data-status="recording"] [data-slot="speech-input-indicator"] {

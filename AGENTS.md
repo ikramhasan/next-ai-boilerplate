@@ -93,11 +93,11 @@ Read `docs/architecture.md` first. A turn is a Workflow SDK run (`src/workflows/
 
 ## Usage and cost
 
-- Every provider call writes a `model_call` row from inside the model step (`src/lib/ai/chat/model.ts`, `usage-store.ts`): `started`, then `completed` with the provider's usage and the cost from the models.dev price, or `interrupted` (stop, crash) with only the input known. Run totals are recomputed from those rows, never incremented.
-- `cost_nano_usd` is the provider-reported cost only (admin figures, spend caps); estimates live in `estimated_*` columns and only feed credits.
-- `model_call` outlives its chat and its user (`run_id`, `user_id` set null): it is the credit ledger and the spend caps' record, and holds no message content. No app code deletes it (only the dev seed scripts remove their own rows); any query that joins it to `user` must keep the null-user rows (admin views show them as deleted accounts).
+- Every provider call writes a `model_call` row from inside the model step (`src/lib/ai/chat/model.ts`, `usage-store.ts`): `started`, then `completed` with the provider's usage and the cost from the models.dev price, or `interrupted` (stop, crash) with only the input known. Run totals are recomputed from those rows, never incremented. (A dictation session is a row too, written by its routes: see "Dictation".)
+- `cost_nano_usd` is the provider-reported cost only (admin figures, spend caps); estimates live in `estimated_*` columns and only feed credits. The one exception is dictation: Soniox bills the full stream duration and reports no per-session cost, so a `dictation` row's `cost_nano_usd` is the list price (`DICTATION_PRICE_NANO_USD_PER_HOUR`) of the session time the server measured.
+- `model_call` outlives its chat and its user (`run_id`, `user_id` set null): it is the credit ledger and the spend caps' record, and holds no message content. No app code deletes it, except a `started` row the provider refused before anything was used (`abandonModelCall`, `abandonDictationSession`; the dev seed scripts remove their own rows); any query that joins it to `user` must keep the null-user rows (admin views show them as deleted accounts).
 - Money is integer nano-dollars (`bigint`). Limits (per-user and global daily spend, rate, concurrency, sizes, credit defaults) are constants in `src/lib/ai/limits.ts`.
-- New model call sites go through `chatModel(...)` so they are metered and charged; never call a provider directly.
+- New model call sites go through `chatModel(...)` so they are metered and charged; never call a provider directly. Dictation is the one metered exception (the browser talks to Soniox; the server meters the session in `src/lib/dictation/session-store.ts`).
 
 ## Credits
 
@@ -126,6 +126,18 @@ Read "Attachments" in `docs/architecture.md` first.
 - `AI_MOCK=true` answers with a scripted mock (`src/lib/ai/mock/`) shaped like Claude. Put a trigger in a message: `mock:long`, `mock:markdown`, `mock:tool`, `mock:approval`, `mock:permission`, `mock:question`, `mock:slow` (about 20 s, for stop and reload), `mock:rate-limit`, `mock:overloaded`, `mock:refusal`, `mock:context-length`, `mock:spend-limit`, `mock:network`, `mock:stream-error`, `mock:fallback`.
 - `pnpm test:integration` needs the compose services; `pnpm chat:crash-test` kills a production server mid-answer and checks recovery. A second server on the same database needs its own `PORT` and `WORKFLOW_POSTGRES_JOB_PREFIX` (see `playwright.config.ts`).
 - The mock has never been compared with real Claude: see "Never run against real Claude" in `docs/architecture.md` before relying on a provider detail.
+- With `AI_MOCK=true` dictation plays a scripted transcript instead of calling Soniox; the session is still metered and charged, so tests can watch credits move.
+
+## Dictation
+
+Read "Dictation" in `docs/architecture.md` first.
+
+- Audio and transcripts never reach our server, the database, logs or admins: the browser streams the microphone straight to Soniox with a single-use temporary key and the text goes into the message field. Never add a route, proxy, tool or column that carries either.
+- Sessions start only through `POST /api/dictation/sessions` (`src/lib/dictation/sessions.ts`): enabled, not paused, the start rate limit, credits (a non-admin with none is refused `out-of-credits`; admins metered, never blocked, from `SessionUser.isAdmin`), the daily spend caps, then the row, then the key. The project key (`SONIOX_API_KEY`) never leaves the server, and nothing identifying the user or the app goes to Soniox (`client_reference_id` is the session id).
+- Charging is reserve-then-settle on one `model_call` row of purpose `dictation` (no run, no tokens, model `soniox/stt-rt-v6`): the full `DICTATION_MAX_SESSION_SECONDS` is charged when it opens; `POST /api/dictation/sessions/<id>/end` (no body) or the user's next start settles it to the server-measured time, rounded up to a second, at the markup frozen at start, cost and credits in one statement. Never take a duration from the client. A row whose end never arrives keeps the full reserve. A key Soniox refused deletes the row.
+- `AI_MOCK=true` uses the scripted transcript, no provider, same metering.
+- The CSP's `connect-src` lists only Soniox's real-time origins (`SONIOX_REALTIME_ORIGINS`, all regions: the policy is fixed at build time), and `Permissions-Policy` allows the microphone for our origin only. Add no other third-party origin.
+- The microphone button is rendered only when `isDictationEnabled()` (`src/lib/dictation/config.ts`, decided on the server); never ship it to everyone and hide it.
 
 ## UI
 

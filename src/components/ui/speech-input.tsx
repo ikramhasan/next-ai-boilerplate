@@ -24,6 +24,7 @@ import {
 } from "react";
 
 import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
 import { Toggle } from "@/components/ui/toggle";
 import {
   WaveformParentContext,
@@ -54,6 +55,18 @@ import { useAudioLevels } from "@/hooks/use-audio-levels";
 // the parts in over 120ms; Confirm swaps Stop for a check (scale 0.5) while
 // silence counts down. The CSS lives in the `speech-input.tsx` block of
 // `globals.css`.
+//
+// Streaming (`onStream`): live dictation instead of a clip. Once the
+// microphone opens, `onStream` gets the stream and an AbortSignal and
+// returns a handle whose `finish()` flushes the last words (Stop, the
+// shortcut, `maxDuration`); the status is `transcribing` ("Finishing…")
+// until it settles, then `ready`. Your text field stays in use: wrap it in
+// `SpeechInputField` (it is never hidden here) and put what the bar replaces
+// in `SpeechInputIdle`, in the same grid cell as the bar (a composer's
+// toolbar row). The trigger and Confirm share one slot (Confirm spins while
+// finishing), so nothing beside them moves. Focus stays in the text field
+// when it was there; after Stop it returns to the field without moving the
+// caret, so put the caret where the words ended.
 
 type SpeechInputState =
   | "idle"
@@ -77,6 +90,25 @@ interface SpeechInputRecording {
   duration: number;
   /** Aborted by Cancel, Escape, or unmount. */
   signal: AbortSignal;
+}
+
+/** What `onStream` gets once the microphone is open. */
+interface SpeechInputStreamSession {
+  /** The open microphone; its tracks stop when the session ends. */
+  stream: MediaStream;
+  /** Aborted by Cancel, Escape, unmount, `noSpeech` and `fail`. */
+  signal: AbortSignal;
+  /** Ends it as Stop does: the handle's `finish` runs, then `ready`. */
+  finish: () => void;
+  /** Ends it with nothing to keep: the `no-speech` notice. */
+  noSpeech: () => void;
+  /** Ends it on an error: back to `idle`, then `onError(error)`. */
+  fail: (error: unknown) => void;
+}
+
+interface SpeechInputStreamHandle {
+  /** Flush the last words; the status is `transcribing` until it settles. */
+  finish: () => unknown;
 }
 
 interface SpeechInputStatusLabelProps {
@@ -103,6 +135,8 @@ interface SpeechInputContextValue {
   variant: SpeechInputVariant;
   color: SpeechInputColor;
   mode: SpeechInputMode;
+  /** Live dictation (`onStream`) rather than a recorded clip. */
+  streaming: boolean;
   disabled: boolean;
   isEntering: boolean;
   isExiting: boolean;
@@ -164,6 +198,13 @@ const STATUS_TEXT: Record<SpeechInputState, string> = {
   denied: "Microphone access is off",
   "no-speech": "No speech detected",
   unavailable: "Microphone unavailable",
+};
+
+// Streaming finishes in a moment: only its start and end are announced.
+const STREAM_ANNOUNCEMENT: Partial<Record<SpeechInputState, string>> = {
+  recording: "Dictating",
+  transcribing: "",
+  ready: "Dictation finished",
 };
 
 const ANNOUNCEMENT: Record<SpeechInputState, string> = {
@@ -258,12 +299,14 @@ function afterTransitions(root: HTMLElement, done: () => void) {
   };
 }
 
-function focusFieldEnd(field: HTMLElement | null) {
-  const control = field?.querySelector<HTMLElement>(
-    'textarea, input, [contenteditable=""], [contenteditable="true"]',
-  );
+const FIELD_CONTROL =
+  'textarea, input, [contenteditable=""], [contenteditable="true"]';
+
+function focusFieldEnd(field: HTMLElement | null, keepCaret = false) {
+  const control = field?.querySelector<HTMLElement>(FIELD_CONTROL);
   if (!control) return false;
   control.focus();
+  if (keepCaret) return true;
   if (
     control instanceof HTMLTextAreaElement ||
     control instanceof HTMLInputElement
@@ -283,6 +326,9 @@ interface Session {
   chunks: Blob[];
   stream?: MediaStream;
   recorder?: MediaRecorder;
+  /** Streaming: what `onStream` returned. */
+  handle?: Promise<SpeechInputStreamHandle>;
+  finishing?: boolean;
   startedAt: number;
 }
 
@@ -294,6 +340,7 @@ const COUNTDOWN_MS = 3000;
 
 function SpeechInput({
   onTranscribe,
+  onStream,
   onCancel,
   variant = "capsule",
   color = "accent",
@@ -317,6 +364,15 @@ function SpeechInput({
    * and calls `onError`. Put the text where it belongs, such as the prompt.
    */
   onTranscribe?: (recording: SpeechInputRecording) => unknown;
+  /**
+   * Live dictation: called once the microphone is open, instead of
+   * recording a clip. Return (or resolve to) a handle whose `finish()`
+   * flushes the last words; a rejection returns to `idle` and calls
+   * `onError`. Words go into your field as they come.
+   */
+  onStream?: (
+    session: SpeechInputStreamSession,
+  ) => SpeechInputStreamHandle | Promise<SpeechInputStreamHandle>;
   /** Called when Cancel, Escape, or a hold released off the trigger drops it. */
   onCancel?: () => void;
   /** A floating pill, or a row in place of a prompt's text field. */
@@ -349,6 +405,7 @@ function SpeechInput({
   /** The parts, or a function of the status. */
   children?: ReactNode | ((values: SpeechInputRenderProps) => ReactNode);
 }) {
+  const streaming = onStream !== undefined;
   const [ownStatus, setOwnStatus] = useState<SpeechInputState>("idle");
   const status = statusProp ?? ownStatus;
   const active = isActiveStatus(status);
@@ -421,7 +478,7 @@ function SpeechInput({
 
     let opened: MediaStream;
     try {
-      if (typeof MediaRecorder === "undefined") {
+      if (!streaming && typeof MediaRecorder === "undefined") {
         throw new DOMException(
           "MediaRecorder is unavailable.",
           "NotFoundError",
@@ -442,6 +499,25 @@ function SpeechInput({
       return;
     }
 
+    if (onStream) {
+      begin(current, opened);
+      const live: SpeechInputStreamSession = {
+        stream: opened,
+        signal: current.controller.signal,
+        finish: () => {
+          if (session.current === current) void confirm();
+        },
+        noSpeech: () => {
+          if (session.current === current) endWithoutSpeech();
+        },
+        fail: (error) => fail(current, error),
+      };
+      const handle = Promise.resolve().then(() => onStream(live));
+      current.handle = handle;
+      handle.catch((error: unknown) => fail(current, error));
+      return;
+    }
+
     try {
       const recorder = new MediaRecorder(opened);
       recorder.addEventListener("dataavailable", (event) => {
@@ -458,6 +534,10 @@ function SpeechInput({
       return;
     }
 
+    begin(current, opened);
+  };
+
+  function begin(current: Session, opened: MediaStream) {
     current.stream = opened;
     current.startedAt = performance.now();
     silence.current = {
@@ -470,11 +550,52 @@ function SpeechInput({
     setStream(opened);
     setStartedAt(Date.now());
     setStatus("recording");
+  }
+
+  // A streaming session that broke (or whose `onStream` rejected).
+  function fail(current: Session, error: unknown) {
+    if (session.current !== current) return;
+    session.current = null;
+    current.controller.abort();
+    release(current);
+    setCancelling(false);
+    focusTarget.current = "trigger";
+    setStatus("idle");
+    onError?.(error);
+  }
+
+  // Streaming: the microphone stops at once; the last words still arrive.
+  const finishStream = async (
+    current: Session,
+    handle: Promise<SpeechInputStreamHandle>,
+  ) => {
+    stopTracks(current.stream);
+    setStream(null);
+    setCancelling(false);
+    setStatus("transcribing");
+    const { signal } = current.controller;
+    try {
+      await (await handle).finish();
+    } catch (error) {
+      fail(current, error);
+      return;
+    }
+    if (signal.aborted || session.current !== current) return;
+    session.current = null;
+    focusTarget.current = "field";
+    setStatus("ready");
   };
 
   const confirm = async () => {
     const current = session.current;
     if (!current) return;
+    if (current.handle) {
+      if (!current.finishing) {
+        current.finishing = true;
+        await finishStream(current, current.handle);
+      }
+      return;
+    }
     const recorder = current.recorder;
     if (!recorder) {
       // Still opening the microphone: nothing to transcribe.
@@ -555,8 +676,9 @@ function SpeechInput({
     holding.current = false;
     setCancelling(false);
     if (!session.current) return;
-    if (commit && session.current.recorder) void confirm();
-    else cancel();
+    if (commit && (session.current.recorder || session.current.handle)) {
+      void confirm();
+    } else cancel();
   };
 
   // Clean up on unmount: abort the transcription, stop the recorder and mic.
@@ -680,14 +802,26 @@ function SpeechInput({
       focusTarget.current = null;
       return;
     }
+    // Streaming keeps focus in the text field while it is there (typing
+    // then dictating, Escape from the field); touch keyboards stay down.
+    if (
+      streaming &&
+      target !== "retry" &&
+      focused &&
+      fieldRef.current?.contains(focused)
+    ) {
+      focusTarget.current = null;
+      return;
+    }
     if (target === "confirm" && status !== "recording") return;
     if (target === "retry" && !isNotice(status)) return;
     focusTarget.current = null;
     if (target === "confirm") confirmRef.current?.focus();
     else if (target === "retry") retryRef.current?.focus();
-    else if (target === "field" && focusFieldEnd(fieldRef.current)) return;
-    else triggerRef.current?.focus();
-  }, [status]);
+    else if (target === "field" && focusFieldEnd(fieldRef.current, streaming)) {
+      return;
+    } else triggerRef.current?.focus();
+  }, [status, streaming]);
 
   const notifyStatus = useEffectEvent((next: SpeechInputState) =>
     onStatusChange?.(next),
@@ -696,7 +830,10 @@ function SpeechInput({
     if (changed) notifyStatus(status);
   }, [status, changed]);
 
-  const defaultAnnouncement = changed ? ANNOUNCEMENT[status] : "";
+  const defaultAnnouncement = changed
+    ? ((streaming ? STREAM_ANNOUNCEMENT[status] : undefined) ??
+      ANNOUNCEMENT[status])
+    : "";
   const announcement = statusLabel
     ? statusLabel({ status, countdown, defaultLabel: defaultAnnouncement }) ||
       defaultAnnouncement
@@ -708,6 +845,7 @@ function SpeechInput({
     variant,
     color,
     mode,
+    streaming,
     disabled,
     isEntering: entering,
     isExiting: exiting,
@@ -747,6 +885,7 @@ function SpeechInput({
         data-variant={variant}
         data-color={color}
         data-mode={mode}
+        data-streaming={streaming || undefined}
         data-disabled={disabled || undefined}
         data-changed={changed || undefined}
         data-entering={entering || undefined}
@@ -946,6 +1085,7 @@ function SpeechInputTrigger({
   onKeyUp,
   onContextMenu,
   "aria-label": ariaLabel,
+  ref,
   ...props
 }: Omit<
   ComponentProps<typeof Toggle>,
@@ -959,12 +1099,16 @@ function SpeechInputTrigger({
   shortcut?: string;
 }) {
   const context = useSpeechInput();
-  const { status, mode, variant, disabled } = context;
+  const { status, mode, variant, disabled, streaming } = context;
   const hold = mode === "hold";
   // A press already handled as a hold, so its click is ignored.
   const handled = useRef(false);
   const idle = !isActiveStatus(status) && status !== "requesting";
-  const hidden = !hold && isActiveStatus(status);
+  // Streaming hands its slot to Confirm only while listening or finishing;
+  // a notice keeps the microphone in place.
+  const hidden = streaming
+    ? status === "recording" || status === "transcribing"
+    : !hold && isActiveStatus(status);
 
   const toggle = () => {
     if (status === "recording") context.confirm();
@@ -989,12 +1133,19 @@ function SpeechInputTrigger({
 
   return (
     <Toggle
-      ref={context.triggerRef}
-      data-slot="speech-input-trigger"
-      data-hidden={hidden || undefined}
+      // A tooltip (or you) may pass a ref too: both get the element.
+      ref={(element: HTMLButtonElement | null) => {
+        context.triggerRef.current = element;
+        if (typeof ref === "function") ref(element);
+        else if (ref) ref.current = element;
+      }}
       variant="ghost"
       size={children === undefined ? "icon" : "default"}
-      pressed={hold ? status === "recording" || status === "requesting" : false}
+      pressed={
+        hold || streaming
+          ? status === "recording" || status === "requesting"
+          : false
+      }
       disabled={disabled}
       aria-label={ariaLabel ?? (children === undefined ? "Dictate" : undefined)}
       aria-keyshortcuts={keyshortcuts}
@@ -1071,6 +1222,10 @@ function SpeechInputTrigger({
         if (hold) event.preventDefault();
       }}
       {...props}
+      // After the spread: a tooltip's trigger passes its own slot, and the
+      // styles find the trigger by this one.
+      data-slot="speech-input-trigger"
+      data-hidden={hidden || undefined}
     >
       {children ??
         (disabled ? (
@@ -1235,7 +1390,11 @@ function SpeechInputStatus({
   const status = usePartStatus();
   const countdown = status === "recording" ? context.countdown : null;
   const defaultLabel =
-    countdown !== null ? `Stopping in ${countdown}` : STATUS_TEXT[status];
+    countdown !== null
+      ? `Stopping in ${countdown}`
+      : context.streaming && status === "transcribing"
+        ? "Finishing…"
+        : STATUS_TEXT[status];
   const statusLabel = statusLabelProp ?? context.statusLabel;
   const label =
     (statusLabel && statusLabel({ status, countdown, defaultLabel })) ||
@@ -1364,21 +1523,33 @@ function SpeechInputConfirmButton({
   const context = useSpeechInput();
   const status = usePartStatus();
   const counting = status === "recording" && context.countdown !== null;
+  // Streaming keeps it in the trigger's slot while the last words arrive.
+  const finishing = context.streaming && status === "transcribing";
   return (
     <Button
       ref={context.confirmRef}
       data-slot="speech-input-confirm-button"
-      data-hidden={status !== "recording" || undefined}
+      data-hidden={(status !== "recording" && !finishing) || undefined}
       data-countdown={counting || undefined}
+      data-finishing={finishing || undefined}
       size="icon"
-      aria-label={ariaLabel ?? "Stop recording"}
+      aria-label={
+        ariaLabel ??
+        (finishing
+          ? "Finishing dictation"
+          : context.streaming
+            ? "Stop dictation"
+            : "Stop recording")
+      }
+      // Not `disabled`: focus stays on it while it spins.
+      aria-disabled={finishing || undefined}
       className={cn(
         "grid shrink-0 grid-flow-col place-items-center",
         className,
       )}
       onClick={(event) => {
         onClick?.(event);
-        context.confirm();
+        if (!finishing) context.confirm();
       }}
       {...props}
     >
@@ -1386,7 +1557,7 @@ function SpeechInputConfirmButton({
         <>
           <StopIcon
             data-slot="speech-input-confirm-icon"
-            data-hidden={counting || undefined}
+            data-hidden={counting || finishing || undefined}
             className={confirmIconClass}
           />
           <CheckIcon
@@ -1395,6 +1566,15 @@ function SpeechInputConfirmButton({
             data-hidden={!counting || undefined}
             className={confirmIconClass}
           />
+          {context.streaming ? (
+            <span
+              data-slot="speech-input-confirm-icon"
+              data-hidden={!finishing || undefined}
+              className={cn(confirmIconClass, "inline-flex")}
+            >
+              <Spinner size="sm" color="current" />
+            </span>
+          ) : null}
         </>
       )}
     </Button>
@@ -1420,7 +1600,8 @@ function SpeechInputField({
   inert?: boolean;
 }) {
   const context = useSpeechInput();
-  const hidden = isActiveStatus(context.status);
+  // Streaming types into the field: it never steps aside.
+  const hidden = !context.streaming && isActiveStatus(context.status);
   return useRender({
     defaultTagName: "div",
     ref: context.fieldRef,
@@ -1439,6 +1620,30 @@ function SpeechInputField({
   });
 }
 
+/**
+ * Streaming: what the bar takes the place of while it shows, such as a
+ * composer's toolbar start, in the same grid cell as the bar. Like the
+ * field in the batch composer, it stays mounted, inert and faded while the
+ * bar shows. Render it as your element with `render`.
+ */
+function SpeechInputIdle({
+  className,
+  render,
+  ...props
+}: useRender.ComponentProps<"div">) {
+  const context = useSpeechInput();
+  const hidden = isActiveStatus(context.status);
+  return useRender({
+    defaultTagName: "div",
+    props: mergeProps<"div">({ inert: hidden || undefined, className }, props),
+    render,
+    state: {
+      slot: "speech-input-idle",
+      hidden: hidden || undefined,
+    },
+  });
+}
+
 export {
   SpeechInput,
   SpeechInputBar,
@@ -1446,6 +1651,7 @@ export {
   type SpeechInputColor,
   SpeechInputConfirmButton,
   SpeechInputField,
+  SpeechInputIdle,
   SpeechInputIndicator,
   SpeechInputLabel,
   type SpeechInputMode,
@@ -1455,6 +1661,8 @@ export {
   type SpeechInputState,
   SpeechInputStatus,
   type SpeechInputStatusLabelProps,
+  type SpeechInputStreamHandle,
+  type SpeechInputStreamSession,
   SpeechInputTimer,
   SpeechInputTrigger,
   type SpeechInputVariant,

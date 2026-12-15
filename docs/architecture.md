@@ -281,6 +281,9 @@ recomputed on each read (`src/lib/credits/balance.ts`).
   are added.
 - **Admins** are metered but never blocked: `startChatTurn` skips the check
   for `user.isAdmin` and records the decision as `run.credit_exempt`.
+- **Dictation** is charged through the same ledger: one `model_call` row
+  per session (purpose `dictation`, see "Dictation" below), whose
+  `cost_nano_usd` is Soniox's list price for the measured session time.
 - **Deleting a chat** keeps its `model_call` rows (`run_id` set null), so
   neither the credits used nor today's spend go back.
 - **Deleting an account** keeps its `model_call` rows too (`user_id` set
@@ -409,7 +412,98 @@ are refused with "Files can't be opened right now. Try again in a moment."
 stored keep working: the model reads the stored objects, never the
 converter. `/api/health/ready` does not check it.
 
+## Dictation
+
+The mic button in the composer turns speech into text in the message field
+as the user speaks, in any of Soniox's 60+ languages (model `stt-rt-v6`).
+
+**Moving parts.**
+
+- The browser captures the microphone, resamples it to 16 kHz mono PCM16
+  and streams it over a WebSocket straight to Soniox
+  (`wss://stt-rt[.<region>].soniox.com/transcribe-websocket`, opened with
+  `new WebSocket(url, ["soniox-api-key", key])`). Final tokens become text
+  in the message field; non-final tokens are shown after them in a lighter
+  tone until Soniox confirms them. The language is detected automatically,
+  with hints from the browser's languages. The browser stops the session
+  shortly before the cap and after a long silence.
+- The server never sees audio or text. It opens a session
+  (`POST /api/dictation/sessions`, `src/lib/dictation/sessions.ts`) and
+  closes it (`POST /api/dictation/sessions/<id>/end`). The contract is
+  `src/lib/dictation/protocol.ts`.
+- The session is a `model_call` row (`src/lib/dictation/session-store.ts`)
+  of purpose `dictation`: no run, no tokens, model `soniox/stt-rt-v6`, the
+  row's id being the session id. Its maths is `src/lib/dictation/charge.ts`.
+- Soniox's project key (`SONIOX_API_KEY`, region `SONIOX_REGION`) stays on
+  the server; it mints a temporary key per session
+  (`src/lib/dictation/soniox-key.ts`): `single_use`, valid 60 seconds,
+  `max_session_duration_seconds` = `DICTATION_MAX_SESSION_SECONDS` (600),
+  `client_reference_id` = the session id and nothing else. Soniox drops the
+  stream at the cap.
+
+**A session's life.**
+
+1. Start, in order: dictation enabled (a key, or `AI_MOCK`), else
+   `unavailable` (503); chat not paused by an admin, else `paused` (503);
+   the start rate limit (`DICTATION_START_RATE_LIMIT`, 10 a minute), else
+   `rate-limit` (429, `retryAfter`); a non-admin with no credits left is
+   refused `out-of-credits` (402), admins are metered, never blocked; the
+   user's and the global daily spend caps, else `spend-limit` (429). A
+   banned user never gets here: the session check signs them out, so
+   `withUser` answers 401.
+2. In one transaction under a per-user lock, the user's earlier sessions
+   still `started` are settled as `interrupted` (a tab that died, a second
+   tab), and the new row is inserted charged the full cap.
+3. The key is minted (10 s timeout). If Soniox refuses or cannot be
+   reached, the row is deleted (nothing was used) and the answer is
+   `unavailable`; Soniox's status and body go to the server log only. With
+   `AI_MOCK=true` there is no key: the answer is `mode: "mock"` and the
+   browser plays a scripted transcript, metered like a real session.
+4. End: the browser posts the end with no body. Only the owner's row
+   matches (another user's id and an unknown one are the same 404). A
+   `started` row becomes `completed`, charged for the time from its start
+   until now; a row already settled is left alone (204 again).
+
+**Metering.** Soniox bills the full stream duration, not only the audio
+processed, at $0.12 an hour list price
+(`DICTATION_PRICE_NANO_USD_PER_HOUR`), and reports no cost per session. So
+the charge is reserve-then-settle on wall-clock time the server measures:
+the full cap at start, then `min(cap, end − start)` rounded up to a whole
+second at settlement. `latency_ms` is the measured time, `price` records
+the rate, the billed seconds and whether it is the reserve or the
+measurement. The markup in force at start is frozen on the row, and cost
+and credits are written in one statement, recomputed from the row. The
+row counts in the balance, the spend caps and the admin usage figures
+like any call (the "By model" table lists `soniox/stt-rt-v6`, with no
+tokens); a settled `interrupted` session is not counted among the calls
+of unknown usage, because its cost is known.
+
+**Its limits, plainly.**
+
+- The end comes from the browser. A tampered client can report the end
+  early and keep streaming until Soniox drops it at the cap: per session,
+  at most the cap minus what was charged goes uncharged, about two cents of
+  provider cost at list price, and the start rate limit bounds how many
+  such sessions one user opens. Starting a new session while the first
+  still streams is the same case: the first is settled at that moment.
+- A session whose end never arrives (the tab died, the network went) and
+  whose user never dictates again stays `started` with the full reserve
+  charged, the most Soniox can bill for it. Nothing sweeps it: the reserve
+  is the right worst-case charge, and the user's next start settles it to
+  the time measured up to then (at most the cap).
+- The reserve is charged before anything is spoken, so a user with a few
+  credits left shows a negative balance while the session runs (and cannot
+  start a turn or another session meanwhile); the settlement gives the
+  unused part back.
+
 ## Known limits
+
+- Dictation is charged by the time between the session's start and the
+  end the browser reports (or the user's next start): a tampered client can
+  stop the clock early and stream on until the 10-minute cap, so up to
+  about two cents of provider cost per session goes uncharged, bounded by
+  the start rate limit. A session whose end never arrives keeps its full
+  reserve.
 
 - An interrupted model call is re-run from its start: the user sees the
   answer restart, and both calls are billed.

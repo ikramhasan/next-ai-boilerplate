@@ -105,6 +105,7 @@ export const storyManifest = [
   { slug: "run-inspector", title: "Run Inspector", group: "AI" },
   { slug: "chat-message", title: "Chat Message", group: "AI" },
   { slug: "chat-composer", title: "Chat Composer", group: "AI" },
+  { slug: "composer-dictation", title: "Composer Dictation", group: "AI" },
   { slug: "conversation-list", title: "Conversation List", group: "AI" },
   { slug: "waveform", title: "Waveform", group: "Voice" },
   { slug: "audio-player", title: "Audio Player", group: "Voice" },

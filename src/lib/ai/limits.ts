@@ -1,5 +1,5 @@
 /*
- * Every limit the chat enforces, in one place. Change them here.
+ * Every limit the chat and dictation enforce, in one place. Change them here.
  *
  * Request-level limits are checked by `POST /api/chat` before a run starts
  * (see `src/lib/ai/chat/start-turn.ts`); run-level limits bound what one run
@@ -136,6 +136,43 @@ export const ESTIMATED_CHARS_PER_OUTPUT_TOKEN = 3.5;
  * stopped answer; too high overcharges it.
  */
 export const ESTIMATED_OUTPUT_TOKENS_PER_SECOND = 60;
+
+/*
+ * Voice dictation (`src/lib/dictation/`, `POST /api/dictation/sessions`).
+ * The browser streams audio to Soniox with a short-lived key; the server
+ * meters each session as one `model_call` row (purpose `dictation`),
+ * charged by its server-measured wall-clock time because Soniox bills the
+ * full stream duration, not only the audio processed.
+ */
+
+/**
+ * The longest one dictation session may run, in seconds. Soniox drops the
+ * stream at this length (`max_session_duration_seconds` on the key), and it
+ * is what a session reserves when it starts: a session whose end never
+ * arrives is charged all of it.
+ */
+export const DICTATION_MAX_SESSION_SECONDS = 600;
+
+/** Dictation sessions started per user. */
+export const DICTATION_START_RATE_LIMIT = { window: 60, max: 10 } as const;
+
+/**
+ * Soniox's list price for real-time transcription, in nano-dollars per hour
+ * of stream ($0.12: about $0.06 of audio tokens and $0.06 of text tokens;
+ * docs.soniox.com, checked 2026-12-15). Soniox reports no per-session cost,
+ * so this is what a session's `cost_nano_usd` is computed from.
+ */
+export const DICTATION_PRICE_NANO_USD_PER_HOUR = (12 * USD) / 100;
+
+/** The Soniox model the browser asks for (`model` in its start message). */
+export const DICTATION_MODEL = "stt-rt-v6";
+
+/**
+ * The model id a dictation row records (`requested_model_id`,
+ * `served_model_id`): prefixed with the provider, so the admin's "By model"
+ * table never confuses it with a Claude model.
+ */
+export const DICTATION_MODEL_ID = `soniox/${DICTATION_MODEL}`;
 
 /** Title generation (one cheap call after the first exchange). */
 export const TITLE_MAX_OUTPUT_TOKENS = 400;

@@ -37,6 +37,7 @@ import { stories as codeBlockStories } from "@/stories/components/code-block.sto
 import { stories as collapsibleStories } from "@/stories/components/collapsible.stories";
 import { stories as comboboxStories } from "@/stories/components/combobox.stories";
 import { stories as commandStories } from "@/stories/components/command.stories";
+import { stories as composerDictationStories } from "@/stories/components/composer-dictation.stories";
 import { stories as connectionStatusStories } from "@/stories/components/connection-status.stories";
 import { stories as contextMenuStories } from "@/stories/components/context-menu.stories";
 import { stories as contextMeterStories } from "@/stories/components/context-meter.stories";
@@ -219,6 +220,7 @@ export const storyFiles: Record<StorySlug, StoryFile> = {
   "run-inspector": runInspectorStories,
   "chat-message": chatMessageStories,
   "chat-composer": chatComposerStories,
+  "composer-dictation": composerDictationStories,
   "conversation-list": conversationListStories,
   waveform: waveformStories,
   "audio-player": audioPlayerStories,

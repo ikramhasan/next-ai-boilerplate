@@ -638,7 +638,8 @@ export interface UsageTotals {
   unpricedCalls: number;
   /**
    * Calls cut off (stop, crash) before reporting usage. Their input is in
-   * the totals when it was known; their output is not.
+   * the totals when it was known; their output is not. (Dictation sessions
+   * never count here: their cost is their measured time.)
    */
   interruptedCalls: number;
 }
@@ -680,7 +681,9 @@ const sums = {
   costNanoUsd: sql<string>`coalesce(sum(${modelCall.costNanoUsd}), 0)`,
   modelCalls: sql<string>`count(*)`,
   unpricedCalls: sql<string>`count(*) filter (where ${modelCall.costNanoUsd} is null)`,
-  interruptedCalls: sql<string>`count(*) filter (where ${modelCall.status} = 'interrupted')`,
+  // A dictation session settled by the next one is `interrupted` too, but
+  // its cost is fully known (stream time), so it is no call of unknown usage.
+  interruptedCalls: sql<string>`count(*) filter (where ${modelCall.status} = 'interrupted' and ${modelCall.purpose} <> 'dictation')`,
 };
 
 function totalsOf(
@@ -736,8 +739,8 @@ function scopeFilter(scope: UsageScope) {
 
 /**
  * Model usage in `[from, to)` of one user or of everyone: every billed call
- * (answers, re-run calls and titles), by UTC day and by the model that
- * served it.
+ * (answers, re-run calls, titles and dictation sessions), by UTC day and by
+ * the model that served it (dictation as `soniox/stt-rt-v6`, no tokens).
  */
 export async function getUsageSummary(
   scope: UsageScope,

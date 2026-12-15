@@ -2,7 +2,12 @@
 
 import { cn } from "cn";
 import { PencilIcon, RotateCcwIcon, Trash2Icon, XIcon } from "lucide-react";
-import type { ReactNode, RefObject } from "react";
+import {
+  type KeyboardEvent,
+  type ReactNode,
+  type RefObject,
+  useRef,
+} from "react";
 import {
   Attachment,
   AttachmentAction,
@@ -41,6 +46,7 @@ import {
   PromptInputToolbarEnd,
   PromptInputToolbarStart,
 } from "@/components/ui/prompt-input";
+import { SpeechInput, SpeechInputField } from "@/components/ui/speech-input";
 import { Spinner } from "@/components/ui/spinner";
 import type { Effort, ModelId } from "@/lib/ai/models";
 import {
@@ -49,7 +55,19 @@ import {
   uploadTypeLabel,
 } from "@/lib/attachments/file-types";
 import type { ConnectionState } from "@/lib/chat-ui/chat-session";
+import type { DictationClient } from "@/lib/dictation/client";
+import {
+  DictationAlertBlock,
+  DictationButton,
+  DictationMirror,
+  DictationToolbarStart,
+} from "./composer-dictation";
 import { ModelPicker } from "./model-picker";
+import {
+  type Dictation,
+  type DictationPreview,
+  useDictation,
+} from "./use-dictation";
 import { type DraftAttachment, isInFlight } from "./use-draft-attachments";
 
 /*
@@ -62,7 +80,22 @@ import { type DraftAttachment, isInFlight } from "./use-draft-attachments";
  * Enter sends and Shift+Enter adds a line; nothing is sent while an input
  * method is composing (CJK, accents), including Safari's late keydown.
  * Presentational: the chat screen owns the state.
+ *
+ * With `dictation` (the server said it is on), a microphone sits before
+ * Send: words appear in the field as they are spoken (`use-dictation.ts`,
+ * `composer-dictation.tsx`). Send or Enter while dictating finishes it,
+ * then sends; Escape or Cancel puts the message back as it was.
  */
+
+export interface ComposerDictation {
+  client: DictationClient;
+  /** A session ended: refresh the credit meter. */
+  onSessionEnd?: () => void;
+  /** Stands in for the microphone (stories). */
+  getStream?: () => Promise<MediaStream>;
+  /** Shows a state without a microphone (stories). */
+  preview?: DictationPreview;
+}
 
 export interface QueuedPrompt {
   id: string;
@@ -105,6 +138,8 @@ export interface ComposerProps {
   placeholder?: string;
   disabled?: boolean;
   footer?: ReactNode;
+  /** Live dictation; absent when the server has it off (no microphone). */
+  dictation?: ComposerDictation;
 }
 
 function plural(count: number, noun: string) {
@@ -282,6 +317,146 @@ function insertNewline(
   });
 }
 
+/** Enter sends; Shift+Enter (and Return on a touch keyboard) adds a line. */
+function onEnter(
+  event: KeyboardEvent<HTMLTextAreaElement>,
+  {
+    dictating,
+    onValueChange,
+    submit,
+  }: {
+    dictating: boolean;
+    onValueChange: (value: string) => void;
+    submit: () => void;
+  },
+) {
+  if (event.key !== "Enter" || event.shiftKey) {
+    return;
+  }
+  // On touch keyboards Return makes a new line; the send button sends.
+  if (window.matchMedia("(pointer: coarse)").matches) {
+    event.preventDefault();
+    if (!dictating) {
+      insertNewline(event.currentTarget, onValueChange);
+    }
+    return;
+  }
+  // Safari fires the Enter that ends an IME composition after
+  // compositionend, as keyCode 229: not a send.
+  if (event.nativeEvent.isComposing || event.keyCode === 229) {
+    event.preventDefault();
+    return;
+  }
+  event.preventDefault();
+  submit();
+}
+
+/** With dictation, its `SpeechInput` and any refusal above the shell. */
+function DictationFrame({
+  speech,
+  disabled,
+  children,
+}: {
+  speech: Dictation | null;
+  disabled: boolean;
+  children: ReactNode;
+}) {
+  if (!speech) {
+    return children;
+  }
+  return (
+    <SpeechInput
+      variant="composer"
+      disabled={disabled}
+      {...speech.speechInputProps}
+    >
+      {speech.alert ? (
+        <DictationAlertBlock
+          alert={speech.alert}
+          onDismiss={speech.dismissAlert}
+        />
+      ) : null}
+      {children}
+    </SpeechInput>
+  );
+}
+
+/** The shell; with dictation, its field and toolbar start take part. */
+function ComposerShell({
+  speech,
+  fieldRef,
+  attachments,
+  textarea,
+  toolbarStart,
+  toolbarEnd,
+}: {
+  speech: Dictation | null;
+  fieldRef?: RefObject<HTMLDivElement | null>;
+  attachments: ReactNode;
+  textarea: ReactNode;
+  toolbarStart: ReactNode;
+  toolbarEnd: ReactNode;
+}) {
+  if (!speech) {
+    return (
+      <PromptInputShell className="shadow-surface">
+        <PromptInputContent>
+          {attachments}
+          {textarea}
+        </PromptInputContent>
+        <PromptInputToolbar>
+          <PromptInputToolbarStart>{toolbarStart}</PromptInputToolbarStart>
+          <PromptInputToolbarEnd>{toolbarEnd}</PromptInputToolbarEnd>
+        </PromptInputToolbar>
+      </PromptInputShell>
+    );
+  }
+  return (
+    <PromptInputShell className="shadow-surface">
+      <SpeechInputField render={<PromptInputContent />}>
+        {attachments}
+        {/* The field and, while dictating, its mirror in one grid cell. */}
+        <div ref={fieldRef} className="grid *:[grid-area:1/1]">
+          {textarea}
+          <DictationMirror store={speech.store} placeholder="Listening…" />
+        </div>
+      </SpeechInputField>
+      <PromptInputToolbar>
+        <DictationToolbarStart>{toolbarStart}</DictationToolbarStart>
+        <PromptInputToolbarEnd>{toolbarEnd}</PromptInputToolbarEnd>
+      </PromptInputToolbar>
+    </PromptInputShell>
+  );
+}
+
+/**
+ * The send button's state. While running it stops (or queues what's
+ * typed); only "stopping" with nothing typed disables it. While dictating
+ * it finishes the dictation and sends.
+ */
+function sendState(state: {
+  dictating: boolean;
+  running: boolean;
+  stopping: boolean;
+  hasContent: boolean;
+  uploading: boolean;
+  canSubmit: boolean;
+  disabled: boolean;
+}): { label: string; disabled: boolean | undefined } {
+  if (state.dictating) {
+    return {
+      label: "Send message",
+      disabled: state.disabled || state.uploading,
+    };
+  }
+  return {
+    label: sendLabel(state.running, state.hasContent, state.stopping),
+    disabled: state.running
+      ? runningSendDisabled(state.stopping, state.hasContent, state.uploading)
+      : !state.canSubmit,
+  };
+}
+
 /** While running the button stops or queues; undefined lets it decide. */
 function runningSendDisabled(
   stopping: boolean,
@@ -304,6 +479,38 @@ function sendLabel(running: boolean, hasContent: boolean, stopping: boolean) {
 }
 
 export function Composer(props: ComposerProps) {
+  return props.dictation ? (
+    <DictatingComposer {...props} dictation={props.dictation} />
+  ) : (
+    <ComposerBody {...props} speech={null} />
+  );
+}
+
+function DictatingComposer(
+  props: ComposerProps & { dictation: ComposerDictation },
+) {
+  const fieldRef = useRef<HTMLDivElement>(null);
+  const speech = useDictation({
+    value: props.value,
+    onValueChange: props.onValueChange,
+    onSubmit: props.onSubmit,
+    fieldRef,
+    client: props.dictation.client,
+    onSessionEnd: props.dictation.onSessionEnd,
+    getStream: props.dictation.getStream,
+    preview: props.dictation.preview,
+  });
+  return <ComposerBody {...props} speech={speech} fieldRef={fieldRef} />;
+}
+
+function ComposerBody(
+  props: ComposerProps & {
+    speech: Dictation | null;
+    fieldRef?: RefObject<HTMLDivElement | null>;
+  },
+) {
+  const { speech } = props;
+  const dictating = speech?.live ?? false;
   const {
     value,
     status,
@@ -317,17 +524,90 @@ export function Composer(props: ComposerProps) {
   const ready = attachments.some((item) => item.state === "done");
   const hasContent = value.trim().length > 0 || ready;
   const canSubmit = hasContent && !uploading && !disabled;
-  const sendDisabledWhileRunning = runningSendDisabled(
+  const sendButton = sendState({
+    dictating,
+    running,
     stopping,
     hasContent,
     uploading,
-  );
+    canSubmit,
+    disabled,
+  });
 
   function submit() {
+    // While dictating, Send and Enter finish it, then send what was said.
+    if (speech?.finishThenSend()) {
+      return;
+    }
     if (canSubmit) {
       props.onSubmit();
     }
   }
+
+  const placeholder = props.placeholder ?? "Ask anything";
+  const textarea = (
+    <PromptInputTextarea
+      placeholder={placeholder}
+      aria-label="Message"
+      dir="auto"
+      // While dictating the words arrive in the mirror above it; the field
+      // keeps focus (Enter sends, Escape cancels) but takes no typing.
+      readOnly={dictating}
+      className={cn(dictating && "opacity-0")}
+      onKeyDown={(event) =>
+        onEnter(event, {
+          dictating,
+          onValueChange: props.onValueChange,
+          submit,
+        })
+      }
+    />
+  );
+  const toolbarStart = (
+    <>
+      <PromptInputAttach tooltip="Attach images, documents or spreadsheets" />
+      <ModelPicker
+        model={props.model}
+        effort={props.effort}
+        onChange={props.onModelChange}
+      />
+    </>
+  );
+  const attachmentCards = (
+    <PromptInputAttachments aria-label="Attachments">
+      {attachments.map((item) => (
+        <AttachmentCard
+          key={item.localId}
+          item={item}
+          onRemove={() => props.onRemoveAttachment(item.localId)}
+          onRetry={() => props.onRetryAttachment(item.localId)}
+        />
+      ))}
+    </PromptInputAttachments>
+  );
+  const send = (
+    <PromptInputSend
+      aria-label={sendButton.label}
+      disabled={sendButton.disabled}
+    />
+  );
+
+  const shell = (
+    <ComposerShell
+      speech={speech}
+      fieldRef={props.fieldRef}
+      attachments={attachmentCards}
+      textarea={textarea}
+      toolbarStart={toolbarStart}
+      toolbarEnd={
+        <>
+          {props.context ? <ContextMeter {...props.context} /> : null}
+          {speech ? <DictationButton disabled={disabled} /> : null}
+          {send}
+        </>
+      }
+    />
+  );
 
   return (
     <div ref={props.rootRef} className="relative">
@@ -361,63 +641,9 @@ export function Composer(props: ComposerProps) {
             onEdit={props.onEditQueued}
           />
         ) : null}
-        <PromptInputShell className="shadow-surface">
-          <PromptInputContent>
-            <PromptInputAttachments aria-label="Attachments">
-              {attachments.map((item) => (
-                <AttachmentCard
-                  key={item.localId}
-                  item={item}
-                  onRemove={() => props.onRemoveAttachment(item.localId)}
-                  onRetry={() => props.onRetryAttachment(item.localId)}
-                />
-              ))}
-            </PromptInputAttachments>
-            <PromptInputTextarea
-              placeholder={props.placeholder ?? "Ask anything"}
-              aria-label="Message"
-              onKeyDown={(event) => {
-                if (event.key !== "Enter" || event.shiftKey) {
-                  return;
-                }
-                // On touch keyboards Return makes a new line; the send
-                // button sends.
-                if (window.matchMedia("(pointer: coarse)").matches) {
-                  event.preventDefault();
-                  insertNewline(event.currentTarget, props.onValueChange);
-                  return;
-                }
-                // Safari fires the Enter that ends an IME composition
-                // after compositionend, as keyCode 229: not a send.
-                if (event.nativeEvent.isComposing || event.keyCode === 229) {
-                  event.preventDefault();
-                  return;
-                }
-                event.preventDefault();
-                submit();
-              }}
-            />
-          </PromptInputContent>
-          <PromptInputToolbar>
-            <PromptInputToolbarStart>
-              <PromptInputAttach tooltip="Attach images, documents or spreadsheets" />
-              <ModelPicker
-                model={props.model}
-                effort={props.effort}
-                onChange={props.onModelChange}
-              />
-            </PromptInputToolbarStart>
-            <PromptInputToolbarEnd>
-              {props.context ? <ContextMeter {...props.context} /> : null}
-              <PromptInputSend
-                aria-label={sendLabel(running, hasContent, stopping)}
-                // While running the button stops (or queues what's typed);
-                // only "stopping" with nothing typed disables it.
-                disabled={running ? sendDisabledWhileRunning : !canSubmit}
-              />
-            </PromptInputToolbarEnd>
-          </PromptInputToolbar>
-        </PromptInputShell>
+        <DictationFrame speech={speech} disabled={disabled}>
+          {shell}
+        </DictationFrame>
         {props.footer ? (
           <PromptInputFooter>{props.footer}</PromptInputFooter>
         ) : null}
