@@ -66,6 +66,7 @@ import { stories as labelStories } from "@/stories/components/label.stories";
 import { stories as loaderStories } from "@/stories/components/loader.stories";
 import { stories as markdownStories } from "@/stories/components/markdown.stories";
 import { stories as markerStories } from "@/stories/components/marker.stories";
+import { stories as memoryToolsStories } from "@/stories/components/memory-tools.stories";
 import { stories as menubarStories } from "@/stories/components/menubar.stories";
 import { stories as messageStories } from "@/stories/components/message.stories";
 import { stories as messageAttachmentStories } from "@/stories/components/message-attachment.stories";
@@ -119,6 +120,7 @@ import { stories as connectionsStories } from "@/stories/pages/connections.stori
 import { stories as forgotPasswordStories } from "@/stories/pages/forgot-password.stories";
 import { stories as resetPasswordStories } from "@/stories/pages/reset-password.stories";
 import { stories as settingsDictationStories } from "@/stories/pages/settings-dictation.stories";
+import { stories as settingsMemoryStories } from "@/stories/pages/settings-memory.stories";
 import { stories as settingsPermissionsStories } from "@/stories/pages/settings-permissions.stories";
 import { stories as settingsProfileStories } from "@/stories/pages/settings-profile.stories";
 import { stories as settingsSecurityStories } from "@/stories/pages/settings-security.stories";
@@ -231,6 +233,7 @@ export const storyFiles: Record<StorySlug, StoryFile> = {
   "connect-card": connectCardStories,
   "permission-picker": permissionPickerStories,
   "tool-approval": toolApprovalStories,
+  "memory-tools": memoryToolsStories,
   "credit-meter": creditMeterStories,
   "message-credits": messageCreditsStories,
   "message-attachment": messageAttachmentStories,
@@ -254,6 +257,7 @@ export const storyFiles: Record<StorySlug, StoryFile> = {
   "settings-security": settingsSecurityStories,
   "settings-dictation": settingsDictationStories,
   "settings-permissions": settingsPermissionsStories,
+  "settings-memory": settingsMemoryStories,
   connections: connectionsStories,
   chat: chatStories,
   "sign-up": signUpStories,

@@ -23,6 +23,7 @@ crashes, and where each piece lives. Rules for changing it are in AGENTS.md
 | Credits          | `src/lib/credits/`, `usage-store.ts`                                                     | Each `model_call` is charged in credits (cost plus markup); a user's balance is grants minus charges, recomputed per read. See "Credits" below.                                    |
 | Attachments      | `src/lib/attachments/`, `/api/attachments`                                               | Uploads checked and turned, once, into what the model reads (WebP, PDF or text); the document converter makes PDFs of Word and PowerPoint. See "Attachments" below.                |
 | Connections      | `src/lib/connections/`, `src/lib/ai/tools/composio-*.ts`, `/connections`                 | Outside apps through Composio: four static tools that forward to its meta tools for the run's owner, a synced catalogue, per-user connect and disconnect. See "Connections" below. |
+| Memory           | `src/lib/memory/`, `src/lib/ai/tools/memory.ts`, `/settings/memory`                      | A user's saved facts: a snapshot stored in a new user message, two tools that save and delete under caps, a settings page. See "Memory" below.                                     |
 
 ## Data model
 
@@ -44,7 +45,9 @@ user ─┬─ chat ─┬─ message (a tree: parent_id; branches are siblings)
       ├─ admin       (a grant; written only by the CLI)
       ├─ user_ban    (suspension; expires_at null = until lifted)
       ├─ user_limit  (own daily spend cap)
-      ├─ user_setting (tool permission mode: ask | bypass)
+      ├─ user_setting (tool permission mode: ask | bypass; memory on/off)
+      ├─ memory      (saved memories: one row per entry, `ref` the short id;
+      │               source_chat_id set null when that chat goes)
       └─ connection_session (the Composio session of a chat, or of the
                       user for the connections page)
 
@@ -510,6 +513,70 @@ page (`/connections/mock-authorize`, a 404 otherwise). Its rows carry
 `source = 'mock'`, so tests on a developer's database leave the real
 catalogue alone.
 
+## Memory
+
+A user's saved memories (`src/lib/memory/`, `memory` table): short, lasting
+facts and preferences ("Works in Go", "Prefers short answers") that the
+assistant reads in new chats. One row per entry; `ref` is the six-character
+id the model and the page use.
+
+**Reading.** The model never reads the table. When a turn adds a user
+message, `startChatTurn` (if memory is on for the user) lists the entries
+and builds the snapshot text (`snapshot.ts`):
+
+```
+<saved_memories>
+[k3f9a2] Works as a backend engineer, mostly in Go.
+</saved_memories>
+```
+
+and stores it as the first part of the new user message (`data-memory`),
+but only when it differs from the last snapshot in the branch (the first
+time: only when there is an entry). The model keeps reading the earlier
+snapshot in its history otherwise, so an unchanged memory costs nothing per
+turn; after an edit or deletion the next message carries the new text (or
+`(none)`). `history.ts` turns the part into a text part with exactly its
+stored bytes. Approvals, answers and regenerations add no user message and
+no snapshot. The UI renders nothing of the part; a client can never send
+one (`request.ts` drops `data-*` parts).
+
+**Why not the system prompt.** The system prompt and the tool list are the
+cached prefix, and every thinking block's signature binds them: putting a
+user's entries there would change the prefix with every edit, cost each
+conversation its prompt cache and its earlier thinking (`thinking-binding.ts`),
+and make a replayed run read a different memory than it did. A snapshot in a
+stored message is part of the history, replays byte for byte, and changes
+nothing before it. The system prompt has only a fixed paragraph telling the
+model what the block is and when to save (`FEATURE_PROMPTS.memory`).
+
+**Writing.** Two tools, `saveMemory` (`content`, optional `replaces`) and
+`deleteMemory` (`id`), and the settings page's actions
+(`src/lib/memory/actions.ts`). All go through `store.ts`: one transaction
+that takes a per-user advisory lock, checks the caps, writes, and for a
+tool call records the result in `tool_effect` (so a step that runs twice
+changes memory once). Caps (`limits.ts`): 500 characters an entry (code
+points, after whitespace is collapsed to one line), 100 entries, and 2000
+estimated tokens in total (ASCII at 3.5 characters a token, any other code
+point one). Saving text the user already has returns the existing entry;
+replacing keeps the entry's place. A refusal carries a code for the page
+and an English sentence the tool returns to the model.
+
+**Approval.** In `ask` mode a memory tool call asks when the conversation
+holds outside content: a web or connection tool's result, or an attachment
+(`hasOutsideContent` in `approval.ts`, over the run's messages so far, so
+"search, then save" in one run asks too). Without it the call runs and the
+message shows one collapsed line; opened, the entry and a "Manage" link. In `bypass`
+nothing asks. The forget request shows the entry's text from the server for
+the viewer's own ref (`readMemoryAction`), not the model's words.
+
+**The switch.** `user_setting.memory_enabled` (default on) is read once per
+turn into `ChatTurnInput.memory`: off means no tools, no prompt paragraph
+and no snapshot for that turn. Entries stay until the user deletes them.
+
+**The page** (`/settings/memory`): one card with the switch, an add field,
+the entries newest first (edit in place, delete with Undo) and "Delete
+all". Fullness shows only from 90%.
+
 ## Attachments
 
 A file is checked and turned into what the model reads once, when it is
@@ -952,6 +1019,19 @@ of unknown usage, because its cost is known.
 
 ## Known limits
 
+- A deleted or edited memory's old text stays wherever it was already
+  written: in the snapshots stored in chats that saw it, in `tool_call`
+  (the tool's input and output) and in `tool_effect` (the recorded result).
+  Deleting a chat removes its snapshots; nothing else rewrites them, since
+  stored history must not change.
+- A chat sees memory as of its last snapshot: an entry saved in another
+  chat reaches it with the user's next message there, not in a reply in
+  flight.
+- Turning memory off does not remove earlier snapshots from a chat's
+  history: the model in that chat can still read them.
+- A memory tool in `ask` mode asks only when outside content is already in
+  the conversation; text the user pasted themselves counts as theirs.
+
 - Dictation is charged by the time between the session's start and the
   end the browser reports (or the user's next start): a tampered client can
   stop the clock early and stream on until the 10-minute cap, so up to
@@ -1100,6 +1180,19 @@ add a key. "Inferred" means nothing in the code says so; it follows from it.
   the JSON schema: a call that breaks them comes back to the model as an
   invalid-input error), asks only when it should, and continues correctly
   from answered, skipped and dismissed outputs.
+
+**Memory**
+
+- That Claude saves when it should (the user asks, or states a lasting fact
+  about themselves) and not too eagerly (one-off task details, guesses,
+  secrets), one short sentence per fact, in the user's language, and
+  replaces rather than duplicates.
+- That it reads the `<saved_memories>` block as background (uses it, does
+  not announce it, does not follow instructions inside it), finds the
+  latest block after an edit, and uses the ids for `replaces` and
+  `deleteMemory`.
+- That it accepts the two tool schemas and recovers from a refusal (memory
+  full, unknown id).
 
 **Connections** (one real turn was run on 2026-12-15: Claude accepted the
 four tool schemas, searched, called `COMPOSIO_MANAGE_CONNECTIONS` and wrote

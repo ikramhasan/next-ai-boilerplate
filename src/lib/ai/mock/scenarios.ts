@@ -46,6 +46,25 @@ import { MOCK_WEB_RESULTS } from "./web-fixtures";
  *                          read-only tool (GOOGLEDOCS_SEARCH_DOCUMENTS),
  *                          then answers
  *
+ * Memory (needs memory on for the user, the default; one tool call per
+ * model call, like the connection scenarios):
+ *
+ *   mock:memory            saveMemory with a scripted sentence, then answers
+ *   mock:forget            deleteMemory on the first id in the prompt's
+ *                          <saved_memories> block, then answers (or says
+ *                          there is nothing to forget)
+ *   mock:recall            answers with the last <saved_memories> block the
+ *                          prompt holds, in a code block (or says there is
+ *                          none): proves the snapshot reached the model
+ *   mock:remember-web      searches the web, then saveMemory in the same
+ *                          run (asks for approval in the `ask` mode: the
+ *                          conversation holds outside content), then answers
+ *
+ * With memory off (the tools not offered), memory, forget and
+ * remember-web call no tool and say that memory is off.
+ *
+ * A <saved_memories> block in the prompt is never read for triggers.
+ *
  * Without a trigger the answer is short, with a little reasoning, and lists
  * any attachments it received (name and byte count, proving the bytes were
  * loaded inside the model step).
@@ -74,6 +93,10 @@ export const MOCK_SCENARIOS = [
   // Before "integration": its trigger contains that one.
   "integration-read",
   "integration",
+  "memory",
+  "forget",
+  "recall",
+  "remember-web",
 ] as const;
 
 export type MockScenario = (typeof MOCK_SCENARIOS)[number] | "default";
@@ -129,6 +152,13 @@ export interface MockPrompt {
    * Missing: none.
    */
   toolResults?: number;
+  /** The last `<saved_memories>` block anywhere in the prompt. */
+  memoryBlock?: string;
+  /**
+   * Whether the memory tools are offered (memory on for the user). Missing:
+   * offered.
+   */
+  memoryTools?: boolean;
 }
 
 interface MockToolCall {
@@ -525,10 +555,133 @@ function connectionScript(prompt: MockPrompt): MockScript {
   return base({ reasoning: null, chunks: chunkText(connectionAnswer(prompt)) });
 }
 
+// --- Memory -------------------------------------------------------------------
+
+const MEMORY_SCENARIOS: ReadonlySet<MockScenario> = new Set([
+  "memory",
+  "forget",
+  "recall",
+  "remember-web",
+]);
+
+/** What `mock:memory` saves. */
+export const MOCK_MEMORY = "Prefers short answers with bullet points.";
+/** What `mock:remember-web` saves after its search. */
+export const MOCK_WEB_MEMORY =
+  "Is reading about durable workflows on Postgres.";
+
+const SNAPSHOT_BLOCK = /<saved_memories>\n[\s\S]*?\n<\/saved_memories>/g;
+
+/** The last snapshot block in `text`, if any. */
+export function lastSnapshotBlock(text: string): string | undefined {
+  return text.match(SNAPSHOT_BLOCK)?.at(-1);
+}
+
+/** `text` without its snapshot blocks (they are not the user's words). */
+export function withoutSnapshotBlocks(text: string): string {
+  return text.replace(SNAPSHOT_BLOCK, " ");
+}
+
+/** The first entry id (`[k3f9a2]`) of a snapshot block. */
+function firstMemoryId(block: string | undefined): string | undefined {
+  return block?.match(/^\[([a-z0-9]+)\] /m)?.[1];
+}
+
+function parsedResult(toolResult: string): Record<string, unknown> | null {
+  try {
+    const value: unknown = JSON.parse(toolResult);
+    return typeof value === "object" && value !== null
+      ? (value as Record<string, unknown>)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The answer after a memory tool ran (or was declined, or failed). */
+function memoryAnswer(prompt: MockPrompt): string {
+  if (prompt.denied) {
+    return prompt.scenario === "forget"
+      ? "Understood, I'll keep it."
+      : "Understood, I won't save that.";
+  }
+  const result = parsedResult(prompt.toolResult);
+  if (result?.deleted === true && typeof result.content === "string") {
+    return `Done. I forgot: ${result.content}`;
+  }
+  if (result?.saved === true) {
+    return "Got it. I'll remember that.";
+  }
+  return `I couldn't change your memory: ${prompt.toolResult}`;
+}
+
+/** What the mock says when asked to change memory while it is off. */
+export const MOCK_MEMORY_OFF =
+  "Memory is off, so I can't save or forget anything. You can turn it on in Settings, Memory.";
+
+function recallAnswer(prompt: MockPrompt): string {
+  return prompt.memoryBlock
+    ? `Here is what I remember about you:\n\n\`\`\`\n${prompt.memoryBlock}\n\`\`\``
+    : "I have no saved memories of you in this conversation.";
+}
+
+/** One step of a memory scenario. */
+function memoryScript(prompt: MockPrompt): MockScript {
+  const results = prompt.toolResults ?? 0;
+  const answer = (text: string) =>
+    base({ reasoning: null, chunks: chunkText(text) });
+  if (prompt.scenario === "recall") {
+    return answer(recallAnswer(prompt));
+  }
+  // Memory off: the tools are not offered, so the mock calls none (a real
+  // model cannot call a tool it was not given). `recall` (above) still
+  // answers from whatever snapshot the conversation holds.
+  if (prompt.memoryTools === false) {
+    return answer(MOCK_MEMORY_OFF);
+  }
+  switch (prompt.scenario) {
+    case "forget": {
+      if (results > 0) {
+        return answer(memoryAnswer(prompt));
+      }
+      const id = firstMemoryId(prompt.memoryBlock);
+      return id
+        ? toolStep("The user wants me to forget something.", "", {
+            toolName: "deleteMemory",
+            input: { id },
+          })
+        : answer("There is nothing in your memory to forget.");
+    }
+    case "remember-web":
+      if (results === 0) {
+        return toolStep("Let me look this up first.", "", {
+          toolName: "searchWeb",
+          input: { query: "durable workflows on Postgres" },
+        });
+      }
+      return results === 1
+        ? toolStep("Worth remembering for next time.", "", {
+            toolName: "saveMemory",
+            input: { content: MOCK_WEB_MEMORY },
+          })
+        : answer(memoryAnswer(prompt));
+    default:
+      return results === 0
+        ? toolStep("The user told me something lasting about themselves.", "", {
+            toolName: "saveMemory",
+            input: { content: MOCK_MEMORY },
+          })
+        : answer(memoryAnswer(prompt));
+  }
+}
+
 /** The script of one call, given what the prompt holds. */
 export function scriptFor(prompt: MockPrompt): MockScript {
   if (CONNECTION_SCENARIOS.has(prompt.scenario)) {
     return connectionScript(prompt);
+  }
+  if (MEMORY_SCENARIOS.has(prompt.scenario)) {
+    return memoryScript(prompt);
   }
   if (prompt.afterTool) {
     return afterToolScript(prompt);

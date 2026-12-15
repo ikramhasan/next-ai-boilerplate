@@ -18,6 +18,9 @@ import { describe, expect, it } from "vitest";
  * `message_feedback` (a rating and its note are addressed to the people
  * running the app); it gets nothing more of the conversation than any
  * other module.
+ *
+ * Saved memories (`memory`) are conversation content with no audited view:
+ * no module in `src/lib/admin/`, `chats.ts` included, reads them.
  */
 
 const DIR = import.meta.dirname;
@@ -218,6 +221,30 @@ describe("conversation content in src/lib/admin/", () => {
         .filter((query) => CONTENT_COLUMNS.test(query))
         .map((query) => `${entry.name}: ${query.trim().slice(0, 80)}`),
     );
+    expect(offenders).toEqual([]);
+  });
+
+  it("never reads saved memories, chats.ts included", () => {
+    const every = readdirSync(DIR)
+      .filter((name) => /\.tsx?$/.test(name) && !/\.test\.tsx?$/.test(name))
+      .map((name) => ({
+        name,
+        text: readFileSync(path.join(DIR, name), "utf8"),
+      }));
+    expect(every.some((entry) => entry.name === AUDITED)).toBe(true);
+    const offenders = every.flatMap((entry) => [
+      // Any import of the table or the store: static, dynamic or re-export.
+      ...[
+        ...entry.text.matchAll(
+          /["']([^"'\n]*(?:schema\/memory|memory\/store|memory\/actions)(?:\.ts)?)["']/g,
+        ),
+      ].map((hit) => `${entry.name}: imports ${hit[1]}`),
+      ...sqlTexts(entry.text)
+        .filter((query) =>
+          /\b(from|join|update|into|table)\s+"?memory"?\b/i.test(query),
+        )
+        .map((query) => `${entry.name}: ${query.trim().slice(0, 80)}`),
+    ]);
     expect(offenders).toEqual([]);
   });
 });

@@ -4,18 +4,23 @@ import {
   composioManageConnectionsInput,
   composioMultiExecuteInput,
   composioSearchToolsInput,
+  deleteMemoryInput,
   readWebPageInput,
   requestApprovalInput,
+  saveMemoryInput,
   searchWebInput,
 } from "@/lib/ai/tools/schemas";
 import { readMockPrompt } from "./mock-model";
 import {
   chunkText,
   detectScenario,
+  MOCK_MEMORY,
+  MOCK_MEMORY_OFF,
   MOCK_MESSAGE_TOKENS,
   MOCK_PREFIX_TOKENS,
   MOCK_SCENARIOS,
   MOCK_UNCACHED_TOKENS,
+  MOCK_WEB_MEMORY,
   mockTitle,
   mockTokens,
   mockUsage,
@@ -334,5 +339,119 @@ describe("mock scenarios", () => {
     expect(declined.chunks.join("")).toBe(
       "Understood, I did not create the document.",
     );
+  });
+
+  it("reads the last memory snapshot, never as a trigger", () => {
+    const block =
+      "<saved_memories>\n[k3f9a2] Says mock:long a lot.\n</saved_memories>";
+    const older = "<saved_memories>\n(none)\n</saved_memories>";
+    const read = readMockPrompt([
+      {
+        role: "user",
+        content: [
+          { type: "text", text: older },
+          { type: "text", text: "hi" },
+        ],
+      },
+      { role: "assistant", content: [{ type: "text", text: "hello" }] },
+      {
+        role: "user",
+        content: [
+          { type: "text", text: block },
+          { type: "text", text: "mock:recall" },
+        ],
+      },
+    ]);
+    expect(read.scenario).toBe("recall");
+    expect(read.memoryBlock).toBe(block);
+    const answer = scriptFor(read).chunks.join("");
+    expect(answer).toContain(block);
+    expect(scriptFor(prompt({ scenario: "recall" })).chunks.join("")).toContain(
+      "no saved memories",
+    );
+  });
+
+  it("mock:memory saves, then answers", () => {
+    const first = scriptFor(prompt({ scenario: "memory" }));
+    expect(first.toolCall?.toolName).toBe("saveMemory");
+    expect(saveMemoryInput.parse(first.toolCall?.input).content).toBe(
+      MOCK_MEMORY,
+    );
+    const done = scriptFor(
+      prompt({
+        scenario: "memory",
+        afterTool: true,
+        toolResults: 1,
+        toolResult: JSON.stringify({
+          saved: true,
+          id: "abc123",
+          replaced: false,
+        }),
+      }),
+    );
+    expect(done.toolCall).toBeNull();
+    expect(done.chunks.join("")).toContain("I'll remember that");
+  });
+
+  it("mock:forget deletes the first id of the snapshot", () => {
+    const block =
+      "<saved_memories>\n[k3f9a2] One.\n[p81xzq] Two.\n</saved_memories>";
+    const first = scriptFor(prompt({ scenario: "forget", memoryBlock: block }));
+    expect(first.toolCall?.toolName).toBe("deleteMemory");
+    expect(deleteMemoryInput.parse(first.toolCall?.input).id).toBe("k3f9a2");
+    expect(scriptFor(prompt({ scenario: "forget" })).toolCall).toBeNull();
+  });
+
+  it("calls no memory tool when memory is off (the tools not offered)", () => {
+    for (const scenario of ["memory", "forget", "remember-web"] as const) {
+      const script = scriptFor(
+        prompt({
+          scenario,
+          memoryTools: false,
+          memoryBlock: "<saved_memories>\n[k3f9a2] One.\n</saved_memories>",
+        }),
+      );
+      expect(script.toolCall).toBeNull();
+      expect(script.chunks.join("")).toBe(MOCK_MEMORY_OFF);
+    }
+    const tools = (names: string[]) =>
+      names.map((name) => ({
+        type: "function" as const,
+        name,
+        inputSchema: {},
+      }));
+    const user = [
+      {
+        role: "user" as const,
+        content: [{ type: "text" as const, text: "mock:memory" }],
+      },
+    ];
+    expect(readMockPrompt(user, tools(["getCurrentTime"])).memoryTools).toBe(
+      false,
+    );
+    expect(
+      readMockPrompt(user, tools(["saveMemory", "deleteMemory"])).memoryTools,
+    ).toBe(true);
+  });
+
+  it("mock:remember-web searches, then saves in the same run", () => {
+    const first = scriptFor(prompt({ scenario: "remember-web" }));
+    expect(first.toolCall?.toolName).toBe("searchWeb");
+    const second = scriptFor(
+      prompt({ scenario: "remember-web", afterTool: true, toolResults: 1 }),
+    );
+    expect(second.toolCall?.toolName).toBe("saveMemory");
+    expect(saveMemoryInput.parse(second.toolCall?.input).content).toBe(
+      MOCK_WEB_MEMORY,
+    );
+    const denied = scriptFor(
+      prompt({
+        scenario: "remember-web",
+        afterTool: true,
+        denied: true,
+        toolResults: 2,
+      }),
+    );
+    expect(denied.chunks.join("")).toContain("won't save");
   });
 });

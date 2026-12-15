@@ -4,6 +4,7 @@ import {
   approvalNeeded,
   chatToolApproval,
   hasApprovalRequest,
+  hasOutsideContent,
   multiExecuteSlugs,
   type ToolWriteClass,
 } from "./approval";
@@ -28,6 +29,17 @@ describe("approvalNeeded", () => {
     expect(approvalNeeded("bypass", name, [write("B")])).toBe(false);
   });
 
+  it("asks for the memory tools only with outside content, never in bypass", () => {
+    for (const name of ["saveMemory", "deleteMemory"]) {
+      expect(approvalNeeded("ask", name, null)).toBe(false);
+      expect(approvalNeeded("ask", name, null, false)).toBe(false);
+      expect(approvalNeeded("ask", name, null, true)).toBe(true);
+      expect(approvalNeeded("bypass", name, null, true)).toBe(false);
+    }
+    // Outside content changes nothing for the other tools.
+    expect(approvalNeeded("ask", "getCurrentTime", null, true)).toBe(false);
+  });
+
   it("never asks for the other tools", () => {
     for (const name of [
       "getCurrentTime",
@@ -38,6 +50,103 @@ describe("approvalNeeded", () => {
     ]) {
       expect(approvalNeeded("ask", name, null)).toBe(false);
     }
+  });
+});
+
+/** A turn that searched the web: its result is outside content. */
+const searched: ModelMessage[] = [
+  { role: "user", content: [{ type: "text", text: "Look it up" }] },
+  {
+    role: "assistant",
+    content: [
+      {
+        type: "tool-call",
+        toolCallId: "call_0",
+        toolName: "searchWeb",
+        input: { query: "x" },
+      },
+    ],
+  },
+  {
+    role: "tool",
+    content: [
+      {
+        type: "tool-result",
+        toolCallId: "call_0",
+        toolName: "searchWeb",
+        output: { type: "json", value: { query: "x", results: [] } },
+      },
+    ],
+  },
+];
+
+describe("hasOutsideContent", () => {
+  const result = (toolName: string): ModelMessage => ({
+    role: "tool",
+    content: [
+      {
+        type: "tool-result",
+        toolCallId: "call_0",
+        toolName,
+        output: { type: "json", value: {} },
+      },
+    ],
+  });
+
+  it("is false for what the user typed and the app's own tools", () => {
+    expect(hasOutsideContent([])).toBe(false);
+    expect(
+      hasOutsideContent([
+        { role: "system", content: "You are Claude." },
+        { role: "user", content: "Hi" },
+        { role: "user", content: [{ type: "text", text: "Hi" }] },
+        { role: "assistant", content: "Hello" },
+        result("getCurrentTime"),
+        result("saveMemory"),
+        result("askUser"),
+        result("sendNoteToSelf"),
+      ]),
+    ).toBe(false);
+  });
+
+  it("is true for a web or connection tool's result", () => {
+    expect(hasOutsideContent(searched)).toBe(true);
+    for (const name of [
+      "searchWeb",
+      "readWebPage",
+      "COMPOSIO_SEARCH_TOOLS",
+      "COMPOSIO_GET_TOOL_SCHEMAS",
+      "COMPOSIO_MANAGE_CONNECTIONS",
+      "COMPOSIO_MULTI_EXECUTE_TOOL",
+    ]) {
+      expect(hasOutsideContent([result(name)])).toBe(true);
+    }
+  });
+
+  it("is true for an attachment in a user message", () => {
+    expect(
+      hasOutsideContent([
+        {
+          role: "user",
+          content: [
+            { type: "text", text: "Read this" },
+            {
+              type: "file",
+              data: "app-attachment://x",
+              mediaType: "application/pdf",
+            },
+          ],
+        },
+      ]),
+    ).toBe(true);
+    expect(
+      hasOutsideContent([
+        {
+          role: "user",
+          content: [{ type: "image", image: "app-attachment://x" }],
+        },
+      ]),
+    ).toBe(true);
   });
 });
 
@@ -135,6 +244,24 @@ describe("chatToolApproval", () => {
     }
     expect(classify).not.toHaveBeenCalled();
     expect(hasApprovalRequest(messages, "call_2")).toBe(false);
+  });
+
+  it("asks for a memory tool only once the conversation holds outside content", async () => {
+    const decide = chatToolApproval("ask");
+    const typed: ModelMessage[] = [
+      { role: "user", content: [{ type: "text", text: "Remember I use Go" }] },
+    ];
+    for (const name of ["saveMemory", "deleteMemory"]) {
+      expect(await decide({ ...call(name), messages: typed })).toBe(
+        "not-applicable",
+      );
+      expect(await decide({ ...call(name), messages: searched })).toBe(
+        "user-approval",
+      );
+      expect(
+        await chatToolApproval("bypass")({ ...call(name), messages: searched }),
+      ).toBe("not-applicable");
+    }
   });
 
   it("reads the slugs of a batch, whatever the model sent", () => {

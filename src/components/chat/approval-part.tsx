@@ -10,6 +10,8 @@ import {
   ChatToolTrigger,
 } from "@/components/ui/chat-tool";
 import { AnswerCard } from "./answer-card";
+import { MemoryEntryPreview } from "./memory-entry-preview";
+import { ToolLinkRow } from "./tool-link";
 import type { ToolPartData } from "./tool-part";
 import {
   type ApprovalDetail,
@@ -160,6 +162,13 @@ function RequestCard({
   const description = presentation.approval?.description?.(step, words);
   const preview = presentation.preview?.(step, words);
   const details = presentation.approval?.details?.(step, words) ?? [];
+  // A memory to forget is shown in its own words, looked up on the server
+  // for the viewer's own id (never the model's words for it).
+  const forgets =
+    name === "deleteMemory" &&
+    typeof (step.input as { id?: unknown } | undefined)?.id === "string"
+      ? (step.input as { id: string }).id
+      : null;
   return (
     <section
       data-tool={name}
@@ -175,6 +184,7 @@ function RequestCard({
           {description}
         </p>
       ) : null}
+      {forgets ? <MemoryEntryPreview entryRef={forgets} /> : null}
       {preview ? (
         <div className="mx-2 mt-1 flex flex-col gap-1 rounded-2xl bg-surface-secondary px-3 py-2.5 text-sm">
           <span className="font-medium text-pretty wrap-break-word">
@@ -289,6 +299,8 @@ export function ApprovalPart({
   const title =
     presentation.approval?.title(step, words) ??
     presentation.label(step, words);
+  const link =
+    readOnly || declined ? undefined : presentation.link?.(step, words);
   return (
     <AnswerCard
       tool={name}
@@ -296,11 +308,12 @@ export function ApprovalPart({
       items={[
         {
           key: part.toolCallId,
-          question: title,
+          question: presentation.approval?.question?.(step, words) ?? title,
           answer:
             presentation.approval?.outcome({ ...step, declined }, words) ??
             (declined ? t("declined") : t("approved")),
           muted: declined,
+          ...(link ? { extra: <ToolLinkRow link={link} /> } : {}),
         },
       ]}
     />

@@ -8,6 +8,7 @@ import {
   chunkText,
   detectScenario,
   failureOf,
+  lastSnapshotBlock,
   type MockFailure,
   type MockPrompt,
   type MockScript,
@@ -16,6 +17,7 @@ import {
   mockTitleUsage,
   mockUsage,
   scriptFor,
+  withoutSnapshotBlocks,
 } from "./scenarios";
 
 /*
@@ -100,13 +102,29 @@ function toolResultsSinceUser(messages: PromptMessage[]): number {
     );
 }
 
-export function readMockPrompt(prompt: ModelCallOptions["prompt"]): MockPrompt {
+/** The last memory snapshot block in the prompt's user messages. */
+function memoryBlockOf(messages: PromptMessage[]): string | undefined {
+  for (const message of messages.toReversed()) {
+    const block = lastSnapshotBlock(textOf(message));
+    if (block) {
+      return block;
+    }
+  }
+  return undefined;
+}
+
+export function readMockPrompt(
+  prompt: ModelCallOptions["prompt"],
+  tools?: ModelCallOptions["tools"],
+): MockPrompt {
   const messages = prompt.filter((message) => message.role !== "system");
   const lastUser = messages.findLast((message) => message.role === "user");
   const last = messages.at(-1);
   const toolResult = toolResultOf(last);
+  const memoryBlock = memoryBlockOf(messages);
   return {
-    scenario: detectScenario(textOf(lastUser)),
+    // The app's snapshot is not the user's words: never a trigger.
+    scenario: detectScenario(withoutSnapshotBlocks(textOf(lastUser))),
     afterTool: last?.role === "tool",
     denied: toolResult.denied,
     messageCount: messages.length,
@@ -114,6 +132,15 @@ export function readMockPrompt(prompt: ModelCallOptions["prompt"]): MockPrompt {
     toolResult: toolResult.text,
     ...(toolResult.toolName ? { toolName: toolResult.toolName } : {}),
     toolResults: toolResultsSinceUser(messages),
+    ...(memoryBlock ? { memoryBlock } : {}),
+    // Missing when the caller does not say (tests): offered.
+    ...(tools
+      ? {
+          memoryTools: tools.some(
+            (tool) => tool.type === "function" && tool.name === "saveMemory",
+          ),
+        }
+      : {}),
   };
 }
 
@@ -403,7 +430,7 @@ export async function mockDoStream(
   { modelId, purpose }: { modelId: string; purpose: "chat" | "title" },
 ): Promise<ModelStreamResult> {
   options.abortSignal?.throwIfAborted();
-  const prompt = readMockPrompt(options.prompt);
+  const prompt = readMockPrompt(options.prompt, options.tools ?? []);
   if (purpose === "title") {
     const messages = options.prompt.filter((m) => m.role === "user");
     return {

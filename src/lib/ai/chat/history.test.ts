@@ -192,3 +192,43 @@ describe("cleanHistory", () => {
     expect(JSON.stringify(first)).not.toContain("/api/attachments/");
   });
 });
+
+describe("memory snapshots in the history", () => {
+  const SNAPSHOT = "<saved_memories>\n[k3f9a2] Works in Go.\n</saved_memories>";
+  const messages: ChatUIMessage[] = [
+    {
+      id: "u1",
+      role: "user",
+      parts: [
+        { type: "data-memory", data: { text: SNAPSHOT } },
+        { type: "text", text: "Hi" },
+      ],
+    },
+  ];
+
+  it("keeps the part and drops other data parts", () => {
+    const withOther = [
+      {
+        ...messages[0],
+        parts: [
+          ...(messages[0]?.parts ?? []),
+          { type: "data-other", data: { text: "x" } },
+        ],
+      },
+    ] as ChatUIMessage[];
+    expect(cleanHistory(withOther)[0]?.parts).toEqual(messages[0]?.parts);
+  });
+
+  it("sends the stored text verbatim as a text part, in its position", async () => {
+    const model = await toModelHistory(messages);
+    expect(model).toEqual([
+      {
+        role: "user",
+        content: [
+          { type: "text", text: SNAPSHOT },
+          { type: "text", text: "Hi" },
+        ],
+      },
+    ]);
+  });
+});

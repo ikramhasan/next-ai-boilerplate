@@ -1,5 +1,6 @@
-import { convertToModelMessages, type ModelMessage } from "ai";
+import { convertToModelMessages, type ModelMessage, type TextPart } from "ai";
 import { attachmentIdFromUrl } from "@/lib/attachments/url";
+import { isMemoryPart } from "@/lib/memory/snapshot";
 import { attachmentRef } from "./attachment-ref";
 import { DISMISSED_OUTPUT, isPendingQuestion } from "./questions";
 import type { ChatUIMessage, ChatUIMessagePart } from "./types";
@@ -22,6 +23,10 @@ import type { ChatUIMessage, ChatUIMessagePart } from "./types";
  *   so every tool call in the history has a result;
  * - empty text parts go, and an assistant message left with nothing to say
  *   is skipped.
+ *
+ * A `data-memory` part (the snapshot of the user's saved memories, written
+ * by the server into a user message) is kept and becomes a text part with
+ * exactly its stored text, in its position. Any other data part goes.
  *
  * The message being continued by an approval run keeps its approval answers
  * untouched: the agent needs them to run (or skip) the tool.
@@ -103,6 +108,9 @@ function cleanPart(part: LoosePart, keepApprovals: boolean): LoosePart | null {
   if (isToolPart(part)) {
     return cleanToolPart(part, keepApprovals);
   }
+  if (part.type.startsWith("data-")) {
+    return isMemoryPart(part) ? part : null;
+  }
   return part;
 }
 
@@ -135,6 +143,19 @@ export function cleanHistory(
   return out;
 }
 
+/**
+ * A data part as the model reads it: a memory snapshot is a text part with
+ * its stored text, byte for byte (never rendered again from entries).
+ */
+function convertDataPart(part: {
+  type: `data-${string}`;
+  data: unknown;
+}): TextPart | undefined {
+  return isMemoryPart(part)
+    ? { type: "text", text: part.data.text }
+    : undefined;
+}
+
 /** Stored messages -> the `ModelMessage[]` a chat turn starts from. */
 export async function toModelHistory(
   messages: readonly ChatUIMessage[],
@@ -142,5 +163,6 @@ export async function toModelHistory(
 ): Promise<ModelMessage[]> {
   return convertToModelMessages(cleanHistory(messages, options), {
     ignoreIncompleteToolCalls: true,
+    convertDataPart,
   });
 }
