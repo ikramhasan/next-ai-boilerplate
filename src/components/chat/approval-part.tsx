@@ -10,6 +10,7 @@ import {
   ChatToolTrigger,
 } from "@/components/ui/chat-tool";
 import { AnswerCard } from "./answer-card";
+import { useChatAudience } from "./chat-audience";
 import { MemoryEntryPreview } from "./memory-entry-preview";
 import { ToolLinkRow } from "./tool-link";
 import type { ToolPartData } from "./tool-part";
@@ -17,6 +18,7 @@ import {
   type ApprovalDetail,
   presentationOf,
   stepStateOf,
+  type ToolPresentation,
   type ToolStep,
   toolNameOf,
   useToolWords,
@@ -33,8 +35,8 @@ const VISIBLE_ACTIONS = 4;
  * Approve); once answered, or once the chat moved on, the answer card with
  * the request and its outcome. The wording comes from the presentation; the
  * model's text is only ever rendered as text. Read by someone else
- * (`readOnly`), a request still waiting says it waits for the user, with no
- * buttons.
+ * (`readOnly`: an admin, or a viewer of a shared chat), a request still
+ * waiting says it waits for the user, with no buttons.
  */
 
 function stepOf(part: ToolPartData): ToolStep<unknown, unknown> {
@@ -156,6 +158,7 @@ function RequestCard({
   const words = useToolWords();
   const { t } = words;
   const name = toolNameOf(part);
+  // Only the owner gets the request card.
   const presentation = presentationOf(name);
   const step = stepOf(part);
   const title = presentation.approval?.title(step, words) ?? t("approveThis");
@@ -219,6 +222,35 @@ function RequestCard({
   );
 }
 
+/** While the request's input streams, before it is known whether it asks. */
+function PreparingRequest({
+  name,
+  icon: Icon,
+  still,
+}: {
+  name: string;
+  icon: ToolPresentation["icon"];
+  /** A snapshot: a request it caught being written does not shimmer. */
+  still: boolean;
+}) {
+  const { t } = useToolWords();
+  return (
+    <ChatTool
+      state="input-streaming"
+      active={still ? false : undefined}
+      data-tool={name}
+      className="max-w-xl"
+    >
+      <ChatToolTrigger>
+        <ChatToolStatusIcon>
+          <Icon />
+        </ChatToolStatusIcon>
+        <span className="min-w-0 truncate">{t("preparingRequest")}</span>
+      </ChatToolTrigger>
+    </ChatTool>
+  );
+}
+
 export function ApprovalPart({
   part,
   waiting,
@@ -239,26 +271,23 @@ export function ApprovalPart({
   const { t } = words;
   const tReadOnly = useTranslations("chat.readOnly");
   const name = toolNameOf(part);
-  const presentation = presentationOf(name);
-  const Icon = presentation.icon;
+  const audience = useChatAudience();
+  const presentation = presentationOf(name, audience);
   const approvalId = part.approval?.id;
+  const step = stepOf(part);
 
   if (part.state === "input-streaming") {
     return (
-      <ChatTool state="input-streaming" data-tool={name} className="max-w-xl">
-        <ChatToolTrigger>
-          <ChatToolStatusIcon>
-            <Icon />
-          </ChatToolStatusIcon>
-          <span className="min-w-0 truncate">{t("preparingRequest")}</span>
-        </ChatToolTrigger>
-      </ChatTool>
+      <PreparingRequest
+        name={name}
+        icon={presentation.icon}
+        still={audience === "shared"}
+      />
     );
   }
 
   const pending = part.state === "approval-requested" && waiting;
   if (pending && readOnly) {
-    const step = stepOf(part);
     const title =
       presentation.approval?.title(step, words) ??
       presentation.label(step, words);
@@ -289,7 +318,6 @@ export function ApprovalPart({
     );
   }
 
-  const step = stepOf(part);
   // A request the user never answered (they wrote a new message) was
   // declined: that is what the model was told.
   const declined =

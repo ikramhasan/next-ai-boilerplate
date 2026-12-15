@@ -2,8 +2,8 @@ import { useEffect, useState } from "react";
 import { AppHeader } from "@/components/app-shell/app-header";
 import { ChatPageSkeleton } from "@/components/chat/chat-page-skeleton";
 import { Composer, type ComposerContext } from "@/components/chat/composer";
+import { CONTENT_WIDTH } from "@/components/chat/content-width";
 import {
-  CONTENT_WIDTH,
   MessageList,
   MockBanner,
   NewChatWelcome,

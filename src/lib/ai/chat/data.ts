@@ -4,6 +4,7 @@ import {
   asc,
   desc,
   eq,
+  getTableColumns,
   gte,
   inArray,
   isNotNull,
@@ -29,6 +30,7 @@ import {
   toolCall,
   toolCharge,
 } from "@/db/schema/chat";
+import { chatShare } from "@/db/schema/share";
 import type { Locale } from "@/i18n/config";
 import { getServerTranslator } from "@/i18n/server";
 import { dailySpendCapFor } from "@/lib/admin/enforcement";
@@ -77,11 +79,26 @@ export interface ChatSummary {
   running: boolean;
   /** A turn ended after the owner last looked (`markChatRead`). */
   unread: boolean;
+  /**
+   * Whether the chat is shared (`src/lib/sharing/`): with anyone who has
+   * the link, with invited people only, or not at all.
+   */
+  sharing: ChatSharing;
 }
+
+export type ChatSharing = "public" | "restricted" | null;
 
 type ChatRow = typeof chat.$inferSelect;
 
-export function summaryOf(row: ChatRow): ChatSummary {
+/** The `sharing` of a chat from its share's `is_public` (null: none). */
+export function sharingOf(isPublic: boolean | null): ChatSharing {
+  if (isPublic === null) {
+    return null;
+  }
+  return isPublic ? "public" : "restricted";
+}
+
+export function summaryOf(row: ChatRow, sharing: ChatSharing): ChatSummary {
   return {
     id: row.id,
     title: row.title,
@@ -95,6 +112,7 @@ export function summaryOf(row: ChatRow): ChatSummary {
     unread:
       row.activeRunId === null &&
       (row.lastReadAt === null || row.lastMessageAt > row.lastReadAt),
+    sharing,
   };
 }
 
@@ -165,15 +183,18 @@ export async function listChats(
     )`);
   }
   const rows = await db
-    .select()
+    .select({ ...getTableColumns(chat), sharePublic: chatShare.isPublic })
     .from(chat)
+    .leftJoin(chatShare, eq(chatShare.chatId, chat.id))
     .where(and(...conditions))
     .orderBy(asc(pinnedRank), desc(chat.lastMessageAt), desc(chat.id))
     .limit(limit + 1);
   const page = rows.slice(0, limit);
   const last = page.at(-1);
   return {
-    items: page.map(summaryOf),
+    items: page.map(({ sharePublic, ...row }) =>
+      summaryOf(row, sharingOf(sharePublic)),
+    ),
     nextCursor: rows.length > limit && last ? encodeCursor(last) : null,
   };
 }
@@ -246,15 +267,26 @@ export async function loadChat(
   if (!row) {
     return null;
   }
-  const [path, tree] = await Promise.all([
+  const [path, tree, [share]] = await Promise.all([
     messagePath(row.id, row.selectedLeafId),
     chatTree(row.id),
+    db
+      .select({ isPublic: chatShare.isPublic })
+      .from(chatShare)
+      .where(eq(chatShare.chatId, row.id)),
   ]);
-  return loadedChatOf(row, path, tree, viewer);
+  return loadedChatOf(
+    row,
+    sharingOf(share?.isPublic ?? null),
+    path,
+    tree,
+    viewer,
+  );
 }
 
 function loadedChatOf(
   row: ChatRow,
+  sharing: ChatSharing,
   path: MessageRow[],
   tree: TreeNode[],
   viewer: UsageViewer,
@@ -273,7 +305,7 @@ function loadedChatOf(
     };
   });
   return {
-    chat: summaryOf(row),
+    chat: summaryOf(row, sharing),
     messages,
     uiMessages: messages.map((loaded) => loaded.message),
     activeRunId: row.activeRunId,
@@ -325,7 +357,8 @@ export async function readChatBranch(
     : row.selectedLeafId;
   const path = await messagePath(row.id, leaf);
   return {
-    ...loadedChatOf(row, path, tree, viewer),
+    // The admin's view never learns whether the owner shared the chat.
+    ...loadedChatOf(row, null, path, tree, viewer),
     throughMessageId: found ? target : null,
   };
 }

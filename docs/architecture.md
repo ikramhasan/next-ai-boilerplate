@@ -23,12 +23,16 @@ crashes, and where each piece lives. Rules for changing it are in AGENTS.md
 | Credits          | `src/lib/credits/`, `usage-store.ts`                                                     | Each `model_call` is charged in credits (cost plus markup); a user's balance is grants minus charges, recomputed per read. See "Credits" below.                                    |
 | Attachments      | `src/lib/attachments/`, `/api/attachments`                                               | Uploads checked and turned, once, into what the model reads (WebP, PDF or text); the document converter makes PDFs of Word and PowerPoint. See "Attachments" below.                |
 | Connections      | `src/lib/connections/`, `src/lib/ai/tools/composio-*.ts`, `/connections`                 | Outside apps through Composio: four static tools that forward to its meta tools for the run's owner, a synced catalogue, per-user connect and disconnect. See "Connections" below. |
+| Sharing          | `src/lib/sharing/`, `src/app/[locale]/share/[id]/`, `/api/share`                         | A read-only snapshot of a chat for invited email addresses or anyone with the link; one access predicate, one sanitiser. See "Sharing" below.                                      |
 | Memory           | `src/lib/memory/`, `src/lib/ai/tools/memory.ts`, `/settings/memory`                      | A user's saved facts: a snapshot stored in a new user message, two tools that save and delete under caps, a settings page. See "Memory" below.                                     |
 
 ## Data model
 
 ```
 user ─┬─ chat ─┬─ message (a tree: parent_id; branches are siblings)
+      │        ├─ chat_share (at most one: the link's id, the snapshot's last
+      │        │    │         message, public or invited only)
+      │        │    └─ chat_share_recipient (an invited email address)
       │        ├─ message_feedback (the owner's thumbs up/down on an answer,
       │        │                    optional note; one per message)
       │        └─ run (one workflow run = one assistant turn, or the continuation after an approval or answers)
@@ -679,6 +683,102 @@ are refused with "Files can't be opened right now. Try again in a moment."
 stored keep working: the model reads the stored objects, never the
 converter. `/api/health/ready` does not check it.
 
+## Sharing
+
+An owner shares a chat from its row menu; viewers open `/share/<id>` and
+read it, nothing more. Rules for changing it are in AGENTS.md ("Sharing").
+
+- **One share per chat** (`chat_share`, unique on `chat_id`). Its id is a
+  random UUID v4 (not the time-ordered ids the other tables use): for a
+  public share it is the only secret. Stopping deletes the row, so a link
+  never comes back to life; sharing again makes a new id.
+- **Two modes.** Invited only (the default): a viewer must be signed in with
+  a verified account whose email, lower-cased, is a `chat_share_recipient`
+  row. Access is by address, never by a token, so a forwarded invitation
+  opens nothing, and an invitation to an address without an account starts
+  working the moment that address signs up. Public (`is_public`): anyone
+  with the link, signed out included.
+- **One predicate.** `resolveShareAccess` (`access.ts`) answers owner,
+  invited or public in one query that also joins the owner's ban; a banned
+  owner's shares do not exist. The page, the image route and "Shared with
+  me" all go through it (the lists through the same SQL fragments).
+- **A snapshot, not a copy.** The share stores `leaf_message_id`, the last
+  message of the owner's selected branch when it was shared, and viewers get
+  that message's ancestor path (`messagePath`). The history is append-only
+  (regenerating or editing makes siblings), so nothing needs copying: later
+  messages and other branches are simply not on the path. The owner moves
+  the snapshot with "Update"; the dialog shows it only when the chat has
+  moved on (`outdated`). A snapshot is refused while an answer is being written.
+  One message can still change under a snapshot: an answer that ended
+  waiting for an approval or for answers continues in the same message.
+- **What a viewer receives** is built by `sharedMessage`
+  (`shared-message.ts`), an allow-list: `text`, `reasoning`, `step-start`,
+  `file` and the app's own tool parts, field by field, with no provider
+  metadata. Metadata is `sharedMetadata` (`usage-visibility.ts`): status,
+  finish reason, reasoning times. No usage or credits, no model, no run id,
+  no error (its kind and sentence are about the owner's account: out of
+  credits, a spend cap), and no rating (feedback lives in its own table).
+  Each tool has a projection (`tool-projection.ts`, keyed by tool name,
+  default deny): the note tool loses the owner's address, the time tool
+  keeps a zone only when the model asked for that zone, a failed call says
+  only that it failed. The web tools keep the query and each page's address
+  and title, enough for the answer's sources, never a snippet or a page's
+  text. The connection tools keep which apps and which actions were
+  involved and whether it worked (connection statuses, a batch's failure
+  count): never arguments, the model's task descriptions, what an app
+  returned, account, connection or session ids, or links.
+- **Files.** Images are served to viewers by
+  `/api/share/<shareId>/attachments/<id>`: access first, then the owner's
+  ready WebP, in the share's chat, shown by a message on the snapshot's path
+  (matched on the file part, since an edited message's attachment row still
+  points at its older sibling). `private, no-cache` with the ETag, and the
+  304 only after the access check, so stopping a share cuts its images too.
+  Documents are a name and a type; no route serves them to a viewer.
+- **The page** (`src/app/[locale]/share/[id]/`) has its own frame, outside
+  the app shell. It is a page like the others for the proxy (listed in
+  `src/i18n/page-routes.ts`, rewritten to the visitor's language) but never
+  a signed-in path, so a public share opens signed out. It streams per
+  request into a skeleton; the static shell holds nothing about the share.
+  It reuses the chat's message body (`message-body.tsx`) with `readOnly`,
+  the switch an admin's view uses (no approve or answer controls, waiting
+  states in "the user" wording, no live connection status), and the
+  `shared` audience (`ChatAudienceProvider`), so each tool speaks its
+  `shared` wording from the projected data (never "you" or the owner's
+  address). Its own footer has Copy and the answer's sources only: no usage,
+  run inspector, rating, branch or regenerate. Without access, a signed-out
+  visitor is sent to sign-in with `next`; a signed-in one gets "This chat
+  isn't available", the same for a missing share. Both are decided inside
+  the page's `<Suspense>`, after the shell has gone out, so the response
+  status is 200 and the redirect is a streamed one (as on the chat page).
+  The page is `noindex` and its title is fixed; the app's `Referrer-Policy`
+  keeps the path out of referrers.
+- **Invitations.** `inviteToShare` locks the chat row, creates the share if
+  needed, adds the new addresses (at most `MAX_SHARE_RECIPIENTS` per chat)
+  and counts them against the owner's `SHARE_INVITES_PER_DAY` in the same
+  transaction (a refused request is not counted), then sends one email per
+  new address and stamps `emailed_at` for those the SMTP server accepted.
+  A failed email keeps its recipient: their row in the dialog carries a
+  warning, and the owner can copy the link. Accounts are looked at only to pick each email's language (the
+  invited address's verified account's, else the sharer's, as the other
+  emails resolve it), in one query whatever the addresses, so the result
+  never says whether an address has one. The owner is not told who opened the chat; `viewed_at`
+  only clears the recipient's own "new" dot and the badge on their
+  account menu.
+- **Shared with me** is a page, `/shared` (signed-in, in the app shell),
+  linked from the account menu: the chats shared with the user's verified
+  address (`listSharedWithMe`), newest first, read per request. Public
+  shares the user merely opened are not listed.
+- **Coming back after sign-up.** The invited address may have no account.
+  `next` is carried from sign-in to sign-up, into `POST /api/sign-up`, into
+  the verification link (`callbackURL=/verify-email?status=ok&next=…`,
+  built from `BETTER_AUTH_URL` only), onto the "Email confirmed" page and
+  back into sign-in, which ends on the share. Each hop validates it again
+  (`returnPathFrom`: a same-origin path, at most 512 characters). Sign-in
+  and sign-up show a notice for a `/share/` return path saying which
+  address to use.
+- **Deleting** a chat or an account deletes its shares (foreign keys); the
+  chat's attachments go as before.
+
 ## Web search
 
 Two background tools reach the web through TinyFish (`@tiny-fish/sdk`,
@@ -1063,6 +1163,10 @@ of unknown usage, because its cost is known.
 - A run started by the old code continues on the new code after a deploy.
   Changing the order or names of a turn's steps, the system prompt or the
   tool list while runs are in flight can break their replay.
+- A public share's images have no rate limit of their own: each request is
+  one session lookup, one access query and a stream from storage.
+- There is no app-wide switch for public links and no way to take one share
+  down except by its owner; banning the owner closes all of theirs.
 - One active run per chat; up to 3 running turns per user (a turn being
   started counts too). A process that dies while starting a turn holds its
   slot for at most a minute (`TURN_START_TTL_MS`).

@@ -25,6 +25,8 @@ export interface ChatListItem {
   lastMessageAt: string;
   running: boolean;
   unread: boolean;
+  /** Shared with anyone who has the link, with invited people, or not. */
+  sharing: "public" | "restricted" | null;
 }
 
 export interface ChatListPage {
@@ -169,6 +171,30 @@ export class ChatListStore {
     this.emit();
   }
 
+  /**
+   * A change the server already confirmed (the action returned the new
+   * state, e.g. the chat's sharing): applied to the server's copy, so there
+   * is no override to clear. The next refetch brings the same value.
+   */
+  update(id: string, patch: Override) {
+    let changed = false;
+    this.server = this.server.map((item) => {
+      if (item.id !== id) {
+        return item;
+      }
+      changed = true;
+      return { ...item, ...patch };
+    });
+    const local = this.local.get(id);
+    if (local) {
+      changed = true;
+      this.local.set(id, { ...local, ...patch });
+    }
+    if (changed) {
+      this.emit();
+    }
+  }
+
   /** Hide an item (deleted or archived) until `unhide`. */
   hide(id: string) {
     this.hidden.add(id);
@@ -247,6 +273,8 @@ export function toListItem(raw: {
   lastMessageAt: string | Date;
   running: boolean;
   unread: boolean;
+  /** Absent from JSON written before sharing existed: not shared. */
+  sharing?: "public" | "restricted" | null;
 }): ChatListItem {
   return {
     id: raw.id,
@@ -259,5 +287,6 @@ export function toListItem(raw: {
     lastMessageAt: new Date(raw.lastMessageAt).toISOString(),
     running: raw.running,
     unread: raw.unread,
+    sharing: raw.sharing ?? null,
   };
 }

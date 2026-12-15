@@ -31,6 +31,7 @@ const NOOP_ACTIONS: ConversationListActions = {
   onPin: () => undefined,
   onArchive: () => undefined,
   onDelete: () => undefined,
+  onShare: () => undefined,
   onExport: () => undefined,
 };
 

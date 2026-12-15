@@ -7,6 +7,7 @@ import {
   redactChunks,
   redactMessage,
   redactMetadata,
+  sharedMetadata,
 } from "./usage-visibility";
 
 const full: ChatMessageMetadata = {
@@ -238,5 +239,59 @@ describe("redactChunk", () => {
       const keys = keysOf(out);
       expect(keys.has("costNanoUsd")).toBe(showUsage);
     }
+  });
+});
+
+describe("sharedMetadata", () => {
+  it("keeps only what a read-only rendering needs", () => {
+    expect(sharedMetadata(full)).toEqual({
+      status: "completed",
+      finishReason: "stop",
+      reasoningMs: [1200, null],
+    });
+  });
+
+  it("has no usage, run, model, effort or error, not even credits", () => {
+    const keys = keysOf(sharedMetadata(full));
+    for (const key of [
+      ...USAGE_KEYS,
+      "usage",
+      "creditMicros",
+      "contextPercent",
+      "runId",
+      "requestedModel",
+      "model",
+      "effort",
+      "error",
+      "kind",
+      "message",
+      "retryAfter",
+    ]) {
+      expect(keys.has(key), key).toBe(false);
+    }
+  });
+
+  it("drops fields it does not know (an allow-list)", () => {
+    const extra = {
+      ...full,
+      secretCost: 5,
+      error: { ...full.error, detail: "provider text", requestId: "req_1" },
+    } as unknown as ChatMessageMetadata;
+    expect(Object.keys(sharedMetadata(extra)).sort()).toEqual([
+      "finishReason",
+      "reasoningMs",
+      "status",
+    ]);
+  });
+
+  it("is empty for metadata with nothing to show", () => {
+    expect(sharedMetadata({ runId: "wrun_2", usage: full.usage })).toEqual({});
+  });
+
+  it("only passes numbers (or null) as reasoning times", () => {
+    const odd = {
+      reasoningMs: [5, "x", { cost: 1 }, null],
+    } as unknown as ChatMessageMetadata;
+    expect(sharedMetadata(odd).reasoningMs).toEqual([5, null, null, null]);
   });
 });

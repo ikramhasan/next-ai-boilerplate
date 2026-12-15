@@ -33,6 +33,8 @@ const LISTED = [
   "/settings/memory",
   "/settings/permissions",
   "/settings/security",
+  "/share/[id]",
+  "/shared",
   "/sign-in",
   "/sign-in/two-factor",
   "/sign-up",

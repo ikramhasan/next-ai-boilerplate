@@ -91,6 +91,9 @@ import { stories as runInspectorStories } from "@/stories/components/run-inspect
 import { stories as scrollAreaStories } from "@/stories/components/scroll-area.stories";
 import { stories as selectStories } from "@/stories/components/select.stories";
 import { stories as separatorStories } from "@/stories/components/separator.stories";
+import { stories as shareDialogStories } from "@/stories/components/share-dialog.stories";
+import { stories as sharedChatConversationStories } from "@/stories/components/shared-chat-conversation.stories";
+import { stories as sharedWithMeStories } from "@/stories/components/shared-with-me.stories";
 import { stories as sheetStories } from "@/stories/components/sheet.stories";
 import { stories as sidebarStories } from "@/stories/components/sidebar.stories";
 import { stories as skeletonStories } from "@/stories/components/skeleton.stories";
@@ -109,6 +112,7 @@ import { stories as toolApprovalStories } from "@/stories/components/tool-approv
 import { stories as tooltipStories } from "@/stories/components/tooltip.stories";
 import { stories as traceStories } from "@/stories/components/trace.stories";
 import { stories as usageDashboardStories } from "@/stories/components/usage-dashboard.stories";
+import { stories as userMenuStories } from "@/stories/components/user-menu.stories";
 import { stories as voiceVisualizerStories } from "@/stories/components/voice-visualizer.stories";
 import { stories as waveformStories } from "@/stories/components/waveform.stories";
 import { stories as widgetStories } from "@/stories/components/widget.stories";
@@ -124,6 +128,7 @@ import { stories as settingsMemoryStories } from "@/stories/pages/settings-memor
 import { stories as settingsPermissionsStories } from "@/stories/pages/settings-permissions.stories";
 import { stories as settingsProfileStories } from "@/stories/pages/settings-profile.stories";
 import { stories as settingsSecurityStories } from "@/stories/pages/settings-security.stories";
+import { stories as sharedChatStories } from "@/stories/pages/shared-chat.stories";
 import { stories as signInStories } from "@/stories/pages/sign-in.stories";
 import { stories as signUpStories } from "@/stories/pages/sign-up.stories";
 import { stories as twoFactorStories } from "@/stories/pages/two-factor.stories";
@@ -244,6 +249,10 @@ export const storyFiles: Record<StorySlug, StoryFile> = {
   "chat-composer": chatComposerStories,
   "composer-dictation": composerDictationStories,
   "conversation-list": conversationListStories,
+  "share-dialog": shareDialogStories,
+  "shared-with-me": sharedWithMeStories,
+  "user-menu": userMenuStories,
+  "shared-chat-conversation": sharedChatConversationStories,
   waveform: waveformStories,
   "audio-player": audioPlayerStories,
   "speech-input": speechInputStories,
@@ -260,6 +269,7 @@ export const storyFiles: Record<StorySlug, StoryFile> = {
   "settings-memory": settingsMemoryStories,
   connections: connectionsStories,
   chat: chatStories,
+  "shared-chat": sharedChatStories,
   "sign-up": signUpStories,
   "two-factor": twoFactorStories,
   "verify-email": verifyEmailStories,

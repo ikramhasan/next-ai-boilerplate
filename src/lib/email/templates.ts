@@ -244,3 +244,48 @@ export function noteToSelfTemplate(input: {
     text: [input.body, "", footnote].join("\n"),
   };
 }
+
+/**
+ * Someone shared a chat with this address (`src/lib/sharing/`). Access is
+ * by address, so the email says to sign in (or create an account) with
+ * this one; forwarding it gives nobody else access.
+ */
+export function chatSharedTemplate(input: {
+  /** The owner's display name. */
+  sharerName: string;
+  /** Null for an untitled chat. */
+  chatTitle: string | null;
+  /** Absolute share link (`shareUrl`). */
+  url: string;
+  /** The recipient's language (`inviteToShare` decides it). */
+  locale: Locale;
+}): EmailContent {
+  const { locale } = input;
+  const t = getServerTranslator(locale, "email");
+  const name = displayName(input.sharerName) || t("chatShared.someone");
+  const title = input.chatTitle ? displayTitle(input.chatTitle) : null;
+  const shared = title
+    ? t("chatShared.sharedTitled", { name, title })
+    : t("chatShared.sharedUntitled", { name });
+  const howTo = t("chatShared.howTo", { appName });
+  const footnote = t("chatShared.footnote");
+  return {
+    subject: t("chatShared.subject", { name }),
+    html: layout({
+      locale,
+      t,
+      preheader: shared,
+      heading: t("chatShared.heading"),
+      paragraphs: [escapeHtml(shared), escapeHtml(howTo)],
+      action: { label: t("chatShared.action"), url: input.url },
+      footnote,
+    }),
+    text: [shared, "", howTo, input.url, "", footnote].join("\n"),
+  };
+}
+
+/** Chat titles are user input too: one line, at most 80 characters. */
+function displayTitle(title: string): string {
+  const clean = title.replace(/\s+/g, " ").trim();
+  return clean.length > 80 ? `${clean.slice(0, 79)}…` : clean;
+}

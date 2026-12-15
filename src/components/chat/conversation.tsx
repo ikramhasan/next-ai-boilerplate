@@ -32,12 +32,9 @@ import type {
   MessageFeedbackRating,
   MessageFeedbackValue,
 } from "@/lib/feedback/types";
-import {
-  AssistantMessage,
-  type BranchInfo,
-  TurnError,
-  UserMessage,
-} from "./chat-message";
+import { AssistantMessage, type BranchInfo, TurnError } from "./chat-message";
+import { CONTENT_WIDTH } from "./content-width";
+import { UserMessage } from "./message-body";
 
 /*
  * The conversation column: the message list on the design system's
@@ -80,15 +77,12 @@ export interface ConversationProps {
   onFocusHandled?: () => void;
 }
 
-export const CONTENT_WIDTH = "mx-auto w-full max-w-3xl px-4 sm:px-6";
-
 // The tint of a message opened from search: on at once, then it fades
 // (opacity only, so it stays off the main thread). Behind the content
 // (`isolate`, `-z-10`), within the item's padding box: `content-visibility`
 // clips anything outside it.
 const FOCUS_TINT =
   "relative isolate -my-2 py-2 before:pointer-events-none before:absolute before:inset-0 before:-z-10 before:rounded-2xl before:bg-primary-soft before:opacity-0 before:transition-opacity before:duration-700 before:ease-out data-search-focus:before:opacity-100 data-search-focus:before:duration-0";
-
 function PendingAnswer() {
   return (
     <AssistantMessage

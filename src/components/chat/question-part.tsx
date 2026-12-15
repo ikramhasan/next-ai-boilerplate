@@ -37,6 +37,7 @@ import {
   askUserInput,
 } from "@/lib/ai/tools/schemas";
 import { AnswerCard } from "./answer-card";
+import { useChatAudience } from "./chat-audience";
 import type { ToolPartData } from "./tool-part";
 
 /*
@@ -412,11 +413,13 @@ export function QuestionPart({
 }) {
   const t = useTranslations("chat.questions");
   const questions = questionsOf(part.input);
+  const audience = useChatAudience();
 
   if (part.state === "input-streaming" || questions.length === 0) {
     return (
       <ChatTool
         state="input-streaming"
+        active={audience === "shared" ? false : undefined}
         data-tool="askUser"
         className="max-w-xl"
       >

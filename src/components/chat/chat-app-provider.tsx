@@ -409,5 +409,6 @@ export function newListItem(
     lastMessageAt: now,
     running: true,
     unread: false,
+    sharing: null,
   };
 }

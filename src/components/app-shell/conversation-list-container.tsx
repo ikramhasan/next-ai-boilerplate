@@ -20,6 +20,7 @@ import {
   type ConversationListActions,
 } from "./conversation-list";
 import { DeleteChatDialog } from "./delete-chat-dialog";
+import { useShell } from "./shell-context";
 
 /*
  * The sidebar's conversation list wired to the app: the server-rendered
@@ -65,6 +66,7 @@ export function useConversationActions(): ConversationListActions & {
 } {
   const t = useTranslations("shell.listActions");
   const app = useChatApp();
+  const shell = useShell();
   const router = useAppRouter();
   const { setOpenMobile, isMobile } = useSidebar();
   const [deleting, setDeleting] = useState<string | null>(null);
@@ -145,6 +147,7 @@ export function useConversationActions(): ConversationListActions & {
     },
     onArchive: setArchived,
     onDelete: (id) => setDeleting(id),
+    onShare: (id) => shell.openShare(id),
     onExport: (id, format) => {
       // PDF, Word and HTML files are made on the server and take a moment:
       // say so meanwhile.

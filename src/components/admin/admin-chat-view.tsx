@@ -11,8 +11,8 @@ import { useEffect, useState } from "react";
 import {
   AssistantMessage,
   type AssistantMessageProps,
-  UserMessage,
 } from "@/components/chat/chat-message";
+import { UserMessage } from "@/components/chat/message-body";
 import {
   type AttachmentSource,
   AttachmentSourceProvider,

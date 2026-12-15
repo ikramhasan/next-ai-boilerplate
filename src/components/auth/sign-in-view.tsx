@@ -16,6 +16,7 @@ import { Field, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
 import { Spinner } from "@/components/ui/spinner";
+import type { AppHref } from "@/i18n/navigation";
 
 export type SignInMethod = "email" | "passkey" | "google";
 
@@ -27,6 +28,8 @@ export type SignInViewProps = {
   captcha: ReactNode;
   /** Shown above the form on arrival (e.g. "Your session ended"). */
   notice?: string;
+  /** The "Create an account" link (carries the return path). */
+  signUpHref?: AppHref;
   defaultEmail?: string;
   defaultError?: string;
   /** The field `defaultError` belongs to (`account`: a suspended account). */
@@ -53,6 +56,7 @@ export function SignInView({
   googleEnabled = false,
   captcha,
   notice,
+  signUpHref = "/sign-up",
   defaultEmail = "",
   defaultError,
   defaultErrorField,
@@ -106,7 +110,7 @@ export function SignInView({
       title={t("title")}
       description={t("description")}
       footer={t.rich("footer", {
-        link: (chunks) => <AuthLink href="/sign-up">{chunks}</AuthLink>,
+        link: (chunks) => <AuthLink href={signUpHref}>{chunks}</AuthLink>,
       })}
     >
       {notice ? <FormMessage tone="info">{notice}</FormMessage> : null}

@@ -5,6 +5,7 @@ import { Suspense } from "react";
 import { AuthCardSkeleton } from "@/components/auth/auth-card-skeleton";
 import { SignupsClosedView } from "@/components/auth/signups-closed-view";
 import { readAppSettings } from "@/lib/admin/enforcement";
+import { returnPathFrom, withReturnPath } from "@/lib/auth/return-path";
 import { SignUpForm } from "./sign-up-form";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -12,10 +13,12 @@ export async function generateMetadata(): Promise<Metadata> {
   return { title: t("signUp") };
 }
 
-export default function SignUpPage() {
+export default function SignUpPage({
+  searchParams,
+}: PageProps<"/[locale]/sign-up">) {
   return (
     <Suspense fallback={<AuthCardSkeleton rows={4} />}>
-      <SignUpGate />
+      <SignUpGate searchParams={searchParams} />
     </Suspense>
   );
 }
@@ -25,8 +28,20 @@ export default function SignUpPage() {
  * request). The server refuses the sign-up either way (`/api/sign-up`,
  * Better Auth).
  */
-async function SignUpGate() {
+async function SignUpGate({
+  searchParams,
+}: {
+  searchParams: PageProps<"/[locale]/sign-up">["searchParams"];
+}) {
   await connection();
   const { signupsEnabled } = await readAppSettings();
-  return signupsEnabled ? <SignUpForm /> : <SignupsClosedView />;
+  if (signupsEnabled) {
+    return <SignUpForm />;
+  }
+  const { next } = await searchParams;
+  return (
+    <SignupsClosedView
+      signInHref={withReturnPath("/sign-in", returnPathFrom(next))}
+    />
+  );
 }

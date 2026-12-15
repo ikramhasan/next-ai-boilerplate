@@ -30,6 +30,11 @@
       "month": "গত ৩০ দিন",
       "older": "আরও পুরোনো"
     },
+    "share": "শেয়ার করুন",
+    "sharedPublic": ", লিংক থাকা যে কারও সঙ্গে শেয়ার করা",
+    "sharedRestricted": ", আমন্ত্রিতদের সঙ্গে শেয়ার করা",
+    "sharedPublicShort": "যে কেউ",
+    "sharedRestrictedShort": "আমন্ত্রিত",
     "exportMarkdown": "মার্কডাউন",
     "export": "এক্সপোর্ট করুন",
     "exportPdf": "পিডিএফ",
@@ -96,7 +101,12 @@
     "shortcuts": "কিবোর্ড শর্টকাট",
     "language": "ভাষা",
     "signOut": "সাইন আউট",
-    "connections": "সংযোগ"
+    "connections": "সংযোগ",
+    "accountWithNew": "অ্যাকাউন্ট: {name}, {count, plural, other {#টি নতুন শেয়ার করা চ্যাট}}",
+    "sharedWithMe": "আমার সঙ্গে শেয়ার করা",
+    "newBadge": "{count, number}",
+    "newBadgeOverflow": "{max, number}+",
+    "newCount": "{count, plural, other {#টি নতুন}}"
   },
   "theme": {
     "label": "থিম",

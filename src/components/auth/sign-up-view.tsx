@@ -21,6 +21,7 @@ import {
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
+import type { AppHref } from "@/i18n/navigation";
 import { PASSWORD_RULES } from "@/lib/auth/config";
 
 type SignUpValues = {
@@ -36,6 +37,10 @@ export type SignUpViewProps = {
   /** Preview shown before any file is picked (stories). */
   defaultPhotoUrl?: string | null;
   defaultError?: { message: string; field?: string };
+  /** Shown above the form on arrival (e.g. arriving from a shared link). */
+  notice?: string;
+  /** The "Sign in" link (carries the return path). */
+  signInHref?: AppHref;
   onSubmit: (values: SignUpValues) => Promise<SubmitResult>;
 };
 
@@ -44,6 +49,8 @@ export function SignUpView({
   defaultValues,
   defaultPhotoUrl = null,
   defaultError,
+  notice,
+  signInHref = "/sign-in",
   onSubmit,
 }: SignUpViewProps) {
   const t = useTranslations("auth.signUp");
@@ -104,9 +111,10 @@ export function SignUpView({
       title={t("title")}
       description={t("description")}
       footer={t.rich("footer", {
-        link: (chunks) => <AuthLink href="/sign-in">{chunks}</AuthLink>,
+        link: (chunks) => <AuthLink href={signInHref}>{chunks}</AuthLink>,
       })}
     >
+      {notice ? <FormMessage tone="info">{notice}</FormMessage> : null}
       {error && !error.field ? (
         <FormMessage>{error.message}</FormMessage>
       ) : null}

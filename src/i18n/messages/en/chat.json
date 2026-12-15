@@ -286,7 +286,16 @@
       "empty": "Empty",
       "items": "{count, plural, one {# item} other {# items}}",
       "fields": "{count, plural, one {# field} other {# fields}}"
-    }
+    },
+    "clockUtc": "{time} UTC",
+    "sharedNote": "{state, select, error {Couldn't send the note} done {Emailed a note} other {Emailing a note}}",
+    "sharedNoteRequest": "Email this note?",
+    "sharedNoteFailed": "Approved, but it couldn't be sent",
+    "sharedNoteSent": "Emailed “{subject}”",
+    "sharedNoteSentNoSubject": "Emailed",
+    "sharedApprovalAsked": "Asked for approval",
+    "sharedQuestions": "{state, select, running {Writing questions} other {Asked some questions}}",
+    "sharedConnectionCheck": "{state, select, error {Couldn't check the app connections} done {Checked the app connections} other {Checking the app connections}}"
   },
   "sources": {
     "title": "Sources",

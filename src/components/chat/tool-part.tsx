@@ -18,6 +18,7 @@ import {
   traceCollapsibleTriggerClassName,
 } from "@/components/ui/trace";
 import { Link } from "@/i18n/navigation";
+import { useChatAudience } from "./chat-audience";
 import { ToolLinkRow } from "./tool-link";
 import {
   presentationOf,
@@ -135,12 +136,15 @@ function QuietToolLine({
   presentation,
   words,
   readOnly,
+  still,
 }: {
   part: ToolPartData;
   name: string;
   presentation: ToolPresentation;
   words: ToolWords;
   readOnly: boolean;
+  /** A snapshot: a call it caught running does not shimmer. */
+  still: boolean;
 }) {
   const step = stepOf(part);
   const label = presentation.label(step, words);
@@ -155,7 +159,7 @@ function QuietToolLine({
         data-tool={name}
         className="flex min-h-8 items-center font-medium text-sm"
       >
-        {running ? <TextShimmer>{label}</TextShimmer> : label}
+        {running && !still ? <TextShimmer>{label}</TextShimmer> : label}
       </p>
     );
   }
@@ -206,23 +210,35 @@ export function ToolPart({
   const words = useToolWords();
   const state = cardStateOf(part);
   const name = toolNameOf(part);
-  const presentation = presentationOf(name);
+  const audience = useChatAudience();
+  const presentation = presentationOf(name, audience);
+  // A viewer of a share reads that a step failed from its label; the
+  // projection's error text is not in their language.
+  const shown =
+    audience === "shared" ? { ...part, errorText: undefined } : part;
   if (presentation.quiet) {
     return (
       <QuietToolLine
-        part={part}
+        part={shown}
         name={name}
         presentation={presentation}
         words={words}
         readOnly={readOnly}
+        still={audience === "shared"}
       />
     );
   }
   const Icon = presentation.icon;
-  const details = detailsOf(part, presentation, words, readOnly);
+  const details = detailsOf(shown, presentation, words, readOnly);
 
   return (
-    <ChatTool state={state} data-tool={name} className="max-w-xl">
+    <ChatTool
+      state={state}
+      // A snapshot is still: a call it caught running does not shimmer.
+      active={audience === "shared" ? false : undefined}
+      data-tool={name}
+      className="max-w-xl"
+    >
       <ChatToolTrigger>
         <ChatToolStatusIcon>
           {state === "input-available" || state === "input-streaming" ? (

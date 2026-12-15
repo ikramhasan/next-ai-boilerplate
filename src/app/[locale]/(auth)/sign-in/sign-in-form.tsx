@@ -10,6 +10,11 @@ import { authClient } from "@/lib/auth/client";
 import { useDescribeAuthError } from "@/lib/auth/errors";
 import { rememberPendingEmail } from "@/lib/auth/pending-email";
 import { safeRedirectPath } from "@/lib/auth/redirect";
+import {
+  isSharedChatReturn,
+  returnPathFrom,
+  withReturnPath,
+} from "@/lib/auth/return-path";
 
 const METHODS = new Set<SignInMethod>(["email", "passkey", "google"]);
 
@@ -22,6 +27,20 @@ function readLastMethod(): SignInMethod | null {
 
 const noSubscribe = () => () => undefined;
 
+/** Shown above the form on arrival: after a reset, or from a shared link. */
+function arrivalNotice(
+  reason: string | null,
+  returnPath: string | null,
+  t: ReturnType<typeof useTranslations<"auth">>,
+): string | undefined {
+  if (reason === "reset") {
+    return t("signIn.notices.reset");
+  }
+  return isSharedChatReturn(returnPath)
+    ? t("signIn.notices.sharedChat")
+    : undefined;
+}
+
 /** A full navigation, so no signed-out client cache survives sign-in. */
 function goTo(path: string) {
   window.location.assign(path);
@@ -31,6 +50,8 @@ export function SignInForm({ googleEnabled }: { googleEnabled: boolean }) {
   const router = useAppRouter();
   const params = useSearchParams();
   const next = safeRedirectPath(params.get("next"));
+  // The same value, as carried on to sign-up and the verification email.
+  const returnPath = returnPathFrom(params.get("next"));
   const captcha = useCaptcha();
   const t = useTranslations("auth");
   const describeAuthError = useDescribeAuthError();
@@ -69,9 +90,8 @@ export function SignInForm({ googleEnabled }: { googleEnabled: boolean }) {
       lastMethod={lastMethod}
       googleEnabled={googleEnabled}
       captcha={captcha.widget}
-      notice={
-        params.get("reason") === "reset" ? t("signIn.notices.reset") : undefined
-      }
+      signUpHref={withReturnPath("/sign-up", returnPath)}
+      notice={arrivalNotice(params.get("reason"), returnPath, t)}
       onPasswordSignIn={async ({ email, password }) => {
         if (!captcha.token) {
           return {
@@ -81,14 +101,21 @@ export function SignInForm({ googleEnabled }: { googleEnabled: boolean }) {
           };
         }
         const { data, error } = await authClient.signIn.email(
-          { email, password },
+          // `callbackURL` only matters to an unconfirmed account: Better Auth
+          // re-sends the link with it (`sendOnSignIn`), so the new link comes
+          // back to the return path too.
+          returnPath
+            ? { email, password, callbackURL: returnPath }
+            : { email, password },
           { headers: { "x-captcha-response": captcha.token } },
         );
         captcha.reset();
         if (error) {
           if (error.code === "EMAIL_NOT_VERIFIED") {
             rememberPendingEmail(email);
-            router.push("/check-email?reason=unverified");
+            router.push(
+              withReturnPath("/check-email?reason=unverified", returnPath),
+            );
             return { ok: true };
           }
           return { ok: false, ...describeAuthError(error) };

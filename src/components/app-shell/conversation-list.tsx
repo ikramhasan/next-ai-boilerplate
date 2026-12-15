@@ -9,10 +9,13 @@ import {
   FileIcon,
   FileTextIcon,
   FileTypeIcon,
+  GlobeIcon,
   PencilIcon,
   PinIcon,
   PinOffIcon,
   Trash2Icon,
+  UserPlusIcon,
+  UsersIcon,
 } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { type ReactNode, useEffect, useRef, useState } from "react";
@@ -46,8 +49,9 @@ import type { ChatListItem } from "@/lib/chat-ui/list-store";
  * The conversation list in the sidebar, grouped by recency (pinned, today,
  * yesterday, previous 7 and 30 days, older). Each row links to its chat and
  * shows a spinner while an answer is being written and a dot when one
- * finished unread; its menu renames inline, pins, archives, exports and
- * deletes.
+ * finished unread, and a quiet icon when the chat is shared (anyone with the
+ * link, or invited people); its menu renames inline, shares, pins, archives,
+ * exports and deletes.
  * More pages load as the end scrolls into view. Presentational.
  */
 
@@ -56,6 +60,8 @@ export interface ConversationListActions {
   onPin: (id: string, pinned: boolean) => void;
   onArchive: (id: string, archived: boolean) => void;
   onDelete: (id: string) => void;
+  /** Opens the share dialog. */
+  onShare: (id: string) => void;
   onExport: (id: string, format: ChatExportFormat) => void;
   onNavigate?: () => void;
 }
@@ -93,6 +99,29 @@ function RowStatus({ item }: { item: ChatListItem }) {
     );
   }
   return null;
+}
+
+const SHARING = {
+  public: { Icon: GlobeIcon, label: "sharedPublic" },
+  restricted: { Icon: UsersIcon, label: "sharedRestricted" },
+} as const;
+
+/** After the title (it never covers the status slot or the menu button). */
+function SharingMarker({ sharing }: { sharing: ChatListItem["sharing"] }) {
+  const t = useTranslations("shell.list");
+  if (!sharing) {
+    return null;
+  }
+  const { Icon, label } = SHARING[sharing];
+  return (
+    <span data-slot="chat-sharing" data-sharing={sharing} className="contents">
+      <Icon
+        className="size-3.5 shrink-0 text-muted-foreground"
+        aria-hidden="true"
+      />
+      <span className="sr-only">{t(label)}</span>
+    </span>
+  );
 }
 
 function RenameField({
@@ -167,6 +196,17 @@ function RowMenu({
           </DropdownMenuItem>
         ) : (
           <>
+            <DropdownMenuItem onClick={() => actions.onShare(item.id)}>
+              <UserPlusIcon />
+              {t("share")}
+              {item.sharing ? (
+                <span className="ms-auto ps-3 text-xs text-muted-foreground">
+                  {item.sharing === "public"
+                    ? t("sharedPublicShort")
+                    : t("sharedRestrictedShort")}
+                </span>
+              ) : null}
+            </DropdownMenuItem>
             <DropdownMenuItem onClick={onStartRename}>
               <PencilIcon />
               {t("rename")}
@@ -261,11 +301,14 @@ function ConversationRow({
         }
         className="max-md:group-has-data-[slot=chat-status]/menu-item:pe-14"
       >
-        <span
-          data-untitled={item.title === null || undefined}
-          className="min-w-0 flex-1 truncate transition-colors duration-200 data-untitled:text-muted-foreground"
-        >
-          {title}
+        <span className="flex min-w-0 flex-1 items-center gap-1.5">
+          <span
+            data-untitled={item.title === null || undefined}
+            className="min-w-0 truncate transition-colors duration-200 data-untitled:text-muted-foreground"
+          >
+            {title}
+          </span>
+          <SharingMarker sharing={item.sharing} />
         </span>
       </SidebarMenuButton>
       {/* On desktop the menu button takes this spot on hover and focus. */}

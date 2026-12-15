@@ -608,3 +608,168 @@ describe("tool presentation", () => {
     });
   });
 });
+
+describe("tool presentation for a shared chat's viewer", () => {
+  const step = <Input, Output>(
+    state: "running" | "done" | "error",
+    input: Input | undefined,
+    output: Output | undefined,
+  ) => ({ state, input, output });
+
+  it("has viewer wording for every tool, and an approval wherever the owner has one", () => {
+    for (const [name, presentation] of Object.entries(TOOL_PRESENTATION)) {
+      expect(presentation.shared.label, name).toBeTypeOf("function");
+      expect(Boolean(presentation.shared.approval), name).toBe(
+        Boolean(presentation.approval),
+      );
+      const shared = presentationOf(name, "shared");
+      expect(shared.kind, name).toBe(presentation.kind);
+      expect(shared.label, name).toBe(presentation.shared.label);
+    }
+  });
+
+  it("never addresses the viewer as the one who asked, nor names the owner's address", () => {
+    const note = presentationOf("sendNoteToSelf", "shared");
+    const input = { subject: "Buy milk", body: "Oat, 1 L." };
+    const output = { sent: true, sentAt: "2026-12-14T15:30:00.000Z" };
+    const connections = presentationOf("COMPOSIO_MANAGE_CONNECTIONS", "shared");
+    const lines = [
+      note.label(step("done", input, output), words),
+      note.label(step("running", input, undefined), words),
+      note.label(step("error", input, undefined), words),
+      note.approval?.title(step("running", input, undefined), words),
+      note.approval?.outcome(
+        { ...step("done", input, output), declined: false },
+        words,
+      ),
+      note.approval?.outcome(
+        { ...step("running", input, undefined), declined: false },
+        words,
+      ),
+      note.approval?.outcome(
+        { ...step("error", input, undefined), declined: true },
+        words,
+      ),
+      presentationOf("askUser", "shared").label(
+        step("done", {}, undefined),
+        words,
+      ),
+      presentationOf("requestApproval", "shared").label(
+        step("running", undefined, undefined),
+        words,
+      ),
+      connections.label(step("running", undefined, undefined), words),
+      connections.label(step("error", { toolkits: [] }, undefined), words),
+    ];
+    for (const line of lines) {
+      expect(line).toBeTruthy();
+      expect(line).not.toMatch(/\byou(r)?\b/i);
+      expect(line).not.toContain("@");
+    }
+    expect(note.label(step("done", input, output), words)).toBe(
+      "Emailed a note",
+    );
+    expect(
+      note.approval?.outcome(
+        { ...step("done", input, output), declined: false },
+        words,
+      ),
+    ).toBe("Emailed “Buy milk”");
+    expect(
+      note.approval?.outcome(
+        { ...step("running", input, undefined), declined: false },
+        words,
+      ),
+    ).toBe("Approved");
+    expect(
+      presentationOf("askUser", "shared").label(
+        step("done", {}, undefined),
+        words,
+      ),
+    ).toBe("Asked some questions");
+  });
+
+  it("names only a zone the model asked for, and keeps the owner's wording unchanged", () => {
+    const time = presentationOf("getCurrentTime", "shared");
+    // The owner's own zone: only the instant reached the viewer.
+    const own = step("done", {}, { iso: "2026-12-14T15:30:00.000Z" });
+    expect(time.label(own, words)).toBe("Checked the time");
+    expect(time.detail?.(own, words)).toBe("15:30 UTC");
+    const tokyo = step(
+      "done",
+      { timeZone: "Asia/Tokyo" },
+      {
+        iso: "2026-12-14T15:30:00.000Z",
+        timeZone: "Asia/Tokyo",
+        local: "Tuesday, 15 December 2026, 00:30",
+        utcOffset: "GMT+09:00",
+      },
+    );
+    expect(time.label(tokyo, words)).toBe("Checked the time in Tokyo");
+    expect(time.detail?.(tokyo, words)).toBe("00:30");
+
+    expect(
+      presentationOf("sendNoteToSelf").label(step("done", {}, {}), words),
+    ).toBe("Sent a note to your email");
+    expect(
+      presentationOf("askUser").label(step("done", {}, undefined), words),
+    ).toBe("Asked you");
+  });
+
+  it("words the web and connection tools from their projections", () => {
+    expect(
+      presentationOf("searchWeb", "shared").detail?.(
+        step(
+          "done",
+          { query: "postgres" },
+          {
+            query: "postgres",
+            results: [{ title: "A", url: "https://a.test/" }],
+          },
+        ),
+        words,
+      ),
+    ).toBe("1 result");
+    expect(
+      presentationOf("readWebPage", "shared").label(
+        step(
+          "done",
+          { url: "https://docs.example.com/x" },
+          { url: "https://docs.example.com/x", title: "X" },
+        ),
+        words,
+      ),
+    ).toBe("Read docs.example.com");
+    expect(
+      presentationOf("COMPOSIO_SEARCH_TOOLS", "shared").label(
+        step("done", {}, { toolkits: ["gmail", "slack"] }),
+        words,
+      ),
+    ).toBe("Found tools for Gmail and Slack");
+    const run = presentationOf("COMPOSIO_MULTI_EXECUTE_TOOL", "shared");
+    const tools = { tools: [{ tool_slug: "GMAIL_SEND_EMAIL" }] };
+    expect(
+      run.label(step("done", tools, { outcome: "done", failed: 0 }), words),
+    ).toBe("Ran “Send email” in Gmail");
+    expect(
+      run.detail?.(step("done", tools, { outcome: "done", failed: 1 }), words),
+    ).toBe("1 failed");
+    expect(
+      run.approval?.outcome(
+        { ...step("done", tools, { outcome: "unknown" }), declined: false },
+        words,
+      ),
+    ).toBe("Approved, but it isn't known whether it ran");
+    expect(
+      run.approval?.details?.(step("running", tools, undefined), words),
+    ).toEqual([
+      {
+        key: "0:GMAIL_SEND_EMAIL",
+        title: "Send email",
+        subtitle: "Gmail",
+        fields: [],
+        more: 0,
+      },
+    ]);
+  });
+});

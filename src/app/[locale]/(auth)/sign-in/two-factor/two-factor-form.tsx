@@ -5,6 +5,7 @@ import { TwoFactorView } from "@/components/auth/two-factor-view";
 import { authClient } from "@/lib/auth/client";
 import { useDescribeAuthError } from "@/lib/auth/errors";
 import { safeRedirectPath } from "@/lib/auth/redirect";
+import { returnPathFrom, withReturnPath } from "@/lib/auth/return-path";
 
 export function TwoFactorForm() {
   const params = useSearchParams();
@@ -13,6 +14,10 @@ export function TwoFactorForm() {
 
   return (
     <TwoFactorView
+      signInHref={withReturnPath(
+        "/sign-in",
+        returnPathFrom(params.get("next")),
+      )}
       onVerifyTotp={async (code) => {
         const { error } = await authClient.twoFactor.verifyTotp({ code });
         if (error) {

@@ -1,5 +1,6 @@
 import "server-only";
 import { env } from "@/env";
+import { returnPathFrom, withReturnPath } from "@/lib/auth/return-path";
 
 /*
  * Absolute links for emails, built only from BETTER_AUTH_URL. A request's
@@ -11,12 +12,39 @@ import { env } from "@/env";
 // environment.
 const origin = () => new URL(env.BETTER_AUTH_URL).origin;
 
-/** Verification lands on Better Auth, which then redirects to our page. */
-export function verifyEmailUrl(token: string): string {
+/**
+ * Verification lands on Better Auth, which then redirects to our page.
+ *
+ * With a return path, the page's address carries it as one encoded `next`
+ * parameter: `callbackURL=/verify-email?status=ok&next=%2Fshare%2F…`, itself
+ * encoded once more as a query value of this link. Better Auth decodes the
+ * outer layer, redirects to the callback as is (appending `&error=…` on
+ * failure), and our page decodes `next` back to `/share/…`, so the
+ * value `safeRedirectPath` sees has real slashes and survives any `?`, `&`
+ * or `#` of its own. An invalid return path gives the plain link.
+ */
+export function verifyEmailUrl(token: string, next?: string | null): string {
   const url = new URL("/api/auth/verify-email", origin());
   url.searchParams.set("token", token);
-  url.searchParams.set("callbackURL", "/verify-email?status=ok");
+  url.searchParams.set(
+    "callbackURL",
+    withReturnPath("/verify-email?status=ok", returnPathFrom(next)),
+  );
   return url.toString();
+}
+
+/**
+ * The `callbackURL` a request sent along, read back from the link Better
+ * Auth built for `sendVerificationEmail` (it puts it there encoded). Not
+ * trusted: `verifyEmailUrl` validates it. Only its value is used; the link's
+ * origin and token are not.
+ */
+export function callbackFromVerificationUrl(url: string): string | null {
+  try {
+    return new URL(url).searchParams.get("callbackURL");
+  } catch {
+    return null;
+  }
 }
 
 /** Straight to our reset page; it posts the token to Better Auth. */

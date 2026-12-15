@@ -1,6 +1,6 @@
 import { createHmac } from "node:crypto";
 import { existsSync } from "node:fs";
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 import { Client } from "pg";
 import sharp from "sharp";
 
@@ -98,7 +98,7 @@ async function signOut(page: Page) {
   await page.getByRole("menuitem", { name: "Sign out" }).click();
 }
 
-async function waitForCaptcha(page: Page) {
+async function waitForCaptcha(page: Page | Locator) {
   await expect(page.locator('[name="cf-turnstile-response"]')).toHaveValue(
     /.+/,
     { timeout: 20_000 },
@@ -293,6 +293,84 @@ test("add a passkey and sign in with it", async ({ page }) => {
     page.getByRole("heading", { name: /What's on your mind/ }),
   ).toBeVisible();
   await page.unrouteAll({ behavior: "ignoreErrors" });
+
+  expect(problems).toEqual([]);
+});
+
+/**
+ * The page on screen. After a client-side navigation Next keeps the previous
+ * page mounted but hidden, so two forms with the same labels can exist.
+ */
+function shown(page: Page) {
+  return page.locator("main").filter({ visible: true });
+}
+
+test("a return path survives sign-up, the emailed link and sign-in", async ({
+  page,
+}) => {
+  const problems = watchConsole(page);
+  await resetRateLimits();
+  const returnEmail = `e2e-return-${Date.now()}@example.com`;
+  const returnPassword = `e2e ${crypto.randomUUID()} pass`;
+  const next = encodeURIComponent("/settings/security");
+
+  await page.goto("/sign-in?next=/settings/security");
+  await page.getByRole("link", { name: "Create an account" }).click();
+  await expect(page).toHaveURL(`/sign-up?next=${next}`);
+  await expect(
+    shown(page).getByRole("link", { name: "Sign in", exact: true }),
+  ).toHaveAttribute("href", `/sign-in?next=${next}`);
+
+  await shown(page).getByLabel("Name").fill("Return Person");
+  await shown(page).getByLabel("Email").fill(returnEmail);
+  await shown(page)
+    .getByLabel("Password", { exact: true })
+    .fill(returnPassword);
+  await waitForCaptcha(shown(page));
+  await shown(page).getByRole("button", { name: "Create account" }).click();
+  await expect(page).toHaveURL(`/check-email?next=${next}`);
+
+  const text = await latestEmail(returnEmail, /Confirm your email/);
+  const link = text.match(/https?:\/\/\S+\/api\/auth\/verify-email\S+/)?.[0];
+  await page.goto(link ?? "");
+  await expect(
+    page.getByRole("heading", { name: "Email confirmed" }),
+  ).toBeVisible();
+
+  await page.getByRole("link", { name: "Sign in" }).click();
+  await expect(page).toHaveURL(`/sign-in?next=${next}`);
+  await shown(page).getByLabel("Email").fill(returnEmail);
+  await shown(page)
+    .getByLabel("Password", { exact: true })
+    .fill(returnPassword);
+  await waitForCaptcha(shown(page));
+  await shown(page)
+    .getByRole("button", { name: "Sign in", exact: true })
+    .click();
+  await expect(page).toHaveURL(/\/settings\/security$/);
+
+  expect(problems).toEqual([]);
+});
+
+test("a shared chat link explains which address to use", async ({ page }) => {
+  const problems = watchConsole(page);
+  const share = "/share/0b4f2c4e-1d1a-4c55-9d7b-3a1f8f0e2c11";
+
+  await page.goto(`/sign-in?next=${encodeURIComponent(share)}`);
+  await expect(
+    page.getByText("Sign in with the email address this chat was shared with."),
+  ).toBeVisible();
+
+  await page.getByRole("link", { name: "Create an account" }).click();
+  await expect(page).toHaveURL(`/sign-up?next=${encodeURIComponent(share)}`);
+  await expect(
+    shown(page).getByText("Use the email address this chat was shared with."),
+  ).toBeVisible();
+
+  // Any other return path shows no such notice.
+  await page.goto("/sign-in?next=/settings/security");
+  await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
+  await expect(page.getByText(/this chat was shared with/)).toHaveCount(0);
 
   expect(problems).toEqual([]);
 });
