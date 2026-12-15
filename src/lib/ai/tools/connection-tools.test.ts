@@ -191,16 +191,30 @@ describe("connection tool schemas", () => {
       "searchWeb",
       "readWebPage",
     ]);
-    // Connection tools come last, so the prefix without them is unchanged.
+    // Optional features' tools come last, each after the ones before it,
+    // so the prefix without them is unchanged.
     expect(Object.keys(chatTools)).toEqual([
       ...BASE_TOOLS,
       ...CONNECTION_TOOLS,
+      "saveMemory",
+      "deleteMemory",
     ]);
   });
 
   it("offers a feature's tools only when the feature is on", () => {
-    expect(activeToolNames({ connections: false })).toEqual(BASE_TOOLS);
-    expect(activeToolNames({ connections: true })).toEqual(
+    expect(activeToolNames({ connections: false, memory: false })).toEqual(
+      BASE_TOOLS,
+    );
+    expect(activeToolNames({ connections: true, memory: false })).toEqual([
+      ...BASE_TOOLS,
+      ...CONNECTION_TOOLS,
+    ]);
+    expect(activeToolNames({ connections: false, memory: true })).toEqual([
+      ...BASE_TOOLS,
+      "saveMemory",
+      "deleteMemory",
+    ]);
+    expect(activeToolNames({ connections: true, memory: true })).toEqual(
       Object.keys(chatTools),
     );
   });

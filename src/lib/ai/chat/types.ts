@@ -156,8 +156,17 @@ export interface ChatMessageMetadata {
   error?: ChatErrorInfo;
 }
 
-/** Custom `data-*` parts. The chat streams none yet. */
-export type ChatDataParts = Record<never, never>;
+/**
+ * Custom `data-*` parts. The chat streams none; they are written by the
+ * server into stored messages.
+ *
+ * - `data-memory`: the snapshot of the user's saved memories, first part of
+ *   a user message (`src/lib/memory/snapshot.ts`). The model reads its text
+ *   (`history.ts`); the UI renders nothing of it.
+ */
+export type ChatDataParts = {
+  memory: { text: string };
+};
 
 export type ChatUIMessage = UIMessage<
   ChatMessageMetadata,

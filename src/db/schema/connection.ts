@@ -170,6 +170,11 @@ export const userSetting = pgTable(
       .$type<ToolPermissionMode>()
       .notNull()
       .default("ask"),
+    /**
+     * Saved memories are read into new turns and the memory tools offered
+     * (`src/lib/memory/`). A missing row means on.
+     */
+    memoryEnabled: boolean().notNull().default(true),
     ...timestamps(),
   },
   (table) => [

@@ -43,14 +43,32 @@ const filePart = z.object({
   }),
 });
 
+/**
+ * `data-*` parts are written by the server (the memory snapshot,
+ * `src/lib/memory/snapshot.ts`), never taken from a client: dropped before
+ * the parts are read, so a message sent again with its stored parts works
+ * and a client cannot plant its own snapshot.
+ */
+function withoutDataParts(parts: unknown): unknown {
+  return Array.isArray(parts)
+    ? parts.filter((part) => {
+        const type = (part as { type?: unknown } | null)?.type;
+        return !(typeof type === "string" && type.startsWith("data-"));
+      })
+    : parts;
+}
+
 export const userMessageSchema = z
   .object({
     id: uuid,
     role: z.literal("user"),
-    parts: z
-      .array(z.discriminatedUnion("type", [textPart, filePart]))
-      .min(1)
-      .max(MAX_MESSAGE_PARTS),
+    parts: z.preprocess(
+      withoutDataParts,
+      z
+        .array(z.discriminatedUnion("type", [textPart, filePart]))
+        .min(1)
+        .max(MAX_MESSAGE_PARTS),
+    ),
   })
   .superRefine((message, ctx) => {
     let chars = 0;

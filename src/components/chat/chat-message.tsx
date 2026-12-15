@@ -261,7 +261,7 @@ function AssistantPart({
     );
   }
   if (isToolPart(part)) {
-    return <ToolPart part={part} />;
+    return <ToolPart part={part} readOnly={readOnly} />;
   }
   // Files render together below; unknown parts render nothing.
   return null;

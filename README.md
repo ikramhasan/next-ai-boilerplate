@@ -52,6 +52,8 @@ Drizzle + Postgres 18 · Better Auth · AI SDK 7 · Workflow SDK · Biome · Vit
 - **Export.** Users can download a chat as Markdown, PDF, Word (.docx) or
   HTML from its menu in the sidebar; the last three are one Typst document
   compiled on the server.
+- **Memory.** The assistant can save lasting facts about the user and read
+  them in new chats; users see, edit, delete and switch it off in Settings.
 
 ### Connections
 

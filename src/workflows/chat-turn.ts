@@ -76,6 +76,12 @@ export interface ChatTurnInput {
    */
   connections?: boolean;
   /**
+   * Memory (the `saveMemory` and `deleteMemory` tools and their prompt
+   * paragraph) is on for this turn: the owner's setting, read by the server
+   * when it started. Absent in runs started before memory existed: off.
+   */
+  memory?: boolean;
+  /**
    * The owner's tool permission mode when the turn started (also on the
    * run row): `ask` or `bypass` (`approval.ts`). Absent in older runs:
    * `ask`.
@@ -150,6 +156,7 @@ export async function chatTurn(input: ChatTurnInput) {
   // older runs: off). Each switches its own tools and prompt paragraph.
   const features: ChatToolFeatures = {
     connections: input.connections === true,
+    memory: input.memory === true,
   };
   const agent = new WorkflowAgent({
     model: chatModel(input.model),

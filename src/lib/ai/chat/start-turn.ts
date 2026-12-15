@@ -34,6 +34,12 @@ import { connectionsEnabled } from "@/lib/connections/config";
 import { getToolPermissionMode } from "@/lib/connections/permission";
 import type { ToolPermissionMode } from "@/lib/connections/types";
 import { getCreditBalance } from "@/lib/credits/balance";
+import {
+  lastMemorySnapshot,
+  type MemoryPart,
+  memoryPartToAttach,
+} from "@/lib/memory/snapshot";
+import { isMemoryEnabled, listMemories } from "@/lib/memory/store";
 import { chatTurn } from "@/workflows/chat-turn";
 import { applyApprovals } from "./approvals";
 import {
@@ -82,6 +88,11 @@ import {
 
 type Chat = typeof chat.$inferSelect;
 
+/** A new user message as stored: the client's parts, maybe a snapshot first. */
+type NewUserMessage = Omit<UserMessageInput, "parts"> & {
+  parts: (UserMessageInput["parts"][number] | MemoryPart)[];
+};
+
 /** What the turn is, resolved against the stored conversation. */
 interface TurnPlan {
   /** `approval` / `answer`: continues a message that waited for the user. */
@@ -90,8 +101,11 @@ interface TurnPlan {
   parentId: string | null;
   /** History for the model, ending with the user message or approvals. */
   history: ChatUIMessage[];
-  /** New user message to insert (submit only). */
-  userMessage: UserMessageInput | null;
+  /**
+   * New user message to insert (submit only): the client's parts, with the
+   * server's memory snapshot first when one is due (`withMemorySnapshot`).
+   */
+  userMessage: NewUserMessage | null;
   /** Existing assistant message to continue (approval and answer only). */
   continueFrom: ChatUIMessage | null;
   base: UsageSums | null;
@@ -274,6 +288,45 @@ async function plan(
     return planContinue(existing, body.message);
   }
   return planSubmit(user, existing, body.message);
+}
+
+/**
+ * Attach the snapshot of the user's saved memories to a new user message,
+ * as its first part, when one is due (`memoryPartToAttach`: the user has
+ * memories and the branch has no snapshot yet, or the memories changed
+ * since the branch's last one). Only a turn that adds a user message gets
+ * one; approvals, answers and regenerations replay the history as stored.
+ * The same part goes into the stored message and the run's history, so
+ * the first request and every replay send the same bytes.
+ */
+async function withMemorySnapshot(
+  user: SessionUser,
+  turn: TurnPlan,
+): Promise<TurnPlan> {
+  const { userMessage } = turn;
+  const last = turn.history.at(-1);
+  if (!(userMessage && last?.id === userMessage.id)) {
+    return turn;
+  }
+  const part = memoryPartToAttach({
+    previous: lastMemorySnapshot(turn.history.slice(0, -1)),
+    entries: await listMemories(user.id),
+  });
+  if (!part) {
+    return turn;
+  }
+  return {
+    ...turn,
+    // Stored as is; `request.ts` never lets a client send a `data-*` part.
+    userMessage: {
+      ...userMessage,
+      parts: [part, ...userMessage.parts],
+    },
+    history: [
+      ...turn.history.slice(0, -1),
+      { ...last, parts: [part, ...last.parts] },
+    ],
+  };
 }
 
 /**
@@ -624,14 +677,19 @@ async function startChatTurnOrRefuse(
   if (limited) {
     return limited;
   }
-  const turn = await plan(user, body, existing);
-  await checkAttachmentBudget(user, turn);
+  // Decided once per turn, on the server: the tools, the prompt paragraph
+  // and the snapshot follow it.
+  const memory = await isMemoryEnabled(user.id);
+  const planned = await plan(user, body, existing);
+  await checkAttachmentBudget(user, planned);
+  const turn = memory ? await withMemorySnapshot(user, planned) : planned;
   const assistantMessageId = turn.continueFrom
     ? turn.continueFrom.id
     : crypto.randomUUID();
   const input = await turnInput(user, body.id, turn, {
     assistantMessageId,
     selection,
+    memory,
   });
   const timeZone = await userTimeZone(body);
 
@@ -681,15 +739,18 @@ async function turnInput(
   {
     assistantMessageId,
     selection,
+    memory,
   }: {
     assistantMessageId: string;
     selection: { modelId: ModelId; effort: Effort };
+    memory: boolean;
   },
 ): Promise<Parameters<typeof chatTurn>[0]> {
   return {
     chatId,
     // Decided here, per turn, on the server; never from the request.
     connections: connectionsEnabled(),
+    memory,
     permissionMode: await getToolPermissionMode(user.id),
     assistantMessageId,
     messages: await toModelHistory(turn.history, {
@@ -765,7 +826,7 @@ async function respond(
 ): Promise<Response> {
   if (turn.userMessage) {
     await linkAttachmentsToMessage({
-      attachmentIds: attachmentIdsOf(turn.userMessage),
+      attachmentIds: attachmentIdsInHistory([turn.userMessage]),
       chatId,
       messageId: turn.userMessage.id,
       userId: user.id,
