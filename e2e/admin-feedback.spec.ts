@@ -80,6 +80,10 @@ test("a user's rating and note reach the admin, and the row opens the chat at th
   await chatPage.goto("/");
   const composer = chatPage.getByRole("textbox", { name: "Message" });
   await composer.fill(QUESTION);
+  // The page has hydrated once Send lights up; Enter before that is lost.
+  await expect(
+    chatPage.getByRole("button", { name: "Send message" }),
+  ).toBeEnabled();
   await composer.press("Enter");
   await expect(chatPage).toHaveURL(/\/chat\/[0-9a-f-]{36}$/);
   const answer = chatPage

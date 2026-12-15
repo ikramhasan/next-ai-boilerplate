@@ -12,6 +12,7 @@ import {
   PopoverTitle,
   PopoverTrigger,
 } from "@/components/ui/popover";
+import { portrait } from "@/stories/fixtures/portraits";
 
 const SIDES = ["top", "left", "right", "bottom"] as const;
 
@@ -93,10 +94,7 @@ function Interactive() {
         }
       >
         <Avatar size="sm">
-          <AvatarImage
-            alt="Sarah Johnson"
-            src="https://img.heroui.chat/image/avatar?w=400&h=400&u=1"
-          />
+          <AvatarImage alt="Sarah Johnson" src={portrait(1)} />
           <AvatarFallback>SJ</AvatarFallback>
         </Avatar>
         <span className="flex flex-col items-start">

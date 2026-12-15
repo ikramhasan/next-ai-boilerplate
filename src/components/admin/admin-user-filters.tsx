@@ -25,6 +25,7 @@ import {
 import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { useEarlyInput } from "@/hooks/use-early-input";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { intlLocale } from "@/i18n/config";
 import type { AdminUserFilters, SpendPeriod } from "@/lib/admin/filters";
@@ -112,6 +113,8 @@ export function AdminUserSearch<F extends Searchable>({
     setShown(filters.q);
     setValue(filters.q ?? "");
   }
+  const input = useRef<HTMLInputElement>(null);
+  useEarlyInput(input, value, setValue);
   const latest = useRef({ filters, onChange });
   useEffect(() => {
     latest.current = { filters, onChange };
@@ -138,6 +141,7 @@ export function AdminUserSearch<F extends Searchable>({
         <SearchIcon aria-hidden />
       </InputGroupAddon>
       <InputGroupInput
+        ref={input}
         type="search"
         inputMode="search"
         enterKeyHint="search"

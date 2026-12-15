@@ -28,6 +28,7 @@ import {
   InputGroupInput,
 } from "@/components/ui/input-group";
 import { Spinner } from "@/components/ui/spinner";
+import { useEarlyInput } from "@/hooks/use-early-input";
 import { intlLocale } from "@/i18n/config";
 import { type AppHref, Link } from "@/i18n/navigation";
 import {
@@ -204,6 +205,8 @@ function CatalogueSearch({
     setShown(state.q);
     setValue(state.q);
   }
+  const input = useRef<HTMLInputElement>(null);
+  useEarlyInput(input, value, setValue);
   const latest = useRef({ state, onNavigate });
   useEffect(() => {
     latest.current = { state, onNavigate };
@@ -229,6 +232,7 @@ function CatalogueSearch({
         <SearchIcon aria-hidden />
       </InputGroupAddon>
       <InputGroupInput
+        ref={input}
         type="search"
         inputMode="search"
         enterKeyHint="search"

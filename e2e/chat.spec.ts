@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import type { UIMessageChunk } from "ai";
 import type { Client } from "pg";
 import sharp from "sharp";
 import type { ChatUIMessage } from "../src/lib/ai/chat/types";
@@ -365,6 +366,74 @@ test("a denied tool does not run", async ({ baseURL }) => {
     `sendNoteToSelf:${toolPart.toolCallId}`,
   ]);
   expect(rows).toEqual([]);
+});
+
+test("an answer sent before the run has saved its question continues it", async ({
+  baseURL,
+}) => {
+  // The browser shows the approval card as soon as the request streams in,
+  // and its stream closes before the run's last step has saved the message
+  // as awaiting approval; on a loaded server that save can take seconds.
+  // An answer arriving in that gap must wait for the save, not be refused
+  // as "nothing waiting". Holding a lock on the message row keeps the save
+  // from landing (reads are not blocked) until the answer has been sent.
+  const chat = await client(baseURL, "deny-at-once");
+  const chatId = newChatId();
+  const lock = await database();
+  let messageId = "";
+  try {
+    let locked: Promise<string> | undefined;
+    let answer: Promise<StreamResult> | undefined;
+    const seen: UIMessageChunk[] = [];
+    const asked = await chat.send(chatId, "Send me a reminder mock:approval", {
+      onChunk: (chunk) => {
+        seen.push(chunk);
+        if (chunk.type === "start" && chunk.messageId && !locked) {
+          locked = lock.query("begin").then(async () => {
+            const { rows } = await lock.query<{ status: string }>(
+              "select status from message where id = $1 for update",
+              [chunk.messageId],
+            );
+            return rows[0]?.status ?? "missing";
+          });
+        }
+        if (chunk.type === "tool-approval-request" && locked && !answer) {
+          const live = locked.then(async (status) => {
+            expect(status).toBe("streaming");
+            return (await assemble(seen)) as ChatUIMessage;
+          });
+          answer = live.then(async (message) => {
+            const sent = chat.post({
+              id: chatId,
+              trigger: "submit-message",
+              message: answered(message, false),
+            });
+            // Let the answer reach the server, then let the save land.
+            await new Promise((resolve) => setTimeout(resolve, 1500));
+            await lock.query("commit");
+            return sent;
+          });
+        }
+      },
+    });
+    expect(asked.finished).toBe(true);
+    messageId = messageIdOf(asked);
+    if (!answer) {
+      throw new Error("No approval request streamed");
+    }
+    const continued = await answer;
+    expect(continued.status, JSON.stringify(continued.body)).toBe(200);
+    expect(messageIdOf(continued)).toBe(messageId);
+  } finally {
+    await lock.end();
+  }
+  await waitForIdle(db, chatId);
+  const final = await storedMessage(db, messageId);
+  expect(final.status).toBe("completed");
+  expect(
+    final.parts.find((part) => part.type === "tool-sendNoteToSelf"),
+  ).toMatchObject({ state: "output-denied" });
+  expect(textOf(final)).toContain("did not send");
 });
 
 test("a new message instead of an answer declines the approval", async ({

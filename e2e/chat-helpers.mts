@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { createHmac } from "node:crypto";
 import { existsSync } from "node:fs";
 import { promisify } from "node:util";
+import { type ConsoleMessage, expect, type Page } from "@playwright/test";
 import { readUIMessageStream, type UIMessageChunk } from "ai";
 import { Client } from "pg";
 import type { ChatUIMessage } from "../src/lib/ai/chat/types";
@@ -16,6 +17,42 @@ import { MAX_CONCURRENT_RUNS_PER_USER } from "../src/lib/ai/limits.ts";
 
 const MAILPIT = "http://127.0.0.1:54333/api/v1";
 const CAPTCHA = "XXXX.DUMMY.TOKEN.XXXX";
+
+/*
+ * Cloudflare's Turnstile script checks on its widget every 900 ms until it
+ * is solved, posting to the widget's frame for Cloudflare's origin. A frame
+ * that takes longer than that to load is still an empty page of ours, so
+ * Chrome logs this error, from Cloudflare's script, whenever their frame is
+ * slow (a loaded machine). Nothing on our side sends it or can prevent it.
+ */
+const TURNSTILE_FRAME_NOT_LOADED =
+  "Failed to execute 'postMessage' on 'DOMWindow': The target origin provided ('https://challenges.cloudflare.com') does not match the recipient window's origin";
+
+/** Whether a console message is that error, from Cloudflare's script. */
+export function turnstileFrameNotLoaded(message: ConsoleMessage): boolean {
+  return (
+    message.location().url.startsWith("https://challenges.cloudflare.com/") &&
+    message.text().startsWith(TURNSTILE_FRAME_NOT_LOADED)
+  );
+}
+
+/**
+ * Wait until the open menu has finished its opening animation. A click
+ * while it still moves can land on the item next to the target; in the
+ * account menu that is a submenu trigger, whose submenu then opens and
+ * makes the rest of the menu unclickable.
+ */
+export async function menuSettled(page: Page) {
+  const menu = page.getByRole("menu").last();
+  await expect(menu).toBeVisible();
+  await menu.evaluate((element) =>
+    Promise.all(
+      element
+        .getAnimations({ subtree: true })
+        .map((animation) => animation.finished.catch(() => undefined)),
+    ),
+  );
+}
 
 export async function database(): Promise<Client> {
   if (existsSync(".env.local")) {

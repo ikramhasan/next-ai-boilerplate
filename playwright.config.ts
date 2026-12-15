@@ -22,11 +22,15 @@ export default defineConfig({
         ...devices["Desktop Chrome"],
         // Dictation (e2e/dictation.spec.ts): a fake microphone (a tone)
         // that needs no prompt, so the real capture path runs headless.
+        // Audio output goes to a fake sink too: browsers opening the
+        // machine's sound device at once can make it fail, and an
+        // AudioContext on a failed device never starts.
         permissions: ["microphone"],
         launchOptions: {
           args: [
             "--use-fake-ui-for-media-stream",
             "--use-fake-device-for-media-stream",
+            "--disable-audio-output",
           ],
         },
       },

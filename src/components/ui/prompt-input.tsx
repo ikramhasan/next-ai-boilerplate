@@ -34,6 +34,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { useEarlyInput } from "@/hooks/use-early-input";
 
 // HeroUI Pro PromptInput: the chat composer.
 //
@@ -466,6 +467,10 @@ function PromptInputTextarea({
   const isDisabled =
     disabled ??
     (context.disabled || (context.lockInputOnRun && context.running));
+
+  // Keep text typed before hydration (never sent: its Enter arrived before
+  // there was anything to send it).
+  useEarlyInput(ref, value, context.setValue);
 
   // Autosize like HeroUI: measure the text and set an explicit height, so the
   // 100ms height transition runs. A collapsed compact field stays one row.

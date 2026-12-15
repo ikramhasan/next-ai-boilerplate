@@ -80,18 +80,33 @@ function encodeWav(samples: Float32Array) {
   return new Blob([buffer], { type: "audio/wav" });
 }
 
+const blobs = new Map<string, Blob>();
 const urls = new Map<string, string>();
 
 /**
- * An object URL for a generated voice clip (WAV), usable as an `<audio src>`.
- * Different seeds give different "speakers"; the same arguments return the
- * same URL. Browser only.
+ * A generated voice clip (WAV). Different seeds give different "speakers";
+ * the same arguments return the same clip. Give this, not its URL, to
+ * `getAudioPeaks`: it fetches a URL, and the CSP lets nothing fetch `blob:`.
+ */
+export function sampleVoiceBlob({ seconds = 8, seed = 1 } = {}) {
+  const key = `${seconds}:${seed}`;
+  let blob = blobs.get(key);
+  if (!blob) {
+    blob = encodeWav(synthesize(seconds, seed));
+    blobs.set(key, blob);
+  }
+  return blob;
+}
+
+/**
+ * An object URL for `sampleVoiceBlob`, usable as an `<audio src>`. The same
+ * arguments return the same URL. Browser only.
  */
 export function sampleVoiceUrl({ seconds = 8, seed = 1 } = {}) {
   const key = `${seconds}:${seed}`;
   let url = urls.get(key);
   if (!url) {
-    url = URL.createObjectURL(encodeWav(synthesize(seconds, seed)));
+    url = URL.createObjectURL(sampleVoiceBlob({ seconds, seed }));
     urls.set(key, url);
   }
   return url;

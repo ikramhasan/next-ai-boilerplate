@@ -3,6 +3,7 @@ import { existsSync } from "node:fs";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { Client } from "pg";
 import sharp from "sharp";
+import { menuSettled, turnstileFrameNotLoaded } from "./chat-helpers.mts";
 
 /*
  * The main auth journey against the production build: sign up with a photo,
@@ -84,7 +85,10 @@ async function freshTotp(secret: string): Promise<string> {
 function watchConsole(page: Page) {
   const problems: string[] = [];
   page.on("console", (message) => {
-    if (message.type() === "error" || message.type() === "warning") {
+    if (
+      (message.type() === "error" || message.type() === "warning") &&
+      !turnstileFrameNotLoaded(message)
+    ) {
       problems.push(message.text());
     }
   });
@@ -95,6 +99,7 @@ function watchConsole(page: Page) {
 /** Sign out from the account menu at the foot of the sidebar. */
 async function signOut(page: Page) {
   await page.getByRole("button", { name: /^Account:/ }).click();
+  await menuSettled(page);
   await page.getByRole("menuitem", { name: "Sign out" }).click();
 }
 
@@ -125,6 +130,8 @@ test("sign up with a photo, confirm the email and sign in", async ({
   await page
     .locator('input[type="file"]')
     .setInputFiles({ name: "me.png", mimeType: "image/png", buffer: photo });
+  // The preview shows once the form holds the photo.
+  await expect(page.locator('img[src^="blob:"]')).toBeVisible();
   await page.getByLabel("Name").fill("E2E Person");
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Password", { exact: true }).fill(password);

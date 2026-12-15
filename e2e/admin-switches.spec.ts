@@ -107,6 +107,10 @@ test("paused chat refuses new turns for everyone, then resumes", async ({
     const page = await userContext.newPage();
     await page.goto("/");
     await page.getByRole("textbox", { name: "Message" }).fill("Anyone there?");
+    // The page has hydrated once Send lights up; Enter before that is lost.
+    await expect(
+      page.getByRole("button", { name: "Send message" }),
+    ).toBeEnabled();
     await page.getByRole("textbox", { name: "Message" }).press("Enter");
     await expect(
       page.locator('[data-slot="chat-error"]').filter({ visible: true }),

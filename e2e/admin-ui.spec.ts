@@ -4,6 +4,7 @@ import { ADMIN_READY, addCookies, passSudo } from "./admin-helpers.mts";
 import {
   type AdminSession,
   database,
+  menuSettled,
   signIn,
   signInAdmin,
   signUp,
@@ -46,6 +47,7 @@ async function openAccountMenu(page: Page) {
   await page.goto("/");
   await page.getByRole("button", { name: /^Account: / }).click();
   await expect(page.getByRole("menuitem", { name: "Settings" })).toBeVisible();
+  await menuSettled(page);
 }
 
 async function userId(email: string) {

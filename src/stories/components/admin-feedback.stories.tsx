@@ -128,7 +128,6 @@ export const stories: StoryFile = {
               id: "0193b2a4-0000-7000-8000-000000000002",
               name: "Grace Hopper",
               email: "grace@navy.example",
-              image: null,
             },
           })}
           initial={{ user: "0193b2a4-0000-7000-8000-000000000002" }}

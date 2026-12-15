@@ -2,7 +2,7 @@
 
 import { BanIcon, FingerprintIcon } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { type FormEvent, type ReactNode, useState } from "react";
+import { type FormEvent, type ReactNode, useRef, useState } from "react";
 import { AuthCard, AuthLink } from "@/components/auth/auth-card";
 import {
   FormMessage,
@@ -16,6 +16,7 @@ import { Field, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
 import { Spinner } from "@/components/ui/spinner";
+import { useEarlyInput } from "@/hooks/use-early-input";
 import type { AppHref } from "@/i18n/navigation";
 
 export type SignInMethod = "email" | "passkey" | "google";
@@ -68,6 +69,11 @@ export function SignInView({
   const tCommon = useTranslations("auth.common");
   const [email, setEmail] = useState(defaultEmail);
   const [password, setPassword] = useState("");
+  // What was typed (or autofilled) before hydration counts.
+  const emailInput = useRef<HTMLInputElement>(null);
+  const passwordInput = useRef<HTMLInputElement>(null);
+  useEarlyInput(emailInput, email, setEmail);
+  useEarlyInput(passwordInput, password, setPassword);
   const [pending, setPending] = useState<SignInMethod | null>(null);
   const [error, setError] = useState<{
     message: string;
@@ -153,6 +159,7 @@ export function SignInView({
         <Field data-invalid={invalid("email")}>
           <FieldLabel htmlFor="sign-in-email">{tCommon("email")}</FieldLabel>
           <Input
+            ref={emailInput}
             id="sign-in-email"
             name="email"
             type="email"
@@ -175,6 +182,7 @@ export function SignInView({
             <AuthLink href="/forgot-password">{t("forgotPassword")}</AuthLink>
           </div>
           <PasswordInput
+            ref={passwordInput}
             id="sign-in-password"
             name="password"
             autoComplete="current-password webauthn"

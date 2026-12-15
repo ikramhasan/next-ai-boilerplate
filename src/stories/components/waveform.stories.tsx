@@ -10,7 +10,11 @@ import {
   WaveformPlayheadLabel,
 } from "@/components/ui/waveform";
 import { getAudioPeaks } from "@/lib/audio-peaks";
-import { playSampleVoice, sampleVoiceUrl } from "@/stories/sample-voice";
+import {
+  playSampleVoice,
+  sampleVoiceBlob,
+  sampleVoiceUrl,
+} from "@/stories/sample-voice";
 
 // Speech-like peaks for a 2:10 voice note: a syllable rhythm that drifts.
 const SYLLABLES = [0.22, 0.45, 0.7, 0.48, 0.82, 0.38, 0.3];
@@ -211,7 +215,9 @@ function PlaybackStory() {
       },
       { signal },
     );
-    getAudioPeaks(url, 120, { signal })
+    getAudioPeaks(sampleVoiceBlob({ seconds: CLIP_SECONDS, seed: 7 }), 120, {
+      signal,
+    })
       .then(setPeaks)
       .catch(() => setPeaks([]));
     return () => {

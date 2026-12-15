@@ -8,21 +8,20 @@ import {
 } from "lucide-react";
 import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { initialsOf } from "./admin-format";
 
 /*
- * How an account is drawn everywhere in the admin area: avatar (initials
- * when there is no picture or it fails), name and email, and its status as
- * small badges. Long names wrap to two lines at most, emails break
+ * How an account is drawn everywhere in the admin area: avatar (initials:
+ * a user's photo is served only to that user, `GET /api/avatar`), name and
+ * email, and its status as small badges. Long names wrap to two lines at most, emails break
  * anywhere (they have no spaces), avatars never squish.
  */
 
 export interface AdminIdentity {
   name: string;
   email: string;
-  image: string | null;
 }
 
 export function AdminUserAvatar({
@@ -36,7 +35,6 @@ export function AdminUserAvatar({
 }) {
   return (
     <Avatar size={size} className={cn("shrink-0", className)}>
-      {user.image ? <AvatarImage src={user.image} alt="" /> : null}
       <AvatarFallback>{initialsOf(user.name, user.email)}</AvatarFallback>
     </Avatar>
   );
