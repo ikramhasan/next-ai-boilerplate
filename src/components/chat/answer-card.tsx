@@ -1,3 +1,5 @@
+import type { ReactNode } from "react";
+
 /*
  * What the user decided, once a foreground tool has its answer: each
  * question (or request) in muted text with the user's answer under it, on a
@@ -11,6 +13,8 @@ export interface AnswerCardItem {
   answer: string;
   /** The answer is a non-answer ("Skipped", "Declined"): muted. */
   muted?: boolean;
+  /** Under the answer, such as a link to manage what it did. */
+  extra?: ReactNode;
 }
 
 export function AnswerCard({
@@ -45,6 +49,7 @@ export function AnswerCard({
           >
             {item.answer}
           </dd>
+          {item.extra ? <dd className="pt-1">{item.extra}</dd> : null}
         </div>
       ))}
     </dl>

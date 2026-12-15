@@ -1,5 +1,6 @@
 import {
   BookOpenIcon,
+  BrainIcon,
   ClockIcon,
   GlobeIcon,
   type LucideIcon,
@@ -13,6 +14,7 @@ import {
 } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { intlLocale, type Locale } from "@/i18n/config";
+import type { AppHref } from "@/i18n/navigation";
 import type {
   ChatToolName,
   ChatToolSchemas,
@@ -78,6 +80,12 @@ export interface ToolWords {
 export interface ToolPresentation<Input = unknown, Output = unknown> {
   kind: ToolKind;
   icon: LucideIcon;
+  /**
+   * A foreground call that ran without asking shows as one quiet line, like
+   * "Thought for …" above it, instead of a card: for a routine side effect
+   * the user may want to look at but need not (a saved memory).
+   */
+  quiet?: boolean;
   /** One sentence for the step, such as "Checked the time in Berlin". */
   label: (step: ToolStep<Input, Output>, words: ToolWords) => string;
   /** An optional short fact after the label, such as "09:30". */
@@ -85,6 +93,15 @@ export interface ToolPresentation<Input = unknown, Output = unknown> {
     step: ToolStep<Input, Output>,
     words: ToolWords,
   ) => string | undefined;
+  /**
+   * A page where the user manages what the call did ("Manage"): a link on the finished card (and on an approval's answer),
+   * never in someone else's chat (`readOnly`), where it would lead to the
+   * viewer's own page.
+   */
+  link?: (
+    step: ToolStep<Input, Output>,
+    words: ToolWords,
+  ) => ToolLink | undefined;
   /** What a foreground card shows of the call, in words: a title and body. */
   preview?: (
     step: ToolStep<Input, Output>,
@@ -114,12 +131,25 @@ export interface ToolPresentation<Input = unknown, Output = unknown> {
     ) => ApprovalDetail[];
     /** The approve button. */
     approve: (words: ToolWords) => string;
+    /**
+     * The answer card's line above the outcome, when it is better than the
+     * title: what the call was about (a memory's text).
+     */
+    question?: (
+      step: ToolStep<Input, Output>,
+      words: ToolWords,
+    ) => string | undefined;
     /** The outcome, such as "Approved", "Declined" or "Sent to …". */
     outcome: (
       step: ToolStep<Input, Output> & { declined: boolean },
       words: ToolWords,
     ) => string;
   };
+}
+
+export interface ToolLink {
+  href: AppHref;
+  label: string;
 }
 
 export interface ToolPreview {
@@ -894,7 +924,122 @@ export const TOOL_PRESENTATION: Presentations = {
       },
     },
   },
+  // Memory: a side effect the user must see. The entry's text is stored
+  // data, shown as written and never translated. Once answered, the card
+  // shows the entry and a one-word outcome.
+  saveMemory: {
+    kind: "foreground",
+    icon: BrainIcon,
+    quiet: true,
+    label: ({ state, input }, { t }) =>
+      input?.replaces
+        ? t("memoryUpdate", stateArg(state))
+        : t("memorySave", stateArg(state)),
+    preview: ({ input }) =>
+      input?.content ? { title: input.content } : undefined,
+    link: manageMemory,
+    approval: {
+      // The card shows the entry through `preview`, like a note's text.
+      title: ({ input }, { t }) =>
+        input?.replaces ? t("memoryUpdateRequest") : t("memorySaveRequest"),
+      approve: ({ t }) => t("memorySaveApprove"),
+      question: ({ input }) => input?.content || undefined,
+      outcome: ({ declined, state, input, output }, { t }) => {
+        if (declined) {
+          return t("declined");
+        }
+        if (state === "error") {
+          return t("memorySaveFailed");
+        }
+        const update = Boolean(input?.replaces);
+        if (!(state === "done" && output)) {
+          return t(update ? "memoryUpdate" : "memorySave", stateArg(state));
+        }
+        return output.replaced ? t("memoryUpdated") : t("memorySaved");
+      },
+    },
+    shared: {
+      // Nothing of the entry: a memory is about the owner. No link: the
+      // viewer's memory page is not this chat's.
+      label: ({ state, output }, { t }) =>
+        state === "done" && output?.replaced
+          ? t("memoryUpdate", stateArg(state))
+          : t("memorySave", stateArg(state)),
+      approval: {
+        title: (_step, { t }) => t("memorySaveRequest"),
+        outcome: ({ declined, state, output }, { t }) => {
+          if (declined) {
+            return t("declined");
+          }
+          if (state === "error") {
+            return t("memorySaveFailed");
+          }
+          if (!(state === "done" && output)) {
+            return t("memorySave", stateArg(state));
+          }
+          return output.replaced ? t("memoryUpdated") : t("memorySaved");
+        },
+      },
+    },
+  },
+  deleteMemory: {
+    kind: "foreground",
+    icon: BrainIcon,
+    quiet: true,
+    label: ({ state }, { t }) => t("memoryRemove", stateArg(state)),
+    preview: ({ state, output }) =>
+      state === "done" && output ? { title: output.content } : undefined,
+    link: manageMemory,
+    approval: {
+      // The input names the entry by id only. The request card shows the
+      // entry's text as the server has it for the viewer's own id
+      // (`MemoryEntryPreview`), never words from the model; once the call
+      // ran, the answer card shows it from the output.
+      title: (_step, { t }) => t("memoryRemoveRequest"),
+      approve: ({ t }) => t("memoryRemoveApprove"),
+      question: ({ state, output }) =>
+        state === "done" && output ? output.content : undefined,
+      outcome: ({ declined, state, output }, { t }) => {
+        if (declined) {
+          return t("declined");
+        }
+        if (state === "error") {
+          return t("memoryRemoveFailed");
+        }
+        return state === "done" && output
+          ? t("memoryRemoved")
+          : t("memoryRemove", stateArg(state));
+      },
+    },
+    shared: {
+      label: ({ state }, { t }) => t("memoryRemove", stateArg(state)),
+      approval: {
+        title: (_step, { t }) => t("memoryRemoveRequest"),
+        outcome: ({ declined, state }, { t }) => {
+          if (declined) {
+            return t("declined");
+          }
+          if (state === "error") {
+            return t("memoryRemoveFailed");
+          }
+          return state === "done"
+            ? t("memoryRemoved")
+            : t("memoryRemove", stateArg(state));
+        },
+      },
+    },
+  },
 };
+
+/** The way from a finished memory call to the user's memory page. */
+function manageMemory(
+  { state }: { state: ToolStepState },
+  { t }: ToolWords,
+): ToolLink | undefined {
+  return state === "done"
+    ? { href: "/settings/memory", label: t("memoryManage") }
+    : undefined;
+}
 
 /** A tool the app does not know (an old message, a dynamic tool). */
 const UNKNOWN: ToolPresentation = {

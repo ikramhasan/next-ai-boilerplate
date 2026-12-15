@@ -1,5 +1,7 @@
 "use client";
 
+import { cn } from "cn";
+import { ChevronRightIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import {
   ChatTool,
@@ -9,7 +11,15 @@ import {
   ChatToolStatusIcon,
   ChatToolTrigger,
 } from "@/components/ui/chat-tool";
+import { Collapsible, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { TextShimmer } from "@/components/ui/text-shimmer";
+import {
+  TraceCollapsibleContent,
+  traceCollapsibleTriggerClassName,
+} from "@/components/ui/trace";
+import { Link } from "@/i18n/navigation";
 import { useChatAudience } from "./chat-audience";
+import { ToolLinkRow } from "./tool-link";
 import {
   presentationOf,
   stepStateOf,
@@ -70,11 +80,16 @@ function stepOf(part: ToolPartData): ToolStep<unknown, unknown> {
   };
 }
 
-/** The card's body in words: the preview, then a failure's message. */
+/**
+ * The card's body in words: the preview, then a failure's message, then
+ * the presentation's link (not in someone else's chat: it would lead to
+ * the viewer's own page).
+ */
 function detailsOf(
   part: ToolPartData,
   presentation: ToolPresentation,
   words: ToolWords,
+  readOnly: boolean,
 ): ReactNode {
   const preview =
     part.state === "input-streaming"
@@ -84,7 +99,8 @@ function detailsOf(
     part.state === "output-error" && part.errorText ? (
       <ChatToolError>{part.errorText}</ChatToolError>
     ) : null;
-  if (!(preview || error)) {
+  const link = readOnly ? undefined : presentation.link?.(stepOf(part), words);
+  if (!(preview || error || link)) {
     return null;
   }
   return (
@@ -104,24 +120,116 @@ function detailsOf(
         </ChatToolArgs>
       ) : null}
       {error}
+      {link ? <ToolLinkRow link={link} /> : null}
     </>
   );
 }
 
-export function ToolPart({ part }: { part: ToolPartData }) {
+/**
+ * A quiet tool's call (`ToolPresentation.quiet`): one line in the style of
+ * "Thought for …", which opens to what the call was about, in words, and
+ * the way to the page that manages it. No card.
+ */
+function QuietToolLine({
+  part,
+  name,
+  presentation,
+  words,
+  readOnly,
+  still,
+}: {
+  part: ToolPartData;
+  name: string;
+  presentation: ToolPresentation;
+  words: ToolWords;
+  readOnly: boolean;
+  /** A snapshot: a call it caught running does not shimmer. */
+  still: boolean;
+}) {
+  const step = stepOf(part);
+  const label = presentation.label(step, words);
+  const running = step.state === "running";
+  const preview = running ? undefined : presentation.preview?.(step, words);
+  const error =
+    part.state === "output-error" && part.errorText ? part.errorText : null;
+  if (!(preview || error)) {
+    return (
+      <p
+        data-slot="tool-line"
+        data-tool={name}
+        className="flex min-h-8 items-center font-medium text-sm"
+      >
+        {running && !still ? <TextShimmer>{label}</TextShimmer> : label}
+      </p>
+    );
+  }
+  const link = readOnly ? undefined : presentation.link?.(step, words);
+  return (
+    <Collapsible data-slot="tool-line" data-tool={name} className="max-w-xl">
+      <CollapsibleTrigger
+        className={cn(traceCollapsibleTriggerClassName, "text-foreground")}
+      >
+        <span className="min-w-0 truncate">{label}</span>
+        <ChevronRightIcon
+          aria-hidden
+          className="pointer-events-none size-3.5 shrink-0 text-muted-foreground transition duration-250 group-aria-expanded/collapsible-trigger:rotate-90 motion-reduce:transition-none rtl:-scale-x-100"
+        />
+      </CollapsibleTrigger>
+      <TraceCollapsibleContent className="ms-1 mt-1 mb-2 border-separator border-s-2 py-0.5 ps-3 text-foreground">
+        {preview ? (
+          <span className="text-pretty wrap-anywhere">{preview.title}</span>
+        ) : null}
+        {error ? (
+          <span className="block text-muted-foreground">{error}</span>
+        ) : null}
+        {link ? (
+          <>
+            {" "}
+            <Link
+              href={link.href}
+              data-slot="tool-link"
+              className="rounded-md text-muted-foreground text-xs underline decoration-separator-tertiary underline-offset-4 outline-none transition-colors duration-150 hover:text-foreground hover:decoration-muted-foreground focus-visible:focus-ring"
+            >
+              {link.label}
+            </Link>
+          </>
+        ) : null}
+      </TraceCollapsibleContent>
+    </Collapsible>
+  );
+}
+
+export function ToolPart({
+  part,
+  readOnly = false,
+}: {
+  part: ToolPartData;
+  /** Someone else's chat: no links to the viewer's own pages. */
+  readOnly?: boolean;
+}) {
   const words = useToolWords();
   const state = cardStateOf(part);
   const name = toolNameOf(part);
   const audience = useChatAudience();
   const presentation = presentationOf(name, audience);
-  const Icon = presentation.icon;
   // A viewer of a share reads that a step failed from its label; the
   // projection's error text is not in their language.
-  const details = detailsOf(
-    audience === "shared" ? { ...part, errorText: undefined } : part,
-    presentation,
-    words,
-  );
+  const shown =
+    audience === "shared" ? { ...part, errorText: undefined } : part;
+  if (presentation.quiet) {
+    return (
+      <QuietToolLine
+        part={shown}
+        name={name}
+        presentation={presentation}
+        words={words}
+        readOnly={readOnly}
+        still={audience === "shared"}
+      />
+    );
+  }
+  const Icon = presentation.icon;
+  const details = detailsOf(shown, presentation, words, readOnly);
 
   return (
     <ChatTool

@@ -9,10 +9,14 @@ import {
   composioMultiExecuteInput,
   currentTimeInput,
   currentTimeOutput,
+  deleteMemoryInput,
+  deleteMemoryOutput,
   readWebPageInput,
   readWebPageOutput,
   requestApprovalInput,
   requestApprovalOutput,
+  saveMemoryInput,
+  saveMemoryOutput,
   searchWebInput,
   searchWebOutput,
   sendNoteInput,
@@ -44,7 +48,8 @@ import type {
  * failed call says only that it failed).
  *
  * Web tools: the query, and each page's address and title (the answer's
- * sources); never snippets or a page's text. Connections: which apps and
+ * sources); never snippets or a page's text. Memory: that an entry was
+ * saved, updated or removed; never its text or id (facts about the owner). Connections: which apps and
  * which actions were involved and whether it worked; never arguments, what
  * an app returned, account or connection ids, sessions or links.
  */
@@ -272,6 +277,19 @@ const TOOL_PROJECTIONS: ToolProjections = {
       };
     },
     output: (output) => multiExecuteOutcome(output),
+  },
+  // A memory is about the owner, not the conversation: a viewer learns
+  // only that one was saved, updated or removed.
+  saveMemory: {
+    input: (input) => (parsed(saveMemoryInput, input) ? {} : undefined),
+    output: (output) => {
+      const saved = parsed(saveMemoryOutput, output);
+      return saved ? { replaced: saved.replaced } : undefined;
+    },
+  },
+  deleteMemory: {
+    input: (input) => (parsed(deleteMemoryInput, input) ? {} : undefined),
+    output: (output) => (parsed(deleteMemoryOutput, output) ? {} : undefined),
   },
 };
 

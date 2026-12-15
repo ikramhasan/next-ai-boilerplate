@@ -499,3 +499,40 @@ describe("connection tools", () => {
     ).toMatchObject({ output: { outcome: "unknown" } });
   });
 });
+
+describe("memory tools", () => {
+  it("says a memory was saved or updated, never what or which", () => {
+    const projected = projectToolPart({
+      type: "tool-saveMemory",
+      toolCallId: "m1",
+      state: "output-available",
+      input: { content: "Lives in Dhaka", replaces: "mem_1" },
+      output: { saved: true, id: "mem_2", replaced: true },
+    });
+    expect(projected).toEqual({
+      type: "tool-saveMemory",
+      toolCallId: "m1",
+      state: "output-available",
+      input: {},
+      output: { replaced: true },
+    });
+  });
+
+  it("says a memory was removed, never what it said", () => {
+    const projected = projectToolPart({
+      type: "tool-deleteMemory",
+      toolCallId: "m2",
+      state: "output-available",
+      input: { id: "mem_1" },
+      output: { deleted: true, id: "mem_1", content: "Lives in Dhaka" },
+    });
+    expect(projected).toEqual({
+      type: "tool-deleteMemory",
+      toolCallId: "m2",
+      state: "output-available",
+      input: {},
+      output: {},
+    });
+    expect(JSON.stringify(projected)).not.toContain("mem_1");
+  });
+});

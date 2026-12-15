@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { MAX_MEMORY_ENTRY_CHARS } from "@/lib/memory/limits";
 
 /*
  * Input and output schemas of the chat's tools. Client-safe (no server code)
@@ -493,6 +494,52 @@ export const multiExecuteUnknownOutcome = z.object({
   message: z.string(),
 });
 
+/*
+ * Memory (`src/lib/memory/`): lasting facts about the user that later
+ * chats read. The model sees the entries only in the snapshot the server
+ * attaches to a user message (`<saved_memories>`, each entry with its id in
+ * brackets) and changes them only with these two tools. The user comes from
+ * the run, never from the input.
+ */
+
+export const saveMemoryInput = z.object({
+  content: z
+    .string()
+    .min(1)
+    .max(MAX_MEMORY_ENTRY_CHARS)
+    .describe("The fact, as one short sentence."),
+  replaces: z
+    .string()
+    .min(1)
+    .max(40)
+    .optional()
+    .describe("The id of the entry this replaces."),
+});
+
+export const saveMemoryOutput = z.object({
+  saved: z.literal(true),
+  /** The entry's id (its ref). */
+  id: z.string(),
+  replaced: z.boolean(),
+});
+
+export const deleteMemoryInput = z.object({
+  id: z
+    .string()
+    .min(1)
+    .max(40)
+    .describe(
+      "The entry's id: the text in brackets in the saved_memories block, or the id saveMemory returned.",
+    ),
+});
+
+export const deleteMemoryOutput = z.object({
+  deleted: z.literal(true),
+  id: z.string(),
+  /** What the entry said. */
+  content: z.string(),
+});
+
 export type ComposioSearchToolsInput = z.infer<typeof composioSearchToolsInput>;
 export type ComposioGetToolSchemasInput = z.infer<
   typeof composioGetToolSchemasInput
@@ -527,6 +574,10 @@ export type AskUserInput = z.infer<typeof askUserInput>;
 export type AskUserQuestion = AskUserInput["questions"][number];
 export type AskUserOutput = z.infer<typeof askUserOutput>;
 export type AskUserAnswer = AskUserOutput["answers"][number];
+export type SaveMemoryInput = z.infer<typeof saveMemoryInput>;
+export type SaveMemoryOutput = z.infer<typeof saveMemoryOutput>;
+export type DeleteMemoryInput = z.infer<typeof deleteMemoryInput>;
+export type DeleteMemoryOutput = z.infer<typeof deleteMemoryOutput>;
 
 /** Tool names as the model and the UI see them (`tool-<name>` parts). */
 const TOOL_NAMES = [
@@ -540,6 +591,8 @@ const TOOL_NAMES = [
   "COMPOSIO_GET_TOOL_SCHEMAS",
   "COMPOSIO_MANAGE_CONNECTIONS",
   "COMPOSIO_MULTI_EXECUTE_TOOL",
+  "saveMemory",
+  "deleteMemory",
 ] as const;
 export type ChatToolName = (typeof TOOL_NAMES)[number];
 
@@ -569,6 +622,8 @@ export const OPTIONAL_TOOLS = {
     "COMPOSIO_MANAGE_CONNECTIONS",
     "COMPOSIO_MULTI_EXECUTE_TOOL",
   ],
+  /** Saved memories: on per user (`user_setting.memory_enabled`). */
+  memory: ["saveMemory", "deleteMemory"],
 } as const satisfies Record<string, readonly ChatToolName[]>;
 
 export type ChatToolFeature = keyof typeof OPTIONAL_TOOLS;
@@ -583,6 +638,11 @@ export const CHAT_TOOL_FEATURES = Object.keys(
 
 /** The connection tools (`OPTIONAL_TOOLS.connections`). */
 export const CONNECTION_TOOLS = OPTIONAL_TOOLS.connections;
+
+/** The memory tools (`OPTIONAL_TOOLS.memory`). */
+export const MEMORY_TOOLS: ReadonlySet<string> = new Set<ChatToolName>(
+  OPTIONAL_TOOLS.memory,
+);
 
 type OptionalToolName = (typeof OPTIONAL_TOOLS)[ChatToolFeature][number];
 
@@ -615,7 +675,8 @@ export const MULTI_EXECUTE_TOOL =
 /**
  * Tools that ask the user's approval for every call in the `ask` permission
  * mode. `COMPOSIO_MULTI_EXECUTE_TOOL` asks per call, when its batch holds a
- * write; in `bypass` mode nothing asks (`approvalNeeded` in `approval.ts`).
+ * write, and the memory tools when the conversation holds outside content;
+ * in `bypass` mode nothing asks (`approvalNeeded` in `approval.ts`).
  */
 export const APPROVAL_TOOLS: ReadonlySet<string> = new Set<ChatToolName>([
   "sendNoteToSelf",
@@ -650,4 +711,6 @@ export type ChatToolSchemas = {
     /** Composio's `data`, or `MultiExecuteUnknownOutcome`. */
     output: ComposioDataOutput;
   };
+  saveMemory: { input: SaveMemoryInput; output: SaveMemoryOutput };
+  deleteMemory: { input: DeleteMemoryInput; output: DeleteMemoryOutput };
 };

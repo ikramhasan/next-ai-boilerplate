@@ -1,6 +1,12 @@
 import type { ModelMessage, ToolApprovalStatus } from "ai";
 import type { ToolPermissionMode } from "@/lib/connections/types";
-import { APPROVAL_TOOLS, MULTI_EXECUTE_TOOL } from "./schemas";
+import {
+  APPROVAL_TOOLS,
+  CONNECTION_TOOLS,
+  MEMORY_TOOLS,
+  MULTI_EXECUTE_TOOL,
+  WEB_TOOLS,
+} from "./schemas";
 
 /*
  * Which tool calls wait for the user's approval.
@@ -11,14 +17,21 @@ import { APPROVAL_TOOLS, MULTI_EXECUTE_TOOL } from "./schemas";
  *
  * - `ask` (the default): `sendNoteToSelf` and `requestApproval` always ask;
  *   `COMPOSIO_MULTI_EXECUTE_TOOL` asks when its batch holds a tool that is
- *   not read-only (unknown tools count as writes); nothing else asks.
+ *   not read-only (unknown tools count as writes); `saveMemory` and
+ *   `deleteMemory` ask when the conversation holds outside content (a web
+ *   or connection tool's result, or an attachment: `hasOutsideContent`), so
+ *   a page or an app's output cannot plant a "fact" that then follows the
+ *   user into every chat; nothing else asks.
  * - `bypass`: nothing asks.
  *
  * The mode is the user's setting, read on the server when the turn starts
  * and fixed for the run (`ChatTurnInput.permissionMode`, `run.permission_mode`).
  * Classifying a batch needs Postgres and maybe Composio, so it runs as a
  * step (`classifyForApproval`): its result is recorded, and a replay of the
- * run decides the same way.
+ * run decides the same way. Outside content is read from the `messages`
+ * the agent passes: the run's input history and the steps of this run so
+ * far (its earlier tool results included), so "search, then save" within
+ * one run asks too. A replay sees the same messages and decides the same.
  *
  * Approving is never decided here: an approval request is signed by the
  * agent and only the user's answer to it (checked against the stored,
@@ -36,18 +49,24 @@ export interface ToolWriteClass {
 
 /**
  * Pure: whether a call needs approval. `classified` is the batch's
- * classification (multi-execute only; null: unknown, so it asks).
+ * classification (multi-execute only; null: unknown, so it asks);
+ * `outsideContent`, whether the conversation holds outside content (the
+ * memory tools only).
  */
 export function approvalNeeded(
   mode: ToolPermissionMode,
   toolName: string,
   classified: readonly ToolWriteClass[] | null,
+  outsideContent = false,
 ): boolean {
   if (mode === "bypass") {
     return false;
   }
   if (APPROVAL_TOOLS.has(toolName)) {
     return true;
+  }
+  if (MEMORY_TOOLS.has(toolName)) {
+    return outsideContent;
   }
   if (toolName === MULTI_EXECUTE_TOOL) {
     return (
@@ -68,6 +87,42 @@ export function multiExecuteSlugs(input: unknown): string[] {
   return tools.map((tool) => {
     const slug = (tool as { tool_slug?: unknown } | null)?.tool_slug;
     return typeof slug === "string" ? slug : "";
+  });
+}
+
+/** Tools whose results are written by someone other than the user. */
+const OUTSIDE_TOOLS: ReadonlySet<string> = new Set([
+  ...WEB_TOOLS,
+  ...CONNECTION_TOOLS,
+]);
+
+/**
+ * Pure: whether the conversation holds content the user did not write: a
+ * result of a web tool (`WEB_TOOLS`) or a connection tool
+ * (`CONNECTION_TOOLS`), or a file in a user message (an attachment). Reads
+ * the agent's messages (model messages, or the provider prompt the agent
+ * builds step by step: both shapes have these parts).
+ */
+export function hasOutsideContent(messages: readonly ModelMessage[]): boolean {
+  return messages.some((message) => {
+    if (!Array.isArray(message.content)) {
+      return false;
+    }
+    const parts = message.content as readonly {
+      type: string;
+      toolName?: unknown;
+    }[];
+    if (message.role === "user") {
+      return parts.some(
+        (part) => part.type === "file" || part.type === "image",
+      );
+    }
+    return parts.some(
+      (part) =>
+        part.type === "tool-result" &&
+        typeof part.toolName === "string" &&
+        OUTSIDE_TOOLS.has(part.toolName),
+    );
   });
 }
 
@@ -136,7 +191,9 @@ export function chatToolApproval(
         ? "user-approval"
         : "not-applicable";
     }
-    return approvalNeeded(mode, toolCall.toolName, null)
+    const outsideContent =
+      MEMORY_TOOLS.has(toolCall.toolName) && hasOutsideContent(messages);
+    return approvalNeeded(mode, toolCall.toolName, null, outsideContent)
       ? "user-approval"
       : "not-applicable";
   };

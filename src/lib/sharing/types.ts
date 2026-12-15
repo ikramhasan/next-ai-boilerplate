@@ -154,6 +154,16 @@ export type SharedMultiExecuteOutput =
   | { outcome: "done"; failed: number }
   | { outcome: "unknown" };
 
+/*
+ * Memory for a viewer: that something was saved, updated or removed, never
+ * what or which entry. A memory is a fact about the owner, not the
+ * conversation.
+ */
+
+export interface SharedSaveMemoryOutput {
+  replaced: boolean;
+}
+
 /** Each tool's input and output as a viewer receives them. */
 export type SharedToolSchemas = {
   getCurrentTime: { input: CurrentTimeInput; output: SharedCurrentTimeOutput };
@@ -181,6 +191,8 @@ export type SharedToolSchemas = {
     input: SharedMultiExecuteInput;
     output: SharedMultiExecuteOutput;
   };
+  saveMemory: { input: Record<string, never>; output: SharedSaveMemoryOutput };
+  deleteMemory: { input: Record<string, never>; output: SharedEmptyOutput };
 };
 
 /**

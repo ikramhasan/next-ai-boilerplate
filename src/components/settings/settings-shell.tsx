@@ -5,16 +5,18 @@ import { usePathname } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { createContext, type ReactNode, use } from "react";
 import { AppHeader } from "@/components/app-shell/app-header";
+import { isLocale } from "@/i18n/config";
 import type { AppHref } from "@/i18n/navigation";
 import { Link } from "@/i18n/navigation";
 
 const NAV: {
   href: AppHref;
-  label: "profile" | "security" | "permissions";
+  label: "profile" | "security" | "permissions" | "memory";
 }[] = [
   { href: "/settings", label: "profile" },
   { href: "/settings/security", label: "security" },
   { href: "/settings/permissions", label: "permissions" },
+  { href: "/settings/memory", label: "memory" },
 ];
 
 const CurrentPathContext = createContext<string | null>(null);
@@ -29,12 +31,12 @@ export function SettingsNavItem({
 }) {
   const active = use(CurrentPathContext) === href;
   return (
-    <li className="flex-1 sm:flex-none">
+    <li className="flex-auto sm:flex-none">
       <Link
         href={href}
         aria-current={active ? "page" : undefined}
         className={cn(
-          "flex h-9 items-center justify-center rounded-xl px-4 font-medium text-sm outline-none transition-[background-color,color,box-shadow] duration-150 focus-visible:focus-ring",
+          "flex h-9 items-center justify-center whitespace-nowrap rounded-xl px-2.5 font-medium text-sm outline-none sm:px-4 transition-[background-color,color,box-shadow] duration-150 focus-visible:focus-ring",
           active
             ? "bg-surface text-foreground shadow-surface"
             : "text-muted-foreground hover:text-foreground",
@@ -44,6 +46,18 @@ export function SettingsNavItem({
       </Link>
     </li>
   );
+}
+
+/**
+ * The path as the browser has it. A settings page is prerendered at its
+ * rewritten path (`/<locale>/settings/...`) and served at the URL without
+ * the language, so the server and the browser must both drop the segment
+ * or the current tab is marked in neither (the attribute would differ at
+ * hydration, which React leaves as the server wrote it).
+ */
+function withoutLocale(pathname: string): string {
+  const [, first, ...rest] = pathname.split("/");
+  return isLocale(first) ? `/${rest.join("/")}` : pathname;
 }
 
 /**
@@ -65,7 +79,7 @@ export function SettingsShell({
 }) {
   const t = useTranslations("settings.shell");
   const pathname = usePathname();
-  const current = activeHref ?? pathname;
+  const current = activeHref ?? withoutLocale(pathname);
   return (
     <div className="flex min-h-dvh flex-col">
       <AppHeader title={t("title")} />
@@ -75,7 +89,7 @@ export function SettingsShell({
             {t("title")}
           </h1>
           <nav aria-label={t("sectionsLabel")}>
-            <ul className="flex gap-1 rounded-2xl bg-surface-secondary p-1 sm:w-fit">
+            <ul className="scrollbar-none flex gap-1 overflow-x-auto rounded-2xl bg-surface-secondary p-1 sm:w-fit">
               <CurrentPathContext value={current}>
                 {NAV.map((item) => (
                   <SettingsNavItem

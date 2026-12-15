@@ -5,7 +5,8 @@
     "profile": "Profile",
     "security": "Security",
     "permissions": "Permissions",
-    "dictation": "Dictation"
+    "dictation": "Dictation",
+    "memory": "Memory"
   },
   "profile": {
     "title": "Profile",
@@ -133,5 +134,25 @@
     "description": "The microphone dictation listens to. Open the list and speak to check the level.",
     "label": "Microphone",
     "note": "Saved in this browser only, since each computer has its own microphones. When the one you chose isn't connected, dictation uses the system default."
+  },
+  "memory": {
+    "title": "Memory",
+    "addPlaceholder": "Add a memory",
+    "add": "Add",
+    "edit": "Edit",
+    "delete": "Delete",
+    "deleted": "Deleted",
+    "deleteAll": "Delete all",
+    "deleteAllTitle": "Delete all memories?",
+    "deleteAllBody": "Chats that already used them keep their copy.",
+    "empty": "Nothing saved yet.",
+    "almostFull": "Memory is almost full.",
+    "full": "Memory is full. Delete something to add more.",
+    "count": "{count, number}/{max, number}",
+    "errors": {
+      "tooLong": "Too long. Keep it under {max, number} characters.",
+      "full": "Memory is full.",
+      "notFound": "That memory no longer exists."
+    }
   }
 }

@@ -46,6 +46,54 @@ function entry(
 }
 
 describe("chatToMarkdown", () => {
+  it("leaves out the memory snapshot and the memory tools", () => {
+    const markdown = chatToMarkdown(
+      {
+        title: "Weekend",
+        messages: read([
+          entry("user", [
+            {
+              type: "data-memory",
+              data: {
+                text: "<saved_memories>\n[k3f9a2] Has a knee injury.\n</saved_memories>",
+              },
+            },
+            { type: "text", text: "Plan my weekend." },
+          ]),
+          entry("assistant", [
+            {
+              type: "tool-saveMemory",
+              toolCallId: "call_1",
+              state: "output-available",
+              input: { content: "Likes hiking." },
+              output: { saved: true, id: "p81xzq", replaced: false },
+            },
+            {
+              type: "tool-deleteMemory",
+              toolCallId: "call_2",
+              state: "output-available",
+              input: { id: "k3f9a2" },
+              output: {
+                deleted: true,
+                id: "k3f9a2",
+                content: "Has a knee injury.",
+              },
+            },
+            { type: "text", text: "A gentle walk on Saturday." },
+          ]),
+        ]),
+      },
+      LABELS,
+    );
+    expect(markdown).toBe(
+      `${[
+        "# Weekend",
+        "## You\n\nPlan my weekend.",
+        "## Assistant\n\nA gentle walk on Saturday.",
+      ].join("\n\n---\n\n")}\n`,
+    );
+  });
+
   it("writes the title and each message's text under its role", () => {
     const markdown = chatToMarkdown(
       {

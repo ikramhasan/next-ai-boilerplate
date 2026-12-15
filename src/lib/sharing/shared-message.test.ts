@@ -201,6 +201,23 @@ describe("sharedMessage", () => {
     ]);
   });
 
+  it("drops the owner's saved memories from a user message", () => {
+    const memories = "<saved_memories>[m1] Lives in Dhaka</saved_memories>";
+    const message = sharedMessage(
+      {
+        id: "u-memory",
+        role: "user",
+        parts: [
+          { type: "data-memory", data: { text: memories } },
+          { type: "text", text: "Plan my weekend" },
+        ],
+      },
+      SHARE,
+    );
+    expect(message.parts).toEqual([{ type: "text", text: "Plan my weekend" }]);
+    expect(JSON.stringify(message)).not.toContain("Dhaka");
+  });
+
   it("rewrites an image to the share's URL and keeps a document's name only", () => {
     expect(shared[0]?.parts.slice(0, 2)).toEqual([
       {

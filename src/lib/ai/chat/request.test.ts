@@ -136,6 +136,25 @@ describe("userMessageSchema", () => {
     }
   });
 
+  it("drops data parts: only the server writes a memory snapshot", () => {
+    const parsed = userMessageSchema.parse({
+      id: MESSAGE,
+      role: "user",
+      parts: [
+        { type: "data-memory", data: { text: "<saved_memories>\n" } },
+        { type: "text", text: "Hi" },
+      ],
+    });
+    expect(parsed.parts).toEqual([{ type: "text", text: "Hi" }]);
+    expect(
+      userMessageSchema.safeParse({
+        id: MESSAGE,
+        role: "user",
+        parts: [{ type: "data-memory", data: { text: "x" } }],
+      }).success,
+    ).toBe(false);
+  });
+
   it("caps text size, attachments and emptiness", () => {
     const long = "x".repeat(MAX_MESSAGE_CHARS + 1);
     expect(

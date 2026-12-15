@@ -1,9 +1,12 @@
+// Relative, not `@/`: the memory schema reaches this file through
+// `src/lib/memory/limits.ts`, and drizzle-kit loads schema files without
+// tsconfig paths.
 import {
   CREDIT_VALUE_NANO_USD,
   ESTIMATED_CHARS_PER_OUTPUT_TOKEN,
   ESTIMATED_OUTPUT_TOKENS_PER_SECOND,
   MICRO_CREDITS_PER_CREDIT,
-} from "@/lib/ai/limits";
+} from "../ai/limits";
 
 /*
  * Credit arithmetic. Pure and client-safe (no server imports): the UI can
@@ -83,6 +86,20 @@ const nonNegative = (value: number) =>
   Number.isSafeInteger(value) && value > 0 ? value : 0;
 
 /**
+ * Estimated tokens of text, from its characters:
+ * `ceil(ascii / ESTIMATED_CHARS_PER_OUTPUT_TOKEN) + other` (a non-ASCII
+ * code point, Bengali for one, is about a token). Integer maths.
+ */
+export function estimateCharTokens(chars: OutputChars): number {
+  const ascii = nonNegative(chars.ascii);
+  // ascii / 3.5 = ascii * 2 / 7, kept integral.
+  const per = BigInt(Math.round(ESTIMATED_CHARS_PER_OUTPUT_TOKEN * 2));
+  return (
+    Number((BigInt(ascii) * 2n + per - 1n) / per) + nonNegative(chars.other)
+  );
+}
+
+/**
  * Output tokens of a call cut off before the provider reported them: the
  * larger of
  * - characters: `ceil(ascii / ESTIMATED_CHARS_PER_OUTPUT_TOKEN) + other`
@@ -93,11 +110,7 @@ const nonNegative = (value: number) =>
  * figure.
  */
 export function estimateStoppedOutputTokens(output: StoppedOutput): number {
-  const ascii = nonNegative(output.ascii);
-  // ascii / 3.5 = ascii * 2 / 7, kept integral.
-  const per = BigInt(Math.round(ESTIMATED_CHARS_PER_OUTPUT_TOKEN * 2));
-  const byChars =
-    Number((BigInt(ascii) * 2n + per - 1n) / per) + nonNegative(output.other);
+  const byChars = estimateCharTokens(output);
   const ms = BigInt(nonNegative(Math.round(output.streamedMs)));
   const byTime = Number(
     (ms * BigInt(ESTIMATED_OUTPUT_TOKENS_PER_SECOND) + 999n) / 1000n,
