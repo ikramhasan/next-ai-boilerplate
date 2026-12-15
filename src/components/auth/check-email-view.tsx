@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
+import type { AppHref } from "@/i18n/navigation";
 
 const COOLDOWN_SECONDS = 60;
 /** How long a confirmation link works (`VERIFY_EMAIL_TTL` in auth.ts). */
@@ -20,6 +21,8 @@ export type CheckEmailViewProps = {
   /** "unverified": arrived from a sign-in on an unconfirmed account. */
   reason?: "sign-up" | "unverified";
   captcha: ReactNode;
+  /** The "Back to sign in" link (carries the return path). */
+  signInHref?: AppHref;
   defaultCooldown?: number;
   onResend: (email: string) => Promise<SubmitResult>;
 };
@@ -28,6 +31,7 @@ export function CheckEmailView({
   email,
   reason = "sign-up",
   captcha,
+  signInHref = "/sign-in",
   defaultCooldown = 0,
   onResend,
 }: CheckEmailViewProps) {
@@ -79,7 +83,7 @@ export function CheckEmailView({
           ? t("descriptionUnverified")
           : t("descriptionSignUp", { minutes: LINK_MINUTES })
       }
-      footer={<AuthLink href="/sign-in">{tCommon("backToSignIn")}</AuthLink>}
+      footer={<AuthLink href={signInHref}>{tCommon("backToSignIn")}</AuthLink>}
     >
       <div className="flex items-center gap-3 rounded-2xl bg-surface-secondary p-3">
         <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-default">

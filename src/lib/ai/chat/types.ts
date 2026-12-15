@@ -156,6 +156,18 @@ export interface ChatMessageMetadata {
   error?: ChatErrorInfo;
 }
 
+/**
+ * What a viewer of a shared chat gets of a message's metadata: only what a
+ * read-only rendering needs. No usage of any kind (not even credits), no
+ * run id, no model or effort, and no error (its kind and sentence are about
+ * the owner's account): see `sharedMetadata` in `usage-visibility.ts`.
+ */
+export interface SharedMessageMetadata {
+  status?: ChatMessageStatus;
+  finishReason?: string;
+  reasoningMs?: (number | null)[];
+}
+
 /** Custom `data-*` parts. The chat streams none yet. */
 export type ChatDataParts = Record<never, never>;
 

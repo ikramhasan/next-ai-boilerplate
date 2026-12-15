@@ -7,6 +7,7 @@ import { getAuth } from "@/lib/auth/auth";
 import { withPendingAvatar } from "@/lib/auth/avatar";
 import { withTrustedClientIp } from "@/lib/auth/client-ip";
 import { PASSWORD_RULES } from "@/lib/auth/config";
+import { returnPathFrom } from "@/lib/auth/return-path";
 import { forbiddenResponse, isSameOriginRequest } from "@/lib/auth/route";
 import { nameSchema } from "@/lib/auth/security-plugin";
 import {
@@ -51,7 +52,10 @@ const fieldsSchema = z.object({
 /** The arguments the messages above may use. */
 const RULE_VALUES = { min: PASSWORD_RULES.min, max: PASSWORD_RULES.max };
 
-type Fields = z.infer<typeof fieldsSchema>;
+type Fields = z.infer<typeof fieldsSchema> & {
+  /** Where to land after confirming and signing in; null for none. */
+  next: string | null;
+};
 
 /**
  * Better Auth codes a user can act on, the field each belongs to, and its
@@ -104,7 +108,8 @@ function parseFields(form: FormData, locale: Locale): Fields | Response {
     captcha: form.get("captcha"),
   });
   if (parsed.success) {
-    return parsed.data;
+    // Never a reason to refuse the sign-up: an invalid value is dropped.
+    return { ...parsed.data, next: returnPathFrom(form.get("next")) };
   }
   const issue = parsed.error.issues[0];
   return json(400, {
@@ -144,6 +149,9 @@ function callBetterAuth(
         name: fields.name,
         email: fields.email,
         password: fields.password,
+        // Better Auth hands it to `sendVerificationEmail` in the link it
+        // builds; `auth.ts` validates it again into our own link.
+        ...(fields.next ? { callbackURL: fields.next } : {}),
       }),
     }),
   );

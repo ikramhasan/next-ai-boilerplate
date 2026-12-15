@@ -14,10 +14,12 @@ import {
 } from "@/components/ui/reasoning";
 import { Spinner } from "@/components/ui/spinner";
 import { TextShimmer } from "@/components/ui/text-shimmer";
+import { useChatAudience } from "./chat-audience";
 import { type ReasoningTimes, useReasoningTimes } from "./message-parts";
 import { formatThinkingDuration } from "./thinking-duration";
 import type { ToolPartData } from "./tool-part";
 import {
+  type ChatAudience,
   presentationOf,
   stepStateOf,
   type ToolStep,
@@ -128,14 +130,17 @@ function stepOf(part: ToolPartData): ToolStep<unknown, unknown> {
 }
 
 function ToolLine({ part }: { part: ToolPartData }) {
+  const audience = useChatAudience();
   const words = useToolWords();
-  const presentation = presentationOf(toolNameOf(part));
+  const presentation = presentationOf(toolNameOf(part), audience);
   const step = stepOf(part);
   const label = presentation.label(step, words);
   const detail = presentation.detail?.(step, words);
   const Icon = presentation.icon;
+  // A snapshot is still: a step it caught running does not spin.
+  const live = step.state === "running" && audience === "owner";
   let mark = <Icon />;
-  if (step.state === "running") {
+  if (live) {
     mark = <Spinner color="current" />;
   } else if (step.state === "error") {
     mark = <CircleAlertIcon className="text-danger" />;
@@ -153,7 +158,7 @@ function ToolLine({ part }: { part: ToolPartData }) {
         {mark}
       </span>
       <span className="min-w-0 truncate">
-        {step.state === "running" ? <TextShimmer>{label}</TextShimmer> : label}
+        {live ? <TextShimmer>{label}</TextShimmer> : label}
       </span>
       {detail ? (
         <span className="shrink-0 text-xs text-muted-foreground/80 tabular-nums">
@@ -167,11 +172,15 @@ function ToolLine({ part }: { part: ToolPartData }) {
 /** The closed label when there was no reasoning, only tools. */
 function toolsSummary(
   tools: readonly ToolPartData[],
+  audience: ChatAudience,
   words: ToolWords,
 ): string {
   const [only] = tools;
   if (tools.length === 1 && only) {
-    return presentationOf(toolNameOf(only)).label(stepOf(only), words);
+    return presentationOf(toolNameOf(only), audience).label(
+      stepOf(only),
+      words,
+    );
   }
   return words.t("usedTools", { count: tools.length });
 }
@@ -194,6 +203,7 @@ export function ActivityBlock({
     item.kind === "tool" ? [item.part] : [],
   );
   const thinkingMs = useThinkingMs(reasoning);
+  const audience = useChatAudience();
   const words = useToolWords();
   const tThinking = useTranslations("chat.thinking");
   const locale = useLocale();
@@ -231,7 +241,7 @@ export function ActivityBlock({
             if (runningTool) {
               return (
                 <TextShimmer>
-                  {presentationOf(toolNameOf(runningTool)).label(
+                  {presentationOf(toolNameOf(runningTool), audience).label(
                     stepOf(runningTool),
                     words,
                   )}
@@ -239,7 +249,7 @@ export function ActivityBlock({
               );
             }
             if (status === "complete" && reasoning.length === 0) {
-              return toolsSummary(tools, words);
+              return toolsSummary(tools, audience, words);
             }
             return defaultChildren;
           }}

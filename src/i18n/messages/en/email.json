@@ -37,5 +37,15 @@
   },
   "noteToSelf": {
     "footnote": "You asked the assistant in {appName} to send you this note and approved it."
+  },
+  "chatShared": {
+    "subject": "{name} shared a chat with you",
+    "someone": "Someone",
+    "sharedTitled": "{name} shared the chat “{title}” with you.",
+    "sharedUntitled": "{name} shared a chat with you.",
+    "heading": "A chat was shared with you",
+    "howTo": "To open it, sign in to {appName} with this email address, or create an account with it if you don't have one.",
+    "action": "Open the chat",
+    "footnote": "Only people the chat was shared with can open it. If you didn't expect this, you can ignore this email."
   }
 }

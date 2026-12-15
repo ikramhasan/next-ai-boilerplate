@@ -3,6 +3,9 @@ import {
   attachmentIdFromUrl,
   attachmentUrl,
   isAttachmentId,
+  sharedAttachmentFromUrl,
+  sharedAttachmentThumbnailUrl,
+  sharedAttachmentUrl,
 } from "@/lib/attachments/url";
 
 const ID = "01937d3a-8f5e-7c41-9b2a-3e4f5a6b7c8d";
@@ -42,5 +45,47 @@ describe("isAttachmentId", () => {
     expect(isAttachmentId(ID.toUpperCase())).toBe(false);
     expect(isAttachmentId(`${ID} `)).toBe(false);
     expect(isAttachmentId("1; drop table attachment")).toBe(false);
+  });
+});
+
+describe("shared attachment URLs", () => {
+  const SHARE = "5b0e8f6a-3c2d-4e1f-9a8b-7c6d5e4f3a2b";
+
+  it("builds the share-scoped forms and parses them back", () => {
+    expect(sharedAttachmentUrl(SHARE, ID)).toBe(
+      `/api/share/${SHARE}/attachments/${ID}`,
+    );
+    expect(sharedAttachmentThumbnailUrl(SHARE, ID)).toBe(
+      `/api/share/${SHARE}/attachments/${ID}?variant=thumbnail`,
+    );
+    expect(sharedAttachmentFromUrl(sharedAttachmentUrl(SHARE, ID))).toEqual({
+      shareId: SHARE,
+      attachmentId: ID,
+    });
+  });
+
+  it("is not mistaken for the owner's form, nor the owner's for it", () => {
+    expect(attachmentIdFromUrl(sharedAttachmentUrl(SHARE, ID))).toBeNull();
+    expect(sharedAttachmentFromUrl(attachmentUrl(ID))).toBeNull();
+  });
+
+  it.each([
+    `https://evil.example/api/share/${SHARE}/attachments/${ID}`,
+    `//evil.example/api/share/${SHARE}/attachments/${ID}`,
+    `/api/share/${SHARE}/attachments/${ID}/`,
+    `/api/share/${SHARE}/attachments/${ID}?variant=thumbnail`,
+    `/api/share/${SHARE}/attachments/${ID}#x`,
+    `/api/share/${SHARE}/attachments/${ID}\n`,
+    `/api/share/${SHARE.toUpperCase()}/attachments/${ID}`,
+    `/api/share/${SHARE}/attachments/${ID.toUpperCase()}`,
+    `/api/share/${SHARE}/attachments/../${ID}`,
+    `/api/share/%2e%2e/attachments/${ID}`,
+    `/api/share/not-a-uuid/attachments/${ID}`,
+    `/api/share/${SHARE}/attachments/`,
+    `/api/share/${SHARE}/${ID}`,
+    `api/share/${SHARE}/attachments/${ID}`,
+    "",
+  ])("returns null for %j", (url) => {
+    expect(sharedAttachmentFromUrl(url)).toBeNull();
   });
 });

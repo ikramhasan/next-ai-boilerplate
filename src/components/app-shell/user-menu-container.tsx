@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import { useSidebar } from "@/components/ui/sidebar";
 import { signOut } from "@/lib/auth/actions";
 import { SIGN_IN_PATH } from "@/lib/auth/config";
-import { useShell } from "./app-shell";
+import { useShell } from "./shell-context";
 import { UserMenu, type UserMenuUser } from "./user-menu";
 
 /** The account menu wired to sign-out and the shell's dialogs. */
@@ -12,10 +12,13 @@ export function UserMenuContainer({
   user,
   items,
   adminItems,
+  sharedWithMeNew,
 }: {
   user: UserMenuUser;
   items?: ReactNode;
   adminItems?: ReactNode;
+  /** Unopened chats shared with the user, counted by the server render. */
+  sharedWithMeNew: number;
 }) {
   const shell = useShell();
   const { isMobile, setOpenMobile } = useSidebar();
@@ -26,6 +29,7 @@ export function UserMenuContainer({
       adminItems={adminItems}
       onShowArchived={shell.openArchived}
       onShowShortcuts={shell.openShortcuts}
+      sharedWithMeNew={sharedWithMeNew}
       onNavigate={() => {
         if (isMobile) {
           setOpenMobile(false);

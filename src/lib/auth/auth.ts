@@ -31,7 +31,11 @@ import {
 } from "@/lib/auth/avatar";
 import { CLIENT_IP_HEADER } from "@/lib/auth/client-ip";
 import { LAST_LOGIN_METHOD_COOKIE, PASSWORD_RULES } from "@/lib/auth/config";
-import { resetPasswordUrl, verifyEmailUrl } from "@/lib/auth/links";
+import {
+  callbackFromVerificationUrl,
+  resetPasswordUrl,
+  verifyEmailUrl,
+} from "@/lib/auth/links";
 import { emailLocale, notifyPasswordChanged } from "@/lib/auth/notices";
 import { appSecurity } from "@/lib/auth/security-plugin";
 import { deleteAllUserConnections } from "@/lib/connections/accounts";
@@ -186,13 +190,16 @@ function createAuth() {
       sendOnSignIn: true,
       autoSignInAfterVerification: false,
       expiresIn: VERIFY_EMAIL_TTL,
-      sendVerificationEmail: async ({ user, token }, request) => {
+      // Better Auth's `url` carries the `callbackURL` the request sent (the
+      // return path: sign-up, resend, unverified sign-in). Only that value is
+      // taken from it, and `verifyEmailUrl` validates it again.
+      sendVerificationEmail: async ({ user, token, url }, request) => {
         queueEmail(
           user.email,
           verifyEmailTemplate({
             locale: emailLocale(user, request?.headers),
             name: user.name,
-            url: verifyEmailUrl(token),
+            url: verifyEmailUrl(token, callbackFromVerificationUrl(url)),
             expiresInMinutes: VERIFY_EMAIL_TTL / 60,
           }),
         );

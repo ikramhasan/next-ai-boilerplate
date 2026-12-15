@@ -1,0 +1,99 @@
+{
+  "errors": {
+    "notFound": "Chat not found.",
+    "notShared": "This chat isn't shared.",
+    "busy": "Wait for the answer to finish, then share.",
+    "empty": "There's nothing to share yet.",
+    "tooManyRecipients": "A chat can be shared with up to {max, number} people.",
+    "rateLimited": "You've sent too many invitations today. Try again tomorrow.",
+    "noEmails": "Add at least one email address.",
+    "tooManyInvites": "You can invite up to {max, number} people at a time."
+  },
+  "untitled": "Untitled chat",
+  "dialog": {
+    "title": "Share “<name>{title}</name>”",
+    "loading": "Loading sharing settings",
+    "loadFailed": "Couldn't load the sharing settings.",
+    "retry": "Try again"
+  },
+  "invite": {
+    "inputLabel": "Email addresses to invite",
+    "placeholder": "Add people by email",
+    "send": "Invite",
+    "editChip": "Edit {email}, not a valid address",
+    "removeChip": "Remove {email}",
+    "checks": {
+      "invalid": "{count, plural, one {Fix or remove the highlighted address.} other {Fix or remove the highlighted addresses.}}",
+      "perRequest": "You can invite up to {max, number} people at a time.",
+      "maxRecipients": "A chat can be shared with up to {max, number} people."
+    }
+  },
+  "people": {
+    "label": "People with access",
+    "emailFailed": "Email not sent. Copy the link instead.",
+    "remove": "Remove access for {email}"
+  },
+  "access": {
+    "label": "Who can open the link",
+    "restricted": "Only invited people",
+    "public": "Anyone with the link"
+  },
+  "link": {
+    "label": "Share link",
+    "copy": "Copy link",
+    "copied": "Copied",
+    "copyFailed": "Couldn't copy. Press {key}.",
+    "outdated": "New messages aren't shared yet.",
+    "update": "Update"
+  },
+  "stop": {
+    "button": "Stop sharing",
+    "confirmTitle": "Stop sharing?",
+    "confirmBody": "The link will stop working for everyone.",
+    "cancel": "Cancel",
+    "confirm": "Stop sharing"
+  },
+  "outcomes": {
+    "inviteFailed": "Couldn't send the invitations.",
+    "invited": "Invitation sent to {count, plural, one {# person} other {# people}}",
+    "emailsFailed": "{emails} {count, plural, one {has} other {have}} access, but the email wasn't sent.",
+    "emailListOne": "{first}",
+    "emailListTwo": "{first} and {second}",
+    "emailListMore": "{first}, {second} and {rest, plural, one {# other} other {# others}}",
+    "removed": "{email} can no longer open this chat",
+    "removeFailed": "Couldn't remove access.",
+    "accessFailed": "Couldn't change who can open the chat.",
+    "updated": "Link updated",
+    "updateFailed": "Couldn't update the link.",
+    "stopped": "Chat is no longer shared",
+    "stopFailed": "Couldn't stop sharing."
+  },
+  "withMe": {
+    "title": "Shared with me",
+    "empty": "Nothing shared with you yet.",
+    "new": "New"
+  },
+  "page": {
+    "signIn": "Sign in",
+    "openChat": "Open chat",
+    "yourChats": "Your chats",
+    "bylineOwner": "Shared by you · <time>{date}</time>",
+    "byline": "Shared by <person>{name}</person> · <time>{date}</time>",
+    "bylinePublic": "Shared <time>{date}</time>",
+    "conversation": "Conversation",
+    "empty": "No messages",
+    "loading": "Loading the shared chat…",
+    "notices": {
+      "stopped": "This response was stopped.",
+      "failed": "This response didn't finish.",
+      "refused": "The assistant declined to answer this.",
+      "streaming": "This response was still being written when the chat was shared."
+    }
+  },
+  "unavailable": {
+    "title": "This chat isn't available",
+    "description": "You're signed in as <address>{email}</address>.",
+    "unverified": "Verify your email address to open chats shared with it.",
+    "action": "Go to your chats"
+  }
+}

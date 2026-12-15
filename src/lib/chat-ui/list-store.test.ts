@@ -14,6 +14,7 @@ function item(id: string, minute: number, extra: Partial<ChatListItem> = {}) {
     lastMessageAt: time,
     running: false,
     unread: false,
+    sharing: null,
     ...extra,
   } satisfies ChatListItem;
 }
@@ -116,6 +117,35 @@ describe("ChatListStore", () => {
     store.seed({ items: [item("z", 1)], nextCursor: null });
     expect(calls).toBe(0);
     expect(ids(store)).toEqual(["a"]);
+  });
+
+  it("applies a confirmed change to the server's copy", () => {
+    const store = new ChatListStore();
+    store.setFirstPage({
+      items: [item("a", 1), item("b", 2)],
+      nextCursor: null,
+    });
+    store.addLocal(item("new", 3));
+    let calls = 0;
+    store.subscribe(() => {
+      calls++;
+    });
+    store.update("a", { sharing: "public" });
+    store.update("new", { sharing: "restricted" });
+    expect(store.find("a")?.sharing).toBe("public");
+    expect(store.serverItem("a")?.sharing).toBe("public");
+    expect(store.find("new")?.sharing).toBe("restricted");
+    expect(store.find("b")?.sharing).toBeNull();
+    expect(calls).toBe(2);
+    // Unknown chats change nothing and tell no one.
+    store.update("missing", { sharing: "public" });
+    expect(calls).toBe(2);
+    // An override still wins until it is cleared.
+    store.override("a", { sharing: null });
+    store.update("a", { sharing: "restricted" });
+    expect(store.find("a")?.sharing).toBeNull();
+    store.clearOverride("a", ["sharing"]);
+    expect(store.find("a")?.sharing).toBe("restricted");
   });
 
   it("compares ties by id so the order is stable", () => {

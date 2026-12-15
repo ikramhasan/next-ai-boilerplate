@@ -1,8 +1,9 @@
 import "server-only";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, getTableColumns, inArray, sql } from "drizzle-orm";
 import { db } from "@/db/client";
 import { chat, messageTextVector } from "@/db/schema/chat";
-import { type ChatSummary, summaryOf } from "./data";
+import { chatShare } from "@/db/schema/share";
+import { type ChatSummary, sharingOf, summaryOf } from "./data";
 import {
   HIT_END,
   HIT_START,
@@ -143,8 +144,9 @@ export async function searchChats(
     return [];
   }
   const chats = await db
-    .select()
+    .select({ ...getTableColumns(chat), sharePublic: chatShare.isPublic })
     .from(chat)
+    .leftJoin(chatShare, eq(chatShare.chatId, chat.id))
     .where(
       and(
         eq(chat.userId, userId),
@@ -161,9 +163,10 @@ export async function searchChats(
       // Deleted between the two queries.
       return [];
     }
+    const { sharePublic, ...chatRow } = found;
     return [
       {
-        ...summaryOf(found),
+        ...summaryOf(chatRow, sharingOf(sharePublic)),
         match:
           row.message_id && row.role && row.headline !== null
             ? {

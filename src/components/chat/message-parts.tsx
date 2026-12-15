@@ -9,7 +9,11 @@ import {
   type MessageAttachmentImageData,
   MessageAttachments,
 } from "@/components/ui/message-attachment";
-import { attachmentIdFromUrl } from "@/lib/attachments/url";
+import {
+  attachmentIdFromUrl,
+  sharedAttachmentFromUrl,
+  sharedAttachmentThumbnailUrl,
+} from "@/lib/attachments/url";
 
 /*
  * Pieces of a message: how long reasoning took, and attachments (and where
@@ -91,58 +95,162 @@ export function AttachmentSourceProvider({
   );
 }
 
-function isSafeAttachmentUrl(url: string): boolean {
-  // Only our own attachment route, a local preview or an inline image (the
-  // storyboard's fixtures) ever becomes a src.
-  return (
-    attachmentIdFromUrl(url) !== null ||
-    url.startsWith("blob:") ||
-    url.startsWith("data:image/")
-  );
+/** An image's tile, or a document's chip (`href` only for a stored file). */
+interface FilePartsView {
+  images: {
+    key: string;
+    src: string;
+    previewSrc: string;
+    alt: string;
+    /** The key of its known dimensions (`attachmentDimensions`). */
+    dimensionsKey: string;
+  }[];
+  documents: {
+    key: string;
+    name: string;
+    type: string;
+    href: string | undefined;
+    /** The `download` name for a link: the filename, else the browser's. */
+    download: string | true;
+    dimensionsKey: string | undefined;
+  }[];
+}
+
+/**
+ * Where a file part's URL points: one of our stored attachments (loaded
+ * from `source` when a view supplies one), a shared chat's image route
+ * (both parsed strictly), a local preview or inline image (the
+ * storyboard's fixtures), a shared chat's document (no URL), or anywhere
+ * else (null: never rendered).
+ */
+function sourceOf(url: string, source: AttachmentSource | null) {
+  const own = attachmentIdFromUrl(url);
+  if (own) {
+    const stored = source ? source(own) : url;
+    return {
+      kind: "own",
+      full: stored,
+      thumbnail: `${stored}?variant=thumbnail`,
+    } as const;
+  }
+  const shared = sharedAttachmentFromUrl(url);
+  if (shared) {
+    return {
+      kind: "shared",
+      full: url,
+      thumbnail: sharedAttachmentThumbnailUrl(
+        shared.shareId,
+        shared.attachmentId,
+      ),
+    } as const;
+  }
+  if (url.startsWith("blob:") || url.startsWith("data:image/")) {
+    return { kind: "local", full: url, thumbnail: url } as const;
+  }
+  return url === ""
+    ? ({ kind: "none", full: null, thumbnail: null } as const)
+    : null;
+}
+
+/**
+ * Which files show and how. Only our own attachment routes (or the route
+ * the view's `source` gives for them), a shared chat's image route, a local
+ * preview or an inline image ever become a src. A shared chat's document
+ * has no URL (`""`): it shows as a chip that is not a link, and only a
+ * stored attachment is ever a download. Anything else is dropped.
+ */
+export function filePartsView(
+  files: readonly FilePartData[],
+  {
+    source = null,
+    imageAlt,
+    documentName,
+  }: {
+    source?: AttachmentSource | null;
+    /** An image without a filename. */
+    imageAlt: string;
+    /** A document without a filename. */
+    documentName: string;
+  },
+): FilePartsView {
+  const view: FilePartsView = { images: [], documents: [] };
+  for (const [index, file] of files.entries()) {
+    const where = sourceOf(file.url, source);
+    if (!where) {
+      continue;
+    }
+    const key = `${index}:${file.url}`;
+    if (file.mediaType.startsWith("image/") && where.thumbnail) {
+      view.images.push({
+        key,
+        src: where.thumbnail,
+        previewSrc: where.full,
+        alt: file.filename ?? imageAlt,
+        dimensionsKey: file.url,
+      });
+    } else {
+      view.documents.push(documentOf(file, key, where, documentName));
+    }
+  }
+  return view;
+}
+
+/** A document's chip: a download link only for one of our stored files. */
+function documentOf(
+  file: FilePartData,
+  key: string,
+  where: NonNullable<ReturnType<typeof sourceOf>>,
+  documentName: string,
+): FilePartsView["documents"][number] {
+  const stored = where.kind === "own";
+  return {
+    key,
+    name: file.filename ?? documentName,
+    type: file.mediaType,
+    href: stored ? where.full : undefined,
+    download: file.filename ?? true,
+    dimensionsKey: stored ? file.url : undefined,
+  };
 }
 
 export function FileParts({ files }: { files: readonly FilePartData[] }) {
   const t = useTranslations("chat.message");
   const source = use(AttachmentSourceContext);
-  const safe = files.filter((file) => isSafeAttachmentUrl(file.url));
-  if (safe.length === 0) {
+  const { images, documents } = filePartsView(files, {
+    source,
+    imageAlt: t("attachedImage"),
+    documentName: t("document"),
+  });
+  if (images.length === 0 && documents.length === 0) {
     return null;
   }
-  /** Where to load it from (null: not a stored attachment). */
-  const storedUrl = (url: string): string | null => {
-    const id = attachmentIdFromUrl(url);
-    if (id === null) {
-      return null;
-    }
-    return source ? source(id) : url;
-  };
-  const images: MessageAttachmentImageData[] = safe
-    .filter((file) => file.mediaType.startsWith("image/"))
-    .map((file) => {
-      const known = attachmentDimensions.get(file.url);
-      const stored = storedUrl(file.url);
-      return {
-        src: stored ? `${stored}?variant=thumbnail` : file.url,
-        previewSrc: stored ?? file.url,
-        alt: file.filename ?? t("attachedImage"),
-        width: known?.width,
-        height: known?.height,
-      };
-    });
-  const documents = safe.filter((file) => !file.mediaType.startsWith("image/"));
+  const tiles: MessageAttachmentImageData[] = images.map((image) => {
+    const known = attachmentDimensions.get(image.dimensionsKey);
+    return {
+      src: image.src,
+      previewSrc: image.previewSrc,
+      alt: image.alt,
+      width: known?.width,
+      height: known?.height,
+    };
+  });
   return (
     <MessageAttachments>
-      {images.length > 0 ? <MessageAttachmentGallery images={images} /> : null}
+      {tiles.length > 0 ? <MessageAttachmentGallery images={tiles} /> : null}
       {documents.length > 0 ? (
         <MessageAttachmentFiles>
           {documents.map((file) => (
             <MessageAttachmentFile
-              key={file.url}
-              name={file.filename ?? t("document")}
-              type={file.mediaType}
-              size={attachmentDimensions.get(file.url)?.size}
-              href={storedUrl(file.url) ?? undefined}
-              download={file.filename ?? true}
+              key={file.key}
+              name={file.name}
+              type={file.type}
+              size={
+                file.dimensionsKey
+                  ? attachmentDimensions.get(file.dimensionsKey)?.size
+                  : undefined
+              }
+              href={file.href}
+              download={file.href ? file.download : undefined}
             />
           ))}
         </MessageAttachmentFiles>

@@ -22,6 +22,21 @@ import {
   WORST_CASE_ITEMS,
 } from "@/stories/fixtures/chat-fixtures";
 
+/** Some chats shared publicly, some with invited people, among the rest. */
+function withSharing(items: readonly ChatListItem[]): ChatListItem[] {
+  const pattern: ChatListItem["sharing"][] = [
+    "public",
+    "restricted",
+    null,
+    "restricted",
+    null,
+  ];
+  return items.map((item, index) => ({
+    ...item,
+    sharing: pattern[index % pattern.length] ?? null,
+  }));
+}
+
 /** A search result whose message matched; `*word*` marks a hit. */
 function matched(
   item: ChatListItem,
@@ -121,6 +136,7 @@ function useListActions(initial: readonly ChatListItem[]) {
       setItems((current) => current.filter((item) => item.id !== id)),
     onDelete: (id) =>
       setItems((current) => current.filter((item) => item.id !== id)),
+    onShare: () => undefined,
     // The storyboard has no chats to download.
     onExport: () => undefined,
   };
@@ -160,6 +176,16 @@ export const stories: StoryFile = {
       name: "Worst case",
       description: "Long, unbreakable, non-Latin and emoji titles.",
       render: () => <ListStory initial={WORST_CASE_ITEMS} />,
+    },
+    {
+      name: "Shared",
+      description:
+        "A globe marks a chat anyone with the link can read, two people one shared with invited people. The marker follows the title and never covers the running spinner, the unread dot or the menu button.",
+      render: () => <ListStory initial={withSharing(LIST_ITEMS)} />,
+    },
+    {
+      name: "Shared worst case",
+      render: () => <ListStory initial={withSharing(WORST_CASE_ITEMS)} />,
     },
     { name: "Empty", render: () => <ListStory initial={[]} /> },
     {

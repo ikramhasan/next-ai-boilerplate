@@ -2,9 +2,9 @@ import { useState } from "react";
 import {
   AssistantMessage,
   type AssistantMessageProps,
-  UserMessage,
 } from "@/components/chat/chat-message";
 import { FeedbackDialog } from "@/components/chat/feedback-dialog";
+import { UserMessage } from "@/components/chat/message-body";
 import { ReasoningTimesProvider } from "@/components/chat/message-parts";
 import type { StoryFile } from "@/components/storyboard/types";
 import type { RunData } from "@/components/ui/run-inspector";

@@ -21,6 +21,10 @@ import type {
 } from "@/lib/ai/tools/schemas";
 import { siteOf } from "@/lib/ai/tools/web-urls";
 import { humanizeToolSlug } from "@/lib/connections/tool-output";
+import type {
+  SharedMultiExecuteOutput,
+  SharedToolSchemas,
+} from "@/lib/sharing/types";
 import { type ArgumentLine, summarizeArguments } from "./tool-arguments";
 
 /*
@@ -37,7 +41,18 @@ import { type ArgumentLine, summarizeArguments } from "./tool-arguments";
  * No tool ever shows its raw input or output (JSON) to the user: a tool says
  * what it did in a sentence built from its typed input and output, in the
  * viewer's language (`chat.tools` in the messages, through `ToolWords`).
+ *
+ * Every tool also says, in `shared`, what a viewer of a shared chat reads
+ * (`/share/<id>`): someone other than the owner, reading a snapshot. Its
+ * steps are the shared projection (`SharedToolSchemas`: no owner's address,
+ * maybe no time zone, no connection data), and its words never address the
+ * reader as the one who asked ("your email") nor reveal the owner. It is
+ * required, so a new tool does not compile until someone writes its viewer
+ * wording.
  */
+
+/** Who reads the message: the chat's owner, or a viewer of a share. */
+export type ChatAudience = "owner" | "shared";
 
 export type ToolKind = "background" | "foreground";
 
@@ -125,11 +140,49 @@ export interface ApprovalDetail {
   more: number;
 }
 
+/**
+ * A tool's wording for a viewer of a shared chat. Nobody there can act, so
+ * an approval has no button: only the request and its outcome. Nothing
+ * falls back to the owner's wording: a field left out shows nothing.
+ */
+export interface SharedToolPresentation<Input = unknown, Output = unknown> {
+  label: (step: ToolStep<Input, Output>, words: ToolWords) => string;
+  detail?: (
+    step: ToolStep<Input, Output>,
+    words: ToolWords,
+  ) => string | undefined;
+  preview?: (
+    step: ToolStep<Input, Output>,
+    words: ToolWords,
+  ) => ToolPreview | undefined;
+  approval?: {
+    title: (step: ToolStep<Input, Output>, words: ToolWords) => string;
+    description?: (
+      step: ToolStep<Input, Output>,
+      words: ToolWords,
+    ) => string | undefined;
+    details?: (
+      step: ToolStep<Input, Output>,
+      words: ToolWords,
+    ) => ApprovalDetail[];
+    outcome: (
+      step: ToolStep<Input, Output> & { declined: boolean },
+      words: ToolWords,
+    ) => string;
+  };
+}
+
 type Presentations = {
   [Name in ChatToolName]: ToolPresentation<
     ChatToolSchemas[Name]["input"],
     ChatToolSchemas[Name]["output"]
-  >;
+  > & {
+    /** What a viewer of a shared chat reads (see the top of the file). */
+    shared: SharedToolPresentation<
+      SharedToolSchemas[Name]["input"],
+      SharedToolSchemas[Name]["output"]
+    >;
+  };
 };
 
 /** "Europe/Berlin" -> "Berlin", "America/New_York" -> "New York". */
@@ -169,6 +222,27 @@ function clockOf(
     }
   }
   return output.local.split(/, | at /).at(-1);
+}
+
+/**
+ * An instant without its zone (a shared chat, where the zone was the
+ * owner's own): "15:30 UTC", in the viewer's digits.
+ */
+function utcClockOf(
+  iso: string | undefined,
+  { t, locale }: ToolWords,
+): string | undefined {
+  const instant = iso ? new Date(iso) : null;
+  if (!instant || Number.isNaN(instant.getTime())) {
+    return;
+  }
+  const time = new Intl.DateTimeFormat(intlLocale(locale), {
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+    timeZone: "UTC",
+  }).format(instant);
+  return t("clockUtc", { time });
 }
 
 /** The viewer's words for tool sentences, in a component. */
@@ -263,7 +337,10 @@ export function listOf(names: readonly string[], locale: Locale): string {
 
 /** The actions of a multi-execute input that have a slug so far. */
 function actionsOf(
-  input: Partial<ComposioMultiExecuteInput> | undefined,
+  input:
+    | Partial<Pick<ComposioMultiExecuteInput, "tools">>
+    | { tools?: { tool_slug?: string; arguments?: unknown }[] }
+    | undefined,
 ): { slug: string; action: string; app: string; arguments: unknown }[] {
   const tools = Array.isArray(input?.tools) ? input.tools : [];
   return tools.flatMap((tool) => {
@@ -284,6 +361,13 @@ function actionsOf(
 /** A stored multi-execute output that says the outcome is not known. */
 function isUnknownOutcome(output: unknown): boolean {
   return (output as { outcome?: unknown } | null)?.outcome === "unknown";
+}
+
+/** How many of a batch's actions failed, as a viewer of a share reads it. */
+function sharedFailedCount(
+  output: SharedMultiExecuteOutput | undefined,
+): number {
+  return output?.outcome === "done" ? output.failed : 0;
 }
 
 /** How many of a multi-execute's actions failed, from Composio's data. */
@@ -351,7 +435,7 @@ function connectionNames(
 
 /** A multi-execute call in words, by how many actions it names. */
 function runWords(
-  input: Partial<ComposioMultiExecuteInput> | undefined,
+  input: Parameters<typeof actionsOf>[0],
   locale: Locale,
 ): { count: number; action: string; apps: string } {
   const actions = actionsOf(input);
@@ -369,6 +453,25 @@ export const TOOL_PRESENTATION: Presentations = {
   getCurrentTime: {
     kind: "background",
     icon: ClockIcon,
+    shared: {
+      // Only a zone the model asked for is named; "the user's own" zone
+      // never reaches a viewer (the output keeps just the instant).
+      label: ({ state, input }, { t }) => {
+        const place = placeOf(input?.timeZone);
+        return place
+          ? t("timeIn", { ...stateArg(state), place })
+          : t("time", stateArg(state));
+      },
+      detail: ({ state, output }, words) => {
+        if (state !== "done" || !output) {
+          return;
+        }
+        const { timeZone, local } = output;
+        return timeZone && local
+          ? clockOf({ iso: output.iso, timeZone, local }, words.locale)
+          : utcClockOf(output.iso, words);
+      },
+    },
     label: ({ state, input, output }, { t }) => {
       // No zone asked for: the user's own, said without a place, unless it
       // was unknown and the tool fell back to UTC.
@@ -386,6 +489,32 @@ export const TOOL_PRESENTATION: Presentations = {
   sendNoteToSelf: {
     kind: "foreground",
     icon: MailIcon,
+    shared: {
+      // The note went to the owner; a viewer reads that a note was
+      // emailed, never to whom.
+      label: ({ state }, { t }) => t("sharedNote", stateArg(state)),
+      preview: ({ input }, { t }) =>
+        input
+          ? { title: input.subject || t("noSubject"), body: input.body }
+          : undefined,
+      approval: {
+        title: (_step, { t }) => t("sharedNoteRequest"),
+        outcome: ({ declined, state, input }, { t }) => {
+          if (declined) {
+            return t("declined");
+          }
+          if (state === "error") {
+            return t("sharedNoteFailed");
+          }
+          if (state !== "done") {
+            return t("approved");
+          }
+          return input?.subject
+            ? t("sharedNoteSent", { subject: input.subject })
+            : t("sharedNoteSentNoSubject");
+        },
+      },
+    },
     label: ({ state }, { t }) => t("note", stateArg(state)),
     preview: ({ input }, { t }) =>
       input
@@ -413,6 +542,24 @@ export const TOOL_PRESENTATION: Presentations = {
   requestApproval: {
     kind: "foreground",
     icon: ShieldCheckIcon,
+    shared: {
+      label: ({ state, input }, { t }) => {
+        const action = input?.action;
+        return action
+          ? t("wentAheadWith", { ...stateArg(state), action })
+          : t("wentAhead", stateArg(state));
+      },
+      approval: {
+        title: ({ input }, { t }) => input?.action ?? t("sharedApprovalAsked"),
+        description: ({ input }) => input?.details,
+        outcome: ({ declined, state }, { t }) => {
+          if (declined) {
+            return t("declined");
+          }
+          return state === "error" ? t("approvedThenFailed") : t("approved");
+        },
+      },
+    },
     // Shown only when it ran without asking (the `bypass` mode); a call that
     // asked is the approval card below. The action is the model's words.
     label: ({ state, input }, { t }) => {
@@ -436,6 +583,18 @@ export const TOOL_PRESENTATION: Presentations = {
   searchWeb: {
     kind: "background",
     icon: SearchIcon,
+    shared: {
+      label: ({ state, input }, { t }) => {
+        const query = input?.query?.trim();
+        return query
+          ? t("searchFor", { ...stateArg(state), query })
+          : t("searchWeb", stateArg(state));
+      },
+      detail: ({ state, output }, { t }) =>
+        state === "done" && output
+          ? t("searchResults", { count: output.results.length })
+          : undefined,
+    },
     label: ({ state, input }, { t }) => {
       const query = input?.query?.trim();
       return query
@@ -450,6 +609,15 @@ export const TOOL_PRESENTATION: Presentations = {
   readWebPage: {
     kind: "background",
     icon: GlobeIcon,
+    shared: {
+      label: ({ state, input, output }, { t }) => {
+        const raw = output?.url ?? input?.url;
+        const site = raw ? siteOf(raw) : undefined;
+        return site
+          ? t("readSite", { ...stateArg(state), site })
+          : t("readPage", stateArg(state));
+      },
+    },
     label: ({ state, input, output }, { t }) => {
       const raw = output?.url ?? input?.url;
       const site = raw ? siteOf(raw) : undefined;
@@ -461,11 +629,23 @@ export const TOOL_PRESENTATION: Presentations = {
   askUser: {
     kind: "foreground",
     icon: MessageCircleQuestionIcon,
+    shared: {
+      label: ({ state }, { t }) => t("sharedQuestions", stateArg(state)),
+    },
     label: ({ state }, { t }) => t("questions", stateArg(state)),
   },
   COMPOSIO_SEARCH_TOOLS: {
     kind: "background",
     icon: SearchIcon,
+    shared: {
+      // No task descriptions: only the apps found.
+      label: ({ state, output }, { t, locale }) => {
+        const apps = (output?.toolkits ?? []).map(toolkitDisplayName);
+        return state === "done" && apps.length > 0
+          ? t("toolSearchFound", { apps: listOf(apps, locale) })
+          : t("toolSearch", stateArg(state));
+      },
+    },
     label: ({ state, input, output }, { t, locale }) => {
       if (state === "done") {
         const apps = searchedToolkits(output);
@@ -489,6 +669,22 @@ export const TOOL_PRESENTATION: Presentations = {
   COMPOSIO_GET_TOOL_SCHEMAS: {
     kind: "background",
     icon: BookOpenIcon,
+    shared: {
+      label: ({ state, input }, { t }) => {
+        const slugs = (input?.tool_slugs ?? []).filter(
+          (slug): slug is string => typeof slug === "string" && slug !== "",
+        );
+        if (slugs.length === 1 && slugs[0]) {
+          return t("toolSchemasOne", {
+            ...stateArg(state),
+            tool: actionOf(slugs[0]),
+          });
+        }
+        return slugs.length > 1
+          ? t("toolSchemasCount", { ...stateArg(state), count: slugs.length })
+          : t("toolSchemas", stateArg(state));
+      },
+    },
     label: ({ state, input }, { t }) => {
       const slugs = (input?.tool_slugs ?? []).filter(
         (slug): slug is string => typeof slug === "string" && slug !== "",
@@ -509,6 +705,30 @@ export const TOOL_PRESENTATION: Presentations = {
     // is for a call that failed or was cut off before it answered.
     kind: "foreground",
     icon: PlugIcon,
+    shared: {
+      // The Connect card, read-only (`connect-card.tsx`); this label is for
+      // a call that failed or was cut off. Never "your apps".
+      label: ({ state, input, output }, { t, locale }) => {
+        const apps = connectionNames(input, output, locale);
+        if (state === "done" && output) {
+          const waiting = output.connections.filter(
+            (connection) => connection.status === "needs-connection",
+          );
+          if (waiting.length > 0) {
+            return t("connectionNeeded", {
+              count: waiting.length,
+              apps: listOf(
+                waiting.map((connection) => connection.name),
+                locale,
+              ),
+            });
+          }
+        }
+        return apps
+          ? t("connectionCheck", { ...stateArg(state), apps })
+          : t("sharedConnectionCheck", stateArg(state));
+      },
+    },
     label: ({ state, input, output }, { t, locale }) => {
       const apps = connectionNames(input, output, locale);
       if (state !== "done" || !output) {
@@ -544,6 +764,67 @@ export const TOOL_PRESENTATION: Presentations = {
   COMPOSIO_MULTI_EXECUTE_TOOL: {
     kind: "background",
     icon: ZapIcon,
+    shared: {
+      // The actions and their apps, never their arguments or results.
+      label: ({ state, input, output }, { t, locale }) => {
+        const { count, action, apps } = runWords(input, locale);
+        if (state === "done" && output?.outcome === "unknown") {
+          if (count === 1) {
+            return t("runUnknownOne", { action, apps });
+          }
+          return count > 1
+            ? t("runUnknownCount", { count, apps })
+            : t("runUnknownAny");
+        }
+        if (count === 1) {
+          return t("runOne", { ...stateArg(state), action, apps });
+        }
+        return count > 1
+          ? t("runCount", { ...stateArg(state), count, apps })
+          : t("runAny", stateArg(state));
+      },
+      detail: ({ state, output }, { t }) => {
+        const failed = sharedFailedCount(output);
+        return state === "done" && failed > 0
+          ? t("failedCount", { count: failed })
+          : undefined;
+      },
+      approval: {
+        title: ({ input }, { t, locale }) => {
+          const { count, action, apps } = runWords(input, locale);
+          if (count === 1) {
+            return t("runRequestOne", { action, apps });
+          }
+          return count > 1
+            ? t("runRequestCount", { count, apps })
+            : t("runRequestAny");
+        },
+        details: ({ input }) =>
+          actionsOf(input).map((action, index) => ({
+            key: `${index}:${action.slug}`,
+            title: action.action,
+            subtitle: action.app,
+            fields: [],
+            more: 0,
+          })),
+        outcome: ({ declined, state, output }, { t }) => {
+          if (declined) {
+            return t("declined");
+          }
+          if (state === "error") {
+            return t("approvedThenFailed");
+          }
+          if (state !== "done") {
+            return t("running");
+          }
+          if (output?.outcome === "unknown") {
+            return t("approvedUnknown");
+          }
+          const failed = sharedFailedCount(output);
+          return failed > 0 ? t("doneFailed", { count: failed }) : t("done");
+        },
+      },
+    },
     label: ({ state, input, output }, { t, locale }) => {
       const { count, action, apps } = runWords(input, locale);
       if (state === "done" && isUnknownOutcome(output)) {
@@ -622,11 +903,39 @@ const UNKNOWN: ToolPresentation = {
   label: ({ state }, { t }) => t("unknown", stateArg(state)),
 };
 
-export function presentationOf(name: string): ToolPresentation {
-  return (
-    (TOOL_PRESENTATION as Record<string, ToolPresentation | undefined>)[name] ??
-    UNKNOWN
-  );
+type AnyPresentation = ToolPresentation & { shared: SharedToolPresentation };
+
+/**
+ * How tool `name` appears to `audience`. A shared viewer gets the tool's
+ * `shared` wording only (its kind and icon are the owner's).
+ */
+export function presentationOf(
+  name: string,
+  audience: ChatAudience = "owner",
+): ToolPresentation {
+  const entry = (
+    TOOL_PRESENTATION as Record<string, AnyPresentation | undefined>
+  )[name];
+  if (!entry) {
+    return UNKNOWN;
+  }
+  if (audience === "owner") {
+    return entry;
+  }
+  const { shared } = entry;
+  return {
+    kind: entry.kind,
+    icon: entry.icon,
+    label: shared.label,
+    detail: shared.detail,
+    preview: shared.preview,
+    approval: shared.approval
+      ? {
+          ...shared.approval,
+          approve: entry.approval?.approve ?? (({ t }) => t("approve")),
+        }
+      : undefined,
+  };
 }
 
 /** A tool part's name: `tool-<name>`, or a dynamic tool's own name. */

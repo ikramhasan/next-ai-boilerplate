@@ -9,6 +9,7 @@ import {
   ChatToolStatusIcon,
   ChatToolTrigger,
 } from "@/components/ui/chat-tool";
+import { useChatAudience } from "./chat-audience";
 import {
   presentationOf,
   stepStateOf,
@@ -111,12 +112,25 @@ export function ToolPart({ part }: { part: ToolPartData }) {
   const words = useToolWords();
   const state = cardStateOf(part);
   const name = toolNameOf(part);
-  const presentation = presentationOf(name);
+  const audience = useChatAudience();
+  const presentation = presentationOf(name, audience);
   const Icon = presentation.icon;
-  const details = detailsOf(part, presentation, words);
+  // A viewer of a share reads that a step failed from its label; the
+  // projection's error text is not in their language.
+  const details = detailsOf(
+    audience === "shared" ? { ...part, errorText: undefined } : part,
+    presentation,
+    words,
+  );
 
   return (
-    <ChatTool state={state} data-tool={name} className="max-w-xl">
+    <ChatTool
+      state={state}
+      // A snapshot is still: a call it caught running does not shimmer.
+      active={audience === "shared" ? false : undefined}
+      data-tool={name}
+      className="max-w-xl"
+    >
       <ChatToolTrigger>
         <ChatToolStatusIcon>
           {state === "input-available" || state === "input-streaming" ? (

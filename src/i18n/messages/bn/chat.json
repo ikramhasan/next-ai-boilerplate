@@ -271,7 +271,16 @@
       "empty": "ফাঁকা",
       "items": "{count, plural, one {#টি আইটেম} other {#টি আইটেম}}",
       "fields": "{count, plural, one {#টি ফিল্ড} other {#টি ফিল্ড}}"
-    }
+    },
+    "clockUtc": "{time} UTC",
+    "sharedNote": "{state, select, error {নোটটি পাঠানো যায়নি} done {একটি নোট ইমেইল করেছে} other {একটি নোট ইমেইল করছে}}",
+    "sharedNoteRequest": "এই নোটটি ইমেইল করবে?",
+    "sharedNoteFailed": "অনুমোদিত, কিন্তু পাঠানো যায়নি",
+    "sharedNoteSent": "“{subject}” ইমেইল করা হয়েছে",
+    "sharedNoteSentNoSubject": "ইমেইল করা হয়েছে",
+    "sharedApprovalAsked": "অনুমোদন চেয়েছে",
+    "sharedQuestions": "{state, select, running {প্রশ্ন লিখছে} other {কিছু প্রশ্ন করেছে}}",
+    "sharedConnectionCheck": "{state, select, error {অ্যাপগুলোর সংযোগ দেখা যায়নি} done {অ্যাপগুলোর সংযোগ দেখেছে} other {অ্যাপগুলোর সংযোগ দেখছে}}"
   },
   "sources": {
     "title": "উৎস",

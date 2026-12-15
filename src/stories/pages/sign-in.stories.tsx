@@ -85,6 +85,19 @@ function AfterReset() {
   );
 }
 
+function SharedChat() {
+  return (
+    <SignInView
+      lastMethod={null}
+      captcha={<CaptchaPlaceholder />}
+      notice="Sign in to view the chat that was shared with you. No account yet? Create one with the email address the invitation was sent to."
+      signUpHref="/sign-up?next=%2Fshare%2F0b4f2c4e-1d1a-4c55-9d7b-3a1f8f0e2c11"
+      onPasswordSignIn={hang}
+      onPasskeySignIn={succeed}
+    />
+  );
+}
+
 export const stories: StoryFile = {
   description:
     "Sign in with a passkey (with autofill), or email and password behind a Turnstile check. Shows the last method used on this device.",
@@ -96,5 +109,6 @@ export const stories: StoryFile = {
     { name: "Error", render: ErrorState },
     { name: "Suspended account", render: Suspended },
     { name: "After reset, long email", render: AfterReset },
+    { name: "From a shared chat link", render: SharedChat },
   ],
 };

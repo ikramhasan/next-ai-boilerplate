@@ -3,6 +3,7 @@ import { useTranslations } from "next-intl";
 import { AuthCard } from "@/components/auth/auth-card";
 import { buttonVariants } from "@/components/ui/button";
 import { Link } from "@/i18n/navigation";
+import { withReturnPath } from "@/lib/auth/return-path";
 
 export type VerifyEmailStatus = "verified" | "expired" | "invalid";
 
@@ -15,7 +16,14 @@ const HREF: Record<VerifyEmailStatus, "/sign-in" | "/check-email"> = {
   invalid: "/check-email",
 };
 
-export function VerifyEmailView({ status }: { status: VerifyEmailStatus }) {
+export function VerifyEmailView({
+  status,
+  returnPath = null,
+}: {
+  status: VerifyEmailStatus;
+  /** Where the visitor was headed before signing up; travels on in `next`. */
+  returnPath?: string | null;
+}) {
   const t = useTranslations("auth.verifyEmail");
   const ok = status === "verified";
   return (
@@ -39,7 +47,7 @@ export function VerifyEmailView({ status }: { status: VerifyEmailStatus }) {
         </span>
       </div>
       <Link
-        href={HREF[status]}
+        href={withReturnPath(HREF[status], returnPath)}
         className={buttonVariants({ className: "w-full" })}
       >
         {t(`${status}.action`)}

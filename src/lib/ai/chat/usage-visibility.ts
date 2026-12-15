@@ -5,6 +5,7 @@ import type {
   ChatMessageMetadata,
   ChatMessageVisibleUsage,
   ChatUIMessage,
+  SharedMessageMetadata,
 } from "./types";
 import { isFullUsage } from "./types";
 
@@ -20,6 +21,10 @@ import { isFullUsage } from "./types";
  * It is an allow-list: a field reaches such a viewer only if it is named
  * below, so a field added to the metadata later stays admin-only until
  * someone adds it here on purpose.
+ *
+ * Viewers of a shared chat (`src/lib/sharing/`) get a third, stricter
+ * allow-list (`sharedMetadata`): what a read-only rendering needs, and no
+ * usage at all.
  */
 
 /** Who is looking: an admin sees everything, everyone else the minimum. */
@@ -120,6 +125,33 @@ export function redactMetadata(
   const usage = visibleUsage(metadata);
   if (usage) {
     visible.usage = usage;
+  }
+  return visible;
+}
+
+/**
+ * The metadata a viewer of a shared chat may see (anyone the owner shared
+ * it with, or anyone with a public link). Pure. No usage of any kind (not
+ * even credits or the context percentage), no run id, no model or effort,
+ * and no error: its kind and sentence are about the owner's account (out
+ * of credits, a spend cap, a rate limit). Only the status (a failed answer
+ * says just that it failed), the finish reason and the reasoning times
+ * ("Thought for 4s").
+ */
+export function sharedMetadata(
+  metadata: ChatMessageMetadata,
+): SharedMessageMetadata {
+  const visible: SharedMessageMetadata = {};
+  if (typeof metadata.status === "string") {
+    visible.status = metadata.status;
+  }
+  if (typeof metadata.finishReason === "string") {
+    visible.finishReason = metadata.finishReason;
+  }
+  if (Array.isArray(metadata.reasoningMs)) {
+    visible.reasoningMs = metadata.reasoningMs.map((ms) =>
+      typeof ms === "number" && Number.isFinite(ms) ? ms : null,
+    );
   }
   return visible;
 }

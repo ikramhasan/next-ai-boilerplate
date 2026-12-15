@@ -11,6 +11,7 @@ import { TIME_ZONE_COOKIE } from "@/lib/chat-ui/preferences";
 import { connectionsEnabled } from "@/lib/connections/config";
 import { getCreditBalance } from "@/lib/credits/balance";
 import { getUserPlan } from "@/lib/credits/plan";
+import { countNewSharedWithMe } from "@/lib/sharing/viewer";
 import { ConversationListContainer } from "./conversation-list-container";
 import { CreditMeterContainer } from "./credit-meter-container";
 import { LocaleSync } from "./locale-sync";
@@ -57,9 +58,14 @@ export async function SidebarAccount() {
   const user = await requireUser();
   // Admin text, rendered on the server for admins only: it is not in the
   // messages every browser gets.
-  const [t, tMenu] = await Promise.all([
+  const [t, tMenu, sharedWithMeNew] = await Promise.all([
     getTranslations("admin.accountMenu"),
     getTranslations("shell.userMenu"),
+    countNewSharedWithMe({
+      id: user.id,
+      email: user.email,
+      emailVerified: user.emailVerified,
+    }),
   ]);
   const adminLabel = user.isAdmin ? t("link") : "";
   return (
@@ -75,6 +81,7 @@ export async function SidebarAccount() {
         ) : null
       }
       adminItems={user.isAdmin ? <AdminMenuItems label={adminLabel} /> : null}
+      sharedWithMeNew={sharedWithMeNew}
     />
   );
 }

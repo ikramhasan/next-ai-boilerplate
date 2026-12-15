@@ -13,12 +13,15 @@ import {
   InputOTPSlot,
 } from "@/components/ui/input-otp";
 import { Spinner } from "@/components/ui/spinner";
+import type { AppHref } from "@/i18n/navigation";
 
 type Mode = "totp" | "backup";
 
 export type TwoFactorViewProps = {
   defaultMode?: Mode;
   defaultError?: string;
+  /** The "Back to sign in" link (carries the return path). */
+  signInHref?: AppHref;
   onVerifyTotp: (code: string) => Promise<SubmitResult>;
   onVerifyBackupCode: (code: string) => Promise<SubmitResult>;
 };
@@ -26,6 +29,7 @@ export type TwoFactorViewProps = {
 export function TwoFactorView({
   defaultMode = "totp",
   defaultError,
+  signInHref = "/sign-in",
   onVerifyTotp,
   onVerifyBackupCode,
 }: TwoFactorViewProps) {
@@ -75,7 +79,7 @@ export function TwoFactorView({
       description={
         mode === "totp" ? t("totpDescription") : t("backupDescription")
       }
-      footer={<AuthLink href="/sign-in">{tCommon("backToSignIn")}</AuthLink>}
+      footer={<AuthLink href={signInHref}>{tCommon("backToSignIn")}</AuthLink>}
     >
       {error ? <FormMessage>{error}</FormMessage> : null}
       <form className="flex flex-col gap-4" onSubmit={submit}>

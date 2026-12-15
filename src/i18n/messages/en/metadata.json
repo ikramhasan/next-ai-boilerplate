@@ -13,5 +13,7 @@
   "resetPassword": "Choose a new password",
   "notFound": "Page not found",
   "connections": "Connections",
-  "connectMock": "Connect (test)"
+  "connectMock": "Connect (test)",
+  "sharedChat": "Shared chat",
+  "sharedWithMe": "Shared with me"
 }

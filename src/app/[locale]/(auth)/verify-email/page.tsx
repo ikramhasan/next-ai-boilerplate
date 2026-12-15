@@ -6,6 +6,7 @@ import {
   type VerifyEmailStatus,
   VerifyEmailView,
 } from "@/components/auth/verify-email-view";
+import { returnPathFrom } from "@/lib/auth/return-path";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("metadata");
@@ -14,8 +15,9 @@ export async function generateMetadata(): Promise<Metadata> {
 
 /*
  * Where Better Auth's /api/auth/verify-email redirects after checking the
- * link (`callbackURL=/verify-email?status=ok`, see `links.ts`). Failures
- * carry Better Auth's code in `error`.
+ * link (`callbackURL=/verify-email?status=ok[&next=…]`, see `links.ts`).
+ * Failures carry Better Auth's code in `error`. `next` is the return path,
+ * validated again here and handed on to sign-in or the resend page.
  */
 function statusFrom(error: unknown, ok: unknown): VerifyEmailStatus {
   if (error === "TOKEN_EXPIRED") {
@@ -29,8 +31,13 @@ async function VerifyResult({
 }: {
   searchParams: PageProps<"/[locale]/verify-email">["searchParams"];
 }) {
-  const { error, status: ok } = await searchParams;
-  return <VerifyEmailView status={statusFrom(error, ok)} />;
+  const { error, status: ok, next } = await searchParams;
+  return (
+    <VerifyEmailView
+      status={statusFrom(error, ok)}
+      returnPath={returnPathFrom(next)}
+    />
+  );
 }
 
 export default function VerifyEmailPage({

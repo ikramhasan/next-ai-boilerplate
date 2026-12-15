@@ -10,11 +10,18 @@ import {
   MoonIcon,
   SettingsIcon,
   SunIcon,
+  UsersIcon,
 } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { type ReactNode, useEffect, useState } from "react";
 import { useChangeLocale } from "@/components/language-menu";
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import {
+  Avatar,
+  AvatarBadge,
+  AvatarFallback,
+  AvatarImage,
+} from "@/components/ui/avatar";
+import { Badge } from "@/components/ui/badge";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -46,9 +53,10 @@ import { isTheme } from "@/lib/theme";
  * The account menu at the foot of the sidebar: avatar and name, then
  * settings, the admin items (`adminItems`: only an admin's server render
  * passes them, so neither their labels nor their links are in anyone
- * else's page or JavaScript), archived chats, keyboard shortcuts, the theme,
- * the language (each in its own name; saved to the account, then the page
- * reloads in it) and sign out. Signing out reloads the page fully, so nothing of the
+ * else's page or JavaScript), chats shared with me (with a count of unopened
+ * ones, also a dot on the avatar), archived chats, keyboard shortcuts, the
+ * theme, the language (each in its own name; saved to the account, then the
+ * page reloads in it) and sign out. Signing out reloads the page fully, so nothing of the
  * account stays in the router's cache.
  */
 
@@ -81,6 +89,7 @@ export function UserMenu({
   onSignOut,
   onShowArchived,
   onShowShortcuts,
+  sharedWithMeNew = 0,
   onNavigate,
   items,
   adminItems,
@@ -96,6 +105,8 @@ export function UserMenu({
   onSignOut: () => Promise<void>;
   onShowArchived: () => void;
   onShowShortcuts: () => void;
+  /** Chats shared with the user that they have not opened. */
+  sharedWithMeNew?: number;
   onNavigate?: () => void;
 }) {
   const t = useTranslations("shell.userMenu");
@@ -110,6 +121,7 @@ export function UserMenu({
     }
   }, [languageFailed, tLanguage]);
   const [signingOut, setSigningOut] = useState(false);
+  const badge = sharedWithMeNew > 0;
   return (
     <SidebarMenu>
       <SidebarMenuItem>
@@ -119,7 +131,14 @@ export function UserMenu({
               <SidebarMenuButton
                 size="lg"
                 tooltip={user.name}
-                aria-label={t("account", { name: user.name })}
+                aria-label={
+                  badge
+                    ? t("accountWithNew", {
+                        name: user.name,
+                        count: sharedWithMeNew,
+                      })
+                    : t("account", { name: user.name })
+                }
                 className="px-1.5 group-data-[collapsible=icon]:size-9!"
               />
             }
@@ -127,6 +146,16 @@ export function UserMenu({
             <Avatar size="sm" className="shrink-0">
               {user.image ? <AvatarImage src={user.image} alt="" /> : null}
               <AvatarFallback>{initialsOf(user.name)}</AvatarFallback>
+              {badge ? (
+                <AvatarBadge
+                  data-slot="shared-with-me-dot"
+                  aria-hidden="true"
+                  placement="top-right"
+                  size="sm"
+                  color="accent"
+                  className="min-h-2.5 min-w-2.5 translate-x-0 translate-y-0 border-2 border-sidebar"
+                />
+              ) : null}
             </Avatar>
             <span className="grid min-w-0 flex-1 text-start leading-tight">
               <span className="truncate text-sm font-medium">{user.name}</span>
@@ -163,6 +192,29 @@ export function UserMenu({
                 {adminItems}
               </DropdownMenuGroup>
             ) : null}
+            <DropdownMenuItem
+              render={<Link href="/shared" onNavigate={onNavigate} />}
+            >
+              <UsersIcon />
+              {t("sharedWithMe")}
+              {badge ? (
+                <Badge
+                  variant="soft"
+                  color="accent"
+                  size="sm"
+                  className="ms-auto tabular-nums"
+                >
+                  <span aria-hidden="true">
+                    {sharedWithMeNew > 9
+                      ? t("newBadgeOverflow", { max: 9 })
+                      : t("newBadge", { count: sharedWithMeNew })}
+                  </span>
+                  <span className="sr-only">
+                    {t("newCount", { count: sharedWithMeNew })}
+                  </span>
+                </Badge>
+              ) : null}
+            </DropdownMenuItem>
             <DropdownMenuItem onClick={onShowArchived}>
               <ArchiveIcon />
               {t("archived")}

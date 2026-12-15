@@ -8,6 +8,7 @@ function AfterSignUp() {
     <CheckEmailView
       email="ada@example.com"
       captcha={<CaptchaPlaceholder />}
+      signInHref="/sign-in?next=%2Fsettings%2Fsecurity"
       onResend={succeed}
     />
   );

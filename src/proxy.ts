@@ -59,6 +59,7 @@ function isSignedInPath(pathname: string): boolean {
     pathname.startsWith("/chat/") ||
     pathname === "/settings" ||
     pathname.startsWith("/settings/") ||
+    pathname === "/shared" ||
     isConnectionsPath(pathname)
   );
 }

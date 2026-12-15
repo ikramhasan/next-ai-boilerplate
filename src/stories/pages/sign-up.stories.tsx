@@ -56,6 +56,17 @@ function WorstCase() {
   );
 }
 
+function SharedChat() {
+  return (
+    <SignUpView
+      captcha={<CaptchaPlaceholder />}
+      notice="Use the email address the invitation was sent to."
+      signInHref="/sign-in?next=%2Fshare%2F0b4f2c4e-1d1a-4c55-9d7b-3a1f8f0e2c11"
+      onSubmit={hang}
+    />
+  );
+}
+
 export const stories: StoryFile = {
   description:
     "Name, optional photo, email and password, sent as one captcha-gated request. The photo is checked and re-encoded on the server.",
@@ -65,6 +76,7 @@ export const stories: StoryFile = {
     { name: "With photo", render: WithPhoto },
     { name: "Photo error", render: PhotoError },
     { name: "Worst case", render: WorstCase },
+    { name: "From a shared chat link", render: SharedChat },
     { name: "Sign-ups closed", render: SignupsClosedView },
   ],
 };

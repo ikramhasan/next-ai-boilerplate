@@ -4,11 +4,13 @@ import type { Client } from "pg";
 import { addCookies } from "./admin-helpers.mts";
 import {
   type AdminSession,
+  ChatClient,
   database,
   grantAdmin,
   type Session,
   signIn,
   signInAdmin,
+  waitForIdle,
 } from "./chat-helpers.mts";
 
 /*
@@ -258,14 +260,31 @@ type Received = { scripts: Set<string>; documents: Map<string, string> };
 /**
  * Every script the page loaded or references, by URL, and the page's own
  * HTML (its inline RSC payload carries the messages the page may show).
- * Pages with the Turnstile widget never go quiet, so those wait for
- * `load` only.
+ * Pages with the Turnstile widget never go quiet, so those (and links that
+ * may send a visitor to sign in) wait for `load` only.
  */
 async function scriptsOf(page: Page, received: Received, path: string) {
   const response = await page.goto(path, {
-    waitUntil: path.startsWith("/sign-") ? "load" : "networkidle",
+    waitUntil:
+      path.startsWith("/sign-") || path.startsWith("/share/")
+        ? "load"
+        : "networkidle",
   });
-  received.documents.set(path, (await response?.text()) ?? "");
+  // A signed-out visitor of a share is sent on to sign-in, and a response
+  // body is gone once the page navigates away: fetch that document again,
+  // with the same cookies.
+  received.documents.set(
+    path,
+    path.startsWith("/share/")
+      ? await (await page.context().request.get(path)).text()
+      : ((await response?.text()) ?? ""),
+  );
+  if (path.startsWith("/share/")) {
+    // The share streams into the frame, and a signed-out visitor without
+    // access is then sent on to sign-in: wait for the page it ends on, or
+    // the next `goto` would race that redirect.
+    await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
+  }
   for (const match of (await page.content()).matchAll(
     /\/_next\/static\/[^"'\\\s]+?\.js/g,
   )) {
@@ -327,13 +346,23 @@ test("no page a non-admin can open references admin code", async ({
 }) => {
   const base = baseURL ?? "";
   const user = await signIn(db, base, "hidden-chunks");
-  // A chat of theirs, so the admin's view of it has something to render.
+  // A chat of theirs, publicly shared: the shared page renders the
+  // conversation (its message components) for anyone, and the admin's
+  // view of it has something to render.
   const chatId = crypto.randomUUID();
-  await db.query(
-    "insert into chat (id, user_id, model_id, effort) values ($1, $2, 'claude-opus-5-5', 'medium')",
+  await new ChatClient(user).send(chatId, "Hello");
+  await waitForIdle(db, chatId);
+  const { rows } = await db.query<{ id: string }>(
+    `insert into chat_share (chat_id, user_id, leaf_message_id, is_public)
+     select $1, $2, id, true from message
+     where chat_id = $1 and role = 'assistant' order by created_at desc limit 1
+     returning id`,
     [chatId, user.userId],
   );
+  const shared = `/share/${rows[0]?.id}`;
   const pages = [
+    shared,
+    `/share/${crypto.randomUUID()}`,
     "/",
     `/chat/${crypto.randomUUID()}`,
     "/settings",
@@ -351,6 +380,8 @@ test("no page a non-admin can open references admin code", async ({
   expect(asUser.scripts.size).toBeGreaterThan(5);
   expect(await adminCodeIn(asUser)).toEqual([]);
   const anonymous = await visit(browser, null, [
+    shared,
+    `/share/${crypto.randomUUID()}`,
     "/sign-in",
     "/sign-up",
     "/admin",

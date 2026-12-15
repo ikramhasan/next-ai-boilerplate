@@ -111,6 +111,14 @@ export const storyManifest = [
   { slug: "chat-composer", title: "Chat Composer", group: "AI" },
   { slug: "composer-dictation", title: "Composer Dictation", group: "AI" },
   { slug: "conversation-list", title: "Conversation List", group: "AI" },
+  { slug: "share-dialog", title: "Share Dialog", group: "AI" },
+  { slug: "shared-with-me", title: "Shared With Me", group: "AI" },
+  { slug: "user-menu", title: "User Menu", group: "AI" },
+  {
+    slug: "shared-chat-conversation",
+    title: "Shared Chat Conversation",
+    group: "AI",
+  },
   { slug: "connection-card", title: "Connection Card", group: "AI" },
   { slug: "connect-card", title: "Connect Card", group: "AI" },
   { slug: "permission-picker", title: "Permission Picker", group: "AI" },
@@ -137,6 +145,7 @@ export const storyManifest = [
   { slug: "settings-dictation", title: "Settings: dictation", group: "Pages" },
   { slug: "connections", title: "Connections", group: "Pages" },
   { slug: "chat", title: "Chat", group: "Pages" },
+  { slug: "shared-chat", title: "Shared chat", group: "Pages" },
   { slug: "usage", title: "Usage", group: "Pages" },
   { slug: "admin", title: "Admin", group: "Pages" },
 ] as const;

@@ -37,6 +37,7 @@ function chat(
     lastMessageAt: hoursAgo(hours),
     running: false,
     unread: false,
+    sharing: null,
     ...extra,
   };
 }

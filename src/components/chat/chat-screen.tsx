@@ -37,8 +37,8 @@ import {
   type ComposerDictation,
   type QueuedPrompt,
 } from "./composer";
+import { CONTENT_WIDTH } from "./content-width";
 import {
-  CONTENT_WIDTH,
   FileDropArea,
   MessageList,
   MockBanner,
