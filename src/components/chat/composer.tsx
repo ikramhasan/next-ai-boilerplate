@@ -9,6 +9,7 @@ import {
   type RefObject,
   useRef,
 } from "react";
+import { useDictationMicrophone } from "@/components/dictation/use-dictation-microphone";
 import {
   Attachment,
   AttachmentAction,
@@ -24,6 +25,7 @@ import {
 } from "@/components/ui/connection-status";
 import { ContextMeter } from "@/components/ui/context-meter";
 import { fileKindOf, formatFileSize } from "@/components/ui/message-attachment";
+import type { MicSelectorDevice } from "@/components/ui/mic-selector";
 import {
   PromptInput,
   PromptInputAttach,
@@ -62,6 +64,7 @@ import type { DictationClient } from "@/lib/dictation/client";
 import {
   DictationAlertBlock,
   DictationButton,
+  type DictationMicrophoneMenu,
   DictationMirror,
   DictationToolbarStart,
 } from "./composer-dictation";
@@ -96,8 +99,10 @@ export interface ComposerDictation {
   client: DictationClient;
   /** A session ended: refresh the credit meter. */
   onSessionEnd?: () => void;
-  /** Stands in for the microphone (stories). */
-  getStream?: () => Promise<MediaStream>;
+  /** Stands in for the microphone, for dictation and the menu's meter (stories). */
+  getStream?: (deviceId: string | null) => Promise<MediaStream>;
+  /** Stands in for the browser's microphones in the menu (stories). */
+  devices?: readonly MicSelectorDevice[];
   /** Shows a state without a microphone (stories). */
   preview?: DictationPreview;
 }
@@ -527,22 +532,44 @@ function DictatingComposer(
   props: ComposerProps & { dictation: ComposerDictation },
 ) {
   const fieldRef = useRef<HTMLDivElement>(null);
+  const { devices, getStream } = props.dictation;
+  const microphone = useDictationMicrophone({ devices });
   const speech = useDictation({
     value: props.value,
     onValueChange: props.onValueChange,
     onSubmit: props.onSubmit,
     fieldRef,
     client: props.dictation.client,
+    deviceId: microphone.deviceId,
     onSessionEnd: props.dictation.onSessionEnd,
-    getStream: props.dictation.getStream,
+    getStream,
     preview: props.dictation.preview,
   });
-  return <ComposerBody {...props} speech={speech} fieldRef={fieldRef} />;
+  const menu: DictationMicrophoneMenu = {
+    microphone,
+    nudge: speech.nudge,
+    onDismissNudge: speech.dismissNudge,
+    onSwitch: speech.switchMicrophone,
+    devices,
+    getStream,
+  };
+  return (
+    <ComposerBody
+      {...props}
+      speech={speech}
+      dictationButton={
+        <DictationButton disabled={props.disabled ?? false} menu={menu} />
+      }
+      fieldRef={fieldRef}
+    />
+  );
 }
 
 function ComposerBody(
   props: ComposerProps & {
     speech: Dictation | null;
+    /** The microphone and its menu, with dictation. */
+    dictationButton?: ReactNode;
     fieldRef?: RefObject<HTMLDivElement | null>;
   },
 ) {
@@ -647,7 +674,7 @@ function ComposerBody(
       toolbarEnd={
         <>
           {props.context ? <ContextMeter {...props.context} /> : null}
-          {speech ? <DictationButton disabled={disabled} /> : null}
+          {props.dictationButton}
           {send}
         </>
       }

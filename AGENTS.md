@@ -179,6 +179,7 @@ Read "Dictation" in `docs/architecture.md` first.
 - The CSP's `connect-src` lists only Soniox's real-time origins (`SONIOX_REALTIME_ORIGINS`, all regions: the policy is fixed at build time), and `Permissions-Policy` allows the microphone for our origin only. Add no other third-party origin.
 - A refused start answers `{ error, reason, retryAfter? }`, never a sentence: the composer says `chat.dictation.reasons.<reason>` under `chat.dictation.titles.*` in the viewer's language (`use-dictation.ts`, `composer-dictation.tsx`). The interface language is the first language hint sent to Soniox, before the browser's.
 - The microphone button is rendered only when `isDictationEnabled()` (`src/lib/dictation/config.ts`, decided on the server); never ship it to everyone and hide it.
+- The chosen microphone lives in the browser only (`src/lib/dictation/microphone.ts`): never send a device id or name to the server or store it on the account. Switching mid-session reuses the session (`switchMicrophone`); never open a second one for it.
 
 ## UI
 

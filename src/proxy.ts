@@ -7,6 +7,7 @@ import {
   connectionsEnabled,
   connectionsMocked,
 } from "@/lib/connections/config";
+import { isDictationEnabled } from "@/lib/dictation/config";
 import { HIDDEN_NOT_FOUND_PATH } from "@/request-guard/guard";
 
 /*
@@ -27,7 +28,8 @@ import { HIDDEN_NOT_FOUND_PATH } from "@/request-guard/guard";
  *    / `requireApiUser()`, which check the session in the database.
  *
  * 3. Pages of an optional feature that is off (connections without a
- *    key or the mock) get the same 404 as an unknown URL.
+ *    key or the mock, dictation settings without dictation) get the same
+ *    404 as an unknown URL.
  *
  * 4. The admin area: anyone who may not enter it (anonymous, a normal
  *    user, banned, unverified) gets the app's ordinary 404, the very
@@ -73,6 +75,9 @@ function isConnectionsPath(pathname: string): boolean {
 function isSwitchedOff(pathname: string): boolean {
   if (pathname === "/connections/mock-authorize") {
     return !connectionsMocked();
+  }
+  if (pathname === "/settings/dictation") {
+    return !isDictationEnabled();
   }
   return isConnectionsPath(pathname) && !connectionsEnabled();
 }

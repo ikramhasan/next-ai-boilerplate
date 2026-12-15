@@ -10,6 +10,10 @@ import type { DictationClient } from "@/lib/dictation/client";
 import { openMockStream } from "@/lib/dictation/mock-stream";
 import type { DictationSession } from "@/lib/dictation/protocol";
 import { type DictationView, dictationView } from "@/lib/dictation/splice";
+import {
+  STORY_MICROPHONES,
+  storyMicrophoneStream,
+} from "@/stories/fixtures/microphones";
 import { useSampleMicrophone } from "@/stories/sample-microphone";
 
 /*
@@ -78,7 +82,11 @@ function LiveStory({ value, failAt }: { value?: string; failAt?: number }) {
   return (
     <Frame
       value={value}
-      dictation={{ client, getStream: microphone.getStream }}
+      dictation={{
+        client,
+        getStream: microphone.getStream,
+        devices: STORY_MICROPHONES,
+      }}
     />
   );
 }
@@ -92,7 +100,17 @@ function Preview({
   value?: string;
   preview: DictationPreview;
 }) {
-  return <Frame value={value} dictation={{ client: IDLE_CLIENT, preview }} />;
+  return (
+    <Frame
+      value={value}
+      dictation={{
+        client: IDLE_CLIENT,
+        preview,
+        devices: STORY_MICROPHONES,
+        getStream: storyMicrophoneStream,
+      }}
+    />
+  );
 }
 
 /** A field mid-dictation: `before` + settled + provisional + `after`. */
@@ -171,7 +189,7 @@ export const stories: StoryFile = {
     {
       name: "Dictate",
       description:
-        "The real flow with a sample voice: tap the microphone (or ⌘/Ctrl+Shift+Space). Words arrive and get revised, English then Spanish and German; Stop, Escape (puts the text back) or Send (finishes, then sends).",
+        "The real flow with a sample voice: tap the microphone (or ⌘/Ctrl+Shift+Space). Words arrive and get revised, English then Spanish and German; Stop, Escape (puts the text back) or Send (finishes, then sends). Pick another microphone from the chevron while dictating: it takes over without a new session.",
       render: () => <LiveStory />,
     },
     {
@@ -183,7 +201,7 @@ export const stories: StoryFile = {
     {
       name: "Idle",
       description:
-        "The microphone sits before Send; its tooltip names the shortcut.",
+        "The microphone sits before Send; its tooltip names the shortcut. The chevron beside it opens the microphone menu (devices, the default marked, a live input level); the choice is kept in this browser.",
       render: () => <Preview preview={{ status: "idle" }} />,
     },
     {
@@ -210,6 +228,20 @@ export const stories: StoryFile = {
       render: () => (
         <Preview
           preview={{ status: "recording", view: view("", "", "").view }}
+        />
+      ),
+    },
+    {
+      name: "Not hearing anything",
+      description:
+        "No word 3 seconds after the stream opened (only at the start): the pill gets a ring and a tip over the chevron points at the microphone menu. Speaking, opening the menu or a few seconds hide it.",
+      render: () => (
+        <Preview
+          preview={{
+            status: "recording",
+            view: view("", "", "").view,
+            nudge: true,
+          }}
         />
       ),
     },

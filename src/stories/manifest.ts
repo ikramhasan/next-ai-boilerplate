@@ -134,6 +134,7 @@ export const storyManifest = [
     title: "Settings: permissions",
     group: "Pages",
   },
+  { slug: "settings-dictation", title: "Settings: dictation", group: "Pages" },
   { slug: "connections", title: "Connections", group: "Pages" },
   { slug: "chat", title: "Chat", group: "Pages" },
   { slug: "usage", title: "Usage", group: "Pages" },

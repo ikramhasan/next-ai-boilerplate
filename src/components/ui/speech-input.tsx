@@ -61,7 +61,8 @@ import { intlLocale, type Locale } from "@/i18n/config";
 // Streaming (`onStream`): live dictation instead of a clip. Once the
 // microphone opens, `onStream` gets the stream and an AbortSignal and
 // returns a handle whose `finish()` flushes the last words (Stop, the
-// shortcut, `maxDuration`); the status is `transcribing` ("Finishing…")
+// shortcut, `maxDuration`); `replaceStream` swaps in another microphone
+// mid-session; the status is `transcribing` ("Finishing…")
 // until it settles, then `ready`. Your text field stays in use: wrap it in
 // `SpeechInputField` (it is never hidden here) and put what the bar replaces
 // in `SpeechInputIdle`, in the same grid cell as the bar (a composer's
@@ -106,6 +107,13 @@ interface SpeechInputStreamSession {
   noSpeech: () => void;
   /** Ends it on an error: back to `idle`, then `onError(error)`. */
   fail: (error: unknown) => void;
+  /**
+   * Puts another open microphone in its place (a device switch) while
+   * recording: the old one's tracks stop, the waveform follows the new one,
+   * and its tracks stop when the session ends. False (and the new tracks
+   * stopped) once the session is over or finishing.
+   */
+  replaceStream: (stream: MediaStream) => boolean;
 }
 
 interface SpeechInputStreamHandle {
@@ -569,6 +577,17 @@ function SpeechInput({
           if (session.current === current) endWithoutSpeech();
         },
         fail: (error) => fail(current, error),
+        replaceStream: (next) => {
+          if (session.current !== current || current.finishing) {
+            stopTracks(next);
+            return false;
+          }
+          const previous = current.stream;
+          current.stream = next;
+          setStream(next);
+          stopTracks(previous);
+          return true;
+        },
       };
       const handle = Promise.resolve().then(() => onStream(live));
       current.handle = handle;

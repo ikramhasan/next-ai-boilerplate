@@ -82,6 +82,40 @@
       "timeLimit": "It reached its time limit. What you said before that is in your message.",
       "connectionLost": "The connection to the transcription service was lost. What you said before that is in your message.",
       "microphoneProblem": "Something went wrong with the microphone audio. Try again."
+    },
+    "microphone": {
+      "choose": "Choose microphone",
+      "inputDevice": "Input device",
+      "default": "Default",
+      "tryAgain": "Try again",
+      "prompt": {
+        "title": "See your microphones",
+        "description": "Your browser shows microphone names only after you allow access.",
+        "action": "Allow microphone"
+      },
+      "denied": {
+        "title": "Microphone blocked",
+        "description": "Allow it in your browser's site settings, then try again."
+      },
+      "empty": {
+        "title": "No microphone found",
+        "description": "Connect a microphone, then refresh.",
+        "action": "Refresh"
+      },
+      "unavailable": {
+        "title": "Microphone unavailable",
+        "description": "Another app may be using it."
+      },
+      "unsupported": {
+        "title": "Microphone not supported",
+        "description": "This browser can't record audio here."
+      },
+      "nudge": {
+        "title": "Not hearing anything",
+        "body": "Listening to {name}. Use the arrow to switch microphones.",
+        "bodyWithoutName": "Use the arrow to switch microphones.",
+        "announcement": "Not hearing anything. {tip}"
+      }
     }
   },
   "attachment": {

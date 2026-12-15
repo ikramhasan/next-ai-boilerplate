@@ -118,6 +118,7 @@ import { stories as checkEmailStories } from "@/stories/pages/check-email.storie
 import { stories as connectionsStories } from "@/stories/pages/connections.stories";
 import { stories as forgotPasswordStories } from "@/stories/pages/forgot-password.stories";
 import { stories as resetPasswordStories } from "@/stories/pages/reset-password.stories";
+import { stories as settingsDictationStories } from "@/stories/pages/settings-dictation.stories";
 import { stories as settingsPermissionsStories } from "@/stories/pages/settings-permissions.stories";
 import { stories as settingsProfileStories } from "@/stories/pages/settings-profile.stories";
 import { stories as settingsSecurityStories } from "@/stories/pages/settings-security.stories";
@@ -251,6 +252,7 @@ export const storyFiles: Record<StorySlug, StoryFile> = {
   "reset-password": resetPasswordStories,
   "settings-profile": settingsProfileStories,
   "settings-security": settingsSecurityStories,
+  "settings-dictation": settingsDictationStories,
   "settings-permissions": settingsPermissionsStories,
   connections: connectionsStories,
   chat: chatStories,
