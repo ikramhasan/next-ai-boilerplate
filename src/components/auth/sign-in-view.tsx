@@ -1,6 +1,7 @@
 "use client";
 
 import { BanIcon, FingerprintIcon } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { type FormEvent, type ReactNode, useState } from "react";
 import { AuthCard, AuthLink } from "@/components/auth/auth-card";
 import {
@@ -39,9 +40,10 @@ export type SignInViewProps = {
 };
 
 function LastUsed() {
+  const t = useTranslations("auth.signIn");
   return (
     <Badge variant="soft" color="accent" size="sm">
-      Last used
+      {t("lastUsed")}
     </Badge>
   );
 }
@@ -58,6 +60,8 @@ export function SignInView({
   onPasskeySignIn,
   onGoogleSignIn,
 }: SignInViewProps) {
+  const t = useTranslations("auth.signIn");
+  const tCommon = useTranslations("auth.common");
   const [email, setEmail] = useState(defaultEmail);
   const [password, setPassword] = useState("");
   const [pending, setPending] = useState<SignInMethod | null>(null);
@@ -82,7 +86,7 @@ export function SignInView({
       }
       // On success the container navigates away; keep the spinner until then.
     } catch {
-      setError({ message: "Something went wrong. Try again." });
+      setError({ message: tCommon("genericError") });
       setPending(null);
     }
   }
@@ -99,13 +103,11 @@ export function SignInView({
 
   return (
     <AuthCard
-      title="Sign in"
-      description="Welcome back."
-      footer={
-        <>
-          New here? <AuthLink href="/sign-up">Create an account</AuthLink>
-        </>
-      }
+      title={t("title")}
+      description={t("description")}
+      footer={t.rich("footer", {
+        link: (chunks) => <AuthLink href="/sign-up">{chunks}</AuthLink>,
+      })}
     >
       {notice ? <FormMessage tone="info">{notice}</FormMessage> : null}
       {error && !error.field ? (
@@ -118,7 +120,7 @@ export function SignInView({
           data-testid="account-suspended"
         >
           <BanIcon />
-          <AlertTitle>Account suspended</AlertTitle>
+          <AlertTitle>{t("suspendedTitle")}</AlertTitle>
           <AlertDescription className="text-pretty">
             {error.message}
           </AlertDescription>
@@ -138,14 +140,14 @@ export function SignInView({
 
       <div className="flex items-center gap-3 text-muted-foreground text-xs">
         <Separator className="flex-1" />
-        or with your email
+        {t("orWithEmail")}
         {lastMethod === "email" ? <LastUsed /> : null}
         <Separator className="flex-1" />
       </div>
 
       <form className="flex flex-col gap-4" onSubmit={submit} noValidate>
         <Field data-invalid={invalid("email")}>
-          <FieldLabel htmlFor="sign-in-email">Email</FieldLabel>
+          <FieldLabel htmlFor="sign-in-email">{tCommon("email")}</FieldLabel>
           <Input
             id="sign-in-email"
             name="email"
@@ -163,8 +165,10 @@ export function SignInView({
         </Field>
         <Field data-invalid={invalid("password")}>
           <div className="flex items-center justify-between">
-            <FieldLabel htmlFor="sign-in-password">Password</FieldLabel>
-            <AuthLink href="/forgot-password">Forgot password?</AuthLink>
+            <FieldLabel htmlFor="sign-in-password">
+              {tCommon("password")}
+            </FieldLabel>
+            <AuthLink href="/forgot-password">{t("forgotPassword")}</AuthLink>
           </div>
           <PasswordInput
             id="sign-in-password"
@@ -181,7 +185,7 @@ export function SignInView({
         {fieldError("captcha")}
         <Button type="submit" className="w-full" disabled={busy}>
           {pending === "email" ? <Spinner /> : null}
-          Sign in
+          {t("submit")}
         </Button>
       </form>
     </AuthCard>
@@ -199,6 +203,7 @@ function OtherMethods({
   onPasskey: () => void;
   onGoogle?: () => void;
 }) {
+  const t = useTranslations("auth.signIn");
   const busy = pending !== null;
   return (
     <div className="flex flex-col gap-2">
@@ -210,7 +215,7 @@ function OtherMethods({
         onClick={onPasskey}
       >
         {pending === "passkey" ? <Spinner /> : <FingerprintIcon />}
-        Sign in with a passkey
+        {t("passkey")}
         {lastMethod === "passkey" ? <LastUsed /> : null}
       </Button>
       {onGoogle ? (
@@ -222,7 +227,7 @@ function OtherMethods({
           onClick={onGoogle}
         >
           {pending === "google" ? <Spinner /> : null}
-          Continue with Google
+          {t("google")}
           {lastMethod === "google" ? <LastUsed /> : null}
         </Button>
       ) : null}

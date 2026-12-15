@@ -1,5 +1,6 @@
 "use client";
 
+import { useTranslations } from "next-intl";
 import { useEffect, useEffectEvent, useSyncExternalStore } from "react";
 import {
   Dialog,
@@ -75,19 +76,20 @@ export function useAppShortcuts(handlers: ShortcutHandlers) {
   }, []);
 }
 
+/** Key names stay as printed on the keys; `id` names the message. */
 function shortcutList(mac: boolean) {
   const mod = mac ? "⌘" : "Ctrl";
   const alt = mac ? "⌥" : "Alt";
   return [
-    { label: "New chat", keys: [mod, alt, "N"] },
-    { label: "Search chats", keys: [mod, "K"] },
-    { label: "Toggle sidebar", keys: [mod, "B"] },
-    { label: "Focus the message box", keys: ["/"] },
-    { label: "Stop the answer", keys: ["Esc"] },
-    { label: "Send", keys: ["Enter"] },
-    { label: "New line", keys: ["Shift", "Enter"] },
-    { label: "Keyboard shortcuts", keys: [mod, "/"] },
-  ];
+    { id: "newChat", keys: [mod, alt, "N"] },
+    { id: "search", keys: [mod, "K"] },
+    { id: "toggleSidebar", keys: [mod, "B"] },
+    { id: "focusComposer", keys: ["/"] },
+    { id: "stop", keys: ["Esc"] },
+    { id: "send", keys: ["Enter"] },
+    { id: "newLine", keys: ["Shift", "Enter"] },
+    { id: "help", keys: [mod, "/"] },
+  ] as const;
 }
 
 export function ShortcutsDialog({
@@ -97,24 +99,25 @@ export function ShortcutsDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
+  const t = useTranslations("shell.shortcuts");
   const mac = useIsMac();
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent size="sm">
         <DialogHeader>
-          <DialogTitle>Keyboard shortcuts</DialogTitle>
-          <DialogDescription>
-            Work through your chats without the mouse.
-          </DialogDescription>
+          <DialogTitle>{t("title")}</DialogTitle>
+          <DialogDescription>{t("description")}</DialogDescription>
         </DialogHeader>
         <DialogBody>
           <dl className="flex flex-col">
             {shortcutList(mac).map((shortcut) => (
               <div
-                key={shortcut.label}
+                key={shortcut.id}
                 className="flex min-h-10 items-center justify-between gap-4 border-b border-separator/60 last:border-b-0"
               >
-                <dt className="text-sm text-foreground">{shortcut.label}</dt>
+                <dt className="text-sm text-foreground">
+                  {t(`items.${shortcut.id}`)}
+                </dt>
                 <dd>
                   <KbdGroup>
                     {shortcut.keys.map((key) => (

@@ -2,6 +2,7 @@
 
 import { cn } from "cn";
 import { ChevronDownIcon } from "lucide-react";
+import { useLocale } from "next-intl";
 import * as React from "react";
 import {
   type DayButton,
@@ -9,7 +10,17 @@ import {
   getDefaultClassNames,
   type Locale,
 } from "react-day-picker";
+import { bn, enUS } from "react-day-picker/locale";
 import { type Button, buttonVariants } from "@/components/ui/button";
+import { type Locale as AppLocale, intlLocale } from "@/i18n/config";
+
+// The page's language, for month and weekday names, the aria labels
+// react-day-picker writes, and the digits (Bengali digits in `bn`).
+const dayPickerLocales: Record<AppLocale, Locale> = { en: enUS, bn };
+const dayPickerNumerals = {
+  en: "latn",
+  bn: "beng",
+} as const satisfies Record<AppLocale, string>;
 
 // HeroUI Calendar: a 252px-wide month of 36px round cells. The heading sits on
 // the left with both nav buttons on the right; today is a soft primary circle,
@@ -22,13 +33,18 @@ function Calendar({
   showOutsideDays = true,
   captionLayout = "label",
   buttonVariant = "ghost",
-  locale,
+  locale: localeProp,
+  numerals,
   formatters,
   components,
   ...props
 }: React.ComponentProps<typeof DayPicker> & {
   buttonVariant?: React.ComponentProps<typeof Button>["variant"];
 }) {
+  const appLocale = useLocale();
+  // A `locale` prop wins; otherwise the page's language.
+  const locale = localeProp ?? dayPickerLocales[appLocale];
+  const tag = localeProp ? localeProp.code : intlLocale(appLocale);
   const defaultClassNames = getDefaultClassNames();
   const isRange = props.mode === "range";
 
@@ -41,11 +57,14 @@ function Calendar({
       )}
       captionLayout={captionLayout}
       locale={locale}
+      numerals={
+        numerals ?? (localeProp ? undefined : dayPickerNumerals[appLocale])
+      }
       formatters={{
         formatMonthDropdown: (date) =>
-          date.toLocaleString(locale?.code, { month: "short" }),
+          date.toLocaleString(tag, { month: "short" }),
         formatWeekdayName: (date) =>
-          date.toLocaleString(locale?.code, { weekday: "short" }),
+          date.toLocaleString(tag, { weekday: "short" }),
         ...formatters,
       }}
       classNames={{

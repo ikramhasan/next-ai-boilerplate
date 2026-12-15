@@ -9,7 +9,7 @@ import {
   PinOffIcon,
   Trash2Icon,
 } from "lucide-react";
-import Link from "next/link";
+import { useTranslations } from "next-intl";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import {
   DropdownMenu,
@@ -29,6 +29,7 @@ import {
 } from "@/components/ui/sidebar";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
+import { Link } from "@/i18n/navigation";
 import { groupChats } from "@/lib/chat-ui/group-chats";
 import type { ChatListItem } from "@/lib/chat-ui/list-store";
 
@@ -48,9 +49,14 @@ export interface ConversationListActions {
   onNavigate?: () => void;
 }
 
-export const UNTITLED = "New chat";
+/** A chat's title, or "New chat" while it has none. */
+export function useChatTitle(): (title: string | null) => string {
+  const t = useTranslations("shell.list");
+  return (title) => title ?? t("untitled");
+}
 
 function RowStatus({ item }: { item: ChatListItem }) {
+  const t = useTranslations("shell.list");
   if (item.running) {
     return (
       <span
@@ -59,7 +65,7 @@ function RowStatus({ item }: { item: ChatListItem }) {
         className="flex size-4 shrink-0 items-center justify-center"
       >
         <Spinner size="sm" className="size-3.5 text-muted-foreground" />
-        <span className="sr-only">Answer in progress</span>
+        <span className="sr-only">{t("running")}</span>
       </span>
     );
   }
@@ -71,7 +77,7 @@ function RowStatus({ item }: { item: ChatListItem }) {
         className="flex size-4 shrink-0 items-center justify-center"
       >
         <span className="size-2 rounded-full bg-primary" />
-        <span className="sr-only">New answer</span>
+        <span className="sr-only">{t("unread")}</span>
       </span>
     );
   }
@@ -85,6 +91,7 @@ function RenameField({
   initial: string;
   onDone: (title: string | null) => void;
 }) {
+  const t = useTranslations("shell.list");
   const ref = useRef<HTMLInputElement>(null);
   const done = useRef(false);
   useEffect(() => {
@@ -100,7 +107,7 @@ function RenameField({
   return (
     <input
       ref={ref}
-      aria-label="Chat title"
+      aria-label={t("titleLabel")}
       defaultValue={initial}
       maxLength={120}
       className="h-9 w-full min-w-0 rounded-2xl bg-field px-2 text-base text-field-foreground outline-none focus-visible:focus-field-ring md:text-sm"
@@ -127,13 +134,15 @@ function RowMenu({
   onStartRename: () => void;
   actions: ConversationListActions;
 }) {
+  const t = useTranslations("shell.list");
+  const chatTitle = useChatTitle();
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
         render={
           <SidebarMenuAction
             showOnHover
-            aria-label={`Options for ${item.title ?? UNTITLED}`}
+            aria-label={t("options", { title: chatTitle(item.title) })}
           />
         }
       >
@@ -143,23 +152,23 @@ function RowMenu({
         {item.archived ? (
           <DropdownMenuItem onClick={() => actions.onArchive(item.id, false)}>
             <ArchiveRestoreIcon />
-            Unarchive
+            {t("unarchive")}
           </DropdownMenuItem>
         ) : (
           <>
             <DropdownMenuItem onClick={onStartRename}>
               <PencilIcon />
-              Rename
+              {t("rename")}
             </DropdownMenuItem>
             <DropdownMenuItem
               onClick={() => actions.onPin(item.id, !item.pinned)}
             >
               {item.pinned ? <PinOffIcon /> : <PinIcon />}
-              {item.pinned ? "Unpin" : "Pin"}
+              {item.pinned ? t("unpin") : t("pin")}
             </DropdownMenuItem>
             <DropdownMenuItem onClick={() => actions.onArchive(item.id, true)}>
               <ArchiveIcon />
-              Archive
+              {t("archive")}
             </DropdownMenuItem>
           </>
         )}
@@ -169,7 +178,7 @@ function RowMenu({
           onClick={() => actions.onDelete(item.id)}
         >
           <Trash2Icon />
-          Delete
+          {t("delete")}
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
@@ -186,7 +195,7 @@ function ConversationRow({
   actions: ConversationListActions;
 }) {
   const [renaming, setRenaming] = useState(false);
-  const title = item.title ?? UNTITLED;
+  const title = useChatTitle()(item.title);
   if (renaming) {
     return (
       <SidebarMenuItem data-chat-id={item.id}>
@@ -305,16 +314,17 @@ export function ConversationList({
   actions: ConversationListActions;
   empty?: ReactNode;
 }) {
+  const t = useTranslations("shell.list");
   if (items.length === 0) {
     return empty ?? null;
   }
   const groups = groupChats(items, now, timeZone);
   return (
-    <nav aria-label="Conversations" className="flex flex-col">
+    <nav aria-label={t("label")} className="flex flex-col">
       {groups.map((group) => (
         <SidebarGroup key={group.key} data-group={group.key}>
           <SidebarGroupLabel
-            render={(props) => <h2 {...props}>{group.label}</h2>}
+            render={(props) => <h2 {...props}>{t(`groups.${group.key}`)}</h2>}
           />
           <SidebarGroupContent>
             <SidebarMenu>

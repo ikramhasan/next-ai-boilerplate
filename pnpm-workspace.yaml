@@ -5,9 +5,10 @@
 minimumReleaseAge: 1440
 
 allowBuilds:
-  # All three ship prebuilt platform binaries as optional dependencies; their
+  # All of these ship prebuilt platform binaries as optional dependencies; their
   # install scripts only verify or rebuild them. cbor-x (Workflow SDK) falls
   # back to pure JS when cbor-extract has no native build.
+  "@parcel/watcher": false
   "@swc/core": false
   cbor-extract: false
   esbuild: false

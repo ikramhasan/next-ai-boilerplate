@@ -48,8 +48,10 @@
  */
 
 @theme inline {
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  /* Geist has no Bengali letters: they come from Noto Sans Bengali, glyph by
+     glyph (`src/app/[locale]/layout.tsx`). */
+  --font-sans: var(--font-geist-sans), var(--font-bengali);
+  --font-mono: var(--font-geist-mono), var(--font-bengali);
   --font-heading: var(--font-sans);
 
   /* shadcn/ui tokens */

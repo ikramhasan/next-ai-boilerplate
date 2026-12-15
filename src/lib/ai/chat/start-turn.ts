@@ -7,12 +7,7 @@ import { HookConflictError } from "workflow/errors";
 import { db } from "@/db/client";
 import { chat, message, run, toolCall, turnStart } from "@/db/schema/chat";
 import { env } from "@/env";
-import {
-  ACCOUNT_SUSPENDED_MESSAGE,
-  CHAT_PAUSED_MESSAGE,
-  isUserBanned,
-  readAppSettings,
-} from "@/lib/admin/enforcement";
+import { isUserBanned, readAppSettings } from "@/lib/admin/enforcement";
 import {
   GLOBAL_DAILY_SPEND_CAP_NANO_USD,
   MAX_REQUEST_BODY_BYTES,
@@ -57,6 +52,7 @@ import { toModelHistory } from "./history";
 import {
   BodyTooLargeError,
   chatErrorResponse,
+  isRefusalReason,
   readJsonBody,
   runStreamResponse,
 } from "./http";
@@ -127,10 +123,13 @@ async function planSubmit(
 ): Promise<TurnPlan> {
   const parsed = userMessageSchema.safeParse(raw);
   if (!parsed.success) {
-    refuse(
-      "invalid-request",
-      parsed.error.issues[0]?.message ?? "Invalid message.",
-    );
+    // The schema's own refusals name their sentence (`request.ts`); zod's
+    // own messages go to API clients only.
+    const issue = parsed.error.issues[0]?.message;
+    if (isRefusalReason(issue)) {
+      refuse("invalid-request", issue);
+    }
+    refuse("invalid-request", "invalidMessage", undefined, issue);
   }
   const attachmentIds = attachmentIdsOf(parsed.data);
   const owned = await verifyAttachmentsOwned({
@@ -138,7 +137,7 @@ async function planSubmit(
     userId: user.id,
   });
   if (!owned) {
-    refuse("attachment-unavailable", "An attachment is missing or not yours.");
+    refuse("attachment-unavailable", "attachmentUnavailable");
   }
   // The client picks the message id. Sent again into the user's own chats,
   // it is a duplicate. Taken in someone else's chat (never by chance: ids
@@ -150,7 +149,7 @@ async function planSubmit(
     .innerJoin(chat, eq(chat.id, message.chatId))
     .where(eq(message.id, parsed.data.id));
   if (taken?.ownerId === user.id) {
-    refuse("duplicate-message", "This message was already sent.");
+    refuse("duplicate-message", "duplicateMessage");
   }
   const userMessage = taken
     ? { ...parsed.data, id: crypto.randomUUID() }
@@ -189,7 +188,7 @@ const AWAITING = new Set(["awaiting-approval", "awaiting-input"]);
 async function planContinue(existing: Chat, raw: unknown): Promise<TurnPlan> {
   const parsed = approvalMessageSchema.safeParse(raw);
   if (!parsed.success) {
-    refuse("invalid-request", "Invalid answer.");
+    refuse("invalid-request", "invalidAnswer");
   }
   const target = await findMessage(existing.id, parsed.data.id);
   if (
@@ -197,7 +196,7 @@ async function planContinue(existing: Chat, raw: unknown): Promise<TurnPlan> {
     !AWAITING.has(target.status) ||
     existing.selectedLeafId !== target.id
   ) {
-    refuse("not-found", "There is nothing waiting for an answer.");
+    refuse("not-found", "nothingWaiting");
   }
   const approvals = applyApprovals(
     toUIMessage(target),
@@ -210,16 +209,13 @@ async function planContinue(existing: Chat, raw: unknown): Promise<TurnPlan> {
       )
     : null;
   if (!(approvals && questions)) {
-    refuse("invalid-request", "An answer does not fit what was asked.");
+    refuse("invalid-request", "answerMismatch");
   }
   if (
     approvals.answered + questions.answered === 0 ||
     approvals.pending + questions.pending > 0
   ) {
-    refuse(
-      "invalid-request",
-      "Answer every question and approval request of the message.",
-    );
+    refuse("invalid-request", "answerIncomplete");
   }
   const continued = questions.message;
   const path = await messagePath(existing.id, target.parentId);
@@ -240,15 +236,12 @@ async function planRegenerate(
 ): Promise<TurnPlan> {
   const target = messageId ? await findMessage(existing.id, messageId) : null;
   if (!target) {
-    refuse("not-found", "That message does not exist.");
+    refuse("not-found", "messageMissing");
   }
   const parentId = target.role === "assistant" ? target.parentId : target.id;
   const path = await messagePath(existing.id, parentId);
   if (path.at(-1)?.role !== "user") {
-    refuse(
-      "invalid-request",
-      "Only an answer to a user message can be regenerated.",
-    );
+    refuse("invalid-request", "cannotRegenerate");
   }
   return {
     trigger: "regenerate",
@@ -268,16 +261,16 @@ async function plan(
 ): Promise<TurnPlan> {
   if (body.trigger === "regenerate-message") {
     if (!existing) {
-      refuse("not-found", "Chat not found.");
+      refuse("not-found", "chatNotFound");
     }
     return planRegenerate(existing, body.messageId);
   }
   if (!body.message) {
-    refuse("invalid-request", "A message is required.");
+    refuse("invalid-request", "messageRequired");
   }
   if (body.message.role === "assistant") {
     if (!existing) {
-      refuse("not-found", "Chat not found.");
+      refuse("not-found", "chatNotFound");
     }
     return planContinue(existing, body.message);
   }
@@ -299,10 +292,7 @@ async function checkAttachmentBudget(user: SessionUser, turn: TurnPlan) {
     totals.pages > MAX_CONVERSATION_PDF_PAGES ||
     totals.bytes > MAX_CONVERSATION_ATTACHMENT_BYTES
   ) {
-    refuse(
-      "attachments-too-large",
-      "This chat holds more files than the model can read at once, so start a new chat or send fewer or smaller files.",
-    );
+    refuse("attachments-too-large", "attachmentsTooLarge");
   }
 }
 
@@ -310,45 +300,32 @@ async function checkLimits(user: SessionUser): Promise<Response | null> {
   // The session check already signs a banned account out; this closes the
   // window between that check and a ban made a moment later.
   if (await isUserBanned(user.id)) {
-    return chatErrorResponse("account-suspended", ACCOUNT_SUSPENDED_MESSAGE);
+    return chatErrorResponse("account-suspended", "accountSuspended");
   }
   // Admins are paused too: the switch stops all new model spend.
   if (!(await readAppSettings()).chatEnabled) {
-    return chatErrorResponse("chat-paused", CHAT_PAUSED_MESSAGE);
+    return chatErrorResponse("chat-paused", "chatPaused");
   }
   const limit = await consumeRateLimit(`chat:turn:${user.id}`, TURN_RATE_LIMIT);
   if (!limit.allowed) {
-    return chatErrorResponse(
-      "rate-limited",
-      "You are sending messages too quickly.",
-      limit.retryAfter,
-    );
+    return chatErrorResponse("rate-limited", "rateLimited", limit.retryAfter);
   }
   // Admins are metered but never blocked for credits (`user.isAdmin` is
   // `session.ts`'s decision; the run row keeps it as `credit_exempt`).
   // Checking also issues the sign-up grant on an account's first turn.
   if (!user.isAdmin && (await getCreditBalance(user.id)).remainingMicros <= 0) {
-    return chatErrorResponse("out-of-credits", OUT_OF_CREDITS_MESSAGE);
+    return chatErrorResponse("out-of-credits", "outOfCredits");
   }
   const capped = await spendCapReached(user.id);
   if (capped?.scope === "user") {
-    return chatErrorResponse(
-      "spend-limit",
-      "You have reached today's usage limit.",
-    );
+    return chatErrorResponse("spend-limit", "userSpendLimit");
   }
   if (capped?.scope === "global") {
     logGlobalCapTrip(capped.spentNanoUsd);
-    return chatErrorResponse(
-      "spend-limit",
-      "The service has reached today's usage limit. Try again after 00:00 UTC.",
-    );
+    return chatErrorResponse("spend-limit", "globalSpendLimit");
   }
   return null;
 }
-
-const OUT_OF_CREDITS_MESSAGE =
-  "You've used all of your plan's credits, so new answers can't be written.";
 
 const NANO_USD_PER_USD = 1_000_000_000;
 let globalCapLoggedAt = 0;
@@ -611,18 +588,19 @@ async function parseBody(request: Request): Promise<ChatRequest> {
     raw = await readJsonBody(request, MAX_REQUEST_BODY_BYTES);
   } catch (error) {
     if (error instanceof BodyTooLargeError) {
-      refuse("too-large", "The request is too large.");
+      refuse("too-large", "tooLarge");
     }
-    refuse("invalid-request", "The request body must be JSON.");
+    refuse("invalid-request", "notJson");
   }
   const parsed = chatRequestSchema.safeParse(raw);
   if (!parsed.success) {
     const issue = parsed.error.issues[0];
+    // The client shows "Invalid request."; the detail is for API clients.
     refuse(
       "invalid-request",
-      issue
-        ? `${issue.path.join(".") || "body"}: ${issue.message}`
-        : "Invalid request.",
+      "invalidRequest",
+      undefined,
+      issue ? `${issue.path.join(".") || "body"}: ${issue.message}` : undefined,
     );
   }
   return parsed.data;
@@ -652,7 +630,7 @@ async function startChatTurnOrRefuse(
   // missing id can be claimed by a first message. Claiming an id that is
   // taken fails like any unknown chat.
   if (!existing && (await chatExists(body.id))) {
-    refuse("not-found", "Chat not found.");
+    refuse("not-found", "chatNotFound");
   }
   const selection = parseModelSelection(
     body.model ?? existing?.modelId ?? DEFAULT_MODEL_ID,
@@ -686,7 +664,7 @@ async function startChatTurnOrRefuse(
   try {
     const started = await startRun(body.id, input);
     if (!started) {
-      refuse("run-active", "An answer is already being written in this chat.");
+      refuse("run-active", "runActive");
     }
     recorded = await recordOrStop({
       user,
@@ -701,7 +679,7 @@ async function startChatTurnOrRefuse(
       timeZone,
     });
     if (!recorded) {
-      refuse("not-found", "Chat not found.");
+      refuse("not-found", "chatNotFound");
     }
     return await respond(user, body.id, turn, started, {
       assistantMessageId,
@@ -784,10 +762,7 @@ async function recordOrStop(
 }
 
 function concurrencyLimited(): Response {
-  return chatErrorResponse(
-    "concurrency-limit",
-    "Too many answers are being written at once. Wait for one to finish.",
-  );
+  return chatErrorResponse("concurrency-limit", "concurrencyLimit");
 }
 
 async function respond(

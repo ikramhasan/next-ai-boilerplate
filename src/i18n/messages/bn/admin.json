@@ -1,0 +1,868 @@
+{
+  "shell": {
+    "title": "অ্যাডমিন",
+    "toggleSidebar": "সাইডবার দেখান বা লুকান",
+    "nav": {
+      "overview": "সারসংক্ষেপ",
+      "users": "ব্যবহারকারী",
+      "usage": "ব্যবহার",
+      "audit": "অডিট লগ",
+      "settings": "সেটিংস",
+      "feedback": "মতামত"
+    },
+    "backToChat": "চ্যাটে ফিরে যান",
+    "signedInAs": "{name} হিসেবে সাইন ইন করা আছে",
+    "yourAccount": "আপনার অ্যাকাউন্ট",
+    "theme": "থিম",
+    "themes": {
+      "light": "লাইট",
+      "dark": "ডার্ক",
+      "system": "সিস্টেম"
+    },
+    "signOut": "সাইন আউট"
+  },
+  "page": {
+    "breadcrumb": "অবস্থান",
+    "admin": "অ্যাডমিন"
+  },
+  "needsTwoFactor": {
+    "title": "দুই-ধাপের যাচাই চালু করুন",
+    "description": "অ্যাডমিন অ্যাক্সেসের জন্য আপনার অ্যাকাউন্টে দুই-ধাপের যাচাই চালু থাকতে হবে, যাতে শুধু চুরি হওয়া পাসওয়ার্ড দিয়ে কেউ এটি খুলতে না পারে। নিরাপত্তা সেটিংসে গিয়ে এটি চালু করুন, তারপর এখানে ফিরে আসুন।",
+    "stepNumber": "{number, number}",
+    "steps": {
+      "openSettings": "সেটিংস › নিরাপত্তা খুলুন।",
+      "scan": "দুই-ধাপের যাচাই অংশে অথেনটিকেটর অ্যাপ দিয়ে কোডটি স্ক্যান করুন।",
+      "enterCode": "অ্যাপে দেখানো ৬ অঙ্কের কোডটি দিন, তারপর এই পেজে ফিরে আসুন।"
+    },
+    "backToChat": "চ্যাটে ফিরে যান",
+    "openSecurity": "নিরাপত্তা সেটিংস খুলুন"
+  },
+  "sudo": {
+    "cancelled": "বাতিল করা হয়েছে।",
+    "title": "নিশ্চিত করুন যে এটি আপনি",
+    "description": "অ্যাডমিন পরিবর্তনের জন্য আপনার পাসওয়ার্ড লাগবে। পরের ১০ মিনিট আর জিজ্ঞেস করা হবে না।",
+    "confirm": "নিশ্চিত করুন"
+  },
+  "format": {
+    "justNow": "এইমাত্র",
+    "dateTimeUtc": "{dateTime} UTC",
+    "unknownDevice": "অজানা ডিভাইস",
+    "browserOn": "{os}-এ {browser}",
+    "durationMs": "{ms} মি.সে.",
+    "durationS": "{s} সে.",
+    "durationMinS": "{min} মি. {s} সে.",
+    "durationMin": "{min} মি.",
+    "durationHMin": "{h} ঘ. {min} মি.",
+    "durationH": "{h} ঘ.",
+    "deltaNew": "নতুন"
+  },
+  "pages": {
+    "overview": {
+      "title": "সারসংক্ষেপ",
+      "description": "কতজন অ্যাপটি ব্যবহার করছেন, খরচ কত, আর কী বদলেছে।"
+    },
+    "users": {
+      "title": "ব্যবহারকারী",
+      "description": "নাম, ইমেইল, অবস্থা বা খরচ দিয়ে অ্যাকাউন্ট খুঁজুন। কোনোটি খুলে তার ব্যবহার, রান ও সেশন দেখুন, অথবা নিষিদ্ধ করুন।"
+    },
+    "user": {
+      "crumb": "ব্যবহারকারী",
+      "ownAccount": "এটি আপনার নিজের অ্যাকাউন্ট। এতে পরিবর্তন অন্য কোনো অ্যাডমিনকে করতে হবে।",
+      "adminAccount": "এখানে অ্যাডমিনদের নিষিদ্ধ বা সীমিত করা যায় না। আগে pnpm admin:revoke দিয়ে তাদের অ্যাডমিন অ্যাক্সেস প্রত্যাহার করুন।",
+      "adminCredits": "এখানে অ্যাডমিনদের ক্রেডিট বদলানো যায় না (ক্রেডিটের কারণে তাদের কখনো থামানো হয় না)।",
+      "activityEmptyTitle": "কোনো অ্যাডমিন কাজ নেই",
+      "activityEmptyDescription": "এই অ্যাকাউন্টে নিষেধাজ্ঞা, সাইন আউট, সীমা ও ক্রেডিটের পরিবর্তন, আর অ্যাডমিনদের এর চ্যাট খোলা, এখানে দেখা যাবে।"
+    },
+    "audit": {
+      "title": "অডিট লগ",
+      "description": "অ্যাডমিন বা CLI যত পরিবর্তন করেছে, আর প্রতিবার কোনো অ্যাডমিন কারও চ্যাট খুলেছেন, নতুনগুলো আগে। এন্ট্রি কখনো সম্পাদনা বা মুছে ফেলা হয় না।"
+    },
+    "settings": {
+      "title": "সেটিংস",
+      "description": "যে সুইচগুলো সবার জন্য অ্যাপ বদলে দেয়, ক্রেডিটের দাম, অ্যাপের সীমাগুলো, আর কারা এই অংশ খুলতে পারেন।",
+      "switchesTitle": "সুইচ",
+      "switchesDescription": "পরের অনুরোধ থেকেই কার্যকর হয়।",
+      "creditsTitle": "ক্রেডিট",
+      "creditsDescription": "মডেল ব্যবহারের জন্য মানুষ ক্রেডিটে কত দেন (১ ক্রেডিট = $0.01)। প্রতিটি পরিবর্তন অডিট লগে থাকে।",
+      "limitsTitle": "সীমা",
+      "limitsDescription": "এখানে শুধু দেখা যায়।",
+      "adminsTitle": "অ্যাডমিন",
+      "adminsDescription": "{count, plural, other {#টি অ্যাকাউন্টের}} অ্যাডমিন অ্যাক্সেস আছে।"
+    },
+    "usage": {
+      "title": "ব্যবহার",
+      "description": "সবাই মিলে মডেলে কত খরচ করেছেন, সার্বিক দৈনিক সীমার তুলনায়। কারও নিজের ব্যবহার দেখতে তাকে খুলুন।",
+      "byUserTitle": "ব্যবহারকারী অনুযায়ী",
+      "byUserDescription": "আপনার বেছে নেওয়া সময়ে প্রত্যেকের টার্ন, টোকেন ও খরচ।",
+      "byUserEmpty": "মানুষ চ্যাট শুরু করলে প্রত্যেকের ব্যবহার এখানে দেখা যাবে।"
+    },
+    "feedback": {
+      "title": "মতামত",
+      "description": "উত্তরে থাম্বস আপ আর ডাউন, ব্যবহারকারীদের লেখা নোটসহ, নতুনগুলো আগে। কোনোটি খুললে সেই উত্তরে চ্যাটটি পড়া যায়; তা অডিট লগে লেখা থাকে।"
+    },
+    "chats": {
+      "title": "চ্যাট",
+      "description": "{owner} যা কিছু জিজ্ঞেস করেছেন, সাম্প্রতিক কার্যকলাপ আগে। এই তালিকা আর প্রতিটি চ্যাট খোলা অডিট লগে লেখা থাকে।"
+    },
+    "chat": {
+      "started": "শুরু {date}",
+      "lastMessage": "শেষ বার্তা {when}",
+      "archived": "আর্কাইভ করা",
+      "running": "একটি উত্তর লেখা হচ্ছে"
+    }
+  },
+  "overview": {
+    "keyFigures": "মূল সংখ্যা",
+    "periods": {
+      "thirtyDaysAgo": "৩০ দিন আগে",
+      "sevenDaysBefore": "তার আগের ৭ দিন"
+    },
+    "totalUsers": "মোট ব্যবহারকারী",
+    "joined30d": "গত ৩০ দিনে {count, number} জন যোগ দিয়েছেন",
+    "newUsers7d": "নতুন ব্যবহারকারী · ৭ দিন",
+    "activeUsers7d": "সক্রিয় ব্যবহারকারী · ৭ দিন",
+    "todayAnd30d": "আজ {today} · ৩০ দিনে {month}",
+    "spendToday": "আজকের খরচ",
+    "ofGlobalCap": "{cap} সার্বিক দৈনিক সীমার মধ্যে · 00:00 UTC-তে নতুন করে শুরু",
+    "spendMeterLabel": "সার্বিক দৈনিক সীমার তুলনায় আজকের খরচ",
+    "spentOfCap": "{cap}-এর মধ্যে {spent}",
+    "runningNow": "এখন চলছে",
+    "turns30d": "গত ৩০ দিনে {count, number}টি টার্ন",
+    "failureRate7d": "ব্যর্থতার হার · ৭ দিন",
+    "noFinishedTurns": "গত ৭ দিনে কোনো টার্ন শেষ হয়নি",
+    "failedOf": "{count, plural, other {#টি শেষ হওয়া টার্নের}} মধ্যে {failed}টি",
+    "lastDays": "শেষ {days, plural, other {# দিন}}",
+    "recentActivity": "সাম্প্রতিক অ্যাডমিন কার্যকলাপ",
+    "auditLog": "অডিট লগ",
+    "activityEmptyTitle": "এখনো কিছু নেই",
+    "activityEmptyDescription": "নিষেধাজ্ঞা, সীমার পরিবর্তন আর সুইচ বদল এখানে দেখা যাবে।",
+    "switches": {
+      "settings": "সেটিংস",
+      "chatPausedTitle": "সবার জন্য চ্যাট বিরতিতে আছে",
+      "chatPausedDescription": "অ্যাডমিনসহ কেউ নতুন উত্তর শুরু করতে পারবেন না। যে উত্তরগুলো চলছে সেগুলো শেষ হবে।",
+      "signupsClosedTitle": "সাইন-আপ বন্ধ",
+      "signupsClosedDescription": "নতুন অ্যাকাউন্ট তৈরি করা যাবে না। পুরনো অ্যাকাউন্টগুলো আগের মতোই সাইন ইন করবে।"
+    },
+    "accounts": {
+      "title": "অ্যাকাউন্ট",
+      "count": "{count, plural, other {#টি অ্যাকাউন্ট}}",
+      "rows": {
+        "verified": "যাচাই করা ইমেইল",
+        "unverified": "যাচাই হয়নি",
+        "twoFactor": "দুই-ধাপ চালু",
+        "banned": "নিষিদ্ধ",
+        "admins": "অ্যাডমিন"
+      }
+    },
+    "activity": {
+      "title": "কার্যকলাপ",
+      "description": "সব সময় · গত ৩০ দিন",
+      "rows": {
+        "chats": "চ্যাট",
+        "messages": "বার্তা",
+        "turns": "টার্ন"
+      },
+      "recent": "+{count}"
+    },
+    "spenders": {
+      "title": "সবচেয়ে বেশি খরচকারী",
+      "allUsage": "সব ব্যবহার",
+      "deleted": "মুছে ফেলা অ্যাকাউন্ট",
+      "unnamed": "নামহীন",
+      "deletedDetail": "মুছে ফেলার পরও ব্যবহার রাখা হয়েছে",
+      "tokens": "{count} টোকেন",
+      "emptyTitle": "এই সময়ে কোনো খরচ নেই",
+      "emptyDescription": "শেষ {days, plural, other {# দিনে}} কেউ মডেল ব্যবহার করেননি।",
+      "footer": "শেষ {days, plural, other {# দিনের}} খরচ অনুযায়ী"
+    }
+  },
+  "trends": {
+    "title": "প্রবণতা",
+    "measure": "চার্টের মাপ",
+    "total": "মোট <figure>{total}</figure>",
+    "signups": {
+      "label": "সাইন-আপ",
+      "series": "সাইন-আপ",
+      "caption": "দিনপ্রতি নতুন অ্যাকাউন্ট · UTC"
+    },
+    "activeUsers": {
+      "label": "সক্রিয়",
+      "series": "সক্রিয় ব্যবহারকারী",
+      "caption": "দিনপ্রতি যারা টার্ন শুরু করেছেন · UTC"
+    },
+    "spend": {
+      "label": "খরচ",
+      "series": "খরচ",
+      "caption": "দিনপ্রতি মডেলের খরচ, USD · UTC"
+    }
+  },
+  "stat": {
+    "unchanged": "{period}-এর মতোই",
+    "noneIn": "{period}-এ একটিও নয়",
+    "times": "{period}-এর {times} গুণ",
+    "moreThanTimes": "{period}-এর {times} গুণেরও বেশি",
+    "up": "{period}-এর চেয়ে {amount} বেশি",
+    "down": "{period}-এর চেয়ে {amount} কম"
+  },
+  "pagination": {
+    "label": "পেজ",
+    "pageOf": "{pageCount}-এর মধ্যে পেজ {page}",
+    "range": "{noun, select, users {{total, plural, other {# জন ব্যবহারকারীর}}} entries {{total, plural, other {#টি এন্ট্রির}}} runs {{total, plural, other {#টি রানের}}} events {{total, plural, other {#টি ঘটনার}}} chats {{total, plural, other {#টি চ্যাটের}}} ratings {{total, plural, other {#টি রেটিংয়ের}}} other {{total, plural, other {#টি ফলাফলের}}}} মধ্যে {first}–{last}",
+    "rows": "সারি",
+    "rowsPerPage": "প্রতি পেজে সারি",
+    "prev": "আগের",
+    "next": "পরের",
+    "page": "পেজ {page}"
+  },
+  "events": {
+    "cli": "CLI",
+    "deletedAccount": "একটি মুছে ফেলা অ্যাকাউন্ট",
+    "actions": {
+      "userBan": "নিষিদ্ধ",
+      "userUnban": "নিষেধাজ্ঞা তোলা",
+      "userRevokeSessions": "সাইন আউট",
+      "userSpendCap": "খরচের সীমা",
+      "userCreditAdjust": "ক্রেডিট",
+      "settingsSignupsEnabled": "সাইন-আপ",
+      "settingsChatEnabled": "চ্যাট",
+      "settingsCreditMarkup": "মার্কআপ",
+      "settingsSignupCredits": "সাইন-আপ ক্রেডিট",
+      "adminGrant": "অ্যাডমিন করা হয়েছে",
+      "adminRevoke": "অ্যাডমিন প্রত্যাহার",
+      "chatList": "চ্যাটের তালিকা খোলা",
+      "chatView": "চ্যাট খোলা"
+    },
+    "sentences": {
+      "ban": "<actor>{name}</actor> <target>{email}</target>-কে নিষিদ্ধ করেছেন",
+      "unban": "<actor>{name}</actor> <target>{email}</target>-এর নিষেধাজ্ঞা তুলে নিয়েছেন",
+      "revokeSessions": "<actor>{name}</actor> <target>{email}</target>-কে সব জায়গা থেকে সাইন আউট করেছেন",
+      "spendCapReset": "<actor>{name}</actor> <target>{email}</target>-এর দৈনিক খরচের সীমা ডিফল্টে ফিরিয়েছেন",
+      "spendCapSet": "<actor>{name}</actor> <target>{email}</target>-এর দৈনিক খরচের সীমা ঠিক করেছেন",
+      "markupReset": "<actor>{name}</actor> ক্রেডিট মার্কআপ ডিফল্টে ফিরিয়েছেন",
+      "markupSet": "<actor>{name}</actor> ক্রেডিট মার্কআপ {markup} করেছেন",
+      "signupCreditsReset": "<actor>{name}</actor> সাইন-আপ ক্রেডিট ডিফল্টে ফিরিয়েছেন",
+      "signupCreditsSet": "<actor>{name}</actor> সাইন-আপ ক্রেডিট {amount} করেছেন",
+      "creditsAdjusted": "<actor>{name}</actor> <target>{email}</target>-এর ক্রেডিট বদলেছেন",
+      "creditsRemoved": "<actor>{name}</actor> <target>{email}</target>-এর থেকে {amount} ক্রেডিট সরিয়েছেন",
+      "creditsAdded": "<actor>{name}</actor> <target>{email}</target>-এর জন্য {amount} ক্রেডিট যোগ করেছেন",
+      "signupsClosed": "<actor>{name}</actor> সাইন-আপ বন্ধ করেছেন",
+      "signupsOpened": "<actor>{name}</actor> সাইন-আপ খুলেছেন",
+      "chatPaused": "<actor>{name}</actor> চ্যাট বিরতিতে রেখেছেন",
+      "chatResumed": "<actor>{name}</actor> চ্যাট আবার চালু করেছেন",
+      "adminGranted": "<actor>{name}</actor> <target>{email}</target>-কে অ্যাডমিন অ্যাক্সেস দিয়েছেন",
+      "adminRevoked": "<actor>{name}</actor> <target>{email}</target>-এর অ্যাডমিন অ্যাক্সেস প্রত্যাহার করেছেন",
+      "other": "<actor>{name}</actor> {action}",
+      "otherWithTarget": "<actor>{name}</actor> <target>{email}</target>-এর ওপর {action}",
+      "chatList": "<actor>{name}</actor> <target>{email}</target>-এর চ্যাটের তালিকা খুলেছেন",
+      "chatView": "<actor>{name}</actor> <target>{email}</target>-এর <chat>একটি চ্যাট</chat> খুলেছেন"
+    },
+    "facts": {
+      "change": "{before} → {after}",
+      "default": "ডিফল্ট",
+      "capPerDay": "{cap}/দিন",
+      "credits": "{amount} ক্রেডিট",
+      "creditsChange": "{before} → {after} ক্রেডিট",
+      "reason": "কারণ: {reason}",
+      "until": "{date} পর্যন্ত",
+      "untilLifted": "তুলে না নেওয়া পর্যন্ত",
+      "sessionsEnded": "{count, plural, other {#টি সেশন}} শেষ হয়েছে",
+      "wasNotBanned": "নিষিদ্ধ ছিল না",
+      "leftAfter": "পরে বাকি {amount}",
+      "open": "খোলা",
+      "closed": "বন্ধ",
+      "running": "চালু",
+      "paused": "বিরতিতে",
+      "grantedBy": "{by} দিয়েছেন",
+      "chatDeleted": "চ্যাটটি মুছে ফেলা হয়েছে"
+    }
+  },
+  "audit": {
+    "filters": {
+      "action": "কাজ",
+      "anyAction": "যেকোনো কাজ",
+      "by": "কে করেছেন",
+      "anyone": "যে কেউ",
+      "from": "শুরু (UTC)",
+      "to": "শেষ (UTC)",
+      "clear": "ফিল্টার মুছুন"
+    },
+    "empty": {
+      "pageEmpty": "এই পেজে কিছু নেই",
+      "noMatch": "কোনো এন্ট্রি মেলেনি",
+      "nothingYet": "এখনো কিছু লগ হয়নি",
+      "filteredHint": "তারিখের পরিসর বাড়ান বা একটি ফিল্টার সরান।",
+      "hint": "প্রতিটি নিষেধাজ্ঞা, সাইন আউট, সীমার পরিবর্তন, সুইচ বদল আর অ্যাডমিন অ্যাক্সেস এখানে লেখা থাকে।",
+      "showEverything": "সব দেখান"
+    },
+    "tableLabel": "অডিট লগ",
+    "when": "কখন",
+    "what": "কী ঘটেছে",
+    "from": "কোথা থেকে",
+    "about": "{email} সম্পর্কে",
+    "aboutOneAccount": "একটি অ্যাকাউন্ট সম্পর্কে",
+    "showEveryAccount": "সব অ্যাকাউন্ট দেখান",
+    "entries": "{count, plural, other {#টি এন্ট্রি}}"
+  },
+  "users": {
+    "tableLabel": "ব্যবহারকারী",
+    "columns": {
+      "user": "ব্যবহারকারী",
+      "status": "অবস্থা",
+      "joined": "যোগদান",
+      "lastActive": "শেষ সক্রিয়",
+      "spend": "খরচ · {period}",
+      "turns": "টার্ন · {period}",
+      "tokens": "টোকেন",
+      "todayCap": "আজ / সীমা"
+    },
+    "sortedAscending": ", ছোট থেকে বড় ক্রমে সাজানো",
+    "sortedDescending": ", বড় থেকে ছোট ক্রমে সাজানো",
+    "never": "কখনো না",
+    "todayOfCap": "{spent}<muted> / {cap}{custom, select, yes {*} other {}}</muted>",
+    "count": "{count, plural, other {# জন ব্যবহারকারী}}{narrowed, select, yes { মিলেছে} other {}}",
+    "updating": "হালনাগাদ হচ্ছে",
+    "customCapNote": "* অ্যাডমিনের ঠিক করা নিজস্ব দৈনিক সীমা। আজ মানে UTC দিন।",
+    "empty": {
+      "pageTitle": "পেজ {page}-এ কিছু নেই",
+      "pageDescription": "ফলাফলের মোট {pages}টি পেজ আছে।",
+      "firstPage": "প্রথম পেজে যান",
+      "noMatchTitle": "কোনো ব্যবহারকারী মেলেনি",
+      "noMatchDescription": "ছোট করে খুঁজুন বা একটি ফিল্টার সরান।",
+      "clear": "খোঁজ আর ফিল্টার মুছুন",
+      "noneTitle": "এখনো কোনো ব্যবহারকারী নেই",
+      "noneDescription": "যারা সাইন আপ করবেন, তাদের এখানে দেখা যাবে।"
+    }
+  },
+  "filters": {
+    "periods": {
+      "today": "আজ",
+      "week": "৭ দিন",
+      "month": "৩০ দিন",
+      "all": "সব সময়"
+    },
+    "periodsShort": {
+      "today": "আজ",
+      "week": "৭ দি.",
+      "month": "৩০ দি.",
+      "all": "সব"
+    },
+    "periodsLower": {
+      "today": "আজ",
+      "week": "৭ দিন",
+      "month": "৩০ দিন",
+      "all": "সব সময়"
+    },
+    "periodToggle": "ব্যবহারের সময়কাল",
+    "search": {
+      "label": "নাম বা ইমেইল দিয়ে খুঁজুন",
+      "placeholder": "নাম বা ইমেইল খুঁজুন",
+      "clear": "খোঁজ মুছুন"
+    },
+    "range": {
+      "on": "{date} তারিখে",
+      "between": "{from} – {to}",
+      "since": "{date} থেকে",
+      "until": "{date} পর্যন্ত"
+    },
+    "spend": {
+      "between": "{min}–{max}",
+      "atLeast": "≥ {min}",
+      "atMost": "≤ {max}"
+    },
+    "status": {
+      "active": "সক্রিয়",
+      "banned": "নিষিদ্ধ",
+      "unverified": "যাচাই হয়নি"
+    },
+    "chips": {
+      "label": "চালু ফিল্টার",
+      "remove": "ফিল্টার সরান: {label}",
+      "clearAll": "সব মুছুন",
+      "query": "“{q}”",
+      "admins": "অ্যাডমিন",
+      "notAdmins": "অ্যাডমিন নন",
+      "twoFactor": "দুই-ধাপ {state, select, on {চালু} other {বন্ধ}}",
+      "joined": "যোগদান {range}",
+      "lastActive": "শেষ সক্রিয় {range}",
+      "neverActive": "কখনো সক্রিয় নন",
+      "spend": "খরচ {amount}, {period}",
+      "customCap": "নিজস্ব সীমা"
+    },
+    "sheet": {
+      "button": "ফিল্টার",
+      "active": "চালু",
+      "title": "ব্যবহারকারী ফিল্টার করুন",
+      "description": "বদলানোর সঙ্গে সঙ্গে প্রয়োগ হয়।",
+      "status": "অবস্থা",
+      "any": "যেকোনো",
+      "role": "ভূমিকা",
+      "admin": "অ্যাডমিন",
+      "user": "ব্যবহারকারী",
+      "twoFactor": "দুই-ধাপের যাচাই",
+      "on": "চালু",
+      "off": "বন্ধ",
+      "joined": "যোগদান (UTC দিন)",
+      "lastActive": "শেষ সক্রিয় (UTC দিন)",
+      "from": "শুরু",
+      "to": "শেষ",
+      "neverActive": "কখনো সক্রিয় নন",
+      "neverActiveHint": "সাইন আপ করেছেন কিন্তু কখনো চ্যাট টার্ন শুরু করেননি",
+      "spend": "খরচ, {period}",
+      "atLeast": "অন্তত",
+      "atMost": "সর্বোচ্চ",
+      "spendHint": "টেবিলের ওপরে বেছে নেওয়া সময়ে।",
+      "customCap": "নিজস্ব দৈনিক সীমা আছে",
+      "customCapHint": "একজন অ্যাডমিন তাদের জন্য আলাদা খরচের সীমা ঠিক করেছেন",
+      "total": "{count, plural, other {# জন ব্যবহারকারী}}",
+      "reset": "রিসেট করুন"
+    }
+  },
+  "identity": {
+    "unnamed": "নামহীন",
+    "badges": {
+      "banned": "নিষিদ্ধ",
+      "admin": "অ্যাডমিন",
+      "unverified": "যাচাই হয়নি",
+      "twoFactorOn": "দুই-ধাপ চালু",
+      "customCap": "নিজস্ব সীমা",
+      "active": "সক্রিয়"
+    }
+  },
+  "tabs": {
+    "usage": "ব্যবহার",
+    "credits": "ক্রেডিট",
+    "runs": "রান",
+    "security": "নিরাপত্তা",
+    "activity": "অ্যাডমিন কার্যকলাপ"
+  },
+  "skeletons": {
+    "loading": "লোড হচ্ছে"
+  },
+  "userDetail": {
+    "never": "কখনো না",
+    "bannedUntil": "{date} পর্যন্ত নিষিদ্ধ",
+    "bannedUntilLifted": "অ্যাডমিন তুলে না নেওয়া পর্যন্ত নিষিদ্ধ",
+    "bannedSince": "{date} থেকে",
+    "joined": "যোগদান",
+    "lastActive": "শেষ সক্রিয়",
+    "lastSignIn": "শেষ সাইন ইন",
+    "signedInOn": "সাইন ইন করা আছে",
+    "devices": "{count, plural, other {#টি ডিভাইসে}}",
+    "spentToday": "আজকের খরচ",
+    "spentOfCap": "<figure>{spent}</figure> <muted>{cap}-এর মধ্যে</muted>",
+    "dailyCap": "দৈনিক সীমা",
+    "capDefault": "ডিফল্ট <muted>{cap}</muted>",
+    "capCustom": "{cap} <muted>নিজস্ব</muted>",
+    "allTimeSpend": "সব সময়ের খরচ",
+    "signInMethods": "সাইন ইনের উপায়",
+    "methods": "পাসওয়ার্ড{twoFactor, select, yes { + দুই-ধাপ} other {}}{passkeys, plural, =0 {} other { · #টি পাসকি}}",
+    "adminSince": "অ্যাডমিন হয়েছেন",
+    "chatsCard": {
+      "title": "চ্যাট",
+      "description": "তাদের কথোপকথন পড়ুন, শুধু পড়ার জন্য। তালিকা বা কোনো চ্যাট খুললে তা অডিট লগে লেখা থাকে।"
+    },
+    "feedbackCard": {
+      "title": "মতামত",
+      "none": "তারা এখনো কোনো উত্তরে রেটিং দেননি।",
+      "counts": "{up, number}টি পছন্দ, {down, number}টি অপছন্দ। তাদের রেটিং ও নোট।"
+    }
+  },
+  "actions": {
+    "thisAccount": "এই অ্যাকাউন্ট",
+    "liftBan": "নিষেধাজ্ঞা তুলে নিন",
+    "ban": "নিষিদ্ধ করুন",
+    "signOutEverywhere": "সব জায়গা থেকে সাইন আউট",
+    "spendCap": "খরচের সীমা",
+    "more": "আরও কাজ",
+    "useDefault": "ডিফল্ট ব্যবহার করুন",
+    "banDone": "{who} নিষিদ্ধ হয়েছে",
+    "banDoneDetail": "{sessions, plural, other {#টি সেশন}} শেষ হয়েছে।",
+    "banDoneDetailTurns": "{sessions, plural, other {#টি সেশন}} শেষ হয়েছে, {turns, plural, other {চলমান #টি উত্তর}} থামানো হয়েছে।",
+    "unbanTitle": "{who}-এর নিষেধাজ্ঞা তুলে নেবেন?",
+    "unbanDone": "{who}-এর নিষেধাজ্ঞা তুলে নেওয়া হয়েছে",
+    "unbanDoneDetail": "তারা আবার সাইন ইন করে চ্যাট করতে পারবেন।",
+    "unbanAlreadyEnded": "নিষেধাজ্ঞা আগেই শেষ হয়ে গিয়েছিল।",
+    "unbanBody": "তারা এখনই আবার সাইন ইন করে চ্যাট শুরু করতে পারবেন। নিষেধাজ্ঞায় যে সেশনগুলো শেষ হয়েছে সেগুলো ফিরবে না; তাদের আবার সাইন ইন করতে হবে।",
+    "revokeTitle": "{who}-কে সব জায়গা থেকে সাইন আউট করবেন?",
+    "revokeDone": "{who}-কে সাইন আউট করা হয়েছে",
+    "revokeBody": "{sessions, plural, =0 {এখন তাদের কোনো সক্রিয় সেশন নেই; তাদের জন্য কিছুই বদলাবে না।} one {তাদের একমাত্র সেশনটি শেষ হবে, সব ডিভাইসে।} other {তাদের #টি সেশনই শেষ হবে, সব ডিভাইসে।}} যে উত্তরগুলো লেখা হচ্ছে সেগুলো শেষ হয়ে সংরক্ষিত হবে। তারা আবার সাইন ইন করতে পারবেন; তা আটকাতে অ্যাকাউন্টটি নিষিদ্ধ করুন।",
+    "capResetDone": "{who} আবার ডিফল্ট সীমায় ফিরেছেন",
+    "capResetDetail": "দিনে {cap}, অন্য সবার মতো।",
+    "capSetDone": "{who}-এর দৈনিক সীমা ঠিক করা হয়েছে",
+    "capZeroDetail": "দিনে {zero}: তারা নতুন উত্তর শুরু করতে পারবেন না।",
+    "capSetDetail": "দিনে {cap}, তাদের পরের বার্তা থেকে।",
+    "banEnds": "শেষ হবে",
+    "banLengthDays": "{days, plural, other {# দিন}}",
+    "banLengthPick": "দিন বেছে নিন",
+    "banLengthForever": "তুলে না নেওয়া পর্যন্ত",
+    "banLastDay": "নিষেধাজ্ঞার শেষ দিন (UTC)",
+    "banEndsNever": "অ্যাডমিন তুলে না নেওয়া পর্যন্ত।",
+    "banEndsOn": "{date}-এ শেষ হবে।",
+    "banEndsPick": "কোন দিন শেষ হবে বেছে নিন (00:00 UTC)।",
+    "banReasonMissing": "একটি কারণ লিখুন (শুধু অ্যাডমিনরা দেখবেন)।",
+    "banDayInvalid": "আজকের পরের কোনো দিন বেছে নিন।",
+    "banTitle": "{who}-কে নিষিদ্ধ করবেন?",
+    "banEffectSessions": "{sessions, plural, =0 {সব জায়গা থেকে সাইন আউট হবে (এখন কোনো সক্রিয় সেশন নেই)।} other {একসঙ্গে #টি সেশন থেকে সাইন আউট হবে।}}",
+    "banEffectAnswers": "তাদের জন্য লেখা হচ্ছে এমন যেকোনো উত্তর থেমে যাবে।",
+    "banEffectSignIn": "নিষেধাজ্ঞা শেষ না হওয়া পর্যন্ত তারা কোনোভাবে সাইন ইন বা চ্যাট করতে পারবেন না। তাদের চ্যাট ও ডেটা রাখা থাকবে।",
+    "banReason": "কারণ",
+    "banReasonPlaceholder": "যেমন: অনেক অ্যাকাউন্ট থেকে স্বয়ংক্রিয় ট্রাফিক",
+    "banReasonHint": "শুধু অ্যাডমিনরা অডিট লগে দেখবেন। {length, number}/{max, number}",
+    "banConfirm": "অ্যাকাউন্ট নিষিদ্ধ করুন",
+    "capNowDefault": "ডিফল্ট, দিনে {cap}",
+    "capNowCustom": "দিনে {cap} (নিজস্ব)",
+    "capNow": "এখন: {current}।",
+    "capInvalid": "ডলারে লিখুন, যেমন 25 বা 2.50 (সর্বোচ্চ {max})।",
+    "capTitle": "{who}-এর দৈনিক খরচের সীমা",
+    "capLabel": "UTC দিনপ্রতি ডলার",
+    "capHint": "প্রতিটি বার্তার আগে যাচাই হয়, তাদের পরের বার্তা থেকে। {zero} দিলে তারা চ্যাট করতে পারবেন না; চলমান কোনো উত্তর সীমা ছাড়িয়েও শেষ হতে পারে।",
+    "capSave": "সীমা সংরক্ষণ করুন"
+  },
+  "userCredits": {
+    "amount": "{count, plural, other {{amount} ক্রেডিট}}",
+    "unit": "ক্রেডিট",
+    "addedToast": "{who}-এর জন্য {amount} যোগ করা হয়েছে",
+    "removedToast": "{who}-এর থেকে {amount} সরানো হয়েছে",
+    "remainingToast": "বাকি: {amount}।",
+    "balance": "ব্যালান্স",
+    "oneCredit": "১ ক্রেডিট = {cent}",
+    "remaining": "বাকি",
+    "emptyNote": "{state, select, below {শূন্যের নিচে।} other {কিছু বাকি নেই।}} {admin, select, yes {অ্যাডমিনদের ব্যবহার মাপা হয়, কিন্তু ক্রেডিটের জন্য কখনো থামানো হয় না।} other {ক্রেডিট যোগ না করা পর্যন্ত তারা কোনো উত্তর শুরু করতে পারবেন না।}}",
+    "adjust": "ক্রেডিট বদলান",
+    "granted": "দেওয়া হয়েছে",
+    "used": "ব্যবহৃত",
+    "noSignupGrant": "<strong>সাইন-আপ ক্রেডিট এখনো দেওয়া হয়নি।</strong> ক্রেডিট চালু হওয়ার পর এই অ্যাকাউন্ট চ্যাট ব্যবহার করেনি। প্রথমবার ব্যবহার করলে তখনকার সাইন-আপ ক্রেডিট (এখন {amount}) পাবে, যদি না এর ইমেইল ঠিকানা আগেই সেগুলো পেয়ে থাকে।",
+    "grants": "অনুদান",
+    "grantsCount": "{count, plural, other {#টি অনুদান}}",
+    "grantsEmptyTitle": "এখনো কোনো ক্রেডিট দেওয়া হয়নি",
+    "grantsEmptyDescription": "সাইন-আপ ক্রেডিট আর অ্যাডমিনের প্রতিটি পরিবর্তন এখানে দেখা যায়।",
+    "grantsLabel": "ক্রেডিট অনুদান",
+    "showingRecent": "সাম্প্রতিক {count, number}টি দেখানো হচ্ছে।",
+    "effectAdd": "{who}-এর ব্যালান্সে {amount} যোগ হবে: বাকি {from} থেকে {to} হবে।",
+    "effectRemove": "{who}-এর ব্যালান্স থেকে {amount} সরানো হবে: বাকি {from} থেকে {to} হবে। সরালে ব্যালান্স শূন্যের নিচেও যেতে পারে।",
+    "effectRemoveAt": "{who}-এর ব্যালান্স থেকে {amount} সরানো হবে: বাকি {from} থেকে {to} হবে। শূন্যে থাকলে আবার ক্রেডিট যোগ না করা পর্যন্ত তারা কোনো উত্তর শুরু করতে পারবেন না।",
+    "effectRemoveBelow": "{who}-এর ব্যালান্স থেকে {amount} সরানো হবে: বাকি {from} থেকে {to} হবে। শূন্যের নিচে থাকলে আবার ক্রেডিট যোগ না করা পর্যন্ত তারা কোনো উত্তর শুরু করতে পারবেন না।",
+    "signupGrant": "সাইন-আপ ক্রেডিট",
+    "addedBy": "যোগ করেছেন <strong>{email}</strong>",
+    "removedBy": "সরিয়েছেন <strong>{email}</strong>",
+    "deletedAdmin": "একজন মুছে ফেলা অ্যাডমিন",
+    "invalidAmount": "১ থেকে {max} পর্যন্ত পূর্ণ ক্রেডিট লিখুন।",
+    "reasonMissing": "একটি কারণ লিখুন (শুধু অ্যাডমিনরা দেখবেন)।",
+    "adjustTitle": "{who}-এর ক্রেডিট বদলান",
+    "adjustDescription": "{email} · {amount} বাকি",
+    "direction": "যোগ বা বাদ",
+    "add": "যোগ করুন",
+    "remove": "বাদ দিন",
+    "amountLabel": "পরিমাণ",
+    "amountHint": "পূর্ণ ক্রেডিট, একবারে সর্বোচ্চ {max}। ১ ক্রেডিট = {cent}।",
+    "reasonLabel": "কারণ",
+    "reasonPlaceholder": "যেমন: ১২ ডিসেম্বরের বিভ্রাটের জন্য ফেরত",
+    "reasonHint": "শুধু অ্যাডমিনরা দেখবেন, এখানে আর অডিট লগে। <count>{length, number}/{max, number}</count>",
+    "submitAdd": "{amount} যোগ করুন",
+    "submitRemove": "{amount} বাদ দিন",
+    "submitAddAny": "ক্রেডিট যোগ করুন",
+    "submitRemoveAny": "ক্রেডিট বাদ দিন"
+  },
+  "runs": {
+    "emptyTitle": "এখনো কোনো রান নেই",
+    "emptyDescription": "তারা যে উত্তর চান (একটি টার্ন), তা মডেল, খরচ, কাটা ক্রেডিট আর ফলাফলসহ এখানে দেখা যায়।",
+    "pageEmpty": "এই পেজে কিছু নেই",
+    "tableLabel": "রান",
+    "columns": {
+      "started": "শুরু",
+      "model": "মডেল",
+      "status": "অবস্থা",
+      "tokens": "টোকেন",
+      "cost": "খরচ",
+      "credits": "ক্রেডিট",
+      "duration": "সময়",
+      "firstToken": "প্রথম টোকেন",
+      "steps": "ধাপ",
+      "tools": "টুল"
+    },
+    "servedByTitle": "{model} উত্তর দিয়েছে",
+    "servedBy": "উত্তর দিয়েছে",
+    "unpricedTitle": "দাম জানা নেই এমন কলের টোকেন গোনা হয়, খরচ নয়",
+    "unpriced": "+{count}টির দাম অজানা",
+    "creditsTitle": "ব্যবহারকারীর যত ক্রেডিট কাটা হয়েছে",
+    "statuses": {
+      "completed": "সম্পন্ন",
+      "failed": "ব্যর্থ",
+      "refused": "প্রত্যাখ্যাত",
+      "stopped": "থামানো হয়েছে",
+      "running": "চলছে",
+      "awaitingApproval": "অনুমোদনের অপেক্ষায়",
+      "awaitingInput": "উত্তরের অপেক্ষায়"
+    },
+    "errors": {
+      "rateLimited": "হার সীমিত",
+      "overloaded": "অতিরিক্ত চাপ",
+      "refused": "প্রত্যাখ্যাত",
+      "contextLength": "কনটেক্সট খুব বড়",
+      "network": "নেটওয়ার্ক",
+      "spendLimit": "খরচের সীমা",
+      "outOfCredits": "ক্রেডিট শেষ",
+      "paused": "চ্যাট বিরতিতে",
+      "generic": "ত্রুটি"
+    },
+    "triggers": {
+      "submit": "পাঠানো",
+      "regenerate": "আবার তৈরি",
+      "approval": "অনুমোদন",
+      "answer": "উত্তর"
+    },
+    "efforts": {
+      "low": "কম চিন্তা",
+      "medium": "মাঝারি চিন্তা",
+      "high": "বেশি চিন্তা",
+      "xhigh": "খুব বেশি চিন্তা",
+      "max": "সর্বোচ্চ চিন্তা",
+      "other": "চিন্তার মাত্রা {effort}"
+    }
+  },
+  "security": {
+    "ipUnknown": "IP অজানা",
+    "devicesTitle": "সাইন ইন করা ডিভাইস",
+    "sessions": "{count, plural, other {#টি সেশন}}",
+    "noSessionsTitle": "কোথাও সাইন ইন করা নেই",
+    "noSessionsDescription": "অ্যাপ ব্যবহার করতে তাদের আবার সাইন ইন করতে হবে।",
+    "since": "{date} থেকে",
+    "showingRecent": "সাম্প্রতিক {count, number}টি দেখানো হচ্ছে।",
+    "eventsTitle": "অ্যাকাউন্টের ঘটনা",
+    "eventsCount": "{count, plural, other {#টি ঘটনা}}",
+    "noEvents": "কোনো ঘটনা নেই",
+    "events": {
+      "signUp": "সাইন আপ করেছেন",
+      "signIn": "সাইন ইন করেছেন",
+      "signInFailed": "সাইন ইন ব্যর্থ",
+      "signOut": "সাইন আউট করেছেন",
+      "twoFactorFailed": "ভুল দুই-ধাপের কোড",
+      "passwordChanged": "পাসওয়ার্ড বদলেছেন",
+      "passwordReset": "পাসওয়ার্ড রিসেট করেছেন",
+      "emailVerified": "ইমেইল যাচাই করেছেন",
+      "twoFactorEnabled": "দুই-ধাপ চালু করেছেন",
+      "twoFactorDisabled": "দুই-ধাপ বন্ধ করেছেন",
+      "backupCodesRegenerated": "নতুন ব্যাকআপ কোড",
+      "passkeyAdded": "পাসকি যোগ করেছেন",
+      "passkeyRemoved": "পাসকি সরিয়েছেন",
+      "sessionRevoked": "একটি সেশন শেষ করেছেন",
+      "sessionsRevoked": "অন্য সেশনগুলো শেষ করেছেন",
+      "reauthenticated": "পাসওয়ার্ড নিশ্চিত করেছেন",
+      "avatarChanged": "ছবি বদলেছেন",
+      "accountDeleted": "অ্যাকাউন্ট মুছে ফেলেছেন"
+    }
+  },
+  "limits": {
+    "dailyPerPerson": {
+      "label": "জনপ্রতি দৈনিক খরচ",
+      "detail": "প্রতি UTC দিনে। কোনো একজনের পেজ থেকে অ্যাডমিন তার জন্য আলাদা সীমা ঠিক করতে পারেন।"
+    },
+    "dailyEveryone": {
+      "label": "দৈনিক খরচ, সবাই মিলে",
+      "detail": "সার্কিট ব্রেকার: এটি পেরোলে 00:00 UTC পর্যন্ত প্রতিটি নতুন টার্ন বাতিল হয়।"
+    },
+    "turnsPerMinute": {
+      "label": "মিনিটে টার্ন",
+      "value": "{window, number} সে.-এ {max, number}টি",
+      "detail": "নতুন বার্তা, আবার তৈরি আর অনুমোদন, জনপ্রতি।"
+    },
+    "answersAtOnce": {
+      "label": "একসঙ্গে উত্তর",
+      "detail": "জনপ্রতি, তার সব চ্যাট মিলিয়ে।"
+    },
+    "stepsPerAnswer": {
+      "label": "উত্তরপ্রতি ধাপ",
+      "detail": "এক টার্নে মডেল কল, টুলের লুপসহ।"
+    },
+    "outputPerCall": {
+      "label": "কলপ্রতি আউটপুট",
+      "value": "{tokens, number} টোকেন",
+      "detail": "মডেলের max_tokens।"
+    },
+    "messageSize": {
+      "label": "বার্তার আকার",
+      "value": "{chars, number} অক্ষর",
+      "detail": "সর্বোচ্চ {parts, number}টি অংশ (লেখা ও সংযুক্তি); অনুরোধের বডি {mb, number} MB।"
+    },
+    "timeLimits": {
+      "label": "সময়সীমা",
+      "detail": "উত্তরপ্রতি; মডেল কলপ্রতি {step}, প্রথম টোকেন পর্যন্ত {firstChunk}।"
+    },
+    "changeThem": "<code>{file}</code>-এ বদলে ডিপ্লয় করুন। জনপ্রতি সীমা প্রত্যেকের নিজের পেজে থাকে।"
+  },
+  "adminList": {
+    "you": "আপনি",
+    "twoFactorOn": "দুই-ধাপ চালু",
+    "needsTwoFactor": "দুই-ধাপ দরকার",
+    "needsTwoFactorHint": "দুই-ধাপের যাচাই চালু না করা পর্যন্ত কোনো অ্যাডমিন ক্ষমতা নেই",
+    "all": "সব {count} জন অ্যাডমিন",
+    "cli": "অ্যাডমিন অ্যাক্সেস শুধু সার্ভারে দেওয়া ও প্রত্যাহার করা হয়, এই অ্যাপে কখনো নয়: <kbd>{grant}</kbd> এবং <kbd>{revoke}</kbd>। নতুন অ্যাডমিনের যাচাই করা ইমেইল আর দুই-ধাপের যাচাইও লাগবে।"
+  },
+  "switches": {
+    "lastChanged": "শেষ পরিবর্তন {date}। প্রতিটি পরিবর্তন অডিট লগে থাকে।",
+    "signups": {
+      "title": "সাইন-আপ",
+      "on": "খোলা",
+      "off": "বন্ধ",
+      "effectOn": "যে কেউ অ্যাকাউন্ট তৈরি করতে পারেন।",
+      "effectOff": "কেউ অ্যাকাউন্ট তৈরি করতে পারবেন না। সাইন-আপ পেজে তা জানানো হয়; পুরনো অ্যাকাউন্টগুলো আগের মতোই সাইন ইন করে।",
+      "turnOff": {
+        "title": "সাইন-আপ বন্ধ করবেন?",
+        "body": "আবার না খোলা পর্যন্ত কোনো উপায়েই নতুন অ্যাকাউন্ট তৈরি করা যাবে না। সাইন-আপ পেজ দর্শকদের তা জানাবে। যাদের অ্যাকাউন্ট আছে তারা আগের মতো সাইন ইন ও চ্যাট করতে পারবেন।",
+        "confirm": "সাইন-আপ বন্ধ করুন",
+        "done": "সাইন-আপ বন্ধ"
+      },
+      "turnOn": {
+        "title": "সাইন-আপ খুলবেন?",
+        "body": "যে কেউ এখনই আবার অ্যাকাউন্ট তৈরি করতে পারবেন।",
+        "confirm": "সাইন-আপ খুলুন",
+        "done": "সাইন-আপ খোলা"
+      }
+    },
+    "chat": {
+      "title": "চ্যাট",
+      "on": "চালু",
+      "off": "বিরতিতে",
+      "effectOn": "সবাই নতুন উত্তর শুরু করতে পারেন।",
+      "effectOff": "অ্যাডমিনসহ কেউ নতুন উত্তর শুরু করতে পারবেন না। যে উত্তরগুলো চলছে সেগুলো শেষ হবে।",
+      "turnOff": {
+        "title": "সবার জন্য চ্যাট বিরতিতে রাখবেন?",
+        "body": "আবার চালু না করা পর্যন্ত অ্যাডমিনসহ কেউ বার্তা পাঠাতে বা উত্তর শুরু করতে পারবেন না। যে উত্তরগুলো লেখা হচ্ছে সেগুলো শেষ হবে। মানুষ তখনো সাইন ইন করে নিজেদের চ্যাট পড়তে পারবেন।",
+        "confirm": "চ্যাট বিরতিতে রাখুন",
+        "done": "সবার জন্য চ্যাট বিরতিতে আছে"
+      },
+      "turnOn": {
+        "title": "চ্যাট আবার চালু করবেন?",
+        "body": "সবাই এখনই আবার বার্তা পাঠাতে পারবেন।",
+        "confirm": "চ্যাট চালু করুন",
+        "done": "চ্যাট আবার চালু হয়েছে"
+      }
+    }
+  },
+  "credits": {
+    "custom": "নিজস্ব",
+    "default": "ডিফল্ট",
+    "change": "বদলান",
+    "now": "এখন: {now}।",
+    "useDefault": "ডিফল্ট ব্যবহার করুন",
+    "markup": {
+      "title": "খরচের ওপর মার্কআপ",
+      "detail": "{dollar} খরচের একটি কলে {credits} ক্রেডিট কাটা হয়। কল শুরুর সময় ঠিক হয়, তাই পরিবর্তন শুধু নতুন কলে প্রযোজ্য।",
+      "reset": "মার্কআপ ডিফল্টে ফিরেছে, {markup}",
+      "set": "মার্কআপ {markup} করা হয়েছে",
+      "toast": "নতুন কলে প্রতি {dollar} খরচে {credits} ক্রেডিট কাটা হবে।",
+      "effect": "নতুন মডেল কলে খরচের ওপর {markup}{isDefault, select, yes { (ডিফল্ট)} other {}} যোগ করে কাটা হবে: {dollar} খরচের একটি কলে {credits} ক্রেডিট। আগের কলগুলোর দাম বদলাবে না।",
+      "now": "{markup}{isDefault, select, yes { (ডিফল্ট)} other {}}, প্রতি {dollar} খরচে {credits} ক্রেডিট",
+      "label": "প্রোভাইডারের দামের ওপর শতাংশ",
+      "hint": "০ মানে শুধু খরচ; সর্বোচ্চ {max}। ১ ক্রেডিট = {cent}।",
+      "save": "মার্কআপ সংরক্ষণ করুন",
+      "invalid": "০ থেকে {max} পর্যন্ত একটি শতাংশ লিখুন, যেমন 75 বা 12.5।"
+    },
+    "signup": {
+      "title": "সাইন-আপ ক্রেডিট",
+      "value": "{amount} ক্রেডিট",
+      "detail": "প্রতি অ্যাকাউন্টে একবার দেওয়া হয়। এখনকার মার্কআপে এগুলো দিয়ে {cost} মডেল খরচ মেটানো যায়।",
+      "reset": "সাইন-আপ ক্রেডিট ডিফল্টে ফিরেছে, {amount}",
+      "set": "সাইন-আপ ক্রেডিট {amount} করা হয়েছে",
+      "toast": "যারা আগেই পেয়েছেন, তাদেরগুলো থাকবে।",
+      "effectNone": "এখন থেকে তৈরি হওয়া অ্যাকাউন্ট কোনো ক্রেডিট পাবে না: অ্যাডমিন যোগ না করা পর্যন্ত তারা চ্যাট করতে পারবেন না। যারা আগেই পেয়েছেন, তাদেরগুলো থাকবে।",
+      "effect": "এখন থেকে তৈরি হওয়া অ্যাকাউন্ট {amount} {count, plural, other {ক্রেডিট}}{isDefault, select, yes { (ডিফল্ট)} other {}} পাবে, এখনকার মার্কআপে যার মূল্য {cost} মডেল খরচ। যারা আগেই পেয়েছেন, তাদেরগুলো থাকবে।",
+      "now": "{amount} ক্রেডিট{isDefault, select, yes { (ডিফল্ট)} other {}}",
+      "label": "প্রতিটি নতুন অ্যাকাউন্ট যত ক্রেডিট পাবে",
+      "addon": "ক্রেডিট",
+      "hint": "পূর্ণ ক্রেডিট, ০ থেকে {max}। ক্রেডিট চালু হওয়ার পর যে পুরনো অ্যাকাউন্ট চ্যাট ব্যবহার করেনি, সেটিও প্রথমবার এলে এই পরিমাণ পাবে।",
+      "invalid": "০ থেকে {max} পর্যন্ত পূর্ণ ক্রেডিট লিখুন।"
+    }
+  },
+  "errors": {
+    "unknownUser": "অজানা ব্যবহারকারী।",
+    "reasonRequired": "একটি কারণ লিখুন (শুধু অ্যাডমিনরা দেখবেন)।",
+    "reasonTooLong": "৫০০ অক্ষর বা তার কম লিখুন।",
+    "invalidEndDate": "শেষের একটি সঠিক তারিখ বেছে নিন।",
+    "capNotNumber": "ডলারে একটি পরিমাণ লিখুন।",
+    "capNegative": "সীমা ঋণাত্মক হতে পারে না।",
+    "capTooHigh": "সর্বোচ্চ ১০০০০০ ডলার দিন।",
+    "markupNotNumber": "একটি শতাংশ লিখুন।",
+    "markupNegative": "মার্কআপ ঋণাত্মক হতে পারে না।",
+    "markupTooHigh": "সর্বোচ্চ ১০০০% দিন।",
+    "markupDecimals": "সর্বোচ্চ দুই দশমিক ঘর পর্যন্ত দিন।",
+    "creditsNotNumber": "ক্রেডিটের একটি সংখ্যা লিখুন।",
+    "creditsWhole": "পূর্ণ ক্রেডিট দিন।",
+    "signupNegative": "অনুদান ঋণাত্মক হতে পারে না।",
+    "signupTooHigh": "সর্বোচ্চ ১,০০,০০০ ক্রেডিট দিন।",
+    "creditsZero": "০ ছাড়া অন্য কোনো সংখ্যা লিখুন।",
+    "adjustmentTooHigh": "একবারে সর্বোচ্চ ১০,০০,০০০ ক্রেডিট দিন।",
+    "userMissing": "এই ব্যবহারকারী নেই।",
+    "ownAccount": "নিজের অ্যাকাউন্টে এটি করা যায় না।",
+    "targetIsAdmin": "এখানে অ্যাডমিনদের বদলানো যায় না। আগে CLI দিয়ে তাদের অ্যাডমিন অ্যাক্সেস প্রত্যাহার করুন।",
+    "banEndPast": "নিষেধাজ্ঞার শেষ সময় ভবিষ্যতে হতে হবে।",
+    "markupRange": "মার্কআপ ০% থেকে {max, number, ::percent group-off} পর্যন্ত হতে হবে।",
+    "signupRange": "সাইন-আপ অনুদান ০ থেকে {max, number} পর্যন্ত পূর্ণ ক্রেডিট হতে হবে।",
+    "adjustmentRange": "পূর্ণ ক্রেডিট যোগ বা বাদ দিন, একবারে সর্বোচ্চ {max, number}।",
+    "reasonLength": "সর্বোচ্চ {max, number} অক্ষরে একটি কারণ লিখুন।"
+  },
+  "accountMenu": {
+    "link": "অ্যাডমিন"
+  },
+  "feedback": {
+    "ratingLabel": "রেটিং",
+    "ratings": {
+      "all": "সব",
+      "up": "পছন্দ",
+      "down": "অপছন্দ"
+    },
+    "note": {
+      "label": "নোট",
+      "any": "নোট থাক বা না থাক",
+      "with": "নোটসহ"
+    },
+    "userChip": {
+      "from": "{name}-এর দেওয়া",
+      "gone": "এমন একটি অ্যাকাউন্টের দেওয়া, যা আর নেই",
+      "clear": "সব অ্যাকাউন্ট দেখান"
+    },
+    "showAll": "সবটা দেখান",
+    "showLess": "কম দেখান",
+    "noNote": "কোনো নোট নেই",
+    "openChat": "চ্যাট খুলুন",
+    "openChatLabel": "{name}-এর {rating, select, up {পছন্দ করা} other {অপছন্দ করা}} উত্তরে চ্যাট খুলুন",
+    "empty": {
+      "noneTitle": "এখনো কোনো মতামত নেই",
+      "noneDescription": "কেউ থাম্বস আপ বা ডাউন দিয়ে কোনো উত্তরে রেটিং দিলে, তার নোটসহ এখানে দেখা যাবে।",
+      "pageTitle": "এই পেজে কিছু নেই",
+      "pageDescription": "তালিকাটি এই পেজ নম্বরের চেয়ে ছোট।",
+      "noMatchTitle": "কোনো রেটিং মেলেনি",
+      "noMatchDescription": "একটি ফিল্টার সরান বা অন্য কাউকে খুঁজুন।",
+      "showEverything": "সব দেখান"
+    },
+    "clearFilters": "ফিল্টার মুছুন",
+    "count": "{count, plural, other {#টি রেটিং}}",
+    "listLabel": "মতামত"
+  },
+  "userChats": {
+    "untitled": "শিরোনামহীন",
+    "writing": "উত্তর লেখা হচ্ছে",
+    "archived": "আর্কাইভ করা",
+    "emptyTitle": "কোনো চ্যাট নেই",
+    "emptyDescription": "এই অ্যাকাউন্ট কোনো চ্যাট শুরু করেনি, অথবা সবগুলো মুছে ফেলেছে।",
+    "updating": "হালনাগাদ হচ্ছে",
+    "pageEmptyTitle": "এই পেজে কিছু নেই",
+    "pageEmptyDescription": "তালিকাটি এই পেজ নম্বরের চেয়ে ছোট।",
+    "tableLabel": "চ্যাট",
+    "columns": {
+      "chat": "চ্যাট",
+      "lastMessage": "শেষ বার্তা",
+      "started": "শুরু",
+      "messages": "বার্তা",
+      "model": "মডেল"
+    }
+  },
+  "chatView": {
+    "noteCaption": "এই উত্তরে ব্যবহারকারীর নোট, {rating, select, up {থাম্বস আপসহ} other {থাম্বস ডাউনসহ}}",
+    "readOnly": "<name>{owner}</name>-এর চ্যাট, তারা যেভাবে দেখেন, শুধু পড়ার জন্য। এখানে কিছু পাঠানো বা বদলানো যায় না। এটি খোলার কথা অডিট লগে লেখা হয়েছে।",
+    "emptyTitle": "কোনো বার্তা নেই",
+    "emptyDescription": "এই সংস্করণে চ্যাটটির কোনো সংরক্ষিত বার্তা নেই।",
+    "conversation": "কথোপকথন",
+    "stillWriting": "চ্যাটটি খোলার সময় এই উত্তর তখনো লেখা হচ্ছিল। আরও দেখতে পেজটি আবার লোড করুন।"
+  }
+}

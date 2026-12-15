@@ -3,6 +3,7 @@
 import type { Collapsible as CollapsiblePrimitive } from "@base-ui/react/collapsible";
 import { cn } from "cn";
 import { ChevronRightIcon } from "lucide-react";
+import { useTranslations } from "next-intl";
 import {
   createContext,
   type Dispatch,
@@ -276,28 +277,26 @@ function ReasoningLoader({
   );
 }
 
-function defaultLabel(status: ReasoningStatus, duration: string | undefined) {
+type ReasoningTranslator = ReturnType<typeof useTranslations<"ui.reasoning">>;
+
+function defaultLabel(
+  t: ReasoningTranslator,
+  status: ReasoningStatus,
+  duration: string | undefined,
+) {
   switch (status) {
     case "streaming":
-      return <TextShimmer>Thinking</TextShimmer>;
+      return <TextShimmer>{t("thinking")}</TextShimmer>;
     case "stopped":
-      return duration ? (
-        <>
-          Stopped after <ReasoningDuration />
-        </>
-      ) : (
-        "Stopped thinking"
-      );
+      return duration
+        ? t.rich("stoppedAfter", { duration: () => <ReasoningDuration /> })
+        : t("stopped");
     case "error":
-      return "Couldn't finish thinking";
+      return t("error");
     default:
-      return duration ? (
-        <>
-          Thought for <ReasoningDuration />
-        </>
-      ) : (
-        "Thought for a few seconds"
-      );
+      return duration
+        ? t.rich("thoughtFor", { duration: () => <ReasoningDuration /> })
+        : t("thoughtForAFewSeconds");
   }
 }
 
@@ -312,6 +311,7 @@ function ReasoningLabel({
     | ReactNode
     | ((renderProps: ReasoningLabelRenderProps) => ReactNode);
 }) {
+  const t = useTranslations("ui.reasoning");
   const { status, isStreaming, duration } = use(ReasoningContext);
   const [prevStatus, setPrevStatus] = useState(status);
   const [swapped, setSwapped] = useState(false);
@@ -320,7 +320,7 @@ function ReasoningLabel({
     setSwapped(true);
   }
 
-  const defaultChildren = defaultLabel(status, duration);
+  const defaultChildren = defaultLabel(t, status, duration);
   const content =
     typeof children === "function"
       ? children({ status, isStreaming, duration, defaultChildren })

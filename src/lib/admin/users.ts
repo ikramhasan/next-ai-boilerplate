@@ -13,8 +13,9 @@ import {
 import { periodStart } from "./windows";
 
 /*
- * The admin's user list. Accounts and usage numbers only: never message
- * text, tool inputs or outputs, attachments or chat titles.
+ * The admin's user list. Accounts and usage numbers only, no conversation
+ * content (message text, tool inputs or outputs, attachments, chat titles):
+ * that is read only through `chats.ts`, which records every read.
  *
  * Two plans, picked by the filters:
  * - Sorted by a user column (joined, name, email) with no usage filter:

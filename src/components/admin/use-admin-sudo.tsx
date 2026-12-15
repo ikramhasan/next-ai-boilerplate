@@ -1,5 +1,6 @@
 "use client";
 
+import { useTranslations } from "next-intl";
 import { useRef, useState } from "react";
 import { PasswordDialog } from "@/components/settings/password-dialog";
 import type { ActionResult } from "@/lib/auth/action";
@@ -31,6 +32,7 @@ export function useAdminSudo({
   /** Stories pass a fake. */
   confirm?: ConfirmPassword;
 } = {}) {
+  const t = useTranslations("admin.sudo");
   const [open, setOpen] = useState(false);
   const settle = useRef<((confirmed: boolean) => void) | null>(null);
 
@@ -55,7 +57,7 @@ export function useAdminSudo({
       return first;
     }
     if (!(await askForPassword())) {
-      return { ok: false, cancelled: true, error: "Cancelled." };
+      return { ok: false, cancelled: true, error: t("cancelled") };
     }
     return action();
   }
@@ -70,9 +72,9 @@ export function useAdminSudo({
         }
       }}
       email={email}
-      title="Confirm it's you"
-      description="Admin changes need your password. You won't be asked again for 10 minutes."
-      confirmLabel="Confirm"
+      title={t("title")}
+      description={t("description")}
+      confirmLabel={t("confirm")}
       onSubmit={async (password) => {
         const result = await confirm({ password });
         if (!result.ok) {

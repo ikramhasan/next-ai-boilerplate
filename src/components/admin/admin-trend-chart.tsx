@@ -1,5 +1,6 @@
 "use client";
 
+import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from "recharts";
 import {
@@ -15,16 +16,8 @@ import {
   WidgetHeader,
   WidgetTitle,
 } from "@/components/ui/widget";
-import {
-  formatCount,
-  formatLongDay,
-  formatShortDay,
-} from "@/components/usage/usage-format";
-import {
-  formatCost,
-  formatTokens,
-  NANO_USD_PER_USD,
-} from "@/lib/ai/pricing/format";
+import { useUsageFormat } from "@/components/usage/use-usage-format";
+import { NANO_USD_PER_USD } from "@/lib/ai/pricing/format";
 
 /*
  * The overview's trends by UTC day: sign-ups, active users (started a
@@ -43,34 +36,14 @@ export interface AdminTrendDay {
 
 type Metric = "signups" | "activeUsers" | "spend";
 
-const METRICS: { value: Metric; label: string; caption: string }[] = [
-  { value: "signups", label: "Sign-ups", caption: "New accounts per day" },
-  {
-    value: "activeUsers",
-    label: "Active",
-    caption: "People who started a turn, per day",
-  },
-  { value: "spend", label: "Spend", caption: "Model spend per day, USD" },
-];
+/** In toggle order; words in `admin.trends.<metric>`. */
+const METRICS: readonly Metric[] = ["signups", "activeUsers", "spend"];
 
-const config = {
-  signups: { label: "Sign-ups", color: "var(--chart-1)" },
-  activeUsers: { label: "Active users", color: "var(--chart-3)" },
-  spend: { label: "Spend", color: "var(--chart-2)" },
-} satisfies ChartConfig;
-
-function costTick(value: number) {
-  if (value === 0) {
-    return "$0";
-  }
-  if (value >= 10_000) {
-    return `$${formatTokens(value)}`;
-  }
-  if (value >= 10) {
-    return `$${formatCount(value)}`;
-  }
-  return formatCost(value * NANO_USD_PER_USD);
-}
+const COLORS: Record<Metric, string> = {
+  signups: "var(--chart-1)",
+  activeUsers: "var(--chart-3)",
+  spend: "var(--chart-2)",
+};
 
 export function AdminTrendChart({
   days,
@@ -79,6 +52,14 @@ export function AdminTrendChart({
   days: readonly AdminTrendDay[];
   className?: string;
 }) {
+  const t = useTranslations("admin.trends");
+  const format = useUsageFormat();
+  const config = Object.fromEntries(
+    METRICS.map((entry) => [
+      entry,
+      { label: t(`${entry}.series`), color: COLORS[entry] },
+    ]),
+  ) satisfies ChartConfig;
   const [metric, setMetric] = useState<Metric>("signups");
   const data = days.map((day) => ({
     day: day.day,
@@ -89,56 +70,58 @@ export function AdminTrendChart({
   const first = days[0]?.day;
   const last = days.at(-1)?.day;
   const ticks = first && last ? [...new Set([first, last])] : undefined;
-  const caption = METRICS.find((entry) => entry.value === metric)?.caption;
   // Sign-ups and spend add up over the range; active users do not.
   let total: string | null = null;
   if (metric === "spend") {
-    total = formatCost(days.reduce((sum, day) => sum + day.costNanoUsd, 0));
+    total = format.cost(days.reduce((sum, day) => sum + day.costNanoUsd, 0));
   } else if (metric === "signups") {
-    total = formatCount(days.reduce((sum, day) => sum + day.signups, 0));
+    total = format.count(days.reduce((sum, day) => sum + day.signups, 0));
   }
   const formatValue = (value: unknown) => {
     if (typeof value !== "number") {
       return String(value);
     }
     return metric === "spend"
-      ? formatCost(value * NANO_USD_PER_USD)
-      : formatCount(value);
+      ? format.cost(value * NANO_USD_PER_USD)
+      : format.count(value);
   };
 
   return (
     <Widget className={className}>
       <WidgetHeader className="flex-wrap gap-y-1 py-1">
-        <WidgetTitle>Trends</WidgetTitle>
+        <WidgetTitle>{t("title")}</WidgetTitle>
         <ToggleGroup
-          aria-label="Chart measure"
+          aria-label={t("measure")}
           size="sm"
           value={[metric]}
           onValueChange={(values: unknown[]) => {
-            const next = METRICS.find((entry) => values.includes(entry.value));
+            const next = METRICS.find((entry) => values.includes(entry));
             if (next) {
-              setMetric(next.value);
+              setMetric(next);
             }
           }}
           className="rounded-3xl bg-default"
         >
           {METRICS.map((entry) => (
-            <ToggleGroupItem
-              key={entry.value}
-              value={entry.value}
-              className="px-3"
-            >
-              {entry.label}
+            <ToggleGroupItem key={entry} value={entry} className="px-3">
+              {t(`${entry}.label`)}
             </ToggleGroupItem>
           ))}
         </ToggleGroup>
       </WidgetHeader>
       <WidgetContent className="flex flex-col gap-3 px-2 pb-2 @lg:px-4 @lg:pb-4">
         <div className="flex min-h-5 flex-wrap items-center justify-between gap-x-3 gap-y-1 px-2 @lg:px-0">
-          <span className="text-muted-foreground text-xs">{caption} · UTC</span>
+          <span className="text-muted-foreground text-xs">
+            {t(`${metric}.caption`)}
+          </span>
           {total ? (
             <span className="text-muted-foreground text-xs tabular-nums">
-              Total <span className="font-medium text-foreground">{total}</span>
+              {t.rich("total", {
+                total,
+                figure: (chunks) => (
+                  <span className="font-medium text-foreground">{chunks}</span>
+                ),
+              })}
             </span>
           ) : null}
         </div>
@@ -161,14 +144,14 @@ export function AdminTrendChart({
               tickMargin={8}
               ticks={ticks}
               interval={0}
-              tickFormatter={formatShortDay}
+              tickFormatter={format.shortDay}
             />
             {metric === "spend" ? (
               <YAxis
                 width={56}
                 tickLine={false}
                 axisLine={false}
-                tickFormatter={costTick}
+                tickFormatter={format.costTick}
               />
             ) : (
               <YAxis
@@ -176,7 +159,7 @@ export function AdminTrendChart({
                 tickLine={false}
                 axisLine={false}
                 allowDecimals={false}
-                tickFormatter={(value: number) => formatTokens(value)}
+                tickFormatter={(value: number) => format.tokens(value)}
               />
             )}
             <ChartTooltip
@@ -185,7 +168,7 @@ export function AdminTrendChart({
                 <ChartTooltipContent
                   indicator="line"
                   labelFormatter={(label) =>
-                    typeof label === "string" ? formatLongDay(label) : null
+                    typeof label === "string" ? format.longDay(label) : null
                   }
                   valueFormatter={formatValue}
                 />

@@ -1,5 +1,6 @@
 import { cn } from "cn";
 import { ArrowDownRightIcon, ArrowUpRightIcon, MinusIcon } from "lucide-react";
+import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 import {
   Widget,
@@ -7,7 +8,8 @@ import {
   WidgetHeader,
   WidgetTitle,
 } from "@/components/ui/widget";
-import { type DeltaTone, formatDelta } from "./admin-format";
+import type { Delta, DeltaTone } from "./admin-format";
+import { useAdminFormat } from "./use-admin-format";
 
 /*
  * A headline figure of the overview: a label, the number (tabular, never
@@ -36,19 +38,25 @@ function deltaIsGood(
   return tone === goodWhen;
 }
 
-function spokenDelta(tone: DeltaTone, label: string, period: string): string {
-  if (tone === "flat") {
-    return `Unchanged from ${period}`;
+function spokenDelta(
+  delta: Delta,
+  period: string,
+  t: ReturnType<typeof useTranslations<"admin.stat">>,
+): string {
+  if (delta.tone === "flat") {
+    return t("unchanged", { period });
   }
-  if (tone === "new") {
-    return `None in ${period}`;
+  if (delta.tone === "new") {
+    return t("noneIn", { period });
   }
-  if (label.endsWith("×")) {
-    const times = label.replace("×", "").replace(/^>/, "more than ");
-    return `${times} times as many as ${period}`;
+  if (delta.times !== undefined) {
+    return delta.capped
+      ? t("moreThanTimes", { times: delta.times, period })
+      : t("times", { times: delta.times, period });
   }
-  const amount = label.replace(/^[+−]/, "");
-  return `${tone === "up" ? "Up" : "Down"} ${amount} from ${period}`;
+  return delta.tone === "up"
+    ? t("up", { amount: delta.amount ?? "", period })
+    : t("down", { amount: delta.amount ?? "", period });
 }
 
 export function AdminDelta({
@@ -66,10 +74,13 @@ export function AdminDelta({
   period: string;
   className?: string;
 }) {
-  const { label, tone } = formatDelta(current, previous);
+  const t = useTranslations("admin.stat");
+  const format = useAdminFormat();
+  const delta = format.delta(current, previous);
+  const { label, tone } = delta;
   const Icon = TONE_ICON[tone];
   const good = deltaIsGood(tone, goodWhen);
-  const spoken = spokenDelta(tone, label, period);
+  const spoken = spokenDelta(delta, period, t);
   return (
     <span
       data-slot="admin-delta"

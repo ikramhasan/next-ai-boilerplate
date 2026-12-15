@@ -31,8 +31,6 @@ export interface ChatModel {
   id: ModelId;
   /** Display name, e.g. "Claude Opus 5.5". */
   name: string;
-  /** One line for the model selector. */
-  description: string;
   family: ModelFamily;
   /** Effort levels the model accepts, cheapest first. */
   efforts: readonly Effort[];
@@ -59,7 +57,6 @@ export const MODELS: Readonly<Record<ModelId, ChatModel>> = {
   "claude-opus-5-5": {
     id: "claude-opus-5-5",
     name: "Claude Opus 5.5",
-    description: "Most capable for everyday work: writing, analysis, code.",
     family: "opus",
     efforts: EFFORT_LEVELS,
     defaultEffort: "medium",
@@ -74,7 +71,6 @@ export const MODELS: Readonly<Record<ModelId, ChatModel>> = {
   "claude-fable-5-2": {
     id: "claude-fable-5-2",
     name: "Claude Fable 5.2",
-    description: "Deepest reasoning for the hardest problems. Slower, pricier.",
     family: "fable",
     efforts: EFFORT_LEVELS,
     defaultEffort: "high",
@@ -89,7 +85,6 @@ export const MODELS: Readonly<Record<ModelId, ChatModel>> = {
   "claude-sonnet-5-5": {
     id: "claude-sonnet-5-5",
     name: "Claude Sonnet 5.5",
-    description: "Fast and capable, at half the price of Opus.",
     family: "sonnet",
     efforts: EFFORT_LEVELS,
     defaultEffort: "high",
@@ -104,7 +99,6 @@ export const MODELS: Readonly<Record<ModelId, ChatModel>> = {
   "claude-haiku-5-5": {
     id: "claude-haiku-5-5",
     name: "Claude Haiku 5.5",
-    description: "Quickest and cheapest, for simple questions.",
     family: "haiku",
     efforts: EFFORT_LEVELS,
     defaultEffort: "medium",
@@ -145,7 +139,8 @@ export function isEffort(value: unknown): value is Effort {
 
 export type ModelSelection =
   | { ok: true; modelId: ModelId; effort: Effort }
-  | { ok: false; error: string };
+  /** `error` names the refusal sentence (`chat.refusals.<error>`). */
+  | { ok: false; error: "unknownModel" | "unsupportedEffort" };
 
 /**
  * Narrow an untrusted model id and effort (e.g. from a request body) to a
@@ -160,14 +155,14 @@ export function parseModelSelection(
 ): ModelSelection {
   const modelId = model == null || model === "" ? DEFAULT_MODEL_ID : model;
   if (!isModelId(modelId)) {
-    return { ok: false, error: "Unknown model." };
+    return { ok: false, error: "unknownModel" };
   }
   const config = MODELS[modelId];
   if (effort == null || effort === "") {
     return { ok: true, modelId, effort: config.defaultEffort };
   }
   if (!(isEffort(effort) && config.efforts.includes(effort))) {
-    return { ok: false, error: "Unsupported effort for this model." };
+    return { ok: false, error: "unsupportedEffort" };
   }
   return { ok: true, modelId, effort };
 }

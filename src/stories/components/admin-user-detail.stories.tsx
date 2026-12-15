@@ -93,7 +93,7 @@ function Credits({
 
 export const stories: StoryFile = {
   description:
-    "The parts of one account's admin page: who and what state (with the ban), its credits (balance, grants, the adjustment: password `admin`), its runs (metadata only, never message text), its devices and sign-in events, and the admin actions about it. Times are fixed for the stories.",
+    "The parts of one account's admin page: who and what state (with the ban), its credits (balance, grants, the adjustment: password `admin`), its runs (metadata only: no message text; conversations are read on the separate, audited chat pages, see Admin User Chats), its devices and sign-in events, and the admin actions about it. Times are fixed for the stories.",
   layout: "padded",
   stories: [
     {

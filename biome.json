@@ -112,6 +112,7 @@
       "includes": [
         "src/app/**/{page,layout,template,default,loading,error,global-error,not-found,forbidden,unauthorized,route,opengraph-image,twitter-image,icon,apple-icon,sitemap,robots,manifest}.{ts,tsx}",
         "src/{instrumentation,instrumentation-client,proxy}.ts",
+        "src/i18n/request.ts",
         "*.config.{ts,mts}"
       ],
       "linter": {

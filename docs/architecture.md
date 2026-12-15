@@ -19,7 +19,7 @@ crashes, and where each piece lives. Rules for changing it are in AGENTS.md
 | Worker           | `src/server-startup.ts`                                                                  | The Postgres World's queue worker, in the server process; delivers jobs to `/.well-known/workflow/v1/flow` over loopback.                                                  |
 | Request guard    | `src/request-guard/`                                                                     | Loaded by Node before the server: only the worker's own deliveries (loopback plus a per-process credential) reach the workflow routes; records each request's peer IP.     |
 | Usage visibility | `src/lib/ai/chat/usage-visibility.ts`                                                    | Strips usage from message metadata on its way to a viewer who is not an admin (page, chat JSON, every stream), one chunk out per chunk in. Storage is untouched.           |
-| Admin            | `src/lib/admin/`, `src/app/(admin)/admin/`, `scripts/admin.mts`                          | Bans, per-user caps, app switches, the admin's read-only views of accounts and usage. See "Admin" below and AGENTS.md.                                                     |
+| Admin            | `src/lib/admin/`, `src/app/[locale]/(admin)/admin/`, `scripts/admin.mts`                 | Bans, per-user caps, app switches, read-only views of accounts and usage, and (audited) of a user's chats. See "Admin" below and AGENTS.md.                                |
 | Credits          | `src/lib/credits/`, `usage-store.ts`                                                     | Each `model_call` is charged in credits (cost plus markup); a user's balance is grants minus charges, recomputed per read. See "Credits" below.                            |
 | Attachments      | `src/lib/attachments/`, `/api/attachments`                                               | Uploads checked and turned, once, into what the model reads (WebP, PDF or text); the document converter makes PDFs of Word and PowerPoint. See "Attachments" below.        |
 
@@ -27,6 +27,8 @@ crashes, and where each piece lives. Rules for changing it are in AGENTS.md
 
 ```
 user ─┬─ chat ─┬─ message (a tree: parent_id; branches are siblings)
+      │        ├─ message_feedback (the owner's thumbs up/down on an answer,
+      │        │                    optional note; one per message)
       │        └─ run (one workflow run = one assistant turn, or the continuation after an approval or answers)
       │              ├─ model_call  (every provider call: started → completed | interrupted;
       │              │               kept with run_id null when the chat is deleted,
@@ -42,7 +44,8 @@ user ─┬─ chat ─┬─ message (a tree: parent_id; branches are siblings)
       ├─ user_ban    (suspension; expires_at null = until lifted)
       └─ user_limit  (own daily spend cap)
 
-admin_event  (audit log of admin changes and CLI grants; append-only)
+admin_event  (audit log of admin changes, CLI grants and admins' reads of
+              users' chats; append-only)
 signup_credit_claim (HMAC of each email that had sign-up credits; outlives
               the account; no reference to user)
 app_setting  (one row: signups_enabled, chat_enabled, credit markup, sign-up
@@ -169,6 +172,79 @@ What admins change reaches the chat like this:
   `contextTokens`, which never leaves) and `model` / `requestedModel` (the
   fallback notice).
 
+**Reading a user's chats.** An admin can read a user's conversations as the
+user sees them (titles, messages, reasoning, tool cards and run traces,
+question answers, attachments), read-only, starting from that user's page
+(which shows a count of chats only; there is no list of everyone's chats).
+The rules, which AGENTS.md ("Admin") repeats:
+
+1. **One module.** Content reaches an admin only through
+   `src/lib/admin/chats.ts` (`listAdminUserChats`, `getAdminChat`,
+   `getAdminChatAttachment`, `getAdminMessageTrace`) and its pages
+   (`/admin/users/<id>/chats`, `/admin/users/<id>/chats/<chatId>`) and
+   routes (`/api/admin/users/<id>/chats/<chatId>/attachments/<attachmentId>`,
+   `.../messages/<messageId>/trace`). The rest of `src/lib/admin/` is
+   checked by `admin-content.test.ts`: no imports of the tables and loaders
+   that hold content, no `chat.title`, no content columns in raw SQL.
+2. **Recorded first.** Each read writes its audit row before returning
+   anything: `chat.list` for a list (titles are content), `chat.view` for a
+   chat, one of its files or one of its traces, with the user as target and
+   `details.chatId`. The insert runs in its own transaction under an
+   advisory lock on (admin, action, user, chat), which skips the insert if
+   the same admin made the same read in the last
+   `ADMIN_CHAT_AUDIT_WINDOW_MS` (30 minutes), so a page with ten thumbnails
+   is one row and the log stays readable. If it fails, the read fails. The
+   audit log links a `chat.view` to the chat while it exists. Links to these
+   pages never prefetch (`prefetch={false}`): hovering is not reading.
+3. **Read-only.** GET pages and routes only; nothing writes `chat`,
+   `message`, `run` or `attachment`. The page shows the owner's selected
+   branch, or with `?message=<id>` the branch through that message (its
+   newest descendants, as `selectBranch` would pick them, computed by
+   `readChatBranch` without writing), scrolled to and marked; switching
+   versions sets that parameter. `selected_leaf_id` and `last_read_at` never
+   change. An answer being written is shown as stored, with a note; there
+   is no live stream, no composer and no handler (regenerate, approval,
+   answers).
+4. **Scoped by the URL's user.** Every function takes the `AdminContext`
+   (`assertAdmin`); a chat, file or message is found only under the user in
+   the path (`findOwnedChat`, `findServableAttachment` with the chat), and
+   anything else is the ordinary not-found. The message components are
+   shared with every user's screen, so the admin view hands them its file
+   URLs through `AttachmentSourceProvider` (`message-parts.tsx`) instead of
+   the components knowing admin routes. Files are served by the same code as
+   the owner's route (`src/lib/attachments/serve.ts`) with
+   `Cache-Control: private, no-store`.
+
+The deep link for "this chat, at this message" is
+`/admin/users/<userId>/chats/<chatId>?message=<messageId>`.
+
+The view is in the admin's language, the conversation as stored. Its own
+text (the read-only note, the list, the audit sentences) is in `admin`;
+the shared message components' `readOnly` wording is in `chat`, which
+ships with those components to everyone and names no admin route. The
+trace route labels a run's steps in the requester's language
+(`getRequestLocale`), like the owner's own trace route. Titles, message
+text, notes, emails and model ids are stored data and never translated.
+
+**Feedback.** `/admin/feedback` (`src/lib/admin/feedback.ts`) lists every
+rating, newest first: the thumb, the note, the user, the model that
+answered (the served model of the rated message's latest run, else its
+requested model) and when, with the up and down totals under the other
+filters (rating, with a note, a name or email search, `?user=`). A rating
+and its note are feedback the user addressed to the people running the
+app, so reading them writes no audit row; nothing else of the conversation
+is on that page (no title, no message text, no excerpt), and
+`admin-content.test.ts` allows `feedback.ts` the `message_feedback` table
+and nothing more. Each row is a link (`prefetch={false}`) to the deep link
+above, so the answer itself is read in the audited chat view, which shows
+the owner's ratings as the footer mark and a note under its answer
+(`getAdminChat` returns the chat's ratings, all versions). The user page
+links to `?user=<id>` with that account's counts. The chat view renders the
+owner's components with `readOnly`: "The user stopped this response", and
+the latest turn's pending approval or questions say they wait for the user,
+with no controls (an older unanswered one keeps "Declined" / "Not
+answered", which is what the model was told).
+
 **The admin area is hidden.** `src/proxy.ts` asks `canEnterAdminArea`
 (`session.ts`: the same lookup and predicate as `getCurrentSession`) for
 every request to `/admin/*`. Anyone but an admin or a grantee without
@@ -190,16 +266,17 @@ lets a POST without one through). Passkeys need user verification
 response without the UV flag), and `createSession` on passkey registration
 is refused, so a session cannot be minted from another one.
 
-**The admin UI** (`src/components/admin/`, pages in `src/app/(admin)/admin/`)
+**The admin UI** (`src/components/admin/`, pages in `src/app/[locale]/(admin)/admin/`)
 is a separate shell (`AdminShell`) rendered only by the layout's gate for
 an admin, so nothing of it (navigation, labels, the admin's name) is in the
 static shell or in anyone else's page. Each page renders per request behind
 its own `<Suspense>`; the fallback is a shapes-only skeleton wrapped in
 `AdminFallback`, which draws nothing outside the admin shell (a non-admin
 sees exactly the ordinary 404). Lists keep their state in the URL: the
-server parses it (`parseAdminUserFilters`, `parseAdminEventFilters`), the
-client writes it back with the inverse (`adminUserFiltersToParams`,
-`adminEventFiltersToParams`) through `useAdminUrl`, which navigates in a
+server parses it (`parseAdminUserFilters`, `parseAdminEventFilters`,
+`parseAdminFeedbackFilters`), the client writes it back with the inverse
+(`adminUserFiltersToParams`, `adminEventFiltersToParams`,
+`adminFeedbackFiltersToParams`) through `useAdminUrl`, which navigates in a
 transition so the current rows stay on screen (dimmed, with the new
 filters already shown via `useOptimistic`) until the next ones arrive.
 Admin actions go through `useAdminSudo`: a `reauthenticate` answer opens the
@@ -381,7 +458,15 @@ result is stored and its SHA-256 is checked each time it is loaded
   and anything appended. The quota counts both objects.
 - **Downloads** (`/api/attachments/<id>`) are served from our origin with a
   type we chose, `nosniff`, a sandboxing CSP, and `Content-Disposition:
-  attachment` for everything but our own WebP images.
+  attachment` for everything but our own WebP images
+  (`src/lib/attachments/serve.ts`). An admin reading the chat gets the same
+  response from `/api/admin/users/<id>/chats/<chatId>/attachments/<id>`
+  (only that user's file, linked to that chat, recorded as a `chat.view`),
+  never cached by the browser. A header set in `next.config.ts` replaces
+  the one a route sets, so its headers rules repeat the sandboxing CSP
+  (`ATTACHMENT_CONTENT_SECURITY_POLICY`) for both paths; a new route that
+  serves uploads needs its path added there (`e2e/security.spec.ts` and
+  `e2e/admin-chats.spec.ts` check the header on the real responses).
 - **What the browser shows** comes from the upload: the message's file part
   carries the upload's media type and name, so a chip says "Word" while the
   model reads a PDF, and the model is sent the file under its original name.
@@ -475,7 +560,111 @@ characters, with up to 40 of its links: Fetch's Markdown keeps none). With `AI_M
   user reads. Only raster images under 100 KB are served, and redirects only
   to Google's gstatic hosts are followed. Anything it can't serve (no icon,
   anonymous, the mock, a failure) is an empty 204, never an error status, and
-  the chip shows the site's initial instead.
+  the site's initial shows instead.
+
+## Feedback
+
+The owner of a chat rates an answer (`completed` or `stopped`) with a thumb
+up or down and may add a note (`message_feedback`, one row per message;
+`src/lib/feedback/`). Clearing deletes the row; switching drops the note.
+The stored message is never touched. A click saves at once through
+`rateMessageAction`; the note dialog opens without waiting. The footer
+appears when the run's stream ends, which is a moment before `finalizeTurn`
+saves the message as finished (longer after a crash, until the replay): a
+rating of a message still `streaming` answers `pending` and writes nothing,
+and the client retries quietly (`use-message-feedback.ts`, up to 90 s). It
+retries rather than waiting on the server because Next.js dispatches a
+client's server actions one at a time: a waiting action would hold up every
+other one. The chat page reads the ratings with `getChatFeedback`; the
+client keeps its own clicks over them, so the screen's re-syncs (which
+carry no ratings) never undo one. Admins read ratings and notes on
+`/admin/feedback` ("Admin").
+
+## Search
+
+The search dialog (⌘K / Ctrl+K, `search-dialog.tsx`) asks
+`GET /api/chats/search?q=` (`withUser`), which runs `searchChats`
+(`src/lib/ai/chat/search.ts`) for the signed-in user only:
+
+- **What matches.** A chat's title (case-insensitive substring, or every
+  word), or the text of any of its messages: the `text` parts only (what the
+  user typed, the answer's prose). Reasoning, tool inputs and outputs,
+  questions and answers, and attachments are not searched. Results are chats,
+  newest first, archived ones after the others.
+- **How.** Postgres full-text search in the language-neutral `simple`
+  configuration (no stemming), over the GIN expression index
+  `message_text_search_idx` on `messageTextVector(parts)` (`schema/chat.ts`;
+  the query uses the same function, so the planner can use the index).
+  Stored messages are not changed. Every word of the query must appear in
+  one message, each as a word prefix ("migrat" finds "migrations");
+  one-letter words must match whole. Words are quoted (`search-query.ts`),
+  so tsquery operators in the input are plain text.
+- **The snippet** is `ts_headline` of the matching message, with control
+  characters as highlight marks (stripped from the text first), parsed into
+  text segments and rendered as React text, never HTML.
+- **Opening a result** goes to `/chat/<id>?m=<messageId>` (the newest
+  matching message, preferring the branch on screen). The chat scrolls to it,
+  tints it briefly, and removes `?m=` from the URL. A match on another
+  branch opens the chat as usual.
+
+## Languages
+
+The interface speaks English (`en`) and Bengali (`bn`); `src/i18n/config.ts`
+lists them. Rules for adding text are in AGENTS.md ("Languages").
+
+**Routing.** Every page lives under `src/app/[locale]/`: `locale` is a root
+parameter (`next/root-params`), so each language has its own prerendered
+static shell and nothing reads a cookie to pick it while rendering. URLs
+never carry the language. `src/proxy.ts` rewrites each page request to its
+locale (`/settings` → `/bn/settings`), from the locale cookie
+(`app_locale`), else the browser's `Accept-Language`. It recognises pages
+by `src/i18n/page-routes.ts` (the compiler checks the list against
+`src/app/[locale]/` both ways). Every other URL, prefixed ones like
+`/en/settings` included, and `/admin/*` for anyone who may not enter, is
+rewritten to one path, `/<locale>/_not-a-route`. The catch-all
+`app/[locale]/[...missing]` renders the 404 there, prerendered as full HTML
+in the visitor's language. The request guard makes it a 404, never cached,
+without the rewrite headers or the requested URL, so the response is the
+same whatever URL was asked for (`e2e/admin-hidden.spec.ts`). The guard
+also adds `Vary: Cookie, Accept-Language` to every localized page, since
+the same URL answers in either language. Links go through `Link`,
+`useAppRouter` and `redirectTo` (`src/i18n/navigation.tsx`,
+`use-app-router.ts`), which type-check unprefixed URLs against the pages
+that exist.
+
+**Persistence.** A choice (`setLocale`, `src/i18n/actions.ts`, behind
+every switcher in `src/components/language-menu.tsx`) sets the cookie for
+this browser and `user.locale` for a signed-in account. Sign-up stores the
+language the account was created in. At sign-in (`settleLocale`,
+`security-plugin.ts`) a locale cookie, which only ever holds a choice made
+in that browser, wins and is saved to the account; a browser without one
+gets the account's language. A signed-in page
+whose language differs from the account's switches to the account's
+(`LocaleSync`, `src/components/app-shell/`), so a choice made on one
+device follows to the others. Emails use the account's language, else the
+requesting browser's.
+
+**Messages.** `src/i18n/messages/<locale>/<namespace>.json`, ICU format,
+loaded by next-intl (`src/i18n/request.ts`). English is the source and the
+type: keys are checked at compile time, and `src/i18n/messages.test.ts`
+checks every language has the same keys, arguments and tags. The browser
+gets every namespace but `admin`, `usage` and `email` (`clientMessages`):
+admin text reaches only admins, through `AdminMessagesProvider` behind
+the admin gate (and the storyboard). Server actions answer with message
+keys (`ActionError`, zod messages via `messageKey`), which `runAction`
+translates into the requester's language. Chat errors and API refusals
+travel as codes and are put into words by the client, so stored messages
+read in whatever language their viewer uses.
+
+**Formatting.** Numbers, dates and credits use `intlLocale(locale)`
+(`bn-BD`: Bengali digits ১২৩ and grouping), never the browser's locale,
+so the server and the browser render the same text. Bengali letters come
+from Noto Sans Bengali (`next/font`, loaded only when a page has some).
+
+**Not translated:** what the model reads (system prompt, tool names,
+descriptions and outputs: they are the cached prefix), stored data, brand
+names, and the storyboard's own chrome and demo data. The assistant
+answers in the language the user writes in.
 
 ## Known limits
 
@@ -506,6 +695,14 @@ characters, with up to 40 of its links: Fetch's Markdown keeps none). With `AI_M
 - One active run per chat; up to 3 running turns per user (a turn being
   started counts too). A process that dies while starting a turn holds its
   slot for at most a minute (`TURN_START_TTL_MS`).
+- Search splits words the way Postgres's default parser does: text with no
+  spaces between words (Chinese, Japanese) is one long word, so a message
+  matches only from the start of such a run, and a URL is matched as a whole
+  (titles still match any substring). The index covers every user's
+  messages and the query then keeps the user's own: a very common word on a
+  large database reads many rows (the planner falls back to scanning the
+  user's own chats when they have few). A per-user search table is the
+  next step if that becomes slow.
 - The spend caps are checked before a turn starts, not during it: up to 3
   turns already running can each finish past the cap. The concurrency cap
   bounds that overshoot.

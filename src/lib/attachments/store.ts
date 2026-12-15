@@ -181,15 +181,23 @@ export async function createAttachment({
   };
 }
 
-/** A ready attachment owned by `userId`, for serving; null otherwise. */
+/**
+ * A ready attachment owned by `userId` (and, with `chatId`, linked to that
+ * chat), for serving; null otherwise.
+ */
 export async function findServableAttachment({
   id,
   userId,
+  chatId,
 }: {
   id: string;
   userId: string;
+  chatId?: string;
 }) {
-  if (!isAttachmentId(id)) {
+  if (
+    !isAttachmentId(id) ||
+    (chatId !== undefined && !isAttachmentId(chatId))
+  ) {
     return null;
   }
   const [row] = await db
@@ -208,10 +216,15 @@ export async function findServableAttachment({
         eq(attachment.id, id),
         eq(attachment.userId, userId),
         eq(attachment.status, "ready"),
+        chatId === undefined ? undefined : eq(attachment.chatId, chatId),
       ),
     );
   return row ?? null;
 }
+
+export type ServableAttachment = NonNullable<
+  Awaited<ReturnType<typeof findServableAttachment>>
+>;
 
 /**
  * Delete one of the user's attachments that is not linked to a message yet

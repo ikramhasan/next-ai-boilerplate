@@ -1,0 +1,177 @@
+{
+  "loading": "Loading usage",
+  "header": {
+    "title": "Usage",
+    "description": "What you have spent on Claude, on which models, and how close you are to today’s limit."
+  },
+  "range": {
+    "label": "Time range",
+    "days": "{days, plural, one {# day} other {# days}}",
+    "last": "Last {days, plural, one {# day} other {# days}}",
+    "utcNote": "Days are UTC, like the daily limit."
+  },
+  "empty": {
+    "title": "No usage in the last {days, plural, one {# day} other {# days}}",
+    "description": "Every message you send is counted here: tokens by type, cost and the model that answered. Your daily limit is {cap}, reset at 00:00 UTC.",
+    "action": "Start a chat"
+  },
+  "notes": {
+    "interrupted": "{count, plural, one {# interrupted call with unknown usage. Its output is not counted.} other {# interrupted calls with unknown usage. Their output is not counted.}}",
+    "unpriced": "Excludes {count, plural, one {# call} other {# calls}} with no known price."
+  },
+  "series": {
+    "inputNoCacheTokens": "Uncached input",
+    "cacheReadTokens": "Cache reads",
+    "cacheWriteTokens": "Cache writes",
+    "outputTokens": "Output"
+  },
+  "summary": {
+    "title": "Spend",
+    "cost": "Cost",
+    "totalTokens": "Total tokens",
+    "modelCalls": "Model calls",
+    "inclRetries": "incl. retries",
+    "cachedInput": "Cached input",
+    "cachedOf": "{read} of {input}",
+    "creditsCharged": "Credits charged",
+    "margin": "Margin",
+    "estimatedCost": "Estimated cost",
+    "notInCost": "Not in cost",
+    "chargedLess": "Charged less than cost",
+    "onCost": "{share} on cost",
+    "noCost": "No cost",
+    "includesTools": "Includes {cost} of tool requests"
+  },
+  "today": {
+    "title": "Today",
+    "resets": "Resets 00:00 UTC",
+    "spentOfLimit": "Spent of daily limit",
+    "spentOfCap": "{spent} of {cap}",
+    "spentOfCapRich": "<figure>{spent}</figure> <rest>of {cap}</rest>",
+    "meterLabel": "Today's spend against the daily limit",
+    "ok": "{left} left today.",
+    "near": "Close to the daily limit: {left} left today.",
+    "reached": "Daily limit reached. New messages are paused until 00:00 UTC."
+  },
+  "tokens": {
+    "title": "Tokens by type",
+    "total": "{total} total",
+    "part": "{label} {share}",
+    "inclReasoning": "incl. {tokens} reasoning"
+  },
+  "table": {
+    "calls": "Calls",
+    "cost": "Cost",
+    "unpriced": "+{count} unpriced"
+  },
+  "models": {
+    "title": "By model",
+    "count": "{count, plural, one {# model} other {# models}}",
+    "tableLabel": "Usage by model",
+    "model": "Model",
+    "shareOfCost": "Share of cost",
+    "unknown": "Unknown"
+  },
+  "tools": {
+    "title": "Tool requests",
+    "count": "{count, plural, one {# operation} other {# operations}}",
+    "tableLabel": "Tool requests",
+    "operation": "Operation",
+    "billed": "Billed",
+    "units": "{unit, select, page {{count, plural, one {# page} other {# pages}}} other {{count, plural, one {# request} other {# requests}}}}"
+  },
+  "daily": {
+    "tableLabel": "Usage by day",
+    "day": "Day (UTC)",
+    "note": "Days without usage are left out."
+  },
+  "chart": {
+    "title": "By day",
+    "measure": "Chart measure",
+    "tokens": "Tokens",
+    "costCaption": "Cost per day, USD · UTC",
+    "tokensCaption": "Tokens per day · UTC",
+    "calls": "{count, plural, one {# call} other {# calls}}",
+    "callsUnpriced": "{count, plural, one {# call} other {# calls}} · {unpriced} unpriced",
+    "tokenCount": "{count} tokens",
+    "dailyLimit": "Daily limit {cap}",
+    "dailyTable": "Daily table"
+  },
+  "message": {
+    "label": "Usage",
+    "ariaLabel": "Usage: {summary}",
+    "answeredBy": "Answered by",
+    "model": "Model",
+    "youPicked": "You picked {model}",
+    "tokens": "Tokens",
+    "input": "Input",
+    "cacheRead": "Cache read",
+    "cacheWrite": "Cache write",
+    "output": "Output",
+    "reasoning": "Reasoning",
+    "total": "Total",
+    "cost": "Cost",
+    "priceUnavailable": "Price unavailable",
+    "creditsCharged": "Credits charged",
+    "timing": "Timing",
+    "duration": "Duration",
+    "timeToFirstToken": "Time to first token",
+    "calls": "Calls",
+    "modelCalls": "Model calls",
+    "toolCalls": "Tool calls"
+  },
+  "runInspector": {
+    "title": "Run details",
+    "totals": "Totals",
+    "answeredBy": "Answered by",
+    "model": "Model",
+    "requested": "Requested {model}",
+    "duration": "Duration",
+    "tokens": "Tokens",
+    "cost": "Cost",
+    "unknown": "Unknown",
+    "steps": "Steps",
+    "stepsTitle": "{modelCalls, plural, one {# model call} other {# model calls}}, {toolCalls, plural, one {# tool call} other {# tool calls}}",
+    "stepsTitleFailed": "{modelCalls, plural, one {# model call} other {# model calls}}, {toolCalls, plural, one {# tool call} other {# tool calls}}, {errors, number} failed",
+    "failedCount": "{errors, number} failed",
+    "interrupted": "{count, plural, one {# interrupted call with unknown usage. Its input is counted when it was known; its output is not, so the real cost is a little higher.} other {# interrupted calls with unknown usage. Their input is counted when it was known; their output is not, so the real cost is a little higher.}}",
+    "timeline": "Timeline",
+    "attempt": "Attempt {attempt, number}",
+    "failedRetried": "Failed, retried",
+    "interruptedFact": "Interrupted",
+    "tokensIn": "{input} in",
+    "tokensInOut": "{input} in · {output} out",
+    "running": "Running",
+    "failed": "Failed",
+    "succeeded": "Succeeded",
+    "input": "Input",
+    "cacheRead": "Cache read",
+    "cacheWrite": "Cache write",
+    "output": "Output",
+    "reasoning": "Reasoning",
+    "priceUnavailable": "Price unavailable",
+    "latency": "Latency",
+    "timeToFirstToken": "Time to first token",
+    "finishReason": "Finish reason",
+    "request": "Request",
+    "waitingForOutput": "Waiting for output…",
+    "noPayload": "No payload.",
+    "sizeChars": "{size} chars",
+    "sizeKb": "{size} KB",
+    "sizeMb": "{size} MB",
+    "moreLines": "{count, plural, one {{lines} more line} other {{lines} more lines}}",
+    "showMore": "Show more",
+    "showAll": "Show all"
+  },
+  "contextMeter": {
+    "figures": "{used} of {limit} tokens",
+    "figuresNoLimit": "{used} tokens"
+  },
+  "format": {
+    "tokens": "{count, plural, one {{total} token} other {{total} tokens}}",
+    "milliseconds": "{value}ms",
+    "seconds": "{value}s",
+    "minutesSeconds": "{minutes}m {seconds}s",
+    "hoursMinutes": "{hours}h {minutes}m"
+  }
+}

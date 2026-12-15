@@ -1,3 +1,5 @@
+import { localeOfRequest } from "@/i18n/config";
+import { messageKey } from "@/i18n/keys";
 import { recordAuthEvent } from "@/lib/auth/audit";
 import { getUserAvatar, setUserAvatar } from "@/lib/auth/avatar";
 import { AVATAR_CONTENT_TYPE } from "@/lib/auth/avatar-image";
@@ -9,6 +11,7 @@ import {
   MAX_PHOTO_FORM_BYTES,
   readMultipart,
   readPhoto,
+  translate,
 } from "@/lib/auth/upload";
 
 /*
@@ -43,6 +46,8 @@ export const GET = withUser(async (_request, { user }) => {
 });
 
 export const POST = withUser(async (request, { user }) => {
+  // Error messages in the language of the page that uploads.
+  const locale = localeOfRequest(request.headers);
   const limit = await consumeRateLimit(`avatar:${user.id}`, {
     window: 60 * 60,
     max: 30,
@@ -50,15 +55,18 @@ export const POST = withUser(async (request, { user }) => {
   if (!limit.allowed) {
     return json(
       429,
-      { error: "rate_limited", message: "Too many uploads. Try again later." },
+      {
+        error: "rate_limited",
+        message: translate(locale, messageKey("auth.server.tooManyUploads")),
+      },
       { "Retry-After": String(limit.retryAfter) },
     );
   }
-  const form = await readMultipart(request, MAX_PHOTO_FORM_BYTES);
+  const form = await readMultipart(request, MAX_PHOTO_FORM_BYTES, locale);
   if (form instanceof Response) {
     return form;
   }
-  const webp = await readPhoto(form, { required: true });
+  const webp = await readPhoto(form, { required: true, locale });
   if (webp instanceof Response) {
     return webp;
   }

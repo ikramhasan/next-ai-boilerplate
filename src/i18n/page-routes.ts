@@ -1,0 +1,62 @@
+import type { AppPagePattern } from "./navigation";
+
+/*
+ * Every page of the app, as the browser addresses it (no locale). The
+ * proxy rewrites a request for one of these to its locale; anything else
+ * gets the ordinary 404, the same response for every unknown URL (and for
+ * a hidden admin page), whatever its path.
+ *
+ * Checked by the compiler both ways: an entry that is not a page fails
+ * `satisfies`, and a page missing from the list makes `PAGE_ROUTES` a
+ * `never`. Add a page here when you add one under `app/[locale]/`.
+ */
+const LISTED = [
+  "/",
+  "/admin",
+  "/admin/audit",
+  "/admin/feedback",
+  "/admin/settings",
+  "/admin/usage",
+  "/admin/users",
+  "/admin/users/[id]",
+  "/admin/users/[id]/chats",
+  "/admin/users/[id]/chats/[chatId]",
+  "/chat/[id]",
+  "/check-email",
+  "/forgot-password",
+  "/reset-password",
+  "/settings",
+  "/settings/security",
+  "/sign-in",
+  "/sign-in/two-factor",
+  "/sign-up",
+  "/storyboard",
+  "/storyboard/[file]",
+  "/storyboard/view/[file]",
+  "/verify-email",
+] as const satisfies readonly AppPagePattern[];
+
+type Unlisted = Exclude<AppPagePattern, (typeof LISTED)[number]>;
+
+const PAGE_ROUTES: [Unlisted] extends [never] ? readonly string[] : never =
+  LISTED;
+
+/** `/chat/[id]` → `^/chat/[^/]+$`. */
+function patternToRegExp(pattern: string): RegExp {
+  const source = pattern
+    .split("/")
+    .map((part) =>
+      /^\[[^\].]+\]$/.test(part)
+        ? "[^/]+"
+        : part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"),
+    )
+    .join("/");
+  return new RegExp(`^${source}$`);
+}
+
+const MATCHERS = PAGE_ROUTES.map(patternToRegExp);
+
+/** Whether `pathname` (no locale, no trailing slash) is one of the pages. */
+export function isPagePath(pathname: string): boolean {
+  return MATCHERS.some((matcher) => matcher.test(pathname));
+}

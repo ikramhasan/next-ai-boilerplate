@@ -1,7 +1,9 @@
 import type { NextConfig } from "next";
+import createNextIntlPlugin from "next-intl/plugin";
 import { withWorkflow } from "workflow/next";
 // Validate env vars at build time: a misconfigured deploy fails fast.
 import { env } from "./src/env";
+import { ATTACHMENT_CONTENT_SECURITY_POLICY } from "./src/lib/attachments/response-policy";
 
 /*
  * Content-Security-Policy, static (no nonce). A nonce needs every page
@@ -121,6 +123,21 @@ const nextConfig: NextConfig = {
   headers() {
     return [
       { source: "/:path*", headers: securityHeaders },
+      // Uploaded files go out under a policy that lets them load and run
+      // nothing. A header set here replaces the one the route sets, so
+      // the routes' own policy must be repeated for their paths.
+      ...[
+        "/api/attachments/:id",
+        "/api/admin/users/:id/chats/:chatId/attachments/:attachmentId",
+      ].map((source) => ({
+        source,
+        headers: [
+          {
+            key: "Content-Security-Policy",
+            value: ATTACHMENT_CONTENT_SECURITY_POLICY,
+          },
+        ],
+      })),
       // The storyboard frames full-page stories from the same origin.
       {
         source: "/storyboard/:path*",
@@ -151,7 +168,11 @@ const nextConfig: NextConfig = {
   },
 };
 
+// Points `next-intl` at the per-request language config
+// (src/i18n/request.ts).
+const withNextIntl = createNextIntlPlugin("./src/i18n/request.ts");
+
 // Compiles "use workflow" / "use step" code (the durable chat turn in
 // src/workflows/) and serves the SDK's internal routes under
 // /.well-known/workflow/.
-export default withWorkflow(nextConfig);
+export default withWorkflow(withNextIntl(nextConfig));

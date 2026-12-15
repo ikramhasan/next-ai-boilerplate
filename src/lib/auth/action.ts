@@ -1,6 +1,8 @@
 import "server-only";
 import { headers } from "next/headers";
 import type { z } from "zod";
+import type { MessageKey } from "@/i18n/keys";
+import { getRequestLocale, translateKey } from "@/i18n/server";
 import { consumeRateLimit, type RateLimitRule } from "@/lib/auth/rate-limit";
 import { appOrigin } from "@/lib/auth/route";
 import {
@@ -20,7 +22,10 @@ export type ActionResult<T = null> =
       ok: false;
       /** Mirrors the HTTP status a route handler would use. */
       status: 400 | 401 | 403 | 404 | 429 | 500;
-      /** Safe to show to the user: no stack traces, SQL or account hints. */
+      /**
+       * Safe to show to the user: no stack traces, SQL or account hints.
+       * Already in the requester's language.
+       */
       error: string;
       /**
        * `reauthenticate`: the action needs the password confirmed on this
@@ -30,14 +35,60 @@ export type ActionResult<T = null> =
       code?: "reauthenticate";
     };
 
-/** Throw inside `runAction` to answer with a specific, user-safe error. */
+/**
+ * Throw inside `runAction` to answer with a specific, user-safe error: a
+ * message key (`src/i18n/keys.ts`), translated into the requester's
+ * language on the way out.
+ *
+ *   throw new ActionError(404, "admin.errors.userMissing");
+ */
 export class ActionError extends Error {
   readonly status: 400 | 403 | 404 | 429;
-  constructor(status: 400 | 403 | 404 | 429, message: string) {
-    super(message);
+  readonly key: MessageKey;
+  readonly values: Record<string, string | number> | undefined;
+  constructor(
+    status: 400 | 403 | 404 | 429,
+    key: MessageKey,
+    values?: Record<string, string | number>,
+  ) {
+    super(key);
     this.name = "ActionError";
     this.status = status;
+    this.key = key;
+    this.values = values;
   }
+}
+
+/** A failed result, its message in the requester's language. */
+async function failure(
+  status: 400 | 401 | 403 | 404 | 429 | 500,
+  key: MessageKey,
+  values?: Record<string, string | number>,
+): Promise<Extract<ActionResult, { ok: false }>> {
+  const locale = await getRequestLocale();
+  return {
+    ok: false,
+    status,
+    error: translateKey(locale, key, values) ?? key,
+  };
+}
+
+/**
+ * The first validation problem, for the user. Schemas name their messages
+ * by key (`messageKey(...)`); anything else (zod's own English) becomes
+ * the generic "check the form".
+ */
+async function invalid(error: z.ZodError) {
+  const locale = await getRequestLocale();
+  const message = error.issues[0]?.message ?? "";
+  return {
+    ok: false as const,
+    status: 400 as const,
+    error:
+      translateKey(locale, message) ??
+      translateKey(locale, "errors.checkForm") ??
+      "",
+  };
 }
 
 /**
@@ -75,51 +126,34 @@ export async function runAction<Schema extends z.ZodType, T>(
 ): Promise<ActionResult<T>> {
   try {
     if (!(await postedFromApp())) {
-      return {
-        ok: false,
-        status: 403,
-        error: "Reload the page and try again.",
-      };
+      return await failure(403, "errors.reload");
     }
     const user = await requireApiUser();
     const parsed = schema.safeParse(input);
     if (!parsed.success) {
-      return {
-        ok: false,
-        status: 400,
-        error:
-          parsed.error.issues[0]?.message ?? "Check the form and try again.",
-      };
+      return await invalid(parsed.error);
     }
     if (options.rateLimit) {
       const { name, ...rule } = options.rateLimit;
       const limit = await consumeRateLimit(`action:${name}:${user.id}`, rule);
       if (!limit.allowed) {
-        return {
-          ok: false,
-          status: 429,
-          error: "Too many attempts. Try again in a few minutes.",
-        };
+        return await failure(429, "errors.tooManyAttempts");
       }
     }
     return { ok: true, data: await run(parsed.data, user) };
   } catch (error) {
     if (error instanceof UnauthorizedError) {
-      return { ok: false, status: 401, error: "Your session has ended." };
+      return await failure(401, "errors.sessionEnded");
     }
     if (error instanceof ActionError) {
-      return { ok: false, status: error.status, error: error.message };
+      return await failure(error.status, error.key, error.values);
     }
     // `redirect()` and `notFound()` throw on purpose; let Next.js see them.
     if (isNextControlFlow(error)) {
       throw error;
     }
     console.error("[action] unhandled error", error);
-    return {
-      ok: false,
-      status: 500,
-      error: "Something went wrong. Try again.",
-    };
+    return await failure(500, "errors.generic");
   }
 }
 
@@ -167,12 +201,7 @@ export async function runAdminAction<Schema extends z.ZodType, T>(
     const admin = await requireAdminApi();
     const parsed = schema.safeParse(input);
     if (!parsed.success) {
-      return {
-        ok: false,
-        status: 400,
-        error:
-          parsed.error.issues[0]?.message ?? "Check the form and try again.",
-      };
+      return await invalid(parsed.error);
     }
     const { name, ...rule } = options.rateLimit ?? {
       name: "all",
@@ -183,36 +212,26 @@ export async function runAdminAction<Schema extends z.ZodType, T>(
       rule,
     );
     if (!limit.allowed) {
-      return {
-        ok: false,
-        status: 429,
-        error: "Too many changes at once. Try again in a minute.",
-      };
+      return await failure(429, "errors.tooManyChanges");
     }
     if (options.sudo && !isPasswordConfirmed(admin.session)) {
       return {
-        ok: false,
-        status: 403,
+        ...(await failure(403, "errors.confirmPassword")),
         code: "reauthenticate",
-        error: "Confirm your password to continue.",
       };
     }
     return { ok: true, data: await run(parsed.data, admin) };
   } catch (error) {
     if (error instanceof NotAdminError) {
-      return { ok: false, status: 404, error: "Not found." };
+      return await failure(404, "errors.notFound");
     }
     if (error instanceof ActionError) {
-      return { ok: false, status: error.status, error: error.message };
+      return await failure(error.status, error.key, error.values);
     }
     if (isNextControlFlow(error)) {
       throw error;
     }
     console.error("[admin-action] unhandled error", error);
-    return {
-      ok: false,
-      status: 500,
-      error: "Something went wrong. Try again.",
-    };
+    return await failure(500, "errors.generic");
   }
 }

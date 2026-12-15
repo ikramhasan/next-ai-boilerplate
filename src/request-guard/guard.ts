@@ -29,10 +29,13 @@ import { isIP, type Socket } from "node:net";
  * 2. The peer address of every request goes into `x-app-peer-ip`, replacing
  *    any copy the client sent. `src/lib/auth/client-ip.ts` uses it as the
  *    client IP when the app is not behind Cloudflare.
- * 3. A response the proxy rewrote to `HIDDEN_NOT_FOUND_PATH` (someone who
- *    may not see the admin area) loses the headers Next.js adds to every
- *    rewrite (`x-middleware-rewrite`, `x-nextjs-rewritten-*`), so it is
- *    the very response an unknown URL gets. Nothing else is touched.
+ * 3. A response the proxy rewrote to the hidden not-found path (an
+ *    unknown URL, or someone who may not see the admin area) answers 404
+ *    and loses the headers Next.js adds to every rewrite
+ *    (`x-middleware-rewrite`, `x-nextjs-rewritten-*`), so every 404 is the
+ *    same response, whatever URL asked for it; a page the proxy rewrote to
+ *    its locale varies by the headers that chose it
+ *    (`adjustRewrittenResponse`). Nothing else is touched.
  *
  * `src/instrumentation-node.ts` refuses to start the server without the
  * guard. Node built-ins only, and erasable TypeScript only: Node runs this
@@ -46,34 +49,77 @@ export const PEER_IP_HEADER = "x-app-peer-ip";
 export const REFUSED_PATH = "/api/internal-only";
 
 /**
- * Where `src/proxy.ts` rewrites admin requests from anyone who may not see
- * the admin area: a path no route answers (folders starting with `_` are
- * private in the App Router), so Next.js renders its ordinary not-found
- * response.
+ * Where `src/proxy.ts` rewrites every request that has no page (an
+ * unknown URL, or an admin page for anyone who may not see the admin
+ * area), after the locale: `/en/_not-a-route`. The not-found catch-all
+ * (`app/[locale]/[...missing]`) answers it with the ordinary 404, in the
+ * visitor's language, the same bytes whatever URL was asked for.
  */
 export const HIDDEN_NOT_FOUND_PATH = "/_not-a-route";
+
+/** `/<locale>/_not-a-route` (with or without the origin), alone or with a query. */
+const HIDDEN_NOT_FOUND_REWRITE = new RegExp(
+  `^(?:https?://[^/]+)?/[a-z]{2}${HIDDEN_NOT_FOUND_PATH}(?:[?#]|$)`,
+);
+
+/** A rewrite to a page in a locale (`/bn/settings`): the proxy's work. */
+const LOCALE_REWRITE = /^(?:https?:\/\/[^/]+)?\/[a-z]{2}(?:[/?#]|$)/;
 
 const REWRITE_HEADER = "x-middleware-rewrite";
 const REWRITTEN_HEADERS = new Set([
   "x-nextjs-rewritten-path",
   "x-nextjs-rewritten-query",
+  // Next.js answers an RSC request whose `_rsc` hash does not match its
+  // headers with a redirect to the requested URL. For a URL without a
+  // page that is still the 404 (the guard sets the status), without the
+  // URL in it.
+  "location",
 ]);
 
+/** What a not-found answer may be cached as: not at all. */
+const NOT_FOUND_CACHE_CONTROL =
+  "private, no-cache, no-store, max-age=0, must-revalidate";
+
+/** The request headers the proxy picks the language from. */
+const LOCALE_VARY = ["Cookie", "Accept-Language"];
+
+/** `vary` with the locale's request headers added (once). */
+function withLocaleVary(vary: unknown): string {
+  const current = (Array.isArray(vary) ? vary.join(",") : String(vary ?? ""))
+    .split(",")
+    .map((part) => part.trim())
+    .filter(Boolean);
+  const present = new Set(current.map((part) => part.toLowerCase()));
+  return [
+    ...current,
+    ...LOCALE_VARY.filter((name) => !present.has(name.toLowerCase())),
+  ].join(", ");
+}
+
 /**
- * Makes `response` drop the rewrite headers once Next.js marks it as
- * rewritten to `HIDDEN_NOT_FOUND_PATH` (it sets `x-middleware-rewrite`
- * before it renders, and the `x-nextjs-rewritten-*` headers while it
- * renders). Every other response passes through untouched.
+ * Finishes the responses the proxy rewrote (`src/proxy.ts`), once Next.js
+ * marks them as rewritten (it sets `x-middleware-rewrite` before it
+ * renders, and the `x-nextjs-rewritten-*` headers while it renders):
+ *
+ * - The hidden not-found path (`/<locale>/_not-a-route`, every URL without
+ *   a page, and the admin area for anyone who may not see it) answers 404,
+ *   never cached, without the headers that would show it was a rewrite or
+ *   which URL asked for it: the same response for every such URL.
+ * - A page rewritten to its locale varies by `Cookie` and
+ *   `Accept-Language`, which choose the language at the same URL, so no
+ *   cache serves one visitor's language to another.
+ *
+ * Every other response passes through untouched.
  */
-export function hideNotFoundRewrite(response: ServerResponse): void {
+export function adjustRewrittenResponse(response: ServerResponse): void {
   let hidden = false;
+  let localized = false;
   const drops = (name: string, value: unknown): boolean => {
     const key = name.toLowerCase();
     if (key === REWRITE_HEADER) {
-      const values = Array.isArray(value) ? value : [value];
-      if (values.some((v) => String(v).startsWith(HIDDEN_NOT_FOUND_PATH))) {
-        hidden = true;
-      }
+      const values = (Array.isArray(value) ? value : [value]).map(String);
+      hidden ||= values.some((v) => HIDDEN_NOT_FOUND_REWRITE.test(v));
+      localized ||= values.some((v) => LOCALE_REWRITE.test(v));
       return hidden;
     }
     return hidden && REWRITTEN_HEADERS.has(key);
@@ -92,23 +138,43 @@ export function hideNotFoundRewrite(response: ServerResponse): void {
     ...args: unknown[]
   ) => ServerResponse;
   response.writeHead = ((...args: unknown[]) => {
+    const headers = headersArgument(args, drops);
     if (hidden) {
       for (const name of [REWRITE_HEADER, ...REWRITTEN_HEADERS]) {
         response.removeHeader(name);
       }
-    }
-    const last = args.at(-1);
-    if (last && typeof last === "object" && !Array.isArray(last)) {
-      const headers = { ...(last as OutgoingHttpHeaders) };
-      for (const [name, value] of Object.entries(headers)) {
-        if (drops(name, value)) {
-          delete headers[name];
-        }
+      setHeader("cache-control", NOT_FOUND_CACHE_CONTROL);
+      if (headers) {
+        delete headers["cache-control"];
+        delete headers["Cache-Control"];
       }
-      args[args.length - 1] = headers;
+      response.statusCode = 404;
+      // `writeHead(status, [message], [headers])`: Node's own message.
+      args.splice(0, typeof args[1] === "string" ? 2 : 1, 404);
+    } else if (localized) {
+      setHeader("vary", withLocaleVary(response.getHeader("vary")));
     }
     return writeHead(...args);
   }) as ServerResponse["writeHead"];
+}
+
+/** The headers object passed to `writeHead`, with dropped headers removed. */
+function headersArgument(
+  args: unknown[],
+  drops: (name: string, value: unknown) => boolean,
+): OutgoingHttpHeaders | null {
+  const last = args.at(-1);
+  if (!last || typeof last !== "object" || Array.isArray(last)) {
+    return null;
+  }
+  const headers = { ...(last as OutgoingHttpHeaders) };
+  for (const [name, value] of Object.entries(headers)) {
+    if (drops(name, value)) {
+      delete headers[name];
+    }
+  }
+  args[args.length - 1] = headers;
+  return headers;
 }
 
 /** The user name in the worker's delivery URL (the password is the secret). */
@@ -260,7 +326,7 @@ export function installRequestGuard(): RequestGuard {
       request.url = REFUSED_PATH;
       console.error("[guard] could not check a request", error);
     }
-    hideNotFoundRewrite(response);
+    adjustRewrittenResponse(response);
   });
   const guard: RequestGuard = {
     configureWorkflowDeliveries(port) {

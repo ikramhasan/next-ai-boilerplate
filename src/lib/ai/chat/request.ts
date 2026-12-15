@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { ChatRefusalReason } from "@/lib/ai/chat/types";
 import { MAX_MESSAGE_CHARS, MAX_MESSAGE_PARTS } from "@/lib/ai/limits";
 import { isAttachableMediaType } from "@/lib/attachments/file-types";
 import { MAX_ATTACHMENTS_PER_MESSAGE } from "@/lib/attachments/limits";
@@ -12,6 +13,13 @@ import { attachmentIdFromUrl } from "@/lib/attachments/url";
  */
 
 /** UUIDs are compared lowercase everywhere (Postgres prints them so). */
+/**
+ * A refusal the schema makes, by the name of its sentence: `start-turn.ts`
+ * sends it as the response's `reason`, and the client says it in the
+ * viewer's language (`chat.refusals.<reason>`).
+ */
+const reason = (name: ChatRefusalReason) => name;
+
 const uuid = z.uuid().transform((value) => value.toLowerCase());
 
 const textPart = z.object({
@@ -23,12 +31,15 @@ const filePart = z.object({
   type: z.literal("file"),
   // The upload's type. Only a hint for display: the server reads the stored
   // row's type, never this one.
-  mediaType: z.string().max(200).refine(isAttachableMediaType, {
-    message: "This type of file can't be attached.",
-  }),
+  mediaType: z
+    .string()
+    .max(200)
+    .refine(isAttachableMediaType, {
+      message: reason("unsupportedAttachment"),
+    }),
   filename: z.string().max(255).optional(),
   url: z.string().refine((url) => attachmentIdFromUrl(url) !== null, {
-    message: "Attachments must be uploaded first.",
+    message: reason("attachmentNotUploaded"),
   }),
 });
 
@@ -52,13 +63,13 @@ export const userMessageSchema = z
       }
     }
     if (chars > MAX_MESSAGE_CHARS) {
-      ctx.addIssue({ code: "custom", message: "The message is too long." });
+      ctx.addIssue({ code: "custom", message: reason("messageTooLong") });
     }
     if (files > MAX_ATTACHMENTS_PER_MESSAGE) {
-      ctx.addIssue({ code: "custom", message: "Too many attachments." });
+      ctx.addIssue({ code: "custom", message: reason("tooManyAttachments") });
     }
     if (chars === 0 && files === 0) {
-      ctx.addIssue({ code: "custom", message: "The message is empty." });
+      ctx.addIssue({ code: "custom", message: reason("messageEmpty") });
     }
   });
 

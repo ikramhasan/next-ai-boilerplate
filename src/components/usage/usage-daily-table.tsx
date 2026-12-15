@@ -1,4 +1,5 @@
 import { cn } from "cn";
+import { useTranslations } from "next-intl";
 import {
   Table,
   TableBody,
@@ -8,9 +9,8 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import type { UsageTotals } from "@/lib/ai/chat/data";
-import { formatCost } from "@/lib/ai/pricing/format";
-import { formatCount, formatLongDay } from "./usage-format";
 import { TOKEN_SERIES } from "./usage-series";
+import { useUsageFormat } from "./use-usage-format";
 
 const NUMERIC = "text-end tabular-nums";
 
@@ -25,41 +25,45 @@ export function UsageDailyTable({
   days: readonly (UsageTotals & { day: string })[];
   className?: string;
 }) {
+  const t = useTranslations("usage");
+  const format = useUsageFormat();
   const used = days.filter((day) => day.modelCalls > 0).reverse();
   return (
     <div className={cn("flex flex-col gap-2", className)}>
-      <Table variant="secondary" aria-label="Usage by day">
+      <Table variant="secondary" aria-label={t("daily.tableLabel")}>
         <TableHeader>
           <TableRow>
-            <TableHead>Day (UTC)</TableHead>
-            <TableHead className={NUMERIC}>Calls</TableHead>
+            <TableHead>{t("daily.day")}</TableHead>
+            <TableHead className={NUMERIC}>{t("table.calls")}</TableHead>
             {TOKEN_SERIES.map((series) => (
               <TableHead key={series.key} className={NUMERIC}>
-                {series.label}
+                {t(`series.${series.key}`)}
               </TableHead>
             ))}
-            <TableHead className={NUMERIC}>Cost</TableHead>
+            <TableHead className={NUMERIC}>{t("table.cost")}</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
           {used.map((day) => (
             <TableRow key={day.day} className="last:[&>td]:border-b-0">
               <TableCell className="whitespace-nowrap">
-                {formatLongDay(day.day)}
+                {format.longDay(day.day)}
               </TableCell>
               <TableCell className={NUMERIC}>
-                {formatCount(day.modelCalls)}
+                {format.count(day.modelCalls)}
               </TableCell>
               {TOKEN_SERIES.map((series) => (
                 <TableCell key={series.key} className={NUMERIC}>
-                  {formatCount(day[series.key])}
+                  {format.count(day[series.key])}
                 </TableCell>
               ))}
               <TableCell className={cn(NUMERIC, "whitespace-nowrap")}>
-                {formatCost(day.costNanoUsd)}
+                {format.cost(day.costNanoUsd)}
                 {day.unpricedCalls > 0 ? (
                   <span className="block text-xs text-muted-foreground">
-                    +{formatCount(day.unpricedCalls)} unpriced
+                    {t("table.unpriced", {
+                      count: format.count(day.unpricedCalls),
+                    })}
                   </span>
                 ) : null}
               </TableCell>
@@ -68,7 +72,7 @@ export function UsageDailyTable({
         </TableBody>
       </Table>
       <p className="px-2.5 pb-2 text-xs text-muted-foreground">
-        Days without usage are left out.
+        {t("daily.note")}
       </p>
     </div>
   );

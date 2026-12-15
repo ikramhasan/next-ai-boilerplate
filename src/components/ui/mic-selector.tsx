@@ -12,6 +12,7 @@ import {
   TriangleAlertIcon,
   UsbIcon,
 } from "lucide-react";
+import { useLocale, useTranslations } from "next-intl";
 import {
   type ComponentProps,
   type CSSProperties,
@@ -28,6 +29,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { useAudioLevels } from "@/hooks/use-audio-levels";
+import { intlLocale, type Locale } from "@/i18n/config";
 
 // HeroUI Pro Mic Selector: a microphone picker with mute and a live input
 // meter. `split` (default) is a 36px `bg-default` pill: a 36px ghost mute
@@ -127,7 +129,8 @@ function inferKind(label: string): MicSelectorDeviceKind {
 
 // Chrome lists the system default twice: as itself and as a "default" entry
 // ("Default - MacBook Pro Microphone"), plus "communications" on Windows.
-// Keep the real devices and mark the default's twin.
+// Keep the real devices and mark the default's twin. A device the browser
+// gives no name keeps an empty label; `MicSelector` names it ("Microphone 2").
 function toDevices(inputs: MediaDeviceInfo[]): MicSelectorDevice[] {
   const real = inputs.filter(
     (input) =>
@@ -143,9 +146,9 @@ function toDevices(inputs: MediaDeviceInfo[]): MicSelectorDevice[] {
       )?.deviceId ??
       real.find((input) => input.groupId === alias.groupId)?.deviceId)
     : real[0]?.deviceId;
-  return real.map((input, index) => ({
+  return real.map((input) => ({
     id: input.deviceId,
-    label: input.label || `Microphone ${index + 1}`,
+    label: input.label,
     groupId: input.groupId,
     isDefault: input.deviceId === defaultId,
     kind: inferKind(input.label),
@@ -391,7 +394,14 @@ function MicSelector({
   const [meterCount, setMeterCount] = useState(0);
   const [changed, setChanged] = useState(false);
 
-  const devices = devicesProp ?? browserDevices;
+  const t = useTranslations("ui.micSelector");
+  const devices =
+    devicesProp ??
+    browserDevices.map((item, index) =>
+      item.label
+        ? item
+        : { ...item, label: t("unnamed", { number: index + 1 }) },
+    );
   const baseStatus: MicSelectorShownState =
     statusProp === undefined || statusProp === "requesting"
       ? devicesProp !== undefined
@@ -561,7 +571,7 @@ function MicSelector({
     if (next) {
       announce(
         announcementLabel?.({ switchedTo: next }) ??
-          `Switched to ${next.label}`,
+          t("switchedTo", { name: next.label }),
       );
     }
   });
@@ -656,7 +666,7 @@ function MicSelector({
           ref={rootRef}
           role="group"
           aria-label={
-            ariaLabel ?? (variant === "select" ? undefined : "Microphone")
+            ariaLabel ?? (variant === "select" ? undefined : t("microphone"))
           }
           data-slot="mic-selector"
           data-variant={variant}
@@ -693,10 +703,11 @@ const MicSelectorFooterContext = createContext(false);
 function MicSelectorMuteButton({
   children,
   className,
-  "aria-label": ariaLabel = "Mute microphone",
+  "aria-label": ariaLabel,
   onClick,
   ...props
 }: ComponentProps<"button">) {
+  const t = useTranslations("ui.micSelector");
   const { variant, muted, setMuted, silent, status, disabled, meterStream } =
     useMicSelectorContext();
   const inFooter = use(MicSelectorFooterContext);
@@ -704,7 +715,7 @@ function MicSelectorMuteButton({
   return (
     <button
       type="button"
-      aria-label={ariaLabel}
+      aria-label={ariaLabel ?? t("muteMicrophone")}
       aria-pressed={muted}
       disabled={disabled || noInput}
       data-muted={muted || undefined}
@@ -1463,12 +1474,24 @@ function MicSelectorFooter({ className, ...props }: ComponentProps<"div">) {
   );
 }
 
+const percentFormats = new Map<Locale, Intl.NumberFormat>();
+
+// "40%" in the locale's digits ("৪০%" in `bn`).
+function percentFormatFor(locale: Locale): Intl.NumberFormat {
+  let format = percentFormats.get(locale);
+  if (!format) {
+    format = new Intl.NumberFormat(intlLocale(locale), { style: "percent" });
+    percentFormats.set(locale, format);
+  }
+  return format;
+}
+
 function MicSelectorLevelMeter({
   segmentCount = 16,
-  label = "Input level",
-  clippingLabel = "Clipping",
+  label,
+  clippingLabel,
   clippingHint,
-  mutedValueText = "Muted",
+  mutedValueText,
   className,
   style,
   ...props
@@ -1486,6 +1509,8 @@ function MicSelectorLevelMeter({
 }) {
   const { meterStream, level, muted, shownStatus, setMeterCount } =
     useMicSelectorContext();
+  const t = useTranslations("ui.micSelector");
+  const percentFormat = percentFormatFor(useLocale());
   const meterRef = useRef<HTMLDivElement>(null);
   const segmentsRef = useRef<HTMLDivElement>(null);
   const labelId = useId();
@@ -1538,7 +1563,10 @@ function MicSelectorLevelMeter({
         current.spoken = now;
         const percent = Math.round(current.value * 10) * 10;
         segments.setAttribute("aria-valuenow", String(percent));
-        segments.setAttribute("aria-valuetext", `${percent}%`);
+        segments.setAttribute(
+          "aria-valuetext",
+          percentFormat.format(percent / 100),
+        );
       }
     },
     { bands: 1, smoothing: 0.5 },
@@ -1592,7 +1620,7 @@ function MicSelectorLevelMeter({
           data-slot="mic-selector-meter-label"
           className="col-start-1 row-start-1 min-w-0 truncate text-xs leading-4 font-medium text-muted-foreground mic-selector-meter-swap in-[[data-slot=mic-selector-meter][data-clipping][data-live]]:invisible in-[[data-slot=mic-selector-meter][data-clipping][data-live]]:opacity-0"
         >
-          {label}
+          {label === undefined ? t("inputLevel") : label}
         </span>
         <span
           aria-hidden="true"
@@ -1600,7 +1628,7 @@ function MicSelectorLevelMeter({
           className="invisible col-start-1 row-start-1 flex min-w-0 items-center gap-1 truncate text-xs leading-4 font-medium text-foreground opacity-0 mic-selector-meter-swap in-[[data-slot=mic-selector-meter][data-clipping][data-live]]:visible in-[[data-slot=mic-selector-meter][data-clipping][data-live]]:opacity-100"
         >
           <TriangleAlertIcon className="size-3.5 shrink-0 text-warning" />
-          {clippingLabel}
+          {clippingLabel === undefined ? t("clipping") : clippingLabel}
         </span>
       </div>
       <div
@@ -1610,7 +1638,11 @@ function MicSelectorLevelMeter({
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={muted ? 0 : staticPercent}
-        aria-valuetext={muted ? mutedValueText : `${staticPercent}%`}
+        aria-valuetext={
+          muted
+            ? (mutedValueText ?? t("muted"))
+            : percentFormat.format(staticPercent / 100)
+        }
         data-slot="mic-selector-meter-segments"
         className="flex h-3.5 items-center gap-0.5 transition-opacity duration-150 ease-out-quint in-[[data-slot=mic-selector-meter][data-muted]]:opacity-(--disabled-opacity) motion-reduce:transition-none"
       >

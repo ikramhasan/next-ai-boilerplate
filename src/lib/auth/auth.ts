@@ -15,6 +15,7 @@ import { siteConfig } from "@/config/site";
 import { db } from "@/db/client";
 import * as authSchema from "@/db/schema/auth";
 import { env } from "@/env";
+import { DEFAULT_LOCALE, localeOfRequest } from "@/i18n/config";
 import {
   ACCOUNT_SUSPENDED_MESSAGE,
   isUserBanned,
@@ -31,7 +32,7 @@ import {
 import { CLIENT_IP_HEADER } from "@/lib/auth/client-ip";
 import { LAST_LOGIN_METHOD_COOKIE, PASSWORD_RULES } from "@/lib/auth/config";
 import { resetPasswordUrl, verifyEmailUrl } from "@/lib/auth/links";
-import { notifyPasswordChanged } from "@/lib/auth/notices";
+import { emailLocale, notifyPasswordChanged } from "@/lib/auth/notices";
 import { appSecurity } from "@/lib/auth/security-plugin";
 import { queueEmail } from "@/lib/email/send";
 import {
@@ -150,11 +151,12 @@ function createAuth() {
       maxPasswordLength: PASSWORD_RULES.max,
       revokeSessionsOnPasswordReset: true,
       resetPasswordTokenExpiresIn: RESET_PASSWORD_TTL,
-      sendResetPassword: async ({ user, token }) => {
+      sendResetPassword: async ({ user, token }, request) => {
         // Not awaited: a known email must not answer slower than an unknown one.
         queueEmail(
           user.email,
           resetPasswordTemplate({
+            locale: emailLocale(user, request?.headers),
             name: user.name,
             url: resetPasswordUrl(token),
             expiresInMinutes: RESET_PASSWORD_TTL / 60,
@@ -172,7 +174,7 @@ function createAuth() {
           userId: user.id,
           headers: request?.headers,
         });
-        notifyPasswordChanged(user, "reset");
+        notifyPasswordChanged(user, "reset", request?.headers);
       },
     },
 
@@ -182,10 +184,11 @@ function createAuth() {
       sendOnSignIn: true,
       autoSignInAfterVerification: false,
       expiresIn: VERIFY_EMAIL_TTL,
-      sendVerificationEmail: async ({ user, token }) => {
+      sendVerificationEmail: async ({ user, token }, request) => {
         queueEmail(
           user.email,
           verifyEmailTemplate({
+            locale: emailLocale(user, request?.headers),
             name: user.name,
             url: verifyEmailUrl(token),
             expiresInMinutes: VERIFY_EMAIL_TTL / 60,
@@ -219,6 +222,9 @@ function createAuth() {
           input: false,
           returned: false,
         },
+        // The chosen language (`src/i18n/config.ts`). Set at sign-up from
+        // the request and by `setLocale`; never from a request body.
+        locale: { type: "string", required: false, input: false },
       },
       deleteUser: {
         enabled: true,
@@ -286,13 +292,22 @@ function createAuth() {
           // Every way of creating an account (email sign-up, a first Google
           // sign-in) ends here. `/sign-up/email` is refused earlier too
           // (security-plugin.ts), the same way for every email.
-          before: async () => {
+          before: async (newUser, context) => {
             if (!(await readAppSettings()).signupsEnabled) {
               throw APIError.from("FORBIDDEN", {
                 code: "SIGNUPS_CLOSED",
                 message: SIGNUPS_CLOSED_MESSAGE,
               });
             }
+            // The language they signed up in: their emails (the
+            // verification link is sent next) are written in it.
+            const headers = context?.request?.headers ?? context?.headers;
+            return {
+              data: {
+                ...newUser,
+                locale: headers ? localeOfRequest(headers) : DEFAULT_LOCALE,
+              },
+            };
           },
           after: async (user, context) => {
             const headers = context?.request?.headers ?? context?.headers;

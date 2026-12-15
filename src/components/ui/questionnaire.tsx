@@ -3,8 +3,25 @@
 import { Questionnaire as QuestionnairePrimitive } from "@shadcn/react/questionnaire";
 import { cn } from "cn";
 import { ArrowRightIcon } from "lucide-react";
+import { useLocale, useTranslations } from "next-intl";
 import * as React from "react";
 import { type Button, buttonVariants } from "@/components/ui/button";
+import { intlLocale, type Locale } from "@/i18n/config";
+
+const numberFormats = new Map<Locale, Intl.NumberFormat>();
+
+// The count's digits in the page's language (১/৩ in Bengali).
+function numberFormatFor(locale: Locale): Intl.NumberFormat {
+  let format = numberFormats.get(locale);
+  if (!format) {
+    format = new Intl.NumberFormat(intlLocale(locale));
+    numberFormats.set(locale, format);
+  }
+  return format;
+}
+
+// Whether the current item must be answered: picks the error's default text.
+const QuestionnaireItemRequiredContext = React.createContext(false);
 
 // A quiet question card: a `surface` card (16px radius, shadow-surface, 8px
 // padding); a 14px medium question over a muted description;
@@ -40,29 +57,48 @@ function QuestionnaireProgress({
   render,
   ...props
 }: React.ComponentProps<typeof QuestionnairePrimitive.Progress>) {
+  const t = useTranslations("ui.questionnaire");
+  const format = numberFormatFor(useLocale());
   return (
     <QuestionnairePrimitive.Progress
       data-slot="questionnaire-progress"
+      aria-label={t("progressLabel")}
       className={cn(
         "flex min-h-6 w-fit min-w-0 items-center gap-2.5 text-xs text-muted-foreground/60 tabular-nums",
         className,
       )}
       render={
         render ??
-        (children === undefined
-          ? (renderProps, state) => (
-              <div {...renderProps}>
+        ((renderProps, state) => (
+          <div
+            {...renderProps}
+            aria-valuetext={
+              state.total
+                ? t("progressValue", {
+                    current: state.current,
+                    total: state.total,
+                  })
+                : undefined
+            }
+          >
+            {children === undefined ? (
+              <>
                 <QuestionnaireSteps
                   current={state.current}
                   total={state.total}
                 />
                 <span aria-hidden="true">
-                  <span className="text-muted-foreground">{state.current}</span>
-                  /{state.total}
+                  <span className="text-muted-foreground">
+                    {format.format(state.current)}
+                  </span>
+                  /{format.format(state.total)}
                 </span>
-              </div>
-            )
-          : undefined)
+              </>
+            ) : (
+              children
+            )}
+          </div>
+        ))
       }
       {...props}
     >
@@ -101,17 +137,21 @@ function QuestionnaireSteps({
 
 function QuestionnaireItem({
   className,
+  required = false,
   ...props
 }: React.ComponentProps<typeof QuestionnairePrimitive.Item>) {
   return (
-    <QuestionnairePrimitive.Item
-      data-slot="questionnaire-item"
-      className={cn(
-        "flex min-w-0 flex-col rounded-lg border-0 p-0 outline-none [transition:opacity_200ms_var(--ease-out-quint),translate_200ms_var(--ease-out-quint),filter_200ms_var(--ease-out-quint)] focus-visible:focus-ring starting:translate-y-1 starting:opacity-0 starting:blur-[2px] motion-reduce:[transition:opacity_120ms_linear] motion-reduce:starting:translate-y-0 motion-reduce:starting:blur-none",
-        className,
-      )}
-      {...props}
-    />
+    <QuestionnaireItemRequiredContext value={required}>
+      <QuestionnairePrimitive.Item
+        data-slot="questionnaire-item"
+        required={required}
+        className={cn(
+          "flex min-w-0 flex-col rounded-lg border-0 p-0 outline-none [transition:opacity_200ms_var(--ease-out-quint),translate_200ms_var(--ease-out-quint),filter_200ms_var(--ease-out-quint)] focus-visible:focus-ring starting:translate-y-1 starting:opacity-0 starting:blur-[2px] motion-reduce:[transition:opacity_120ms_linear] motion-reduce:starting:translate-y-0 motion-reduce:starting:blur-none",
+          className,
+        )}
+        {...props}
+      />
+    </QuestionnaireItemRequiredContext>
   );
 }
 
@@ -248,14 +288,19 @@ function QuestionnaireInput({
 
 function QuestionnaireError({
   className,
+  children,
   ...props
 }: React.ComponentProps<typeof QuestionnairePrimitive.Error>) {
+  const t = useTranslations("ui.questionnaire");
+  const required = React.use(QuestionnaireItemRequiredContext);
   return (
     <QuestionnairePrimitive.Error
       data-slot="questionnaire-error"
       className={cn("px-2 pt-1 text-xs text-danger", className)}
       {...props}
-    />
+    >
+      {children ?? (required ? t("errorRequired") : t("errorOptional"))}
+    </QuestionnairePrimitive.Error>
   );
 }
 
@@ -285,6 +330,7 @@ function QuestionnairePrevious({
   ...props
 }: React.ComponentProps<typeof QuestionnairePrimitive.Previous> &
   Pick<React.ComponentProps<typeof Button>, "size" | "variant">) {
+  const t = useTranslations("ui.questionnaire");
   return (
     <QuestionnairePrimitive.Previous
       data-slot="questionnaire-previous"
@@ -293,7 +339,7 @@ function QuestionnairePrevious({
       className={cn(buttonVariants({ size, variant }), className)}
       {...props}
     >
-      {children ?? "Previous"}
+      {children ?? t("previous")}
     </QuestionnairePrimitive.Previous>
   );
 }
@@ -306,6 +352,7 @@ function QuestionnaireSkip({
   ...props
 }: React.ComponentProps<typeof QuestionnairePrimitive.Skip> &
   Pick<React.ComponentProps<typeof Button>, "size" | "variant">) {
+  const t = useTranslations("ui.questionnaire");
   return (
     <QuestionnairePrimitive.Skip
       data-slot="questionnaire-skip"
@@ -314,7 +361,7 @@ function QuestionnaireSkip({
       className={cn(buttonVariants({ size, variant }), className)}
       {...props}
     >
-      {children ?? "Skip"}
+      {children ?? t("skip")}
     </QuestionnairePrimitive.Skip>
   );
 }
@@ -327,6 +374,7 @@ function QuestionnaireNext({
   ...props
 }: React.ComponentProps<typeof QuestionnairePrimitive.Next> &
   Pick<React.ComponentProps<typeof Button>, "size" | "variant">) {
+  const t = useTranslations("ui.questionnaire");
   return (
     <QuestionnairePrimitive.Next
       data-slot="questionnaire-next"
@@ -335,7 +383,7 @@ function QuestionnaireNext({
       className={cn(buttonVariants({ size, variant }), className)}
       {...props}
     >
-      {children ?? "Next"}
+      {children ?? t("next")}
     </QuestionnairePrimitive.Next>
   );
 }
@@ -348,6 +396,7 @@ function QuestionnaireSubmit({
   ...props
 }: React.ComponentProps<typeof QuestionnairePrimitive.Submit> &
   Pick<React.ComponentProps<typeof Button>, "size" | "variant">) {
+  const t = useTranslations("ui.questionnaire");
   return (
     <QuestionnairePrimitive.Submit
       data-slot="questionnaire-submit"
@@ -356,7 +405,7 @@ function QuestionnaireSubmit({
       className={cn(buttonVariants({ size, variant }), className)}
       {...props}
     >
-      {children ?? "Submit"}
+      {children ?? t("submit")}
     </QuestionnairePrimitive.Submit>
   );
 }

@@ -1,0 +1,39 @@
+{
+  "notFound": {
+    "code": "404",
+    "title": "Page not found",
+    "description": "The page you are looking for does not exist or has been moved.",
+    "home": "Back home"
+  },
+  "error": {
+    "title": "Something went wrong",
+    "description": "An unexpected error occurred. Please try again.",
+    "retry": "Try again"
+  },
+  "chatNotFound": {
+    "title": "This chat doesn't exist",
+    "description": "It may have been deleted, or the link is wrong.",
+    "action": "Start a new chat"
+  },
+  "language": {
+    "label": "Language",
+    "description": "The language of menus, buttons and messages. The assistant answers in whatever language you write in.",
+    "changed": "Language changed",
+    "failed": "Couldn't change the language. Try again."
+  },
+  "actions": {
+    "cancel": "Cancel",
+    "close": "Close",
+    "save": "Save",
+    "saving": "Saving…",
+    "continue": "Continue",
+    "back": "Back",
+    "retry": "Try again",
+    "copy": "Copy",
+    "copied": "Copied",
+    "delete": "Delete",
+    "confirm": "Confirm",
+    "done": "Done",
+    "loading": "Loading…"
+  }
+}

@@ -2,6 +2,7 @@
 
 import { cn } from "cn";
 import { ImagePlusIcon, UserIcon } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { useId, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
@@ -11,18 +12,33 @@ const PHOTO_MAX_BYTES = 5 * 1024 * 1024;
 const PHOTO_ACCEPT =
   "image/jpeg,image/png,image/webp,image/gif,image/avif,image/heic,image/heif";
 
-/** A quick client-side check for instant feedback; not a security control. */
-export function precheckPhoto(file: File): string | null {
+/** A translator for `auth.photo.errors`. */
+export type PhotoErrorTranslator = ReturnType<
+  typeof useTranslations<"auth.photo.errors">
+>;
+
+/**
+ * A quick client-side check for instant feedback; not a security control.
+ * The problem in `t`'s language, or null. In a component,
+ * `usePrecheckPhoto()` supplies the translator.
+ */
+function precheckPhoto(file: File, t: PhotoErrorTranslator): string | null {
   if (file.size > PHOTO_MAX_BYTES) {
-    return "That photo is larger than 5 MB.";
+    return t("tooLarge");
   }
   if (file.type && !file.type.startsWith("image/")) {
-    return "Choose an image file.";
+    return t("notImage");
   }
   if (file.type === "image/svg+xml") {
-    return "Use a JPEG, PNG, WebP, GIF, AVIF or HEIC photo.";
+    return t("unsupported");
   }
   return null;
+}
+
+/** `precheckPhoto` in the page's language. */
+export function usePrecheckPhoto() {
+  const t = useTranslations("auth.photo.errors");
+  return (file: File) => precheckPhoto(file, t);
 }
 
 function initials(name: string): string {
@@ -75,6 +91,7 @@ export function AvatarPicker({
   invalid?: boolean;
   describedBy?: string;
 }) {
+  const t = useTranslations("auth.photo");
   const inputId = useId();
   const input = useRef<HTMLInputElement>(null);
   const letters = initials(name);
@@ -96,11 +113,11 @@ export function AvatarPicker({
       </div>
       <div className="flex min-w-0 flex-col gap-1">
         <label htmlFor={inputId} className="font-medium text-sm">
-          Profile photo
+          {t("label")}
           {optional ? (
             <span className="font-normal text-muted-foreground">
               {" "}
-              (optional)
+              {t("optional")}
             </span>
           ) : null}
         </label>
@@ -114,7 +131,7 @@ export function AvatarPicker({
             aria-describedby={describedBy}
           >
             <ImagePlusIcon />
-            {imageUrl ? "Change" : "Upload"}
+            {imageUrl ? t("change") : t("upload")}
           </Button>
           {imageUrl && onRemove ? (
             <Button
@@ -124,7 +141,7 @@ export function AvatarPicker({
               disabled={pending}
               onClick={onRemove}
             >
-              Remove
+              {t("remove")}
             </Button>
           ) : null}
         </div>

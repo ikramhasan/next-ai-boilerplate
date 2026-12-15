@@ -29,10 +29,16 @@ describe("usage ranges", () => {
 
 describe("formatShare", () => {
   it("never rounds a part to 0% or 100%", () => {
-    expect(formatShare(0)).toBe("0%");
-    expect(formatShare(0.004)).toBe("<1%");
-    expect(formatShare(0.4249)).toBe("42%");
-    expect(formatShare(0.996)).toBe(">99%");
-    expect(formatShare(1)).toBe("100%");
+    expect(formatShare(0, "en")).toBe("0%");
+    expect(formatShare(0.004, "en")).toBe("<1%");
+    expect(formatShare(0.4249, "en")).toBe("42%");
+    expect(formatShare(0.996, "en")).toBe(">99%");
+    expect(formatShare(1, "en")).toBe("100%");
+  });
+});
+
+describe("formatShare in Bengali", () => {
+  it("uses Bengali digits", () => {
+    expect(formatShare(0.4249, "bn")).toBe("৪২%");
   });
 });

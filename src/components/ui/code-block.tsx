@@ -3,6 +3,7 @@
 import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "cn";
 import { CheckIcon, CopyIcon } from "lucide-react";
+import { useTranslations } from "next-intl";
 import * as React from "react";
 import { Button } from "@/components/ui/button";
 
@@ -94,6 +95,7 @@ function CodeBlockCopyButton({
   onClick,
   ...props
 }: React.ComponentProps<typeof Button> & { value: string }) {
+  const t = useTranslations("common.actions");
   const [copied, setCopied] = React.useState(false);
 
   React.useEffect(() => {
@@ -112,7 +114,7 @@ function CodeBlockCopyButton({
         data-copied={copied || undefined}
         variant={variant}
         size={size}
-        aria-label={copied ? "Copied" : "Copy"}
+        aria-label={copied ? t("copied") : t("copy")}
         className={cn(
           "grid size-6 rounded-full text-muted-foreground hover:text-foreground md:size-6 [&>svg]:col-start-1 [&>svg]:row-start-1 [&>svg]:[transition:opacity_300ms_var(--ease-out-quart),scale_300ms_var(--ease-out-quart),filter_300ms_var(--ease-out-quart)] [&>svg]:motion-reduce:[transition:opacity_150ms_linear] [&>svg:not([class*='size-'])]:size-3.5 data-copied:[&>[data-slot=code-block-copy-icon]]:scale-25 data-copied:[&>[data-slot=code-block-copy-icon]]:opacity-0 data-copied:[&>[data-slot=code-block-copy-icon]]:blur-[4px] not-data-copied:[&>[data-slot=code-block-check-icon]]:scale-25 not-data-copied:[&>[data-slot=code-block-check-icon]]:opacity-0 not-data-copied:[&>[data-slot=code-block-check-icon]]:blur-[4px] motion-reduce:[&>svg]:scale-100! motion-reduce:[&>svg]:blur-none!",
           className,
@@ -130,7 +132,7 @@ function CodeBlockCopyButton({
         <CheckIcon data-slot="code-block-check-icon" aria-hidden="true" />
       </Button>
       <span aria-live="polite" className="sr-only">
-        {copied ? "Copied" : ""}
+        {copied ? t("copied") : ""}
       </span>
     </>
   );

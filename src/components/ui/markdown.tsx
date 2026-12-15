@@ -3,6 +3,7 @@
 import "streamdown/styles.css";
 
 import { cn } from "cn";
+import { useTranslations } from "next-intl";
 import type * as React from "react";
 import { isValidElement } from "react";
 import {
@@ -144,13 +145,14 @@ function MarkdownTable({
   node: _node,
   ...props
 }: React.ComponentProps<"table"> & ExtraProps) {
+  const t = useTranslations("ui.markdown");
   return (
     <div
       data-slot="markdown-table"
       className="markdown__table"
       tabIndex={0}
       role="region"
-      aria-label="Table"
+      aria-label={t("table")}
     >
       <table {...props} />
     </div>

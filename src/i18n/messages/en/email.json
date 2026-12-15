@@ -1,0 +1,41 @@
+{
+  "layout": {
+    "pasteLink": "Or paste this link into your browser:"
+  },
+  "greeting": "Hi {name},",
+  "verifyEmail": {
+    "subject": "Confirm your email for {appName}",
+    "preheader": "Confirm your email address to finish signing up.",
+    "heading": "Confirm your email",
+    "intro": "Hi {name}, confirm this is your email address to finish creating your account.",
+    "introText": "Confirm this is your email address to finish creating your account:",
+    "expiry": "The link expires in {minutes, plural, one {# minute} other {# minutes}}.",
+    "action": "Confirm email",
+    "footnote": "If you did not create an account, you can ignore this email. No account will be activated."
+  },
+  "resetPassword": {
+    "subject": "Reset your {appName} password",
+    "preheader": "Choose a new password for your account.",
+    "heading": "Reset your password",
+    "intro": "Hi {name}, someone asked to reset the password for your account. Choose a new one with the button below.",
+    "introText": "Someone asked to reset the password for your account. Choose a new one here:",
+    "expiry": "The link works once and expires in {minutes, plural, one {# minute} other {# minutes}}. Resetting signs you out everywhere.",
+    "action": "Choose a new password",
+    "footnote": "If you did not ask to reset your password, ignore this email. Your password stays the same."
+  },
+  "passwordChanged": {
+    "subject": "Your {appName} password was {reason, select, reset {reset} other {changed}}",
+    "preheader": "Your password was {reason, select, reset {reset} other {changed}} on {when}.",
+    "heading": "Your password was {reason, select, reset {reset} other {changed}}",
+    "intro": "Hi {name}, the password for your account was {reason, select, reset {reset} other {changed}} on {when}. Your other devices were signed out.",
+    "introText": "The password for your account was {reason, select, reset {reset} other {changed}} on {when}. Your other devices were signed out.",
+    "advice": "If this was you, there is nothing else to do. If it was not, reset your password now and review your two-factor settings.",
+    "adviceText": "If this was you, there is nothing else to do. If it was not, reset your password now:",
+    "when": "{date} UTC",
+    "action": "Reset password",
+    "footnote": "You are receiving this because it is a security notice about your account."
+  },
+  "noteToSelf": {
+    "footnote": "You asked the assistant in {appName} to send you this note and approved it."
+  }
+}

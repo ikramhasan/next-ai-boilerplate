@@ -6,6 +6,7 @@ import {
   ShieldCheckIcon,
   ShieldIcon,
 } from "lucide-react";
+import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
@@ -51,6 +52,7 @@ export function AdminUserIdentity({
   className?: string;
   nameClassName?: string;
 }) {
+  const t = useTranslations("admin.identity");
   return (
     <span className={cn("flex min-w-0 items-center gap-3", className)}>
       <AdminUserAvatar user={user} />
@@ -61,7 +63,7 @@ export function AdminUserIdentity({
             nameClassName,
           )}
         >
-          {user.name.trim() || "Unnamed"}
+          {user.name.trim() || t("unnamed")}
         </span>
         <span
           className="truncate text-muted-foreground text-xs"
@@ -96,12 +98,13 @@ export function AdminUserBadges({
   detailed?: boolean;
   className?: string;
 }) {
+  const t = useTranslations("admin.identity.badges");
   const badges: ReactNode[] = [];
   if (flags.banned) {
     badges.push(
       <Badge key="banned" variant="soft" color="danger" size="sm">
         <BanIcon aria-hidden />
-        Banned
+        {t("banned")}
       </Badge>,
     );
   }
@@ -109,7 +112,7 @@ export function AdminUserBadges({
     badges.push(
       <Badge key="admin" variant="soft" color="accent" size="sm">
         <ShieldIcon aria-hidden />
-        Admin
+        {t("admin")}
       </Badge>,
     );
   }
@@ -117,7 +120,7 @@ export function AdminUserBadges({
     badges.push(
       <Badge key="unverified" variant="soft" color="warning" size="sm">
         <MailWarningIcon aria-hidden />
-        Unverified
+        {t("unverified")}
       </Badge>,
     );
   }
@@ -125,7 +128,7 @@ export function AdminUserBadges({
     badges.push(
       <Badge key="2fa" variant="soft" color="success" size="sm">
         <ShieldCheckIcon aria-hidden />
-        Two-step on
+        {t("twoFactorOn")}
       </Badge>,
     );
   }
@@ -133,14 +136,14 @@ export function AdminUserBadges({
     badges.push(
       <Badge key="cap" variant="secondary" size="sm">
         <GaugeIcon aria-hidden />
-        Custom cap
+        {t("customCap")}
       </Badge>,
     );
   }
   if (badges.length === 0) {
     badges.push(
       <Badge key="active" variant="soft" color="success" size="sm">
-        Active
+        {t("active")}
       </Badge>,
     );
   }

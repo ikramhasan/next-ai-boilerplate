@@ -1,3 +1,4 @@
+import { useTranslations } from "next-intl";
 import {
   Table,
   TableBody,
@@ -14,10 +15,8 @@ import {
   WidgetTitle,
 } from "@/components/ui/widget";
 import type { ToolUsage } from "@/lib/ai/chat/data";
-import { formatCost } from "@/lib/ai/pricing/format";
 import { describeOperation } from "@/lib/ai/tools/tool-prices";
-import { formatCredits } from "@/lib/credits/format";
-import { plural } from "./usage-format";
+import { useUsageFormat } from "./use-usage-format";
 
 const NUMERIC = "text-end tabular-nums whitespace-nowrap";
 
@@ -25,6 +24,8 @@ const NUMERIC = "text-end tabular-nums whitespace-nowrap";
  * What tools paid providers for in the range (`tool_charge`), one row per
  * priced operation (`TOOL_PRICES`): how many requests or pages, what they
  * cost and what they were charged in credits. Free operations show at $0.
+ * Operation names are the providers' (`TOOL_PRICES` labels), like model
+ * names: not translated.
  */
 export function UsageToolTable({
   tools,
@@ -33,22 +34,28 @@ export function UsageToolTable({
   tools: ToolUsage;
   className?: string;
 }) {
+  const t = useTranslations("usage");
+  const format = useUsageFormat();
   return (
     <Widget className={className}>
       <WidgetHeader>
-        <WidgetTitle>Tool requests</WidgetTitle>
+        <WidgetTitle>{t("tools.title")}</WidgetTitle>
         <WidgetDescription>
-          {plural(tools.byOperation.length, "operation", "operations")}
+          {t("tools.count", { count: tools.byOperation.length })}
         </WidgetDescription>
       </WidgetHeader>
       <WidgetContent className="p-0">
-        <Table variant="secondary" aria-label="Tool requests">
+        <Table variant="secondary" aria-label={t("tools.tableLabel")}>
           <TableHeader>
             <TableRow>
-              <TableHead className="sticky start-0 z-10">Operation</TableHead>
-              <TableHead className={NUMERIC}>Billed</TableHead>
-              <TableHead className={NUMERIC}>Cost</TableHead>
-              <TableHead className={NUMERIC}>Credits charged</TableHead>
+              <TableHead className="sticky start-0 z-10">
+                {t("tools.operation")}
+              </TableHead>
+              <TableHead className={NUMERIC}>{t("tools.billed")}</TableHead>
+              <TableHead className={NUMERIC}>{t("table.cost")}</TableHead>
+              <TableHead className={NUMERIC}>
+                {t("summary.creditsCharged")}
+              </TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -65,13 +72,13 @@ export function UsageToolTable({
                     </span>
                   </TableCell>
                   <TableCell className={NUMERIC}>
-                    {plural(row.units, unit, `${unit}s`)}
+                    {t("tools.units", { unit, count: row.units })}
                   </TableCell>
                   <TableCell className={NUMERIC}>
-                    {formatCost(row.costNanoUsd)}
+                    {format.cost(row.costNanoUsd)}
                   </TableCell>
                   <TableCell className={NUMERIC}>
-                    {formatCredits(row.creditMicros)}
+                    {format.credits(row.creditMicros)}
                   </TableCell>
                 </TableRow>
               );

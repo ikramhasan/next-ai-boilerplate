@@ -1,5 +1,6 @@
 "use client";
 
+import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
@@ -7,20 +8,13 @@ import {
   type AdminUserTab,
   parseAdminUserTab,
 } from "@/lib/admin/filters";
+import { useAdminFormat } from "./use-admin-format";
 
 /*
  * The sections of an account's page. The server renders all of them; the
  * open one is kept in `?tab=` with the History API (shareable, no reload,
  * no refetch), so a link to "their runs" opens on the runs.
  */
-
-const LABELS: Record<AdminUserTab, string> = {
-  usage: "Usage",
-  credits: "Credits",
-  runs: "Runs",
-  security: "Security",
-  activity: "Admin activity",
-};
 
 export function AdminUserTabs({
   initial,
@@ -32,6 +26,8 @@ export function AdminUserTabs({
   counts?: Partial<Record<AdminUserTab, number>>;
   panels: Record<AdminUserTab, React.ReactNode>;
 }) {
+  const t = useTranslations("admin.tabs");
+  const format = useAdminFormat();
   const [tab, setTab] = useState<AdminUserTab>(initial);
   return (
     <Tabs
@@ -57,10 +53,10 @@ export function AdminUserTabs({
               value={value}
               className="w-auto flex-1 px-3 sm:flex-none sm:px-4"
             >
-              {LABELS[value]}
+              {t(value)}
               {counts?.[value] ? (
                 <span className="text-muted-foreground text-xs tabular-nums">
-                  {counts[value]?.toLocaleString("en-US")}
+                  {format.count(counts[value] ?? 0)}
                 </span>
               ) : null}
             </TabsTrigger>

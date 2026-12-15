@@ -1,6 +1,7 @@
 "use client";
 
 import { MonitorIcon, MoonIcon, SunIcon } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -13,18 +14,19 @@ import { useTheme } from "@/hooks/use-theme";
 import { isTheme } from "@/lib/theme";
 
 const OPTIONS = [
-  { value: "light", label: "Light", Icon: SunIcon },
-  { value: "dark", label: "Dark", Icon: MoonIcon },
-  { value: "system", label: "System", Icon: MonitorIcon },
+  { value: "light", Icon: SunIcon },
+  { value: "dark", Icon: MoonIcon },
+  { value: "system", Icon: MonitorIcon },
 ] as const;
 
 export function ThemeToggle() {
+  const t = useTranslations("shell.theme");
   const { theme, setTheme } = useTheme();
 
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
-        render={<Button variant="ghost" size="icon" aria-label="Theme" />}
+        render={<Button variant="ghost" size="icon" aria-label={t("label")} />}
       >
         {/* Icons are driven by the `dark` class, not state, so they are correct before hydration. */}
         <SunIcon className="dark:hidden" />
@@ -39,10 +41,10 @@ export function ThemeToggle() {
             }
           }}
         >
-          {OPTIONS.map(({ value, label, Icon }) => (
+          {OPTIONS.map(({ value, Icon }) => (
             <DropdownMenuRadioItem key={value} value={value}>
               <Icon />
-              {label}
+              {t(value)}
             </DropdownMenuRadioItem>
           ))}
         </DropdownMenuRadioGroup>

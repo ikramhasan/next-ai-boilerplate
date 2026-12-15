@@ -1,6 +1,6 @@
 import { cn } from "cn";
 import { InfoIcon } from "lucide-react";
-import { plural } from "./usage-format";
+import { useTranslations } from "next-intl";
 
 /**
  * Said next to any cost that leaves out calls whose price was unknown, so
@@ -13,6 +13,7 @@ export function UnpricedNote({
   count: number;
   className?: string;
 }) {
+  const t = useTranslations("usage.notes");
   return (
     <p
       className={cn(
@@ -21,9 +22,7 @@ export function UnpricedNote({
       )}
     >
       <InfoIcon aria-hidden className="mt-px size-3.5 shrink-0" />
-      <span>
-        Excludes {plural(count, "call", "calls")} with no known price.
-      </span>
+      <span>{t("unpriced", { count })}</span>
     </p>
   );
 }

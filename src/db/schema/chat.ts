@@ -1,4 +1,4 @@
-import { sql } from "drizzle-orm";
+import { type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import {
   type AnyPgColumn,
   bigint,
@@ -99,6 +99,19 @@ export const TOOL_APPROVAL_STATES = [
 const inList = (values: readonly string[]) =>
   sql.raw(values.map((value) => `'${value}'`).join(", "));
 
+/**
+ * The words of a message's `text` parts (what the user typed and the
+ * answer's prose; never reasoning, tool input or output, or files), as a
+ * `simple` (language-neutral, unstemmed) tsvector. The GIN index on
+ * `message` is built on exactly this expression, and full-text search
+ * (`src/lib/ai/chat/search.ts`) matches against it, so the planner uses the
+ * index. Changing it means a new index (and migration) and the same change
+ * in the search.
+ */
+export function messageTextVector(parts: SQLWrapper): SQL {
+  return sql`jsonb_to_tsvector('simple'::regconfig, jsonb_path_query_array(${parts}, '$[*] ? (@.type == "text").text'::jsonpath), '["string"]'::jsonb)`;
+}
+
 export const chat = pgTable(
   "chat",
   {
@@ -171,6 +184,11 @@ export const message = pgTable(
   (table) => [
     index("message_chat_id_created_at_idx").on(table.chatId, table.createdAt),
     index("message_parent_id_idx").on(table.parentId),
+    // Full-text search over the text parts (`messageTextVector`).
+    index("message_text_search_idx").using(
+      "gin",
+      messageTextVector(table.parts),
+    ),
     check(
       "message_role_check",
       sql`${table.role} in (${inList(MESSAGE_ROLES)})`,

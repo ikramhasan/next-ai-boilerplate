@@ -5,7 +5,6 @@ import {
   desc,
   eq,
   gte,
-  ilike,
   inArray,
   isNotNull,
   isNull,
@@ -30,11 +29,19 @@ import {
   toolCall,
   toolCharge,
 } from "@/db/schema/chat";
+import type { Locale } from "@/i18n/config";
+import { getServerTranslator } from "@/i18n/server";
 import { dailySpendCapFor } from "@/lib/admin/enforcement";
 import { GLOBAL_DAILY_SPEND_CAP_NANO_USD, utcDayStart } from "@/lib/ai/limits";
 import type { Effort, ModelId } from "@/lib/ai/models";
 import { deleteChatAttachments } from "@/lib/attachments/model";
-import { findOwnedChat, messagePath, toUIMessage } from "./chat-store";
+import { chatErrorText } from "@/lib/chat-ui/errors";
+import {
+  findOwnedChat,
+  type MessageRow,
+  messagePath,
+  toUIMessage,
+} from "./chat-store";
 import { type ChatControl, chatHookToken } from "./control";
 import type { ChatErrorInfo, ChatMessageStatus, ChatUIMessage } from "./types";
 import { redactMessage, type UsageViewer } from "./usage-visibility";
@@ -74,7 +81,7 @@ export interface ChatSummary {
 
 type ChatRow = typeof chat.$inferSelect;
 
-function summaryOf(row: ChatRow): ChatSummary {
+export function summaryOf(row: ChatRow): ChatSummary {
   return {
     id: row.id,
     title: row.title,
@@ -126,19 +133,14 @@ function decodeCursor(value: string | undefined): Cursor | null {
   }
 }
 
-function escapeLike(value: string): string {
-  return value.replace(/[\\%_]/g, (char) => `\\${char}`);
-}
-
 /**
  * The user's chats: pinned first, then the most recent. Archived chats are
- * listed only with `archived: true` (and then only those). `query` matches
- * titles, case-insensitively. Pass `nextCursor` back for the next page.
+ * listed only with `archived: true` (and then only those). Pass
+ * `nextCursor` back for the next page. Search is `searchChats` (`search.ts`).
  */
 export async function listChats(
   userId: string,
   options: {
-    query?: string;
     archived?: boolean;
     limit?: number;
     cursor?: string;
@@ -150,10 +152,6 @@ export async function listChats(
     eq(chat.userId, userId),
     options.archived ? isNotNull(chat.archivedAt) : isNull(chat.archivedAt),
   ];
-  const query = options.query?.trim();
-  if (query) {
-    conditions.push(ilike(chat.title, `%${escapeLike(query.slice(0, 200))}%`));
-  }
   const cursor = decodeCursor(options.cursor);
   if (cursor) {
     // Rows after the cursor in (pinned first, newest first, id) order.
@@ -252,6 +250,15 @@ export async function loadChat(
     messagePath(row.id, row.selectedLeafId),
     chatTree(row.id),
   ]);
+  return loadedChatOf(row, path, tree, viewer);
+}
+
+function loadedChatOf(
+  row: ChatRow,
+  path: MessageRow[],
+  tree: TreeNode[],
+  viewer: UsageViewer,
+): LoadedChat {
   const children = childrenByParent(tree);
   const messages = path.map((stored): LoadedMessage => {
     const siblingIds = children.get(stored.parentId) ?? [stored.id];
@@ -271,6 +278,55 @@ export async function loadChat(
     uiMessages: messages.map((loaded) => loaded.message),
     activeRunId: row.activeRunId,
     activeMessageId: row.activeMessageId,
+  };
+}
+
+/**
+ * The newest descendant of `messageId`, following the newest child at every
+ * level (itself when it has none). Bounded by the tree size, so a corrupt
+ * cycle cannot loop forever.
+ */
+function newestLeafUnder(
+  children: Map<string | null, string[]>,
+  messageId: string,
+): string {
+  let leaf = messageId;
+  const seen = new Set<string>();
+  let next = children.get(leaf)?.at(-1);
+  while (next && !seen.has(next)) {
+    seen.add(next);
+    leaf = next;
+    next = children.get(leaf)?.at(-1);
+  }
+  return leaf;
+}
+
+/**
+ * Read-only: an already authorised chat row loaded like `loadChat`, on the
+ * branch through `throughMessageId` (as `selectBranch` would pick it, without
+ * writing anything), or on the owner's selected branch when that is null or
+ * not a message of this chat. Writes nothing: not `selected_leaf_id`, not
+ * `last_read_at`. Only for `src/lib/admin/chats.ts`, which checks the owner
+ * and records the admin's access first.
+ */
+export async function readChatBranch(
+  row: ChatRow,
+  throughMessageId: string | null,
+  viewer: UsageViewer,
+): Promise<LoadedChat & { throughMessageId: string | null }> {
+  const tree = await chatTree(row.id);
+  const target =
+    throughMessageId && isUuid(throughMessageId)
+      ? throughMessageId.toLowerCase()
+      : null;
+  const found = target !== null && tree.some((node) => node.id === target);
+  const leaf = found
+    ? newestLeafUnder(childrenByParent(tree), target)
+    : row.selectedLeafId;
+  const path = await messagePath(row.id, leaf);
+  return {
+    ...loadedChatOf(row, path, tree, viewer),
+    throughMessageId: found ? target : null,
   };
 }
 
@@ -350,16 +406,7 @@ export async function selectBranch(
   if (!tree.some((node) => node.id === target)) {
     return false;
   }
-  const children = childrenByParent(tree);
-  let leaf = target;
-  // Bounded by the tree size, so a corrupt cycle cannot loop forever.
-  const seen = new Set<string>();
-  let next = children.get(leaf)?.at(-1);
-  while (next && !seen.has(next)) {
-    seen.add(next);
-    leaf = next;
-    next = children.get(leaf)?.at(-1);
-  }
+  const leaf = newestLeafUnder(childrenByParent(tree), target);
   return updateOwned(userId, row.id, { selectedLeafId: leaf });
 }
 
@@ -491,7 +538,13 @@ const TOOL_STATUS: Record<ToolCallRow["status"], RunStepStatus> = {
   unanswered: "error",
 };
 
-function toolStep(call: ToolCallRow, origin: number): RunToolStep {
+type ChatTranslator = ReturnType<typeof getServerTranslator<"chat">>;
+
+function toolStep(
+  call: ToolCallRow,
+  origin: number,
+  t: ChatTranslator,
+): RunToolStep {
   const step: RunToolStep = {
     type: "tool",
     id: call.id,
@@ -511,20 +564,24 @@ function toolStep(call: ToolCallRow, origin: number): RunToolStep {
   if (call.error) {
     step.error = call.error;
   } else if (call.status === "denied") {
-    step.error = "Denied by the user.";
+    step.error = t("trace.denied");
   } else if (call.status === "awaiting-approval") {
-    step.error = "Waiting for approval.";
+    step.error = t("trace.awaitingApproval");
   } else if (call.status === "awaiting-input") {
-    step.error = "Waiting for the user's answers.";
+    step.error = t("trace.awaitingInput");
   } else if (call.status === "unanswered") {
-    step.error = "Not answered: the user moved on.";
+    step.error = t("trace.unanswered");
   } else if (call.status === "input-available") {
-    step.error = "Not run.";
+    step.error = t("trace.notRun");
   }
   return step;
 }
 
-function errorStep(row: RunRow, origin: number): RunModelStep | null {
+function errorStep(
+  row: RunRow,
+  origin: number,
+  t: ChatTranslator,
+): RunModelStep | null {
   const error = row.error as (ChatErrorInfo & { detail?: string }) | null;
   if (!error || row.status === "refused") {
     return null;
@@ -535,11 +592,16 @@ function errorStep(row: RunRow, origin: number): RunModelStep | null {
     model: row.requestedModelId,
     status: "error",
     offsetMs: Math.max(0, (row.finishedAt ?? row.startedAt).getTime() - origin),
-    error: error.message,
+    // The kind's sentence in the viewer's language (the stored `message`
+    // is the English one).
+    error: error.kind ? chatErrorText(t, error) : error.message,
   };
 }
 
-async function traceOf(runs: RunRow[]): Promise<RunData | null> {
+async function traceOf(
+  runs: RunRow[],
+  locale: Locale,
+): Promise<RunData | null> {
   const first = runs[0];
   if (!first) {
     return null;
@@ -558,11 +620,12 @@ async function traceOf(runs: RunRow[]): Promise<RunData | null> {
       .orderBy(asc(toolCall.createdAt)),
   ]);
   const origin = first.startedAt.getTime();
+  const t = getServerTranslator(locale, "chat");
   const steps: RunStep[] = [
     ...calls.map((call) => modelStep(call, origin)),
-    ...tools.map((call) => toolStep(call, origin)),
+    ...tools.map((call) => toolStep(call, origin, t)),
     ...runs
-      .map((row) => errorStep(row, origin))
+      .map((row) => errorStep(row, origin, t))
       .filter((step): step is RunModelStep => step !== null),
   ].sort((a, b) => (a.offsetMs ?? 0) - (b.offsetMs ?? 0));
   const lastChat = calls.filter((call) => call.purpose === "chat").at(-1);
@@ -596,12 +659,13 @@ async function traceOf(runs: RunRow[]): Promise<RunData | null> {
 export async function getRunTrace(
   userId: string,
   runId: string,
+  locale: Locale,
 ): Promise<RunData | null> {
   const rows = await db
     .select()
     .from(run)
     .where(and(eq(run.id, runId), eq(run.userId, userId)));
-  return traceOf(rows);
+  return traceOf(rows, locale);
 }
 
 /**
@@ -611,6 +675,7 @@ export async function getRunTrace(
 export async function getMessageTrace(
   userId: string,
   messageId: string,
+  locale: Locale,
 ): Promise<RunData | null> {
   if (!isUuid(messageId)) {
     return null;
@@ -625,7 +690,35 @@ export async function getMessageTrace(
       ),
     )
     .orderBy(asc(run.startedAt));
-  return traceOf(rows);
+  return traceOf(rows, locale);
+}
+
+/**
+ * `getMessageTrace` for a message of one chat of `userId`. The trace holds
+ * tool inputs and outputs (conversation content): only
+ * `src/lib/admin/chats.ts` calls this, after recording the access.
+ */
+export async function getChatMessageTrace(
+  userId: string,
+  chatId: string,
+  messageId: string,
+  locale: Locale,
+): Promise<RunData | null> {
+  if (!(isUuid(chatId) && isUuid(messageId))) {
+    return null;
+  }
+  const rows = await db
+    .select()
+    .from(run)
+    .where(
+      and(
+        eq(run.assistantMessageId, messageId.toLowerCase()),
+        eq(run.chatId, chatId.toLowerCase()),
+        eq(run.userId, userId),
+      ),
+    )
+    .orderBy(asc(run.startedAt));
+  return traceOf(rows, locale);
 }
 
 // --- Usage ----------------------------------------------------------------------------

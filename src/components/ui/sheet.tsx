@@ -3,6 +3,7 @@
 import { Dialog as SheetPrimitive } from "@base-ui/react/dialog";
 import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "cn";
+import { useTranslations } from "next-intl";
 import type * as React from "react";
 import {
   DialogCloseIcon,
@@ -73,6 +74,7 @@ function SheetContent({
   showCloseButton?: boolean;
   backdrop?: VariantProps<typeof sheetOverlayVariants>["variant"];
 }) {
+  const t = useTranslations("common.actions");
   return (
     <SheetPortal>
       <SheetOverlay variant={backdrop} />
@@ -93,7 +95,7 @@ function SheetContent({
         {showCloseButton && (
           <SheetPrimitive.Close
             data-slot="sheet-close"
-            aria-label="Close"
+            aria-label={t("close")}
             className={dialogCloseButtonClassName}
           >
             <DialogCloseIcon />

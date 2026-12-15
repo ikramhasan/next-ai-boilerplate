@@ -1,11 +1,13 @@
 "use client";
 
 import { KeyRoundIcon, PlusIcon } from "lucide-react";
+import { useLocale, useTranslations } from "next-intl";
 import { useState } from "react";
 import { FormMessage, type SubmitResult } from "@/components/auth/form-parts";
 import { SettingsSection } from "@/components/settings/settings-section";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
+import { intlLocale } from "@/i18n/config";
 
 export type PasskeyItem = {
   id: string;
@@ -26,14 +28,17 @@ export type PasskeysSectionProps = {
   requestReauth: () => Promise<boolean>;
 };
 
-const dateFormat = new Intl.DateTimeFormat("en", { dateStyle: "medium" });
-
 export function PasskeysSection({
   passkeys,
   onAdd,
   onDelete,
   requestReauth,
 }: PasskeysSectionProps) {
+  const t = useTranslations("settings.passkeys");
+  const tErrors = useTranslations("errors");
+  const dateFormat = new Intl.DateTimeFormat(intlLocale(useLocale()), {
+    dateStyle: "medium",
+  });
   const [pending, setPending] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -52,7 +57,7 @@ export function PasskeysSection({
         setError(result.error);
       }
     } catch {
-      setError("Something went wrong. Try again.");
+      setError(tErrors("generic"));
     } finally {
       setPending(null);
     }
@@ -61,8 +66,8 @@ export function PasskeysSection({
   return (
     <SettingsSection
       id="passkeys"
-      title="Passkeys"
-      description="Sign in with your fingerprint, face or device PIN instead of a password."
+      title={t("title")}
+      description={t("description")}
       action={
         <Button
           size="sm"
@@ -71,48 +76,57 @@ export function PasskeysSection({
           onClick={() => void run("add", onAdd)}
         >
           {pending === "add" ? <Spinner /> : <PlusIcon />}
-          Add passkey
+          {t("add")}
         </Button>
       }
     >
       {error ? <FormMessage>{error}</FormMessage> : null}
       {passkeys.length === 0 ? (
-        <p className="text-muted-foreground text-sm">No passkeys yet.</p>
+        <p className="text-muted-foreground text-sm">{t("empty")}</p>
       ) : (
         <ul className="flex flex-col divide-y divide-separator">
-          {passkeys.map((item) => (
-            <li
-              key={item.id}
-              className="flex items-center gap-3 py-3 first:pt-0 last:pb-0"
-            >
-              <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-default">
-                <KeyRoundIcon aria-hidden className="size-4" />
-              </span>
-              <div className="flex min-w-0 flex-1 flex-col">
-                <span className="truncate font-medium text-sm">
-                  {item.name || "Passkey"}
-                </span>
-                <span className="text-muted-foreground text-xs">
-                  {item.deviceType === "multiDevice"
-                    ? "Synced"
-                    : "This device only"}
-                  {item.createdAt
-                    ? ` · Added ${dateFormat.format(item.createdAt)}`
-                    : ""}
-                </span>
-              </div>
-              <Button
-                size="sm"
-                variant="ghost"
-                disabled={pending !== null}
-                onClick={() => void run(item.id, () => onDelete(item.id))}
-                aria-label={`Remove ${item.name || "passkey"}`}
+          {passkeys.map((item) => {
+            const kind = t(
+              item.deviceType === "multiDevice" ? "synced" : "deviceOnly",
+            );
+            return (
+              <li
+                key={item.id}
+                className="flex items-center gap-3 py-3 first:pt-0 last:pb-0"
               >
-                {pending === item.id ? <Spinner /> : null}
-                Remove
-              </Button>
-            </li>
-          ))}
+                <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-default">
+                  <KeyRoundIcon aria-hidden className="size-4" />
+                </span>
+                <div className="flex min-w-0 flex-1 flex-col">
+                  <span className="truncate font-medium text-sm">
+                    {item.name || t("unnamed")}
+                  </span>
+                  <span className="text-muted-foreground text-xs">
+                    {item.createdAt
+                      ? t("added", {
+                          kind,
+                          date: dateFormat.format(item.createdAt),
+                        })
+                      : kind}
+                  </span>
+                </div>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  disabled={pending !== null}
+                  onClick={() => void run(item.id, () => onDelete(item.id))}
+                  aria-label={
+                    item.name
+                      ? t("removeNamed", { name: item.name })
+                      : t("removeUnnamed")
+                  }
+                >
+                  {pending === item.id ? <Spinner /> : null}
+                  {t("remove")}
+                </Button>
+              </li>
+            );
+          })}
         </ul>
       )}
     </SettingsSection>

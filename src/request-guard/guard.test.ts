@@ -2,9 +2,9 @@ import { IncomingMessage, ServerResponse } from "node:http";
 import { Socket } from "node:net";
 import { describe, expect, it } from "vitest";
 import {
+  adjustRewrittenResponse,
   guardRequest,
   HIDDEN_NOT_FOUND_PATH,
-  hideNotFoundRewrite,
   isExpectedAuthorization,
   isLoopbackIp,
   normalizeIp,
@@ -24,6 +24,12 @@ function fakeRequest(url: string, headers: [string, string][]) {
     ),
   };
   return request as unknown as IncomingMessage;
+}
+
+function response(): ServerResponse {
+  const created = new ServerResponse(new IncomingMessage(new Socket()));
+  adjustRewrittenResponse(created);
+  return created;
 }
 
 describe("request guard", () => {
@@ -122,29 +128,59 @@ describe("request guard", () => {
     expect(request.headers.authorization).toBe("Bearer kept");
   });
 
-  it("hides that a refused admin request was rewritten, and nothing else", () => {
-    const response = () => {
-      const created = new ServerResponse(new IncomingMessage(new Socket()));
-      hideNotFoundRewrite(created);
-      return created;
-    };
+  it("answers a request without a page with a plain, uncached 404", () => {
     const refused = response();
     refused.setHeader(
       "x-middleware-rewrite",
-      `${HIDDEN_NOT_FOUND_PATH}?_rsc=1`,
+      `/bn${HIDDEN_NOT_FOUND_PATH}?_rsc=1`,
     );
-    refused.setHeader("x-nextjs-rewritten-path", HIDDEN_NOT_FOUND_PATH);
+    refused.setHeader("x-nextjs-rewritten-path", `/bn${HIDDEN_NOT_FOUND_PATH}`);
     refused.appendHeader("x-nextjs-rewritten-query", "_rsc=1");
     refused.setHeader("content-type", "text/html");
-    expect(refused.getHeaders()).toEqual({ "content-type": "text/html" });
-
-    // Any other rewrite keeps its headers.
-    const other = response();
-    other.setHeader("x-middleware-rewrite", "/somewhere");
-    other.setHeader("x-nextjs-rewritten-path", "/somewhere");
-    expect(other.getHeaders()).toEqual({
-      "x-middleware-rewrite": "/somewhere",
-      "x-nextjs-rewritten-path": "/somewhere",
+    refused.setHeader("cache-control", "s-maxage=31536000");
+    refused.setHeader("location", "/admin?_rsc=abc");
+    refused.writeHead(307, { "x-nextjs-rewritten-path": "/x" });
+    expect(refused.statusCode).toBe(404);
+    expect(refused.statusMessage).toBe("Not Found");
+    expect(refused.getHeader("location")).toBeUndefined();
+    expect(refused.getHeaders()).toEqual({
+      "content-type": "text/html",
+      "cache-control":
+        "private, no-cache, no-store, max-age=0, must-revalidate",
     });
+  });
+
+  it("varies a localized page by the headers that chose its language", () => {
+    const page = response();
+    page.setHeader("x-middleware-rewrite", "/bn/settings");
+    page.setHeader("vary", "rsc, Accept-Encoding");
+    page.writeHead(200);
+    expect(page.statusCode).toBe(200);
+    expect(page.getHeader("vary")).toBe(
+      "rsc, Accept-Encoding, Cookie, Accept-Language",
+    );
+
+    const already = response();
+    already.setHeader("x-middleware-rewrite", "/en");
+    already.setHeader("vary", "cookie");
+    already.writeHead(200);
+    expect(already.getHeader("vary")).toBe("cookie, Accept-Language");
+  });
+
+  it("leaves every other response alone", () => {
+    // A page whose path merely contains the hidden one, and a response
+    // that was not rewritten at all.
+    const other = response();
+    const path = `/en/chat${HIDDEN_NOT_FOUND_PATH}`;
+    other.setHeader("x-middleware-rewrite", path);
+    other.setHeader("x-nextjs-rewritten-path", path);
+    other.writeHead(200);
+    expect(other.statusCode).toBe(200);
+    expect(other.getHeader("x-nextjs-rewritten-path")).toBe(path);
+
+    const plain = response();
+    plain.setHeader("vary", "rsc");
+    plain.writeHead(200);
+    expect(plain.getHeaders()).toEqual({ vary: "rsc" });
   });
 });

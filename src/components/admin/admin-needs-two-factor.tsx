@@ -1,13 +1,17 @@
 import { ArrowLeftIcon, ShieldAlertIcon } from "lucide-react";
-import Link from "next/link";
+import { useTranslations } from "next-intl";
 import { buttonVariants } from "@/components/ui/button";
+import { Link } from "@/i18n/navigation";
 
 /*
  * What a granted admin without two-step verification sees anywhere in the
  * admin area: why there is no access yet and the one place to fix it.
  * Nothing else of the area (no navigation, no data).
  */
+const STEPS = ["openSettings", "scan", "enterCode"] as const;
+
 export function AdminNeedsTwoFactor() {
+  const t = useTranslations("admin.needsTwoFactor");
   return (
     <main
       className="flex min-h-dvh flex-1 items-center justify-center px-4 py-10"
@@ -19,25 +23,21 @@ export function AdminNeedsTwoFactor() {
         </span>
         <div className="flex flex-col gap-2">
           <h1 className="text-balance font-semibold text-xl tracking-tight">
-            Turn on two-step verification
+            {t("title")}
           </h1>
           <p className="text-pretty text-muted-foreground text-sm">
-            Admin access needs two-step verification on your account, so a
-            stolen password alone can never open it. Turn it on in your security
-            settings, then come back here.
+            {t("description")}
           </p>
         </div>
         <ol className="flex flex-col gap-2 text-sm">
-          {[
-            "Open Settings › Security.",
-            "Under Two-step verification, scan the code with an authenticator app.",
-            "Enter the 6-digit code it shows, then return to this page.",
-          ].map((step, index) => (
+          {STEPS.map((step, index) => (
             <li key={step} className="flex gap-3">
               <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-default font-medium text-xs tabular-nums">
-                {index + 1}
+                {t("stepNumber", { number: index + 1 })}
               </span>
-              <span className="text-pretty text-muted-foreground">{step}</span>
+              <span className="text-pretty text-muted-foreground">
+                {t(`steps.${step}`)}
+              </span>
             </li>
           ))}
         </ol>
@@ -50,13 +50,13 @@ export function AdminNeedsTwoFactor() {
             })}
           >
             <ArrowLeftIcon aria-hidden />
-            Back to chat
+            {t("backToChat")}
           </Link>
           <Link
             href="/settings/security"
             className={buttonVariants({ className: "w-full sm:w-fit" })}
           >
-            Open security settings
+            {t("openSecurity")}
           </Link>
         </div>
       </div>

@@ -5,19 +5,15 @@ import type { UsageTotals } from "@/lib/ai/chat/data";
  * splits by, in the fixed chart-color order (never re-ordered by size, so
  * a type keeps its color everywhere). They add up to the total: input is
  * uncached + cache reads + cache writes; reasoning is part of output.
+ * Their names are `usage.series.<key>`.
  */
 export const TOKEN_SERIES = [
-  {
-    key: "inputNoCacheTokens",
-    label: "Uncached input",
-    color: "var(--chart-1)",
-  },
-  { key: "cacheReadTokens", label: "Cache reads", color: "var(--chart-2)" },
-  { key: "cacheWriteTokens", label: "Cache writes", color: "var(--chart-3)" },
-  { key: "outputTokens", label: "Output", color: "var(--chart-4)" },
+  { key: "inputNoCacheTokens", color: "var(--chart-1)" },
+  { key: "cacheReadTokens", color: "var(--chart-2)" },
+  { key: "cacheWriteTokens", color: "var(--chart-3)" },
+  { key: "outputTokens", color: "var(--chart-4)" },
 ] as const satisfies readonly {
   key: keyof UsageTotals;
-  label: string;
   color: string;
 }[];
 

@@ -2,6 +2,7 @@
 
 import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "cn";
+import { useTranslations } from "next-intl";
 import { type CSSProperties, createContext, use } from "react";
 
 // HeroUI Pro Loader: animated indicators for general loading and AI work.
@@ -79,6 +80,7 @@ function Loader({
     /** Visible text in a LoaderLabel. Ignored when `children` is set. */
     label?: string;
   }) {
+  const t = useTranslations("ui.loader");
   const composed = children !== undefined && children !== null;
   return (
     <LoaderContext value={variant}>
@@ -100,7 +102,7 @@ function Loader({
           </>
         )}
         <span data-slot="loader-fallback" className="sr-only">
-          {ariaLabel ?? "Loading"}
+          {ariaLabel ?? t("loading")}
         </span>
       </span>
     </LoaderContext>

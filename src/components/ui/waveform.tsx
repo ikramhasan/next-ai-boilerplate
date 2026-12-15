@@ -1,6 +1,7 @@
 "use client";
 
 import { cn } from "cn";
+import { useLocale, useTranslations } from "next-intl";
 import {
   type ChangeEvent,
   type ComponentProps,
@@ -15,6 +16,7 @@ import {
   useState,
 } from "react";
 import { useAudioLevels } from "@/hooks/use-audio-levels";
+import { intlLocale, type Locale } from "@/i18n/config";
 import { resamplePeaks } from "@/lib/audio-peaks";
 
 // HeroUI Pro Waveform: a row of 3px bars with 3px gaps, as many as fit, for a
@@ -116,15 +118,37 @@ function useWaveform(part: string) {
 const clamp = (value: number, min: number, max: number) =>
   Math.min(max, Math.max(min, value));
 
-/** Seconds as `0:42`, or `1:02:03` from an hour. */
-function formatTime(seconds: number) {
+type ClockDigits = { plain: Intl.NumberFormat; padded: Intl.NumberFormat };
+
+const clockDigitsByLocale = new Map<Locale, ClockDigits>();
+
+// The locale's digits (Bengali ০-৯ in `bn`), without grouping.
+function clockDigits(locale: Locale): ClockDigits {
+  let digits = clockDigitsByLocale.get(locale);
+  if (!digits) {
+    const tag = intlLocale(locale);
+    digits = {
+      plain: new Intl.NumberFormat(tag, { useGrouping: false }),
+      padded: new Intl.NumberFormat(tag, {
+        useGrouping: false,
+        minimumIntegerDigits: 2,
+      }),
+    };
+    clockDigitsByLocale.set(locale, digits);
+  }
+  return digits;
+}
+
+/** Seconds as `0:42`, or `1:02:03` from an hour, in the locale's digits. */
+function formatTime(seconds: number, locale: Locale) {
+  const { plain, padded } = clockDigits(locale);
   const whole = Math.max(0, Math.floor(Number.isFinite(seconds) ? seconds : 0));
   const hours = Math.floor(whole / 3600);
   const minutes = Math.floor((whole % 3600) / 60);
-  const rest = String(whole % 60).padStart(2, "0");
+  const rest = padded.format(whole % 60);
   return hours > 0
-    ? `${hours}:${String(minutes).padStart(2, "0")}:${rest}`
-    : `${minutes}:${rest}`;
+    ? `${plain.format(hours)}:${padded.format(minutes)}:${rest}`
+    : `${plain.format(minutes)}:${rest}`;
 }
 
 // The parts whose own `--waveform-progress` (registered, not inherited) the
@@ -190,6 +214,8 @@ function Waveform(ownProps: WaveformProps) {
     ...props
   } = mergeParentProps(use(WaveformParentContext), ownProps);
 
+  const t = useTranslations("ui.waveform");
+  const locale = useLocale();
   const isStatic = variant === "static";
   const duration = Number.isFinite(durationProp)
     ? Math.max(0, durationProp)
@@ -359,7 +385,10 @@ function Waveform(ownProps: WaveformProps) {
     value: shownValue,
     disabled: disabled || duration <= 0,
     "aria-labelledby": rootId,
-    "aria-valuetext": `${formatTime(shownValue)} of ${formatTime(duration)}`,
+    "aria-valuetext": t("position", {
+      current: formatTime(shownValue, locale),
+      total: formatTime(duration, locale),
+    }),
     onKeyDown: handleKeyDown,
     onChange: (event: ChangeEvent<HTMLInputElement>) =>
       commit(Number(event.target.value)),
@@ -370,6 +399,7 @@ function Waveform(ownProps: WaveformProps) {
 
   const label = formatTime(
     running && runningSecond !== null ? runningSecond : shownValue,
+    locale,
   );
 
   const context: WaveformContextValue = {
@@ -408,7 +438,7 @@ function Waveform(ownProps: WaveformProps) {
         data-hovering={(isStatic && hovering) || undefined}
         role={isStatic ? "group" : "img"}
         aria-label={
-          ariaLabel ?? (isStatic ? "Playback position" : "Microphone level")
+          ariaLabel ?? (isStatic ? t("playbackPosition") : t("microphoneLevel"))
         }
         aria-disabled={disabled || undefined}
         className={cn(

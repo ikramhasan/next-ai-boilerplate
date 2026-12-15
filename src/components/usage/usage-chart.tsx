@@ -1,5 +1,6 @@
 "use client";
 
+import { useTranslations } from "next-intl";
 import { useState } from "react";
 import {
   Bar,
@@ -32,19 +33,10 @@ import {
   WidgetTitle,
 } from "@/components/ui/widget";
 import type { UsageTotals } from "@/lib/ai/chat/data";
-import {
-  formatCost,
-  formatTokens,
-  NANO_USD_PER_USD,
-} from "@/lib/ai/pricing/format";
+import { NANO_USD_PER_USD } from "@/lib/ai/pricing/format";
 import { UsageDailyTable } from "./usage-daily-table";
-import {
-  formatCount,
-  formatLongDay,
-  formatShortDay,
-  plural,
-} from "./usage-format";
 import { COST_COLOR, TOKEN_SERIES } from "./usage-series";
+import { useUsageFormat } from "./use-usage-format";
 
 /*
  * The range by UTC day. Cost (default) is one series in the first chart
@@ -62,32 +54,8 @@ type Metric = "cost" | "tokens";
 /** Draw the daily limit as a reference line once a day reaches this share. */
 const SHOW_CAP_FROM = 0.5;
 
-const config = {
-  cost: { label: "Cost", color: COST_COLOR },
-  ...Object.fromEntries(
-    TOKEN_SERIES.map((series) => [
-      series.key,
-      { label: series.label, color: series.color },
-    ]),
-  ),
-} satisfies ChartConfig;
-
 function usd(nanoUsd: number) {
   return nanoUsd / NANO_USD_PER_USD;
-}
-
-/** Axis ticks in dollars: `$0`, `$0.05`, `$2.50`, `$600`, `$1,200`, `$12K`. */
-function costTick(value: number) {
-  if (value === 0) {
-    return "$0";
-  }
-  if (value >= 10_000) {
-    return `$${formatTokens(value)}`;
-  }
-  if (value >= 10) {
-    return `$${formatCount(value)}`;
-  }
-  return formatCost(value * NANO_USD_PER_USD);
 }
 
 export function UsageChart({
@@ -100,6 +68,17 @@ export function UsageChart({
   capNanoUsd: number;
   className?: string;
 }) {
+  const t = useTranslations("usage");
+  const format = useUsageFormat();
+  const config = {
+    cost: { label: t("table.cost"), color: COST_COLOR },
+    ...Object.fromEntries(
+      TOKEN_SERIES.map((series) => [
+        series.key,
+        { label: t(`series.${series.key}`), color: series.color },
+      ]),
+    ),
+  } satisfies ChartConfig;
   const [metric, setMetric] = useState<Metric>("cost");
   const data = days.map((day) => ({ ...day, cost: usd(day.costNanoUsd) }));
   const byDay = new Map(days.map((day) => [day.day, day]));
@@ -115,8 +94,20 @@ export function UsageChart({
       return String(value);
     }
     return metric === "cost"
-      ? formatCost(value * NANO_USD_PER_USD)
-      : formatCount(value);
+      ? format.cost(value * NANO_USD_PER_USD)
+      : format.count(value);
+  }
+
+  function tooltipDetail(day: UsageDay) {
+    if (metric !== "cost") {
+      return t("chart.tokenCount", { count: format.count(day.totalTokens) });
+    }
+    return day.unpricedCalls > 0
+      ? t("chart.callsUnpriced", {
+          count: day.modelCalls,
+          unpriced: format.count(day.unpricedCalls),
+        })
+      : t("chart.calls", { count: day.modelCalls });
   }
 
   function tooltipLabel(label: unknown) {
@@ -126,15 +117,8 @@ export function UsageChart({
     }
     return (
       <div className="grid gap-0.5">
-        <span className="text-foreground">{formatLongDay(day.day)}</span>
-        <span className="font-normal">
-          {metric === "cost"
-            ? plural(day.modelCalls, "call", "calls")
-            : `${formatCount(day.totalTokens)} tokens`}
-          {day.unpricedCalls > 0 && metric === "cost"
-            ? ` · ${formatCount(day.unpricedCalls)} unpriced`
-            : null}
-        </span>
+        <span className="text-foreground">{format.longDay(day.day)}</span>
+        <span className="font-normal">{tooltipDetail(day)}</span>
       </div>
     );
   }
@@ -142,9 +126,9 @@ export function UsageChart({
   return (
     <Widget className={className}>
       <WidgetHeader className="flex-wrap gap-y-1 py-1">
-        <WidgetTitle>By day</WidgetTitle>
+        <WidgetTitle>{t("chart.title")}</WidgetTitle>
         <ToggleGroup
-          aria-label="Chart measure"
+          aria-label={t("chart.measure")}
           size="sm"
           value={[metric]}
           onValueChange={(values: unknown[]) => {
@@ -156,23 +140,25 @@ export function UsageChart({
           className="rounded-3xl bg-default"
         >
           <ToggleGroupItem value="cost" className="px-3">
-            Cost
+            {t("table.cost")}
           </ToggleGroupItem>
           <ToggleGroupItem value="tokens" className="px-3">
-            Tokens
+            {t("chart.tokens")}
           </ToggleGroupItem>
         </ToggleGroup>
       </WidgetHeader>
       <WidgetContent className="flex flex-col gap-3 px-2 pb-2 @lg:px-4 @lg:pb-4">
         <div className="flex min-h-5 flex-wrap items-center justify-between gap-x-3 gap-y-1 px-2 @lg:px-0">
           <span className="text-xs text-muted-foreground">
-            {metric === "cost" ? "Cost per day, USD" : "Tokens per day"} · UTC
+            {metric === "cost"
+              ? t("chart.costCaption")
+              : t("chart.tokensCaption")}
           </span>
           {metric === "tokens" ? (
             <WidgetLegend className="flex-wrap gap-y-1">
               {TOKEN_SERIES.map((series) => (
                 <WidgetLegendItem key={series.key} color={series.color}>
-                  {series.label}
+                  {t(`series.${series.key}`)}
                 </WidgetLegendItem>
               ))}
             </WidgetLegend>
@@ -197,21 +183,21 @@ export function UsageChart({
               tickMargin={8}
               ticks={ticks}
               interval={0}
-              tickFormatter={formatShortDay}
+              tickFormatter={format.shortDay}
             />
             {metric === "cost" ? (
               <YAxis
                 width={56}
                 tickLine={false}
                 axisLine={false}
-                tickFormatter={costTick}
+                tickFormatter={format.costTick}
               />
             ) : (
               <YAxis
                 width={44}
                 tickLine={false}
                 axisLine={false}
-                tickFormatter={(value: number) => formatTokens(value)}
+                tickFormatter={(value: number) => format.tokens(value)}
               />
             )}
             <ChartTooltip
@@ -256,7 +242,9 @@ export function UsageChart({
                 strokeDasharray="6 4"
                 ifOverflow="extendDomain"
                 label={{
-                  value: `Daily limit ${formatCost(capNanoUsd)}`,
+                  value: t("chart.dailyLimit", {
+                    cap: format.cost(capNanoUsd),
+                  }),
                   position: "insideTopLeft",
                   fill: "var(--muted-foreground)",
                   fontSize: 10,
@@ -269,7 +257,7 @@ export function UsageChart({
       <WidgetFooter className="pt-1 pb-1.5 ps-1.5 pe-1.5">
         <Collapsible className="w-full">
           <CollapsibleTrigger className="flex h-9 w-full items-center gap-2 rounded-xl px-2.5 text-start text-sm font-medium text-muted-foreground hover:text-foreground">
-            Daily table
+            {t("chart.dailyTable")}
             <CollapsibleIndicator />
           </CollapsibleTrigger>
           <CollapsibleContent>

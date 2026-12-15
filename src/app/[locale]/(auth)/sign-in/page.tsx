@@ -1,0 +1,23 @@
+import type { Metadata } from "next";
+import { getTranslations } from "next-intl/server";
+import { Suspense } from "react";
+import { AuthCardSkeleton } from "@/components/auth/auth-card-skeleton";
+import { env } from "@/env";
+import { SignInForm } from "./sign-in-form";
+
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getTranslations("metadata");
+  return { title: t("signIn") };
+}
+
+export default function SignInPage() {
+  return (
+    <Suspense fallback={<AuthCardSkeleton rows={2} />}>
+      <SignInForm
+        googleEnabled={Boolean(
+          env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET,
+        )}
+      />
+    </Suspense>
+  );
+}

@@ -1,4 +1,5 @@
 import type { UIMessage } from "ai";
+import type { Messages } from "@/i18n/messages";
 import type { Effort } from "@/lib/ai/models";
 import type { ChatToolSchemas } from "@/lib/ai/tools/schemas";
 
@@ -23,11 +24,22 @@ export type ChatErrorKind =
 /** A turn's failure, safe to show. Raw provider errors never reach here. */
 export interface ChatErrorInfo {
   kind: ChatErrorKind;
-  /** One sentence for the user. */
+  /**
+   * One English sentence, kept for API compatibility and old clients. The
+   * UI never shows it: it says `chat.errors.<kind>` in the viewer's
+   * language, so stored messages stay language-independent.
+   */
   message: string;
   /** Seconds until a retry makes sense (rate limits). */
   retryAfter?: number;
 }
+
+/**
+ * Why `POST /api/chat` (or a reconnect) was refused, finer than its code:
+ * one sentence each, `chat.refusals.<reason>` in the messages. The response
+ * carries it as `error.reason`; the client says it in the viewer's language.
+ */
+export type ChatRefusalReason = keyof Messages["chat"]["refusals"];
 
 export type ChatMessageStatus =
   | "streaming"

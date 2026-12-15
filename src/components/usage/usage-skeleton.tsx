@@ -1,3 +1,4 @@
+import { useTranslations } from "next-intl";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   Widget,
@@ -18,15 +19,16 @@ function Line({ className }: { className: string }) {
 }
 
 export function UsageDashboardSkeleton() {
+  const t = useTranslations("usage");
   return (
     <div className="@container flex flex-col gap-3" aria-busy>
-      <span className="sr-only">Loading usage</span>
+      <span className="sr-only">{t("loading")}</span>
       <UsageToolbar />
       <Skeleton className="flex flex-col gap-3 bg-transparent">
         <div className="grid grid-cols-1 gap-3 @4xl:grid-cols-3">
           <Widget className="@4xl:col-span-2">
             <WidgetHeader>
-              <WidgetTitle>Spend</WidgetTitle>
+              <WidgetTitle>{t("summary.title")}</WidgetTitle>
             </WidgetHeader>
             <WidgetContent className="flex flex-col gap-5">
               <div className="flex flex-col gap-1">
@@ -46,7 +48,7 @@ export function UsageDashboardSkeleton() {
           </Widget>
           <Widget>
             <WidgetHeader>
-              <WidgetTitle>Today</WidgetTitle>
+              <WidgetTitle>{t("today.title")}</WidgetTitle>
             </WidgetHeader>
             <WidgetContent className="flex flex-col gap-4">
               <div className="flex flex-col gap-1">
@@ -60,7 +62,7 @@ export function UsageDashboardSkeleton() {
         </div>
         <Widget>
           <WidgetHeader>
-            <WidgetTitle>Tokens by type</WidgetTitle>
+            <WidgetTitle>{t("tokens.title")}</WidgetTitle>
           </WidgetHeader>
           <WidgetContent className="flex flex-col gap-4">
             <Line className="h-2 w-full rounded-full" />
@@ -77,7 +79,7 @@ export function UsageDashboardSkeleton() {
         </Widget>
         <Widget>
           <WidgetHeader className="py-1">
-            <WidgetTitle>By day</WidgetTitle>
+            <WidgetTitle>{t("chart.title")}</WidgetTitle>
             <div className="h-9 w-[8.5rem] rounded-3xl bg-default md:h-8" />
           </WidgetHeader>
           <WidgetContent className="flex flex-col gap-3 px-2 pb-2 @lg:px-4 @lg:pb-4">
@@ -88,7 +90,7 @@ export function UsageDashboardSkeleton() {
         </Widget>
         <Widget>
           <WidgetHeader>
-            <WidgetTitle>By model</WidgetTitle>
+            <WidgetTitle>{t("models.title")}</WidgetTitle>
           </WidgetHeader>
           <WidgetContent className="p-0">
             <div className="h-9 rounded-2xl bg-surface-secondary" />

@@ -3,13 +3,14 @@ import { utcDayStart } from "@/lib/ai/limits";
 /*
  * The usage page's time ranges. A range is whole UTC days ending with
  * today (the same days the daily spend cap counts), so "7 days" is today
- * and the six before it. Kept in the URL as `?range=7d`.
+ * and the six before it. Kept in the URL as `?range=7d`. Labels come from
+ * `usage.range` (`{days, plural, ...}`).
  */
 
 export const USAGE_RANGES = [
-  { value: "7d", days: 7, label: "7 days" },
-  { value: "30d", days: 30, label: "30 days" },
-  { value: "90d", days: 90, label: "90 days" },
+  { value: "7d", days: 7 },
+  { value: "30d", days: 30 },
+  { value: "90d", days: 90 },
 ] as const;
 
 export type UsageRange = (typeof USAGE_RANGES)[number]["value"];

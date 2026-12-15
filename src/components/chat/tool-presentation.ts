@@ -8,6 +8,8 @@ import {
   ShieldCheckIcon,
   WrenchIcon,
 } from "lucide-react";
+import { useLocale, useTranslations } from "next-intl";
+import { intlLocale, type Locale } from "@/i18n/config";
 import type { ChatToolName, ChatToolSchemas } from "@/lib/ai/tools/schemas";
 import { siteOf } from "@/lib/ai/tools/web-urls";
 
@@ -23,7 +25,8 @@ import { siteOf } from "@/lib/ai/tools/web-urls";
  *   approval, a side effect). It stays in the message as its own card.
  *
  * No tool ever shows its raw input or output (JSON) to the user: a tool says
- * what it did in a sentence built from its typed input and output.
+ * what it did in a sentence built from its typed input and output, in the
+ * viewer's language (`chat.tools` in the messages, through `ToolWords`).
  */
 
 export type ToolKind = "background" | "foreground";
@@ -38,15 +41,30 @@ export interface ToolStep<Input, Output> {
   output: Output | undefined;
 }
 
+/** A translator for `chat.tools` (`useTranslations("chat.tools")`). */
+type ToolTranslator = ReturnType<typeof useTranslations<"chat.tools">>;
+
+/** What a presentation words its sentences with: the viewer's language. */
+export interface ToolWords {
+  t: ToolTranslator;
+  locale: Locale;
+}
+
 export interface ToolPresentation<Input = unknown, Output = unknown> {
   kind: ToolKind;
   icon: LucideIcon;
   /** One sentence for the step, such as "Checked the time in Berlin". */
-  label: (step: ToolStep<Input, Output>) => string;
+  label: (step: ToolStep<Input, Output>, words: ToolWords) => string;
   /** An optional short fact after the label, such as "09:30". */
-  detail?: (step: ToolStep<Input, Output>) => string | undefined;
+  detail?: (
+    step: ToolStep<Input, Output>,
+    words: ToolWords,
+  ) => string | undefined;
   /** What a foreground card shows of the call, in words: a title and body. */
-  preview?: (step: ToolStep<Input, Output>) => ToolPreview | undefined;
+  preview?: (
+    step: ToolStep<Input, Output>,
+    words: ToolWords,
+  ) => ToolPreview | undefined;
   /**
    * For a tool registered with `needsApproval`: the request card (the
    * questionnaire's surface, like a question) and, once answered, the answer
@@ -54,13 +72,16 @@ export interface ToolPresentation<Input = unknown, Output = unknown> {
    */
   approval?: {
     /** The request, such as "Rewrite all 12 sections of your draft". */
-    title: (step: ToolStep<Input, Output>) => string;
+    title: (step: ToolStep<Input, Output>, words: ToolWords) => string;
     /** What it changes or cannot undo, under the title. */
     description?: (step: ToolStep<Input, Output>) => string | undefined;
     /** The approve button. */
-    approve: string;
+    approve: (words: ToolWords) => string;
     /** The outcome, such as "Approved", "Declined" or "Sent to …". */
-    outcome: (step: ToolStep<Input, Output> & { declined: boolean }) => string;
+    outcome: (
+      step: ToolStep<Input, Output> & { declined: boolean },
+      words: ToolWords,
+    ) => string;
   };
 }
 
@@ -86,131 +107,133 @@ function placeOf(timeZone: string | undefined): string | undefined {
 }
 
 /**
- * "Monday, 14 December 2026, 09:30" -> "09:30". Newer ICU data joins the
- * date and time with " at " instead of ", ".
+ * The wall-clock time of the tool's answer in its zone, in the viewer's
+ * digits: "09:30" (24-hour, as the tool reports it). Falls back to the
+ * tool's own text ("Monday, 14 December 2026, 09:30" -> "09:30"; newer ICU
+ * data joins the date and time with " at ") if the instant or zone is
+ * unusable.
  */
-function clockOf(local: string | undefined): string | undefined {
-  return local?.split(/, | at /).at(-1);
+function clockOf(
+  output: { iso: string; timeZone: string; local: string } | undefined,
+  locale: Locale,
+): string | undefined {
+  if (!output) {
+    return;
+  }
+  const instant = new Date(output.iso);
+  if (!Number.isNaN(instant.getTime())) {
+    try {
+      return new Intl.DateTimeFormat(intlLocale(locale), {
+        hour: "2-digit",
+        minute: "2-digit",
+        hourCycle: "h23",
+        timeZone: output.timeZone,
+      }).format(instant);
+    } catch {
+      // An unknown zone: the tool's own text below.
+    }
+  }
+  return output.local.split(/, | at /).at(-1);
 }
 
-/** A search query in quotes, or nothing while it streams in. */
-function quoted(query: string | undefined): string {
-  const trimmed = query?.trim();
-  return trimmed ? ` for “${trimmed}”` : "";
+/** The viewer's words for tool sentences, in a component. */
+export function useToolWords(): ToolWords {
+  return { t: useTranslations("chat.tools"), locale: useLocale() };
 }
+
+/** A step's state as the messages' `select` argument. */
+const stateArg = (state: ToolStepState) => ({ state });
 
 export const TOOL_PRESENTATION: Presentations = {
   getCurrentTime: {
     kind: "background",
     icon: ClockIcon,
-    label: ({ state, input, output }) => {
+    label: ({ state, input, output }, { t }) => {
       // No zone asked for: the user's own, said without a place, unless it
       // was unknown and the tool fell back to UTC.
       const zone =
         input?.timeZone ??
         (output?.userTimeZone === false ? output.timeZone : undefined);
       const place = placeOf(zone);
-      const where = place ? ` in ${place}` : "";
-      if (state === "error") {
-        return `Couldn't check the time${where}`;
-      }
-      return `${state === "done" ? "Checked" : "Checking"} the time${where}`;
+      return place
+        ? t("timeIn", { ...stateArg(state), place })
+        : t("time", stateArg(state));
     },
-    detail: ({ state, output }) =>
-      state === "done" ? clockOf(output?.local) : undefined,
+    detail: ({ state, output }, { locale }) =>
+      state === "done" ? clockOf(output, locale) : undefined,
   },
   sendNoteToSelf: {
     kind: "foreground",
     icon: MailIcon,
-    label: ({ state }) => {
-      if (state === "error") {
-        return "Couldn't send the note";
-      }
-      return state === "done"
-        ? "Sent a note to your email"
-        : "Sending the note";
-    },
-    preview: ({ input }) =>
+    label: ({ state }, { t }) => t("note", stateArg(state)),
+    preview: ({ input }, { t }) =>
       input
-        ? { title: input.subject || "(no subject)", body: input.body }
+        ? { title: input.subject || t("noSubject"), body: input.body }
         : undefined,
     approval: {
-      title: () => "Email you this note?",
-      approve: "Send note",
-      outcome: ({ declined, state, input, output }) => {
+      title: (_step, { t }) => t("noteRequest"),
+      approve: ({ t }) => t("sendNote"),
+      outcome: ({ declined, state, input, output }, { t }) => {
         if (declined) {
-          return "Declined";
+          return t("declined");
         }
         if (state === "error") {
-          return "Couldn't send it";
+          return t("noteFailed");
         }
-        const subject = input?.subject ? `“${input.subject}” ` : "";
-        return state === "done" && output
-          ? `Sent ${subject}to ${output.to}`
-          : "Sending…";
+        if (!(state === "done" && output)) {
+          return t("sending");
+        }
+        return input?.subject
+          ? t("noteSent", { subject: input.subject, to: output.to })
+          : t("noteSentNoSubject", { to: output.to });
       },
     },
   },
   requestApproval: {
     kind: "foreground",
     icon: ShieldCheckIcon,
-    label: ({ input }) => input?.action ?? "Asking for your approval",
+    label: ({ input }, { t }) => input?.action ?? t("askingApproval"),
     approval: {
-      title: ({ input }) => input?.action ?? "Approve this?",
+      title: ({ input }, { t }) => input?.action ?? t("approveThis"),
       description: ({ input }) => input?.details,
-      approve: "Approve",
-      outcome: ({ declined, state }) => {
+      approve: ({ t }) => t("approve"),
+      outcome: ({ declined, state }, { t }) => {
         if (declined) {
-          return "Declined";
+          return t("declined");
         }
-        return state === "error" ? "Approved, then it failed" : "Approved";
+        return state === "error" ? t("approvedThenFailed") : t("approved");
       },
     },
   },
   searchWeb: {
     kind: "background",
     icon: SearchIcon,
-    label: ({ state, input }) => {
-      const what = quoted(input?.query);
-      if (state === "error") {
-        return `Couldn't search${what || " the web"}`;
-      }
-      if (!what) {
-        return state === "done" ? "Searched the web" : "Searching the web";
-      }
-      return `${state === "done" ? "Searched" : "Searching"}${what}`;
+    label: ({ state, input }, { t }) => {
+      const query = input?.query?.trim();
+      return query
+        ? t("searchFor", { ...stateArg(state), query })
+        : t("searchWeb", stateArg(state));
     },
-    detail: ({ state, output }) => {
-      if (state !== "done" || !output) {
-        return;
-      }
-      const count = output.results.length;
-      if (count === 0) {
-        return "No results";
-      }
-      return count === 1 ? "1 result" : `${count} results`;
-    },
+    detail: ({ state, output }, { t }) =>
+      state === "done" && output
+        ? t("searchResults", { count: output.results.length })
+        : undefined,
   },
   readWebPage: {
     kind: "background",
     icon: GlobeIcon,
-    label: ({ state, input, output }) => {
+    label: ({ state, input, output }, { t }) => {
       const raw = output?.url ?? input?.url;
       const site = raw ? siteOf(raw) : undefined;
-      if (state === "error") {
-        return site ? `Couldn't read ${site}` : "Couldn't read the page";
-      }
-      if (!site) {
-        return state === "done" ? "Read a page" : "Reading a page";
-      }
-      return `${state === "done" ? "Read" : "Reading"} ${site}`;
+      return site
+        ? t("readSite", { ...stateArg(state), site })
+        : t("readPage", stateArg(state));
     },
   },
   askUser: {
     kind: "foreground",
     icon: MessageCircleQuestionIcon,
-    label: ({ state }) =>
-      state === "running" ? "Writing questions" : "Asked you",
+    label: ({ state }, { t }) => t("questions", stateArg(state)),
   },
 };
 
@@ -218,12 +241,7 @@ export const TOOL_PRESENTATION: Presentations = {
 const UNKNOWN: ToolPresentation = {
   kind: "background",
   icon: WrenchIcon,
-  label: ({ state }) => {
-    if (state === "error") {
-      return "A tool failed";
-    }
-    return state === "done" ? "Used a tool" : "Using a tool";
-  },
+  label: ({ state }, { t }) => t("unknown", stateArg(state)),
 };
 
 export function presentationOf(name: string): ToolPresentation {

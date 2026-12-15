@@ -7,6 +7,7 @@ import {
   InboxIcon,
   RefreshCwIcon,
 } from "lucide-react";
+import { useTranslations } from "next-intl";
 import {
   type ComponentProps,
   type ReactNode,
@@ -53,24 +54,30 @@ const icons: Record<VisibleState, ReactNode> = {
   "completed-away": <InboxIcon />,
 };
 
-function defaultLabel(status: VisibleState, attempt: number | undefined) {
+function DefaultLabel({
+  status,
+  attempt,
+}: {
+  status: VisibleState;
+  attempt: number | undefined;
+}) {
+  const t = useTranslations("ui.connectionStatus");
   switch (status) {
     case "reconnecting":
-      return attempt && attempt > 1 ? (
-        <>
-          Reconnecting<span aria-hidden="true"> · </span>
-          <span className="sr-only">, </span>attempt{" "}
-          <span className="tabular-nums">{attempt}</span>
-        </>
-      ) : (
-        "Reconnecting"
-      );
+      return attempt && attempt > 1
+        ? t.rich("reconnectingAttempt", {
+            attempt,
+            separator: (chunks) => <span aria-hidden="true">{chunks}</span>,
+            sr: (chunks) => <span className="sr-only">{chunks}</span>,
+            number: (chunks) => <span className="tabular-nums">{chunks}</span>,
+          })
+        : t("reconnecting");
     case "offline":
-      return "You're offline";
+      return t("offline");
     case "resumed":
-      return "Back online";
+      return t("resumed");
     case "completed-away":
-      return "Finished while you were away";
+      return t("completedAway");
   }
 }
 
@@ -174,7 +181,7 @@ function ConnectionStatus({
             data-slot="connection-status-label"
             className="min-w-0 truncate transition-opacity duration-150 ease-out-quint starting:opacity-0 motion-reduce:transition-none"
           >
-            {label ?? defaultLabel(shown, attempt)}
+            {label ?? <DefaultLabel status={shown} attempt={attempt} />}
           </span>
           {children}
         </div>

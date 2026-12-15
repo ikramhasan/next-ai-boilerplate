@@ -2,6 +2,7 @@
 
 import { cn } from "cn";
 import { ArrowUpRightIcon } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { ChatMessageAction } from "@/components/ui/chat-message-actions";
 import {
@@ -114,20 +115,21 @@ function StackedIcons({ sources }: { sources: readonly MessageSource[] }) {
 
 /** "The Hindu · thehindu.com", or the host alone when that is the name. */
 function SiteLine({ source }: { source: MessageSource }) {
+  const t = useTranslations("chat.sources");
   const host = source.domain.replace(/^www\./, "");
   const named = source.site !== host && source.site !== source.domain;
   return (
     <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
       <span className="min-w-0 truncate">
-        {named ? (
-          <>
-            <span className="text-foreground/86">{source.site}</span>
-            <span> · </span>
-            {host}
-          </>
-        ) : (
-          host
-        )}
+        {named
+          ? t.rich("siteAndHost", {
+              site: source.site,
+              host,
+              name: (chunks) => (
+                <span className="text-foreground/86">{chunks}</span>
+              ),
+            })
+          : host}
       </span>
       <ArrowUpRightIcon
         aria-hidden="true"
@@ -189,6 +191,7 @@ function SourceGroup({
 }
 
 function SourceList({ sources }: { sources: readonly MessageSource[] }) {
+  const t = useTranslations("chat.sources");
   const cited = sources.filter((source) => source.cited);
   const others = sources.filter((source) => !source.cited);
   // Headings only when they tell the two kinds apart.
@@ -197,14 +200,10 @@ function SourceList({ sources }: { sources: readonly MessageSource[] }) {
   }
   return (
     <>
-      <SourceGroup title="Cited" sources={cited} />
-      <SourceGroup title="Also found" sources={others} />
+      <SourceGroup title={t("cited")} sources={cited} />
+      <SourceGroup title={t("alsoFound")} sources={others} />
     </>
   );
-}
-
-function countLabel(count: number): string {
-  return count === 1 ? "1 source" : `${count} sources`;
 }
 
 function SourcesPanel({
@@ -216,6 +215,7 @@ function SourcesPanel({
   onOpenChange: (open: boolean) => void;
   sources: readonly MessageSource[];
 }) {
+  const t = useTranslations("chat.sources");
   const isMobile = useIsMobile();
   if (isMobile) {
     return (
@@ -225,7 +225,9 @@ function SourcesPanel({
           className="[--drawer-height:85dvh]"
         >
           <DrawerHeader>
-            <DrawerTitle className="text-base font-medium">Sources</DrawerTitle>
+            <DrawerTitle className="text-base font-medium">
+              {t("title")}
+            </DrawerTitle>
           </DrawerHeader>
           <DrawerBody className="flex flex-col gap-4 pb-6">
             <SourceList sources={sources} />
@@ -242,7 +244,7 @@ function SourcesPanel({
         className="w-md gap-4 px-0 pb-0"
       >
         <SheetHeader className="px-6 pe-14">
-          <SheetTitle>Sources</SheetTitle>
+          <SheetTitle>{t("title")}</SheetTitle>
         </SheetHeader>
         <SheetBody className="mx-0 flex flex-col gap-4 px-6 pb-6 text-foreground">
           <SourceList sources={sources} />
@@ -261,6 +263,7 @@ export function MessageSourcesAction({
 }: {
   sources: readonly MessageSource[];
 }) {
+  const t = useTranslations("chat.sources");
   const [open, setOpen] = useState(false);
   if (sources.length === 0) {
     return null;
@@ -276,7 +279,7 @@ export function MessageSourcesAction({
         className="w-auto! gap-1.5 px-2 text-xs font-normal tabular-nums"
       >
         <StackedIcons sources={sources.slice(0, 3)} />
-        {countLabel(sources.length)}
+        {t("count", { count: sources.length })}
       </ChatMessageAction>
       <SourcesPanel open={open} onOpenChange={setOpen} sources={sources} />
     </>

@@ -88,4 +88,3 @@ export const ACCOUNT_SUSPENDED_MESSAGE =
   "This account is suspended. Contact support if you think this is a mistake.";
 export const SIGNUPS_CLOSED_MESSAGE =
   "Sign-ups are closed right now. Try again later.";
-export const CHAT_PAUSED_MESSAGE = "Chat is paused right now. Try again later.";

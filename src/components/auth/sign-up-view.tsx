@@ -1,8 +1,12 @@
 "use client";
 
+import { useTranslations } from "next-intl";
 import { type FormEvent, type ReactNode, useEffect, useState } from "react";
 import { AuthCard, AuthLink } from "@/components/auth/auth-card";
-import { AvatarPicker, precheckPhoto } from "@/components/auth/avatar-picker";
+import {
+  AvatarPicker,
+  usePrecheckPhoto,
+} from "@/components/auth/avatar-picker";
 import {
   FormMessage,
   PasswordInput,
@@ -42,6 +46,9 @@ export function SignUpView({
   defaultError,
   onSubmit,
 }: SignUpViewProps) {
+  const t = useTranslations("auth.signUp");
+  const tCommon = useTranslations("auth.common");
+  const precheckPhoto = usePrecheckPhoto();
   const [name, setName] = useState(defaultValues?.name ?? "");
   const [email, setEmail] = useState(defaultValues?.email ?? "");
   const [password, setPassword] = useState(defaultValues?.password ?? "");
@@ -81,7 +88,7 @@ export function SignUpView({
         setPending(false);
       }
     } catch {
-      setError({ message: "Something went wrong. Try again." });
+      setError({ message: tCommon("genericError") });
       setPending(false);
     }
   }
@@ -94,13 +101,11 @@ export function SignUpView({
 
   return (
     <AuthCard
-      title="Create your account"
-      description="It takes a minute. We will email you a link to confirm your address."
-      footer={
-        <>
-          Already have an account? <AuthLink href="/sign-in">Sign in</AuthLink>
-        </>
-      }
+      title={t("title")}
+      description={t("description")}
+      footer={t.rich("footer", {
+        link: (chunks) => <AuthLink href="/sign-in">{chunks}</AuthLink>,
+      })}
     >
       {error && !error.field ? (
         <FormMessage>{error.message}</FormMessage>
@@ -123,7 +128,7 @@ export function SignUpView({
           {fieldError("photo")}
         </Field>
         <Field data-invalid={invalid("name")}>
-          <FieldLabel htmlFor="sign-up-name">Name</FieldLabel>
+          <FieldLabel htmlFor="sign-up-name">{t("name")}</FieldLabel>
           <Input
             id="sign-up-name"
             name="name"
@@ -137,7 +142,7 @@ export function SignUpView({
           {fieldError("name")}
         </Field>
         <Field data-invalid={invalid("email")}>
-          <FieldLabel htmlFor="sign-up-email">Email</FieldLabel>
+          <FieldLabel htmlFor="sign-up-email">{tCommon("email")}</FieldLabel>
           <Input
             id="sign-up-email"
             name="email"
@@ -155,7 +160,9 @@ export function SignUpView({
           {fieldError("email")}
         </Field>
         <Field data-invalid={invalid("password")}>
-          <FieldLabel htmlFor="sign-up-password">Password</FieldLabel>
+          <FieldLabel htmlFor="sign-up-password">
+            {tCommon("password")}
+          </FieldLabel>
           <PasswordInput
             id="sign-up-password"
             name="password"
@@ -170,8 +177,7 @@ export function SignUpView({
           />
           {fieldError("password") ?? (
             <FieldDescription id="sign-up-password-hint">
-              At least {PASSWORD_RULES.min} characters. A short phrase works
-              well.
+              {t("passwordHint", { min: PASSWORD_RULES.min })}
             </FieldDescription>
           )}
         </Field>
@@ -179,7 +185,7 @@ export function SignUpView({
         {fieldError("captcha")}
         <Button type="submit" className="w-full" disabled={pending}>
           {pending ? <Spinner /> : null}
-          Create account
+          {t("submit")}
         </Button>
       </form>
     </AuthCard>

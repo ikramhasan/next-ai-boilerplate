@@ -1,12 +1,13 @@
 import "server-only";
 import { eq, sql } from "drizzle-orm";
 import { headers } from "next/headers";
-import { notFound, redirect } from "next/navigation";
+import { notFound } from "next/navigation";
 import { cache } from "react";
 import { db } from "@/db/client";
 import { admin, userBan } from "@/db/schema/admin";
 import { user as userTable } from "@/db/schema/auth";
 import { env } from "@/env";
+import { redirectTo } from "@/i18n/navigation";
 import { adminStatus, isBanActive } from "@/lib/auth/admin-status";
 import { getAuth } from "@/lib/auth/auth";
 import { withTrustedClientIp } from "@/lib/auth/client-ip";
@@ -23,7 +24,7 @@ import { safeRedirectPath } from "@/lib/auth/redirect";
  *   as you like within one render or action.
  * - Reading the session is request-time data. With Cache Components, call
  *   these inside a component wrapped in <Suspense> (see
- *   `src/app/(app)/layout.tsx`), never at the top of a layout.
+ *   `src/app/[locale]/(app)/layout.tsx`), never at the top of a layout.
  * - Never pass the user (or its id) into a `"use cache"` function as an
  *   authorization decision; resolve the user first, then pass `user.id` into
  *   an unexported cached function that filters by it.
@@ -212,7 +213,7 @@ export async function requireUser(returnTo?: string): Promise<SessionUser> {
   const user = await getCurrentUser();
   if (!user) {
     const next = returnTo ? safeRedirectPath(returnTo, "") : "";
-    redirect(
+    redirectTo(
       next && next !== "/"
         ? `${SIGN_IN_PATH}?next=${encodeURIComponent(next)}`
         : SIGN_IN_PATH,

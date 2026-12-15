@@ -1,0 +1,177 @@
+{
+  "loading": "ব্যবহার লোড হচ্ছে",
+  "header": {
+    "title": "ব্যবহার",
+    "description": "Claude-এ আপনি কত খরচ করেছেন, কোন মডেলে, আর আজকের সীমার কতটা কাছে আছেন।"
+  },
+  "range": {
+    "label": "সময়সীমা",
+    "days": "{days, plural, other {# দিন}}",
+    "last": "শেষ {days, plural, other {# দিন}}",
+    "utcNote": "দিনগুলো UTC অনুযায়ী, দৈনিক সীমার মতোই।"
+  },
+  "empty": {
+    "title": "শেষ {days, plural, other {# দিনে}} কোনো ব্যবহার নেই",
+    "description": "আপনার পাঠানো প্রতিটি বার্তা এখানে গোনা হয়: ধরন অনুযায়ী টোকেন, খরচ আর কোন মডেল উত্তর দিয়েছে। আপনার দৈনিক সীমা {cap}, প্রতিদিন 00:00 UTC-তে নতুন করে শুরু হয়।",
+    "action": "চ্যাট শুরু করুন"
+  },
+  "notes": {
+    "interrupted": "{count, plural, one {#টি থেমে যাওয়া কলের ব্যবহার অজানা। এর আউটপুট গোনা হয়নি।} other {#টি থেমে যাওয়া কলের ব্যবহার অজানা। এগুলোর আউটপুট গোনা হয়নি।}}",
+    "unpriced": "দাম জানা নেই এমন {count, plural, other {#টি কল}} বাদ দেওয়া হয়েছে।"
+  },
+  "series": {
+    "inputNoCacheTokens": "ক্যাশ ছাড়া ইনপুট",
+    "cacheReadTokens": "ক্যাশ থেকে পড়া",
+    "cacheWriteTokens": "ক্যাশে লেখা",
+    "outputTokens": "আউটপুট"
+  },
+  "summary": {
+    "title": "খরচ",
+    "cost": "খরচ",
+    "totalTokens": "মোট টোকেন",
+    "modelCalls": "মডেল কল",
+    "inclRetries": "পুনরায় চেষ্টাসহ",
+    "cachedInput": "ক্যাশ থেকে ইনপুট",
+    "cachedOf": "{input}-এর মধ্যে {read}",
+    "creditsCharged": "কাটা ক্রেডিট",
+    "margin": "মার্জিন",
+    "estimatedCost": "আনুমানিক খরচ",
+    "notInCost": "খরচে ধরা নেই",
+    "chargedLess": "খরচের চেয়ে কম কাটা হয়েছে",
+    "onCost": "খরচের ওপর {share}",
+    "noCost": "কোনো খরচ নেই",
+    "includesTools": "এর মধ্যে টুল অনুরোধের খরচ {cost}"
+  },
+  "today": {
+    "title": "আজ",
+    "resets": "00:00 UTC-তে নতুন করে শুরু",
+    "spentOfLimit": "দৈনিক সীমা থেকে খরচ",
+    "spentOfCap": "{cap}-এর মধ্যে {spent}",
+    "spentOfCapRich": "<figure>{spent}</figure> <rest>{cap}-এর মধ্যে</rest>",
+    "meterLabel": "দৈনিক সীমার তুলনায় আজকের খরচ",
+    "ok": "আজ আরও {left} বাকি।",
+    "near": "দৈনিক সীমার কাছাকাছি: আজ আরও {left} বাকি।",
+    "reached": "দৈনিক সীমা শেষ। 00:00 UTC পর্যন্ত নতুন বার্তা বন্ধ থাকবে।"
+  },
+  "tokens": {
+    "title": "ধরন অনুযায়ী টোকেন",
+    "total": "মোট {total}",
+    "part": "{label} {share}",
+    "inclReasoning": "{tokens} ভাবনাসহ"
+  },
+  "table": {
+    "calls": "কল",
+    "cost": "খরচ",
+    "unpriced": "+{count}টির দাম অজানা"
+  },
+  "models": {
+    "title": "মডেল অনুযায়ী",
+    "count": "{count, plural, other {#টি মডেল}}",
+    "tableLabel": "মডেল অনুযায়ী ব্যবহার",
+    "model": "মডেল",
+    "shareOfCost": "খরচের অংশ",
+    "unknown": "অজানা"
+  },
+  "tools": {
+    "title": "টুল অনুরোধ",
+    "count": "{count, plural, other {#টি অপারেশন}}",
+    "tableLabel": "টুল অনুরোধ",
+    "operation": "অপারেশন",
+    "billed": "বিল করা",
+    "units": "{unit, select, page {{count, plural, other {#টি পেজ}}} other {{count, plural, other {#টি অনুরোধ}}}}"
+  },
+  "daily": {
+    "tableLabel": "দিন অনুযায়ী ব্যবহার",
+    "day": "দিন (UTC)",
+    "note": "যেসব দিনে ব্যবহার নেই, সেগুলো দেখানো হয়নি।"
+  },
+  "chart": {
+    "title": "দিন অনুযায়ী",
+    "measure": "চার্টের মাপ",
+    "tokens": "টোকেন",
+    "costCaption": "দিনপ্রতি খরচ, USD · UTC",
+    "tokensCaption": "দিনপ্রতি টোকেন · UTC",
+    "calls": "{count, plural, other {#টি কল}}",
+    "callsUnpriced": "{count, plural, other {#টি কল}} · {unpriced}টির দাম অজানা",
+    "tokenCount": "{count} টোকেন",
+    "dailyLimit": "দৈনিক সীমা {cap}",
+    "dailyTable": "দৈনিক তালিকা"
+  },
+  "message": {
+    "label": "ব্যবহার",
+    "ariaLabel": "ব্যবহার: {summary}",
+    "answeredBy": "উত্তর দিয়েছে",
+    "model": "মডেল",
+    "youPicked": "আপনি বেছে নিয়েছিলেন {model}",
+    "tokens": "টোকেন",
+    "input": "ইনপুট",
+    "cacheRead": "ক্যাশ থেকে পড়া",
+    "cacheWrite": "ক্যাশে লেখা",
+    "output": "আউটপুট",
+    "reasoning": "ভাবনা",
+    "total": "মোট",
+    "cost": "খরচ",
+    "priceUnavailable": "দাম জানা নেই",
+    "creditsCharged": "কাটা ক্রেডিট",
+    "timing": "সময়",
+    "duration": "সময়কাল",
+    "timeToFirstToken": "প্রথম টোকেন পর্যন্ত সময়",
+    "calls": "কল",
+    "modelCalls": "মডেল কল",
+    "toolCalls": "টুল কল"
+  },
+  "runInspector": {
+    "title": "রানের বিস্তারিত",
+    "totals": "মোট",
+    "answeredBy": "উত্তর দিয়েছে",
+    "model": "মডেল",
+    "requested": "চাওয়া হয়েছিল {model}",
+    "duration": "সময়কাল",
+    "tokens": "টোকেন",
+    "cost": "খরচ",
+    "unknown": "অজানা",
+    "steps": "ধাপ",
+    "stepsTitle": "{modelCalls, plural, one {#টি মডেল কল} other {#টি মডেল কল}}, {toolCalls, plural, one {#টি টুল কল} other {#টি টুল কল}}",
+    "stepsTitleFailed": "{modelCalls, plural, one {#টি মডেল কল} other {#টি মডেল কল}}, {toolCalls, plural, one {#টি টুল কল} other {#টি টুল কল}}, {errors, number}টি ব্যর্থ",
+    "failedCount": "{errors, number}টি ব্যর্থ",
+    "interrupted": "{count, plural, one {ব্যবহার অজানা এমন #টি কল মাঝপথে থেমে গেছে। ইনপুট জানা থাকলে তা গোনা হয়েছে; আউটপুট গোনা হয়নি, তাই আসল খরচ কিছুটা বেশি।} other {ব্যবহার অজানা এমন #টি কল মাঝপথে থেমে গেছে। ইনপুট জানা থাকলে তা গোনা হয়েছে; আউটপুট গোনা হয়নি, তাই আসল খরচ কিছুটা বেশি।}}",
+    "timeline": "টাইমলাইন",
+    "attempt": "চেষ্টা {attempt, number}",
+    "failedRetried": "ব্যর্থ, আবার চেষ্টা হয়েছে",
+    "interruptedFact": "মাঝপথে থেমেছে",
+    "tokensIn": "{input} ইন",
+    "tokensInOut": "{input} ইন · {output} আউট",
+    "running": "চলছে",
+    "failed": "ব্যর্থ",
+    "succeeded": "সফল",
+    "input": "ইনপুট",
+    "cacheRead": "ক্যাশ থেকে পড়া",
+    "cacheWrite": "ক্যাশে লেখা",
+    "output": "আউটপুট",
+    "reasoning": "ভাবনা",
+    "priceUnavailable": "দাম জানা নেই",
+    "latency": "লেটেন্সি",
+    "timeToFirstToken": "প্রথম টোকেন পর্যন্ত সময়",
+    "finishReason": "শেষ হওয়ার কারণ",
+    "request": "রিকোয়েস্ট",
+    "waitingForOutput": "আউটপুটের অপেক্ষায়…",
+    "noPayload": "কোনো পেলোড নেই।",
+    "sizeChars": "{size} অক্ষর",
+    "sizeKb": "{size} KB",
+    "sizeMb": "{size} MB",
+    "moreLines": "{count, plural, one {আরও {lines} লাইন} other {আরও {lines} লাইন}}",
+    "showMore": "আরও দেখুন",
+    "showAll": "সব দেখুন"
+  },
+  "contextMeter": {
+    "figures": "{limit} টোকেনের মধ্যে {used}",
+    "figuresNoLimit": "{used} টোকেন"
+  },
+  "format": {
+    "tokens": "{count, plural, one {{total} টোকেন} other {{total} টোকেন}}",
+    "milliseconds": "{value} মি.সে.",
+    "seconds": "{value} সে.",
+    "minutesSeconds": "{minutes} মি. {seconds} সে.",
+    "hoursMinutes": "{hours} ঘ. {minutes} মি."
+  }
+}

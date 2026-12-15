@@ -1,7 +1,8 @@
 import { ShieldIcon } from "lucide-react";
 import { cookies } from "next/headers";
-import Link from "next/link";
+import { getTranslations } from "next-intl/server";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
+import { Link } from "@/i18n/navigation";
 import { listChats } from "@/lib/ai/chat/data";
 import { requireUser } from "@/lib/auth/session";
 import { isTimeZone } from "@/lib/chat-ui/group-chats";
@@ -11,6 +12,8 @@ import { getCreditBalance } from "@/lib/credits/balance";
 import { getUserPlan } from "@/lib/credits/plan";
 import { ConversationListContainer } from "./conversation-list-container";
 import { CreditMeterContainer } from "./credit-meter-container";
+import { LocaleSync } from "./locale-sync";
+import { getUserLocale } from "./user-locale";
 import { UserMenuContainer } from "./user-menu-container";
 
 /*
@@ -37,8 +40,24 @@ export async function SidebarConversations() {
   );
 }
 
+/**
+ * `LocaleSync`: the language saved on the account wins over this browser's,
+ * so a choice made on another device follows. Outside the sidebar, which
+ * on a phone is a drawer that mounts only when opened.
+ */
+export async function AccountLocaleSync() {
+  const user = await requireUser();
+  const savedLocale = await getUserLocale(user.id);
+  return savedLocale ? <LocaleSync saved={savedLocale} /> : null;
+}
+
+/** The account menu. */
 export async function SidebarAccount() {
   const user = await requireUser();
+  // Admin text, rendered on the server for admins only: it is not in the
+  // messages every browser gets.
+  const t = await getTranslations("admin.accountMenu");
+  const adminLabel = user.isAdmin ? t("link") : "";
   return (
     <UserMenuContainer
       user={{
@@ -46,7 +65,7 @@ export async function SidebarAccount() {
         email: user.email,
         image: user.image,
       }}
-      adminItems={user.isAdmin ? <AdminMenuItems /> : null}
+      adminItems={user.isAdmin ? <AdminMenuItems label={adminLabel} /> : null}
     />
   );
 }
@@ -58,13 +77,18 @@ export async function SidebarAccount() {
  */
 export async function SidebarCredits() {
   const user = await requireUser();
-  const [balance, plan] = await Promise.all([
+  const [balance, plan, t] = await Promise.all([
     getCreditBalance(user.id),
     getUserPlan(user.id),
+    getTranslations("shell.creditMeter"),
   ]);
+  // A plan the messages know is named in the page's language.
+  const planKey = `plans.${plan.id}`;
   return (
     <CreditMeterContainer
-      plan={plan.name}
+      plan={
+        t.has(planKey as "plans.free") ? t(planKey as "plans.free") : plan.name
+      }
       initial={{
         grantedMicros: balance.grantedMicros,
         usedMicros: balance.usedMicros,
@@ -81,11 +105,11 @@ export async function SidebarCredits() {
  * links are in anyone else's page or JavaScript (a client component would
  * be preloaded with this layout for everyone). The pages check again.
  */
-function AdminMenuItems() {
+function AdminMenuItems({ label }: { label: string }) {
   return (
     <DropdownMenuItem render={<Link href="/admin" />}>
       <ShieldIcon />
-      Admin
+      {label}
     </DropdownMenuItem>
   );
 }

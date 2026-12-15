@@ -1,46 +1,28 @@
 import { CircleAlertIcon, CircleCheckIcon } from "lucide-react";
-import Link from "next/link";
+import { useTranslations } from "next-intl";
 import { AuthCard } from "@/components/auth/auth-card";
 import { buttonVariants } from "@/components/ui/button";
+import { Link } from "@/i18n/navigation";
 
 export type VerifyEmailStatus = "verified" | "expired" | "invalid";
 
-const COPY: Record<
-  VerifyEmailStatus,
-  {
-    title: string;
-    description: string;
-    action: string;
-    href: "/sign-in" | "/check-email";
-  }
-> = {
-  verified: {
-    title: "Email confirmed",
-    description: "Your account is ready. Sign in to get started.",
-    action: "Sign in",
-    href: "/sign-in",
-  },
-  expired: {
-    title: "This link has expired",
-    description:
-      "Confirmation links work for 60 minutes. Request a new one and use it soon.",
-    action: "Send a new link",
-    href: "/check-email",
-  },
-  invalid: {
-    title: "This link does not work",
-    description:
-      "It may have been copied incompletely or already replaced. Request a new one.",
-    action: "Send a new link",
-    href: "/check-email",
-  },
+/** How long a confirmation link works (`VERIFY_EMAIL_TTL` in auth.ts). */
+const LINK_MINUTES = 60;
+
+const HREF: Record<VerifyEmailStatus, "/sign-in" | "/check-email"> = {
+  verified: "/sign-in",
+  expired: "/check-email",
+  invalid: "/check-email",
 };
 
 export function VerifyEmailView({ status }: { status: VerifyEmailStatus }) {
-  const copy = COPY[status];
+  const t = useTranslations("auth.verifyEmail");
   const ok = status === "verified";
   return (
-    <AuthCard title={copy.title} description={copy.description}>
+    <AuthCard
+      title={t(`${status}.title`)}
+      description={t(`${status}.description`, { minutes: LINK_MINUTES })}
+    >
       <div className="flex justify-center py-2">
         <span
           className={
@@ -57,10 +39,10 @@ export function VerifyEmailView({ status }: { status: VerifyEmailStatus }) {
         </span>
       </div>
       <Link
-        href={copy.href}
+        href={HREF[status]}
         className={buttonVariants({ className: "w-full" })}
       >
-        {copy.action}
+        {t(`${status}.action`)}
       </Link>
     </AuthCard>
   );

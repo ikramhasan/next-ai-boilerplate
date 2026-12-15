@@ -1,9 +1,11 @@
 "use client";
 
 import { cn } from "cn";
+import { useLocale } from "next-intl";
 import * as React from "react";
 import type { TooltipValueType } from "recharts";
 import * as RechartsPrimitive from "recharts";
+import { intlLocale } from "@/i18n/config";
 
 // shadcn's chart wrapper with HeroUI Pro's chart look: 10px muted axis ticks
 // without axis or tick lines, solid grid hairlines in the muted color at
@@ -193,6 +195,7 @@ function ChartTooltipContent({
     "accessibilityLayer"
   >) {
   const { config } = useChart();
+  const locale = useLocale();
 
   if (!active || !payload?.length) {
     return null;
@@ -284,7 +287,7 @@ function ChartTooltipContent({
                         {valueFormatter
                           ? valueFormatter(item.value)
                           : typeof item.value === "number"
-                            ? item.value.toLocaleString()
+                            ? item.value.toLocaleString(intlLocale(locale))
                             : String(item.value)}
                       </span>
                     )}

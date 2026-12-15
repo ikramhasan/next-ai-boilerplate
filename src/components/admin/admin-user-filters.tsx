@@ -2,6 +2,7 @@
 
 import { cn } from "cn";
 import { ListFilterIcon, SearchIcon, XIcon } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { cloneElement, useEffect, useId, useRef, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -24,11 +25,12 @@ import {
 import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { formatCount } from "@/components/usage/usage-format";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { intlLocale } from "@/i18n/config";
 import type { AdminUserFilters, SpendPeriod } from "@/lib/admin/filters";
-import { formatCost } from "@/lib/ai/pricing/format";
-import { formatDayParam } from "./admin-format";
+import { NANO_USD_PER_USD } from "@/lib/ai/pricing/format";
+import { toAsciiDigits } from "./admin-format";
+import { type AdminFormat, useAdminFormat } from "./use-admin-format";
 
 /*
  * The users list's filters: a debounced search, the spend period, and a
@@ -41,19 +43,20 @@ import { formatDayParam } from "./admin-format";
 
 type Change = (next: AdminUserFilters, options?: { replace?: boolean }) => void;
 
-export const SPEND_PERIOD_LABELS: Record<SpendPeriod, string> = {
-  today: "Today",
-  "7d": "7 days",
-  "30d": "30 days",
-  all: "All time",
-};
+/**
+ * Each spend period's key in `admin.filters.periods` (long label),
+ * `periodsShort` (the toggle on phones) and `periodsLower` (mid-sentence).
+ */
+export const SPEND_PERIOD_KEYS = {
+  today: "today",
+  "7d": "week",
+  "30d": "month",
+  all: "all",
+} as const satisfies Record<SpendPeriod, string>;
 
-const SHORT_PERIOD_LABELS: Record<SpendPeriod, string> = {
-  today: "Today",
-  "7d": "7d",
-  "30d": "30d",
-  all: "All",
-};
+const SPEND_PERIODS = Object.keys(SPEND_PERIOD_KEYS) as SpendPeriod[];
+
+type FiltersT = ReturnType<typeof useTranslations<"admin.filters">>;
 
 const SEARCH_DEBOUNCE_MS = 300;
 
@@ -86,15 +89,22 @@ export function clearedFilters(filters: AdminUserFilters): AdminUserFilters {
   };
 }
 
-export function AdminUserSearch({
+/** A list's filters with a name-or-email search (users, feedback). */
+interface Searchable {
+  q?: string;
+  page: number;
+}
+
+export function AdminUserSearch<F extends Searchable>({
   filters,
   onChange,
   className,
 }: {
-  filters: AdminUserFilters;
-  onChange: Change;
+  filters: F;
+  onChange: (next: F, options?: { replace?: boolean }) => void;
   className?: string;
 }) {
+  const t = useTranslations("admin.filters.search");
   const [value, setValue] = useState(filters.q ?? "");
   // Back/forward or a cleared chip changes the URL's search: follow it.
   const [shown, setShown] = useState(filters.q);
@@ -113,9 +123,12 @@ export function AdminUserSearch({
     }
     const timer = setTimeout(() => {
       const current = latest.current;
-      current.onChange(reset({ ...current.filters, q: next }), {
-        replace: current.filters.q !== undefined && next !== undefined,
-      });
+      current.onChange(
+        { ...current.filters, q: next, page: 1 },
+        {
+          replace: current.filters.q !== undefined && next !== undefined,
+        },
+      );
     }, SEARCH_DEBOUNCE_MS);
     return () => clearTimeout(timer);
   }, [value]);
@@ -128,8 +141,8 @@ export function AdminUserSearch({
         type="search"
         inputMode="search"
         enterKeyHint="search"
-        aria-label="Search by name or email"
-        placeholder="Search name or email"
+        aria-label={t("label")}
+        placeholder={t("placeholder")}
         autoComplete="off"
         spellCheck={false}
         maxLength={200}
@@ -147,7 +160,7 @@ export function AdminUserSearch({
         <InputGroupAddon align="inline-end">
           <InputGroupButton
             size="icon-xs"
-            aria-label="Clear search"
+            aria-label={t("clear")}
             onClick={() => setValue("")}
           >
             <XIcon />
@@ -165,54 +178,70 @@ export function AdminPeriodToggle({
   filters: AdminUserFilters;
   onChange: Change;
 }) {
+  const t = useTranslations("admin.filters");
   return (
     <ToggleGroup
-      aria-label="Usage period"
+      aria-label={t("periodToggle")}
       size="sm"
       value={[filters.period]}
       onValueChange={(values: unknown[]) => {
-        const next = (Object.keys(SPEND_PERIOD_LABELS) as SpendPeriod[]).find(
-          (period) => values.includes(period),
-        );
+        const next = SPEND_PERIODS.find((period) => values.includes(period));
         if (next && next !== filters.period) {
           onChange(reset({ ...filters, period: next }));
         }
       }}
       className="rounded-3xl bg-default"
     >
-      {(Object.keys(SPEND_PERIOD_LABELS) as SpendPeriod[]).map((period) => (
+      {SPEND_PERIODS.map((period) => (
         <ToggleGroupItem
           key={period}
           value={period}
-          aria-label={SPEND_PERIOD_LABELS[period]}
+          aria-label={t(`periods.${SPEND_PERIOD_KEYS[period]}`)}
           className="px-2.5 sm:px-3"
         >
-          <span className="sm:hidden">{SHORT_PERIOD_LABELS[period]}</span>
-          <span className="max-sm:hidden">{SPEND_PERIOD_LABELS[period]}</span>
+          <span className="sm:hidden">
+            {t(`periodsShort.${SPEND_PERIOD_KEYS[period]}`)}
+          </span>
+          <span className="max-sm:hidden">
+            {t(`periods.${SPEND_PERIOD_KEYS[period]}`)}
+          </span>
         </ToggleGroupItem>
       ))}
     </ToggleGroup>
   );
 }
 
-function usd(nano: number): string {
-  return formatCost(nano).replace(/\.00$/, "");
+/** Dollars without cents when there are none: `$5`, `$2.50`. */
+function usd(format: AdminFormat, nano: number): string {
+  if (nano % NANO_USD_PER_USD === 0) {
+    return new Intl.NumberFormat(intlLocale(format.locale), {
+      style: "currency",
+      currency: "USD",
+      maximumFractionDigits: 0,
+    }).format(nano / NANO_USD_PER_USD);
+  }
+  return format.cost(nano);
 }
 
 function range(
+  t: FiltersT,
+  format: AdminFormat,
   from: string | undefined,
   to: string | undefined,
 ): string | null {
   if (from && to) {
     return from === to
-      ? `on ${formatDayParam(from)}`
-      : `${formatDayParam(from)} – ${formatDayParam(to)}`;
+      ? t("range.on", { date: format.dayParam(from) })
+      : t("range.between", {
+          from: format.dayParam(from),
+          to: format.dayParam(to),
+        });
   }
   if (from) {
-    return `since ${formatDayParam(from)}`;
+    return t("range.since", { date: format.dayParam(from) });
   }
   if (to) {
-    return `until ${formatDayParam(to)}`;
+    return t("range.until", { date: format.dayParam(to) });
   }
   return null;
 }
@@ -223,97 +252,116 @@ interface Chip {
   clear: (filters: AdminUserFilters) => AdminUserFilters;
 }
 
-function spendLabel(min: number | undefined, max: number | undefined) {
+function spendLabel(
+  t: FiltersT,
+  format: AdminFormat,
+  min: number | undefined,
+  max: number | undefined,
+) {
   if (min !== undefined && max !== undefined) {
-    return `${usd(min)}–${usd(max)}`;
+    return t("spend.between", {
+      min: usd(format, min),
+      max: usd(format, max),
+    });
   }
-  return min !== undefined ? `≥ ${usd(min)}` : `≤ ${usd(max ?? 0)}`;
+  return min !== undefined
+    ? t("spend.atLeast", { min: usd(format, min) })
+    : t("spend.atMost", { max: usd(format, max ?? 0) });
 }
 
-const STATUS_LABELS = {
-  active: "Active",
-  banned: "Banned",
-  unverified: "Unverified",
-} as const;
-
 /** One builder per filter: its chip, or null when the filter is off. */
-const CHIPS: ((filters: AdminUserFilters) => Chip | null)[] = [
-  (f) =>
+const CHIPS: ((
+  filters: AdminUserFilters,
+  t: FiltersT,
+  format: AdminFormat,
+) => Chip | null)[] = [
+  (f, t) =>
     f.q
-      ? { key: "q", label: `“${f.q}”`, clear: (n) => ({ ...n, q: undefined }) }
+      ? {
+          key: "q",
+          label: t("chips.query", { q: f.q }),
+          clear: (n) => ({ ...n, q: undefined }),
+        }
       : null,
-  (f) =>
+  (f, t) =>
     f.status
       ? {
           key: "status",
-          label: STATUS_LABELS[f.status],
+          label: t(`status.${f.status}`),
           clear: (n) => ({ ...n, status: undefined }),
         }
       : null,
-  (f) =>
+  (f, t) =>
     f.role
       ? {
           key: "role",
-          label: f.role === "admin" ? "Admins" : "Not admins",
+          label: f.role === "admin" ? t("chips.admins") : t("chips.notAdmins"),
           clear: (n) => ({ ...n, role: undefined }),
         }
       : null,
-  (f) =>
+  (f, t) =>
     f.twoFactor
       ? {
           key: "twoFactor",
-          label: `Two-step ${f.twoFactor}`,
+          label: t("chips.twoFactor", { state: f.twoFactor }),
           clear: (n) => ({ ...n, twoFactor: undefined }),
         }
       : null,
-  (f) => {
-    const joined = range(f.joinedFrom, f.joinedTo);
+  (f, t, format) => {
+    const joined = range(t, format, f.joinedFrom, f.joinedTo);
     return joined
       ? {
           key: "joined",
-          label: `Joined ${joined}`,
+          label: t("chips.joined", { range: joined }),
           clear: (n) => ({ ...n, joinedFrom: undefined, joinedTo: undefined }),
         }
       : null;
   },
-  (f) => {
-    const active = range(f.activeFrom, f.activeTo);
+  (f, t, format) => {
+    const active = range(t, format, f.activeFrom, f.activeTo);
     return active
       ? {
           key: "active",
-          label: `Last active ${active}`,
+          label: t("chips.lastActive", { range: active }),
           clear: (n) => ({ ...n, activeFrom: undefined, activeTo: undefined }),
         }
       : null;
   },
-  (f) =>
+  (f, t) =>
     f.neverActive
       ? {
           key: "neverActive",
-          label: "Never active",
+          label: t("chips.neverActive"),
           clear: (n) => ({ ...n, neverActive: undefined }),
         }
       : null,
-  (f) =>
+  (f, t, format) =>
     f.spendMin !== undefined || f.spendMax !== undefined
       ? {
           key: "spend",
-          label: `Spend ${spendLabel(f.spendMin, f.spendMax)}, ${SPEND_PERIOD_LABELS[f.period].toLowerCase()}`,
+          label: t("chips.spend", {
+            amount: spendLabel(t, format, f.spendMin, f.spendMax),
+            period: t(`periodsLower.${SPEND_PERIOD_KEYS[f.period]}`),
+          }),
           clear: (n) => ({ ...n, spendMin: undefined, spendMax: undefined }),
         }
       : null,
-  (f) =>
+  (f, t) =>
     f.customLimit
       ? {
           key: "customLimit",
-          label: "Custom cap",
+          label: t("chips.customCap"),
           clear: (n) => ({ ...n, customLimit: undefined }),
         }
       : null,
 ];
 
-function filterChips(filters: AdminUserFilters): Chip[] {
-  return CHIPS.map((build) => build(filters)).filter(
+function filterChips(
+  filters: AdminUserFilters,
+  t: FiltersT,
+  format: AdminFormat,
+): Chip[] {
+  return CHIPS.map((build) => build(filters, t, format)).filter(
     (chip): chip is Chip => chip !== null,
   );
 }
@@ -325,13 +373,15 @@ export function AdminUserFilterChips({
   filters: AdminUserFilters;
   onChange: Change;
 }) {
-  const chips = filterChips(filters);
+  const t = useTranslations("admin.filters");
+  const format = useAdminFormat();
+  const chips = filterChips(filters, t, format);
   if (chips.length === 0) {
     return null;
   }
   return (
     <ul
-      aria-label="Active filters"
+      aria-label={t("chips.label")}
       className="flex flex-wrap items-center gap-1.5"
     >
       {chips.map((chip) => (
@@ -346,7 +396,7 @@ export function AdminUserFilterChips({
             </span>
             <button
               type="button"
-              aria-label={`Remove filter: ${chip.label}`}
+              aria-label={t("chips.remove", { label: chip.label })}
               onClick={() => onChange(reset(chip.clear(filters)))}
               className="relative flex size-6 shrink-0 items-center justify-center rounded-full text-muted-foreground outline-none transition-colors duration-150 after:absolute after:-inset-1.5 hover:bg-default-hover hover:text-foreground focus-visible:focus-ring"
             >
@@ -363,7 +413,7 @@ export function AdminUserFilterChips({
             onClick={() => onChange(clearedFilters(filters))}
             className="text-muted-foreground"
           >
-            Clear all
+            {t("chips.clearAll")}
           </Button>
         </li>
       ) : null}
@@ -427,6 +477,7 @@ function DayRange({
   onRange: (from: string | undefined, to: string | undefined) => void;
   disabled?: boolean;
 }) {
+  const t = useTranslations("admin.filters.sheet");
   const id = useId();
   const day = (value: string) =>
     /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : undefined;
@@ -435,7 +486,7 @@ function DayRange({
       <legend className="mb-2 font-medium text-sm">{label}</legend>
       <div className="grid grid-cols-2 gap-2">
         <label htmlFor={`${id}-from`} className="flex flex-col gap-1">
-          <span className="text-muted-foreground text-xs">From</span>
+          <span className="text-muted-foreground text-xs">{t("from")}</span>
           <Input
             id={`${id}-from`}
             type="date"
@@ -446,7 +497,7 @@ function DayRange({
           />
         </label>
         <label htmlFor={`${id}-to`} className="flex flex-col gap-1">
-          <span className="text-muted-foreground text-xs">To</span>
+          <span className="text-muted-foreground text-xs">{t("to")}</span>
           <Input
             id={`${id}-to`}
             type="date"
@@ -464,7 +515,7 @@ function DayRange({
 const USD_PATTERN = /^\d{1,6}(\.\d{1,9})?$/;
 
 function toNano(value: string): number | undefined | null {
-  const trimmed = value.trim().replace(/^\$/, "");
+  const trimmed = toAsciiDigits(value).trim().replace(/^\$/, "");
   if (trimmed === "") {
     return undefined;
   }
@@ -575,12 +626,15 @@ export function AdminUserFilterSheet({
   total: number;
   pending: boolean;
 }) {
+  const t = useTranslations("admin.filters");
+  const tCommon = useTranslations("common");
+  const format = useAdminFormat();
   const [open, setOpen] = useState(false);
   const isMobile = useIsMobile();
   const count = activeFilterCount(filters);
   const set = (patch: Partial<AdminUserFilters>) =>
     onChange(reset({ ...filters, ...patch }));
-  const periodLabel = SPEND_PERIOD_LABELS[filters.period].toLowerCase();
+  const periodLabel = t(`periodsLower.${SPEND_PERIOD_KEYS[filters.period]}`);
   return (
     <>
       <Button
@@ -590,11 +644,11 @@ export function AdminUserFilterSheet({
         className="tabular-nums"
       >
         <ListFilterIcon aria-hidden />
-        Filters
+        {t("sheet.button")}
         {count > 0 ? (
           <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1 text-primary-foreground text-xs">
-            {count}
-            <span className="sr-only"> active</span>
+            {format.count(count)}
+            <span className="sr-only"> {t("sheet.active")}</span>
           </span>
         ) : null}
       </Button>
@@ -604,50 +658,50 @@ export function AdminUserFilterSheet({
           className="gap-0 p-0 data-[side=right]:sm:[--sheet-width:26rem]"
         >
           <SheetHeader className="px-6 pt-6 pb-4">
-            <SheetTitle>Filter users</SheetTitle>
-            <SheetDescription>Changes apply as you make them.</SheetDescription>
+            <SheetTitle>{t("sheet.title")}</SheetTitle>
+            <SheetDescription>{t("sheet.description")}</SheetDescription>
           </SheetHeader>
           <SheetBody className="flex flex-col gap-6 px-6 pb-6 text-foreground">
             <Segmented
-              label="Status"
+              label={t("sheet.status")}
               value={filters.status}
               options={[
-                { value: "any", label: "Any" },
-                { value: "active", label: "Active" },
-                { value: "banned", label: "Banned" },
-                { value: "unverified", label: "Unverified" },
+                { value: "any", label: t("sheet.any") },
+                { value: "active", label: t("status.active") },
+                { value: "banned", label: t("status.banned") },
+                { value: "unverified", label: t("status.unverified") },
               ]}
               onValue={(status) => set({ status })}
             />
             <Segmented
-              label="Role"
+              label={t("sheet.role")}
               value={filters.role}
               options={[
-                { value: "any", label: "Any" },
-                { value: "admin", label: "Admin" },
-                { value: "user", label: "User" },
+                { value: "any", label: t("sheet.any") },
+                { value: "admin", label: t("sheet.admin") },
+                { value: "user", label: t("sheet.user") },
               ]}
               onValue={(role) => set({ role })}
             />
             <Segmented
-              label="Two-step verification"
+              label={t("sheet.twoFactor")}
               value={filters.twoFactor}
               options={[
-                { value: "any", label: "Any" },
-                { value: "on", label: "On" },
-                { value: "off", label: "Off" },
+                { value: "any", label: t("sheet.any") },
+                { value: "on", label: t("sheet.on") },
+                { value: "off", label: t("sheet.off") },
               ]}
               onValue={(twoFactor) => set({ twoFactor })}
             />
             <DayRange
-              label="Joined (UTC days)"
+              label={t("sheet.joined")}
               from={filters.joinedFrom}
               to={filters.joinedTo}
               onRange={(joinedFrom, joinedTo) => set({ joinedFrom, joinedTo })}
             />
             <div className="flex flex-col gap-3">
               <DayRange
-                label="Last active (UTC days)"
+                label={t("sheet.lastActive")}
                 from={filters.activeFrom}
                 to={filters.activeTo}
                 disabled={filters.neverActive}
@@ -656,8 +710,8 @@ export function AdminUserFilterSheet({
                 }
               />
               <SwitchRow
-                label="Never active"
-                description="Signed up but never started a chat turn"
+                label={t("sheet.neverActive")}
+                description={t("sheet.neverActiveHint")}
               >
                 <Switch
                   checked={filters.neverActive === true}
@@ -673,27 +727,27 @@ export function AdminUserFilterSheet({
             </div>
             <fieldset className="flex flex-col gap-2">
               <legend className="mb-2 font-medium text-sm">
-                Spend, {periodLabel}
+                {t("sheet.spend", { period: periodLabel })}
               </legend>
               <div className="grid grid-cols-2 gap-2">
                 <MoneyInput
-                  label="At least"
+                  label={t("sheet.atLeast")}
                   value={filters.spendMin}
                   onValue={(spendMin) => set({ spendMin })}
                 />
                 <MoneyInput
-                  label="At most"
+                  label={t("sheet.atMost")}
                   value={filters.spendMax}
                   onValue={(spendMax) => set({ spendMax })}
                 />
               </div>
               <p className="text-muted-foreground text-xs">
-                Over the period picked above the table.
+                {t("sheet.spendHint")}
               </p>
             </fieldset>
             <SwitchRow
-              label="Has a custom daily cap"
-              description="An admin set their own spend limit"
+              label={t("sheet.customCap")}
+              description={t("sheet.customCapHint")}
             >
               <Switch
                 checked={filters.customLimit === true}
@@ -709,7 +763,7 @@ export function AdminUserFilterSheet({
               aria-live="polite"
             >
               {pending ? <Spinner size="sm" /> : null}
-              {formatCount(total)} {total === 1 ? "user" : "users"}
+              {t("sheet.total", { count: total })}
             </span>
             <span className="flex gap-2">
               <Button
@@ -719,9 +773,11 @@ export function AdminUserFilterSheet({
                   onChange({ ...clearedFilters(filters), q: filters.q })
                 }
               >
-                Reset
+                {t("sheet.reset")}
               </Button>
-              <Button onClick={() => setOpen(false)}>Done</Button>
+              <Button onClick={() => setOpen(false)}>
+                {tCommon("actions.done")}
+              </Button>
             </span>
           </SheetFooter>
         </SheetContent>

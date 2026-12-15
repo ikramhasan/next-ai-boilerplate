@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { type SyntheticEvent, useState } from "react";
 import type { StoryFile } from "@/components/storyboard/types";
 import { Button } from "@/components/ui/button";
@@ -11,6 +10,7 @@ import {
 } from "@/components/ui/input-otp";
 import { Label } from "@/components/ui/label";
 import { Spinner } from "@/components/ui/spinner";
+import { Link } from "@/i18n/navigation";
 
 // Same pattern as input-otp's REGEXP_ONLY_CHARS. Importing it from the package
 // here would evaluate the package (and its React context) on the server, where

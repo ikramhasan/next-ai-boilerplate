@@ -1,8 +1,8 @@
 "use client";
 
 import { cn } from "cn";
-import type { Route } from "next";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
+import { useTranslations } from "next-intl";
 import {
   createContext,
   type ReactNode,
@@ -11,6 +11,8 @@ import {
   useTransition,
 } from "react";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import type { AppHref } from "@/i18n/navigation";
+import { useAppRouter } from "@/i18n/use-app-router";
 import {
   DEFAULT_USAGE_RANGE,
   USAGE_RANGES,
@@ -66,7 +68,8 @@ export function UsageRangeControl({
   value: UsageRange;
   className?: string;
 }) {
-  const router = useRouter();
+  const t = useTranslations("usage.range");
+  const router = useAppRouter();
   const pathname = usePathname();
   const shared = use(RangeTransition);
   const [ownPending, ownStart] = useTransition();
@@ -86,7 +89,7 @@ export function UsageRangeControl({
     }
     const query = params.toString();
     start(() => {
-      router.replace((query ? `${pathname}?${query}` : pathname) as Route, {
+      router.replace((query ? `${pathname}?${query}` : pathname) as AppHref, {
         scroll: false,
       });
     });
@@ -94,7 +97,7 @@ export function UsageRangeControl({
 
   return (
     <ToggleGroup
-      aria-label="Time range"
+      aria-label={t("label")}
       size="sm"
       value={[value]}
       onValueChange={(values: unknown[]) => {
@@ -110,10 +113,10 @@ export function UsageRangeControl({
         <ToggleGroupItem
           key={range.value}
           value={range.value}
-          aria-label={`Last ${range.label}`}
+          aria-label={t("last", { days: range.days })}
           className="px-3 tabular-nums"
         >
-          {range.label}
+          {t("days", { days: range.days })}
         </ToggleGroupItem>
       ))}
     </ToggleGroup>

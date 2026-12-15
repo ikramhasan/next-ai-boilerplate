@@ -1,14 +1,17 @@
 "use client";
 
+import { useTranslations } from "next-intl";
 import { useEffect, useRef, useState } from "react";
 import { MAX_CONCURRENT_UPLOADS } from "@/lib/attachments/limits";
 import {
   deleteUpload,
   MAX_FILES,
   rejectReason,
+  TOO_MANY_FILES,
   UploadError,
   type UploadedAttachment,
   uploadAttachment,
+  uploadProblemText,
 } from "@/lib/chat-ui/uploads";
 import { attachmentDimensions } from "./message-parts";
 
@@ -38,6 +41,7 @@ export interface DraftAttachment {
   state: "uploading" | "processing" | "done" | "error";
   /** 0–1 while uploading. */
   progress: number;
+  /** Why it failed, in the viewer's language. */
   error?: string;
   /** Rejected before upload (type, size, count): retrying can't help. */
   rejected?: boolean;
@@ -50,6 +54,8 @@ interface Pending {
 }
 
 export function useDraftAttachments() {
+  const t = useTranslations("chat");
+  const tErrors = useTranslations("chat.uploadErrors");
   const [items, setItems] = useState<DraftAttachment[]>([]);
   const pending = useRef(new Map<string, Pending>());
   // Uploads waiting for a free slot, oldest first, and how many are in flight.
@@ -130,10 +136,12 @@ export function useDraftAttachments() {
         }
         update(localId, {
           state: "error",
-          error:
+          error: uploadProblemText(
+            tErrors,
             error instanceof UploadError
-              ? error.message
-              : "The upload failed. Try again.",
+              ? error.problem
+              : { key: "failedTryAgain" },
+          ),
         });
       })
       .finally(() => {
@@ -145,13 +153,11 @@ export function useDraftAttachments() {
   function add(files: readonly File[]) {
     const room = Math.max(0, MAX_FILES - items.length);
     const added: DraftAttachment[] = files.map((file, index) => {
-      const reason =
-        index >= room
-          ? `Up to ${MAX_FILES} files per message.`
-          : rejectReason(file);
+      const problem = index >= room ? TOO_MANY_FILES : rejectReason(file);
+      const reason = problem ? uploadProblemText(tErrors, problem) : null;
       return {
         localId: crypto.randomUUID(),
-        name: file.name || "Pasted file",
+        name: file.name || t("attachment.pastedFile"),
         size: file.size,
         mediaType: file.type,
         previewUrl:

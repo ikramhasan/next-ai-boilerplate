@@ -1,12 +1,14 @@
 "use client";
 
 import { MonitorIcon, SmartphoneIcon } from "lucide-react";
+import { useLocale, useTranslations } from "next-intl";
 import { useState } from "react";
 import { FormMessage, type SubmitResult } from "@/components/auth/form-parts";
 import { SettingsSection } from "@/components/settings/settings-section";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
+import { intlLocale } from "@/i18n/config";
 
 export type SessionItem = {
   id: string;
@@ -22,6 +24,7 @@ export type SessionsSectionProps = {
   onRevokeOthers: () => Promise<SubmitResult>;
 };
 
+// Product names: never translated ("Browser" when none matches is).
 const BROWSERS: [RegExp, string][] = [
   [/Edg\//, "Edge"],
   [/OPR\//, "Opera"],
@@ -39,33 +42,41 @@ const SYSTEMS: [RegExp, string][] = [
   [/Linux/, "Linux"],
 ];
 
+type SessionsTranslator = ReturnType<
+  typeof useTranslations<"settings.sessions">
+>;
+
 /** "Chrome on macOS" from a user agent, without a parsing library. */
-function describeDevice(userAgent: string | null): {
+function describeDevice(
+  userAgent: string | null,
+  t: SessionsTranslator,
+): {
   label: string;
   mobile: boolean;
 } {
   if (!userAgent) {
-    return { label: "Unknown device", mobile: false };
+    return { label: t("unknownDevice"), mobile: false };
   }
   const browser =
-    BROWSERS.find(([pattern]) => pattern.test(userAgent))?.[1] ?? "Browser";
+    BROWSERS.find(([pattern]) => pattern.test(userAgent))?.[1] ?? t("browser");
   const os = SYSTEMS.find(([pattern]) => pattern.test(userAgent))?.[1];
   return {
-    label: os ? `${browser} on ${os}` : browser,
+    label: os ? t("browserOn", { browser, os }) : browser,
     mobile: /Mobi|iPhone|Android/.test(userAgent),
   };
 }
-
-const timeFormat = new Intl.DateTimeFormat("en", {
-  dateStyle: "medium",
-  timeStyle: "short",
-});
 
 export function SessionsSection({
   sessions,
   onRevoke,
   onRevokeOthers,
 }: SessionsSectionProps) {
+  const t = useTranslations("settings.sessions");
+  const tErrors = useTranslations("errors");
+  const timeFormat = new Intl.DateTimeFormat(intlLocale(useLocale()), {
+    dateStyle: "medium",
+    timeStyle: "short",
+  });
   const [pending, setPending] = useState<string | null>(null);
   const [message, setMessage] = useState<{
     tone: "error" | "success";
@@ -88,7 +99,7 @@ export function SessionsSection({
           : { tone: "error", text: result.error },
       );
     } catch {
-      setMessage({ tone: "error", text: "Something went wrong. Try again." });
+      setMessage({ tone: "error", text: tErrors("generic") });
     } finally {
       setPending(null);
     }
@@ -97,19 +108,19 @@ export function SessionsSection({
   return (
     <SettingsSection
       id="sessions"
-      title="Where you're signed in"
-      description="Sign out of devices you don't recognize, then change your password."
+      title={t("title")}
+      description={t("description")}
       action={
         <Button
           size="sm"
           variant="secondary"
           disabled={others === 0 || pending !== null}
           onClick={() =>
-            void run("others", onRevokeOthers, "Signed out of other devices.")
+            void run("others", onRevokeOthers, t("signedOutOthers"))
           }
         >
           {pending === "others" ? <Spinner /> : null}
-          Sign out other devices
+          {t("signOutOthers")}
         </Button>
       }
     >
@@ -118,7 +129,8 @@ export function SessionsSection({
       ) : null}
       <ul className="flex flex-col divide-y divide-separator">
         {sessions.map((item) => {
-          const device = describeDevice(item.userAgent);
+          const device = describeDevice(item.userAgent, t);
+          const active = timeFormat.format(item.lastActiveAt);
           const Icon = device.mobile ? SmartphoneIcon : MonitorIcon;
           return (
             <li
@@ -133,13 +145,14 @@ export function SessionsSection({
                   <span className="truncate">{device.label}</span>
                   {item.current ? (
                     <Badge variant="soft" color="success" size="sm">
-                      This device
+                      {t("thisDevice")}
                     </Badge>
                   ) : null}
                 </span>
                 <span className="truncate text-muted-foreground text-xs tabular-nums">
-                  {item.ipAddress ? `${item.ipAddress} · ` : ""}
-                  Active {timeFormat.format(item.lastActiveAt)}
+                  {item.ipAddress
+                    ? t("activeFrom", { ip: item.ipAddress, time: active })
+                    : t("active", { time: active })}
                 </span>
               </div>
               {item.current ? null : (
@@ -151,13 +164,13 @@ export function SessionsSection({
                     void run(
                       item.id,
                       () => onRevoke(item.id),
-                      "Signed out of that device.",
+                      t("signedOutOne"),
                     )
                   }
-                  aria-label={`Sign out ${device.label}`}
+                  aria-label={t("signOutDevice", { device: device.label })}
                 >
                   {pending === item.id ? <Spinner /> : null}
-                  Sign out
+                  {t("signOut")}
                 </Button>
               )}
             </li>

@@ -2,6 +2,7 @@
 
 import { cn } from "cn";
 import { PencilIcon, RotateCcwIcon, Trash2Icon, XIcon } from "lucide-react";
+import { useLocale, useTranslations } from "next-intl";
 import type { ReactNode, RefObject } from "react";
 import {
   Attachment,
@@ -42,11 +43,12 @@ import {
   PromptInputToolbarStart,
 } from "@/components/ui/prompt-input";
 import { Spinner } from "@/components/ui/spinner";
+import type { Locale } from "@/i18n/config";
 import type { Effort, ModelId } from "@/lib/ai/models";
 import {
   isConvertedUpload,
   UPLOAD_ACCEPT,
-  uploadTypeLabel,
+  uploadTypeOf,
 } from "@/lib/attachments/file-types";
 import type { ConnectionState } from "@/lib/chat-ui/chat-session";
 import { ModelPicker } from "./model-picker";
@@ -107,12 +109,16 @@ export interface ComposerProps {
   footer?: ReactNode;
 }
 
-function plural(count: number, noun: string) {
-  return `${count} ${noun}${count === 1 ? "" : "s"}`;
-}
+type AttachmentTranslator = ReturnType<
+  typeof useTranslations<"chat.attachment">
+>;
 
 /** The card's detail line, and its full text when the line may truncate. */
-function attachmentDetail(item: DraftAttachment): {
+function attachmentDetail(
+  item: DraftAttachment,
+  t: AttachmentTranslator,
+  locale: Locale,
+): {
   text: string;
   title?: string;
   tone?: "warning";
@@ -123,13 +129,17 @@ function attachmentDetail(item: DraftAttachment): {
   };
   switch (item.state) {
     case "uploading":
-      return { text: `Uploading… ${Math.round(item.progress * 100)}%` };
+      return {
+        text: t("uploading", {
+          progress: Math.round(item.progress * 100) / 100,
+        }),
+      };
     case "processing":
       return {
-        text: isConvertedUpload(file) ? "Converting…" : "Processing…",
+        text: isConvertedUpload(file) ? t("converting") : t("processing"),
       };
     case "error": {
-      const text = item.error ?? "Upload failed";
+      const text = item.error ?? t("uploadFailed");
       return { text, title: text };
     }
     default: {
@@ -137,16 +147,16 @@ function attachmentDetail(item: DraftAttachment): {
       // The size of the file the user picked (and gets back), not of what
       // the model reads.
       const facts = [
-        uploadTypeLabel(file),
-        pages ? plural(pages, "page") : null,
-        formatFileSize(item.size),
+        t(`types.${uploadTypeOf(file)}`),
+        pages ? t("pages", { count: pages }) : null,
+        formatFileSize(item.size, locale),
       ]
         .filter(Boolean)
         .join(" · ");
       if (item.uploaded?.truncated) {
         return {
-          text: "Only the first part is read",
-          title: `${facts}. Too long to read in full: only the first part is read. You can still send it.`,
+          text: t("truncated"),
+          title: t("truncatedDetail", { facts }),
           tone: "warning",
         };
       }
@@ -164,7 +174,9 @@ function AttachmentCard({
   onRemove: () => void;
   onRetry: () => void;
 }) {
-  const detail = attachmentDetail(item);
+  const t = useTranslations("chat.attachment");
+  const locale = useLocale();
+  const detail = attachmentDetail(item, t, locale);
   const kind = fileKindOf(
     item.uploaded?.mediaType ?? item.mediaType,
     item.name,
@@ -212,13 +224,18 @@ function AttachmentCard({
       </AttachmentContent>
       <AttachmentActions>
         {item.state === "error" && !item.rejected ? (
-          <AttachmentAction aria-label={`Retry ${item.name}`} onClick={onRetry}>
+          <AttachmentAction
+            aria-label={t("retry", { name: item.name })}
+            onClick={onRetry}
+          >
             <RotateCcwIcon />
           </AttachmentAction>
         ) : null}
         <AttachmentAction
           aria-label={
-            isInFlight(item) ? `Cancel ${item.name}` : `Remove ${item.name}`
+            isInFlight(item)
+              ? t("cancel", { name: item.name })
+              : t("remove", { name: item.name })
           }
           onClick={onRemove}
         >
@@ -238,21 +255,21 @@ function Queue({
   onRemove: (id: string) => void;
   onEdit: (id: string) => void;
 }) {
+  const t = useTranslations("chat.composer");
   return (
-    <PromptInputQueue aria-label="Queued messages" actionsVisibility="hover">
+    <PromptInputQueue aria-label={t("queueLabel")} actionsVisibility="hover">
       <PromptInputQueueList>
         {queue.map((item) => (
           <PromptInputQueueItem key={item.id}>
             <PromptInputQueueItemBody className="ps-1">
               <PromptInputQueueItemIcon />
               <PromptInputQueueItemContent>
-                {item.text ||
-                  `${item.files} attachment${item.files === 1 ? "" : "s"}`}
+                {item.text || t("queuedAttachments", { count: item.files })}
               </PromptInputQueueItemContent>
             </PromptInputQueueItemBody>
             <PromptInputQueueItemActions>
               <PromptInputQueueItemAction
-                aria-label="Edit queued message"
+                aria-label={t("editQueued")}
                 onClick={() => onEdit(item.id)}
               >
                 <PencilIcon />
@@ -293,17 +310,22 @@ function runningSendDisabled(
     : undefined;
 }
 
-function sendLabel(running: boolean, hasContent: boolean, stopping: boolean) {
+function sendLabel(
+  running: boolean,
+  hasContent: boolean,
+  stopping: boolean,
+): "queueMessage" | "stopping" | "stop" | "send" {
   if (running && hasContent) {
-    return "Queue message";
+    return "queueMessage";
   }
   if (running) {
-    return stopping ? "Stopping…" : "Stop";
+    return stopping ? "stopping" : "stop";
   }
-  return "Send message";
+  return "send";
 }
 
 export function Composer(props: ComposerProps) {
+  const t = useTranslations("chat.composer");
   const {
     value,
     status,
@@ -363,7 +385,7 @@ export function Composer(props: ComposerProps) {
         ) : null}
         <PromptInputShell className="shadow-surface">
           <PromptInputContent>
-            <PromptInputAttachments aria-label="Attachments">
+            <PromptInputAttachments aria-label={t("attachmentsLabel")}>
               {attachments.map((item) => (
                 <AttachmentCard
                   key={item.localId}
@@ -374,8 +396,8 @@ export function Composer(props: ComposerProps) {
               ))}
             </PromptInputAttachments>
             <PromptInputTextarea
-              placeholder={props.placeholder ?? "Ask anything"}
-              aria-label="Message"
+              placeholder={props.placeholder ?? t("placeholder")}
+              aria-label={t("messageLabel")}
               onKeyDown={(event) => {
                 if (event.key !== "Enter" || event.shiftKey) {
                   return;
@@ -400,7 +422,7 @@ export function Composer(props: ComposerProps) {
           </PromptInputContent>
           <PromptInputToolbar>
             <PromptInputToolbarStart>
-              <PromptInputAttach tooltip="Attach images, documents or spreadsheets" />
+              <PromptInputAttach tooltip={t("attachTooltip")} />
               <ModelPicker
                 model={props.model}
                 effort={props.effort}
@@ -410,7 +432,7 @@ export function Composer(props: ComposerProps) {
             <PromptInputToolbarEnd>
               {props.context ? <ContextMeter {...props.context} /> : null}
               <PromptInputSend
-                aria-label={sendLabel(running, hasContent, stopping)}
+                aria-label={t(sendLabel(running, hasContent, stopping))}
                 // While running the button stops (or queues what's typed);
                 // only "stopping" with nothing typed disables it.
                 disabled={running ? sendDisabledWhileRunning : !canSubmit}
