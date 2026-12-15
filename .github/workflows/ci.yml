@@ -1,9 +1,9 @@
 name: CI
 
+# Manual only (Actions tab > CI > Run workflow, or `gh workflow run ci.yml`):
+# the same checks run locally before pushing, to save GitHub Actions minutes.
 on:
-  push:
-    branches: [main]
-  pull_request:
+  workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}

@@ -232,7 +232,7 @@ constants in [`src/lib/ai/limits.ts`](./src/lib/ai/limits.ts) and
 | `pnpm dev`                                   | Development server (loads the request guard, `src/request-guard/`).                           |
 | `pnpm build`                                 | Production build (validates env vars and types).                                              |
 | `pnpm start`                                 | Serve the production build (with the request guard).                                          |
-| `pnpm check`                                 | Everything CI checks except the build: lint, typecheck, knip, unit tests.                     |
+| `pnpm check`                                 | Lint, typecheck, knip, unit tests.                                                            |
 | `pnpm lint` / `lint:fix`                     | Biome lint and format check / apply safe fixes.                                               |
 | `pnpm format`                                | Format everything with Biome.                                                                 |
 | `pnpm typecheck`                             | Generate route types and run `tsc`.                                                           |
@@ -283,9 +283,12 @@ deploy/ · docs/         Production Compose file and documentation
 
 - **On commit:** Lefthook runs Biome on the staged files (format and lint).
 - **On push:** typecheck, knip, and unit tests.
-- **In CI (GitHub Actions):** everything above, a check that the
-  migrations match the schema, a production build, the integration tests
-  and the Playwright suite.
+- **Before pushing a change to routes, rendering, config or the schema:**
+  `pnpm build`, `pnpm test:e2e`, `pnpm test:integration`, and
+  `pnpm db:generate` (it must produce no new migration).
+- **CI (GitHub Actions)** runs all of the above, but only when started by
+  hand (Actions tab > CI > Run workflow, or `gh workflow run ci.yml`). It
+  does not run on pushes or pull requests.
 
 The bar is zero errors and zero warnings. Fix the cause; don't suppress the
 warning.

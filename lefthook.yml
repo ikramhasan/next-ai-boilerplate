@@ -1,5 +1,5 @@
 # Git hooks, installed automatically by `pnpm install`. https://lefthook.dev
-# Skip in an emergency with `LEFTHOOK=0 git commit ...` (CI still runs everything).
+# Skip in an emergency with `LEFTHOOK=0 git commit ...` (then run `pnpm check` yourself).
 
 pre-commit:
   parallel: true
