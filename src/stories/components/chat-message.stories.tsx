@@ -1,15 +1,12 @@
 import { useState } from "react";
-import {
-  AssistantMessage,
-  type AssistantMessageProps,
-} from "@/components/chat/chat-message";
+import { AssistantMessage } from "@/components/chat/chat-message";
+import { ChatTrayProvider } from "@/components/chat/chat-tray";
 import { FeedbackDialog } from "@/components/chat/feedback-dialog";
 import { UserMessage } from "@/components/chat/message-body";
 import { ReasoningTimesProvider } from "@/components/chat/message-parts";
 import type { StoryFile } from "@/components/storyboard/types";
 import type { RunData } from "@/components/ui/run-inspector";
 import type { ChatUIMessage } from "@/lib/ai/chat/types";
-import type { AskUserOutput } from "@/lib/ai/tools/schemas";
 import {
   type MessageFeedbackRating,
   type MessageFeedbackValue,
@@ -36,6 +33,7 @@ import {
   WORST_CASE_QUESTION_THREAD,
   WORST_CASE_SEARCH_THREAD,
 } from "@/stories/fixtures/chat-fixtures";
+import { StoryComposer, useStoryTray } from "@/stories/fixtures/tray-story";
 
 const RUN: RunData = {
   model: "claude-opus-5-5",
@@ -119,11 +117,12 @@ function useStoryFeedback(
 }
 
 function Thread({
-  messages,
+  messages: initial,
   streaming = false,
   branch,
   feedback,
   readOnly = false,
+  composer = false,
 }: {
   messages: ChatUIMessage[];
   streaming?: boolean;
@@ -131,102 +130,56 @@ function Thread({
   feedback?: ThreadFeedback;
   /** Someone else's chat (an admin's view): no handlers, neutral wording. */
   readOnly?: boolean;
+  /** The composer under the thread, with what the answer waits for on it. */
+  composer?: boolean;
 }) {
-  const rating = useStoryFeedback(messages, feedback?.initial ?? null);
+  const rating = useStoryFeedback(initial, feedback?.initial ?? null);
   const [index, setIndex] = useState(0);
-  const [approved, setApproved] = useState<boolean | null>(null);
-  const [answers, setAnswers] = useState<AskUserOutput | null>(null);
-  const handlers: Pick<
-    AssistantMessageProps,
-    "onRegenerate" | "onApproval" | "onAnswer"
-  > = readOnly
-    ? {}
-    : {
-        onRegenerate: () => undefined,
-        onApproval: (_id, ok) => setApproved(ok),
-        onAnswer: (_id, output) => setAnswers(output),
-      };
+  const { messages, tray, draft } = useStoryTray(initial, { readOnly });
+  const branchInfo = branch
+    ? { index, count: branch.count, onIndexChange: setIndex }
+    : undefined;
+  function feedbackFor(id: string) {
+    if (!feedback) {
+      return undefined;
+    }
+    return {
+      value: rating.valueOf(id),
+      onRate:
+        feedback.mode === "interactive"
+          ? (next: MessageFeedbackRating | null) => rating.rate(id, next)
+          : undefined,
+    };
+  }
   return (
-    <ReasoningTimesProvider times={TIMES}>
-      <div className="mx-auto flex w-full max-w-3xl flex-col gap-6">
-        {messages.map((message, position) =>
-          message.role === "user" ? (
-            <UserMessage key={message.id} message={message} />
-          ) : (
-            <AssistantMessage
-              key={message.id}
-              message={withAnswers(answered(message, approved), answers)}
-              streaming={streaming && position === messages.length - 1}
-              isLast={position === messages.length - 1}
-              branch={
-                branch
-                  ? { index, count: branch.count, onIndexChange: setIndex }
-                  : undefined
-              }
-              readOnly={readOnly}
-              {...handlers}
-              loadTrace={() => Promise.resolve(RUN)}
-              feedback={
-                feedback
-                  ? {
-                      value: rating.valueOf(message.id),
-                      onRate:
-                        feedback.mode === "interactive"
-                          ? (next) => rating.rate(message.id, next)
-                          : undefined,
-                    }
-                  : undefined
-              }
-            />
-          ),
-        )}
-      </div>
-      {feedback ? rating.dialog : null}
-    </ReasoningTimesProvider>
+    <ChatTrayProvider value={tray.value}>
+      <ReasoningTimesProvider times={TIMES}>
+        <div className="mx-auto flex w-full max-w-3xl flex-col gap-6">
+          {messages.map((message, position) =>
+            message.role === "user" ? (
+              <UserMessage key={message.id} message={message} />
+            ) : (
+              <AssistantMessage
+                key={message.id}
+                message={message}
+                streaming={streaming && position === messages.length - 1}
+                isLast={position === messages.length - 1}
+                branch={branchInfo}
+                readOnly={readOnly}
+                onRegenerate={readOnly ? undefined : () => undefined}
+                loadTrace={() => Promise.resolve(RUN)}
+                feedback={feedbackFor(message.id)}
+              />
+            ),
+          )}
+          {composer && !readOnly ? (
+            <StoryComposer tray={tray.tray} typed={tray.typed} draft={draft} />
+          ) : null}
+        </div>
+        {feedback ? rating.dialog : null}
+      </ReasoningTimesProvider>
+    </ChatTrayProvider>
   );
-}
-
-/** Shows the card moving on once Approve or Decline is pressed. */
-function answered(
-  message: ChatUIMessage,
-  approved: boolean | null,
-): ChatUIMessage {
-  if (approved === null) {
-    return message;
-  }
-  return {
-    ...message,
-    parts: message.parts.map((part) =>
-      (part.type === "tool-sendNoteToSelf" ||
-        part.type === "tool-requestApproval") &&
-      part.state === "approval-requested"
-        ? {
-            ...part,
-            state: "approval-responded",
-            approval: { id: part.approval.id, approved },
-          }
-        : part,
-    ),
-  };
-}
-
-/** Shows the answers card once the questions are answered. */
-function withAnswers(
-  message: ChatUIMessage,
-  answers: AskUserOutput | null,
-): ChatUIMessage {
-  if (answers === null) {
-    return message;
-  }
-  return {
-    ...message,
-    metadata: { ...message.metadata, status: "completed" },
-    parts: message.parts.map((part) =>
-      part.type === "tool-askUser" && part.state === "input-available"
-        ? { ...part, state: "output-available", output: answers }
-        : part,
-    ),
-  } as ChatUIMessage;
 }
 
 const ERRORS = [
@@ -268,25 +221,24 @@ export const stories: StoryFile = {
     {
       name: "Tool call",
       description:
-        "A background tool folds into the thinking block with the reasoning around it. Open it to see the steps.",
+        "Reasoning and a background tool are rows where they happened. Open one to see the steps.",
       render: () => <Thread messages={TOOL_THREAD} />,
     },
     {
       name: "Working",
       description:
-        "A background tool running: the block's label says what it is doing.",
+        "A background tool running: the row's label says what it is doing.",
       render: () => <Thread messages={WORKING_THREAD} streaming />,
     },
     {
       name: "Web search",
       description:
-        "searchWeb and readWebPage fold into the thinking block. Links in the answer stay ordinary links. The footer's sources action opens a panel listing every page found, cited ones first.",
+        "searchWeb and readWebPage are one row; a search opens onto its pages. The footer's sources action lists every page found, cited ones first.",
       render: () => <Thread messages={SEARCH_THREAD} />,
     },
     {
       name: "Searching",
-      description:
-        "A search running: the block's label says what it looks for.",
+      description: "A search running: the row's label says what it looks for.",
       render: () => <Thread messages={SEARCHING_THREAD} streaming />,
     },
     {
@@ -298,21 +250,20 @@ export const stories: StoryFile = {
     {
       name: "Approval pending",
       description:
-        "Send note or Decline to see the request settle into the answer card.",
-      render: () => <Thread messages={APPROVAL_THREAD} />,
+        "A waiting line in the message, the request on the composer. Answer it to see the row.",
+      render: () => <Thread messages={APPROVAL_THREAD} composer />,
     },
     { name: "Declined", render: () => <Thread messages={DECLINED_THREAD} /> },
     {
       name: "Asking permission",
-      description:
-        "requestApproval: the model says what it will do and waits. Approve or Decline to see the card move on.",
-      render: () => <Thread messages={PERMISSION_THREAD} />,
+      description: "requestApproval: the model says what it will do and waits.",
+      render: () => <Thread messages={PERMISSION_THREAD} composer />,
     },
     {
       name: "Questions",
       description:
-        "The model asks before it acts (askUser): one question at a time, with Skip, and a typed Other. Send the answers to see the answers card.",
-      render: () => <Thread messages={QUESTION_THREAD} />,
+        "askUser on the composer, one question at a time. A typed answer comes from the composer's field.",
+      render: () => <Thread messages={QUESTION_THREAD} composer />,
     },
     {
       name: "Questions answered",
@@ -327,7 +278,7 @@ export const stories: StoryFile = {
       name: "Questions, worst case",
       description:
         "Four questions, six long options, an unbreakable URL, emoji, RTL, CJK and Cyrillic text, one-letter labels.",
-      render: () => <Thread messages={WORST_CASE_QUESTION_THREAD} />,
+      render: () => <Thread messages={WORST_CASE_QUESTION_THREAD} composer />,
     },
     {
       name: "Attachments",

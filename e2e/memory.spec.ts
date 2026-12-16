@@ -353,12 +353,13 @@ test("a save after a web search asks first; a decline saves nothing", async ({
   await answered(page);
   await expect(assistant(page).last()).toContainText("I'll remember that");
   expect(await storedContents(session.userId)).toEqual([MOCK_WEB_MEMORY]);
-  const savedCard = page
-    .locator('[data-slot="answer-card"][data-tool="saveMemory"]')
+  const savedRow = page
+    .locator('[data-slot="tool-row"][data-tool="saveMemory"]')
     .last();
-  await expect(savedCard).toContainText(MOCK_WEB_MEMORY);
-  await expect(savedCard).toContainText("Saved");
-  await expect(savedCard.getByRole("link", { name: "Manage" })).toBeVisible();
+  await expect(savedRow.getByRole("button")).toHaveText("Saved to memory");
+  await savedRow.getByRole("button").click();
+  await expect(savedRow).toContainText(MOCK_WEB_MEMORY);
+  await expect(savedRow.getByRole("link", { name: "Manage" })).toBeVisible();
 
   await send(page, "mock:forget");
   await expect(approvalCard(page)).toContainText("Remove from memory?");
@@ -367,11 +368,14 @@ test("a save after a web search asks first; a decline saves nothing", async ({
   ).toHaveText(MOCK_WEB_MEMORY);
   await approvalCard(page).getByRole("button", { name: "Remove" }).click();
   await answered(page);
-  const removedCard = page
-    .locator('[data-slot="answer-card"][data-tool="deleteMemory"]')
+  const removedRow = page
+    .locator('[data-slot="tool-row"][data-tool="deleteMemory"]')
     .last();
-  await expect(removedCard).toContainText(MOCK_WEB_MEMORY);
-  await expect(removedCard).toContainText("Removed");
+  await expect(removedRow.getByRole("button")).toHaveText(
+    "Removed from memory",
+  );
+  await removedRow.getByRole("button").click();
+  await expect(removedRow).toContainText(MOCK_WEB_MEMORY);
   expect(await storedContents(session.userId)).toEqual([]);
   expect(problems).toEqual([]);
 });
