@@ -70,6 +70,7 @@ import {
 } from "./composer-dictation";
 import { ModelPicker } from "./model-picker";
 import { PermissionPicker } from "./permission-picker";
+import { ComposerTrayFrame } from "./tray-parts";
 import {
   type Dictation,
   type DictationPreview,
@@ -157,6 +158,11 @@ export interface ComposerProps {
   rootRef?: RefObject<HTMLDivElement | null>;
   placeholder?: string;
   disabled?: boolean;
+  /**
+   * What the chat's latest answer waits for (`chat-tray.tsx`), on the
+   * composer: the decision sits where the user types.
+   */
+  tray?: ReactNode;
   footer?: ReactNode;
   /** Live dictation; absent when the server has it off (no microphone). */
   dictation?: ComposerDictation;
@@ -693,33 +699,35 @@ function ComposerBody(
           <ConnectionStatusAction onClick={props.onReconnect} />
         ) : null}
       </ConnectionStatus>
-      <PromptInput
-        value={value}
-        onValueChange={props.onValueChange}
-        onSubmit={submit}
-        onStop={props.onStop}
-        status={status === "error" ? "ready" : status}
-        lockInputOnRun={false}
-        allowSubmitWhileRunning
-        disabled={disabled}
-        onFilesAdded={props.onAddFiles}
-        accept={UPLOAD_ACCEPT}
-        maxHeight="min(240px, 30dvh)"
-      >
-        {props.queue.length > 0 ? (
-          <Queue
-            queue={props.queue}
-            onRemove={props.onRemoveQueued}
-            onEdit={props.onEditQueued}
-          />
-        ) : null}
-        <DictationFrame speech={speech} disabled={disabled}>
-          {shell}
-        </DictationFrame>
-        {props.footer ? (
-          <PromptInputFooter>{props.footer}</PromptInputFooter>
-        ) : null}
-      </PromptInput>
+      <ComposerTrayFrame tray={props.tray}>
+        <PromptInput
+          value={value}
+          onValueChange={props.onValueChange}
+          onSubmit={submit}
+          onStop={props.onStop}
+          status={status === "error" ? "ready" : status}
+          lockInputOnRun={false}
+          allowSubmitWhileRunning
+          disabled={disabled}
+          onFilesAdded={props.onAddFiles}
+          accept={UPLOAD_ACCEPT}
+          maxHeight="min(240px, 30dvh)"
+        >
+          {props.queue.length > 0 ? (
+            <Queue
+              queue={props.queue}
+              onRemove={props.onRemoveQueued}
+              onEdit={props.onEditQueued}
+            />
+          ) : null}
+          <DictationFrame speech={speech} disabled={disabled}>
+            {shell}
+          </DictationFrame>
+        </PromptInput>
+      </ComposerTrayFrame>
+      {props.footer ? (
+        <PromptInputFooter>{props.footer}</PromptInputFooter>
+      ) : null}
     </div>
   );
 }

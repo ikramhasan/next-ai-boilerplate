@@ -1,41 +1,28 @@
 "use client";
 
-import { cn } from "cn";
-import { ChevronRightIcon } from "lucide-react";
 import type { ReactNode } from "react";
-import {
-  ChatTool,
-  ChatToolArgs,
-  ChatToolContent,
-  ChatToolError,
-  ChatToolStatusIcon,
-  ChatToolTrigger,
-} from "@/components/ui/chat-tool";
-import { Collapsible, CollapsibleTrigger } from "@/components/ui/collapsible";
-import { TextShimmer } from "@/components/ui/text-shimmer";
-import {
-  TraceCollapsibleContent,
-  traceCollapsibleTriggerClassName,
-} from "@/components/ui/trace";
-import { Link } from "@/i18n/navigation";
 import { useChatAudience } from "./chat-audience";
 import { ToolLinkRow } from "./tool-link";
 import {
+  type ApprovalDetail,
   presentationOf,
   stepStateOf,
-  type ToolPresentation,
+  type ToolLink,
+  type ToolPreview,
   type ToolStep,
-  type ToolWords,
   toolNameOf,
   useToolWords,
 } from "./tool-presentation";
+import { ToolRow } from "./tool-row";
 
 /*
- * A foreground tool call that is neither a question (`question-part.tsx`)
- * nor an approval (`approval-part.tsx`): a card that says in a sentence what
- * the tool does or did, with its preview in words when opened. Inputs and
- * outputs come from the model and the tool, so they are only ever shown as
- * plain text React escapes, and never as raw JSON.
+ * A foreground tool call that is not waiting for the user (a question or
+ * an approval waits in the composer's tray, `chat-tray.tsx`): one row, like
+ * every other step of the answer (`tool-row.tsx`), whose label says what
+ * the tool did. It opens onto the call in words (`preview`), a failure's
+ * message and the way to manage what it did. Inputs and outputs come from
+ * the model and the tool, so they are only ever plain text React escapes,
+ * never raw JSON.
  */
 
 export interface ToolPartData {
@@ -49,27 +36,7 @@ export interface ToolPartData {
   approval?: { id: string; approved?: boolean; reason?: string };
 }
 
-type CardState =
-  | "input-streaming"
-  | "input-available"
-  | "output-available"
-  | "output-error";
-
-function cardStateOf(part: ToolPartData): CardState {
-  switch (part.state) {
-    case "input-streaming":
-      return "input-streaming";
-    case "output-available":
-      return "output-available";
-    case "output-error":
-    case "output-denied":
-      return "output-error";
-    default:
-      return "input-available";
-  }
-}
-
-function stepOf(part: ToolPartData): ToolStep<unknown, unknown> {
+export function stepOfPart(part: ToolPartData): ToolStep<unknown, unknown> {
   return {
     state: stepStateOf(part),
     input:
@@ -80,122 +47,112 @@ function stepOf(part: ToolPartData): ToolStep<unknown, unknown> {
   };
 }
 
-/**
- * The card's body in words: the preview, then a failure's message, then
- * the presentation's link (not in someone else's chat: it would lead to
- * the viewer's own page).
- */
-function detailsOf(
-  part: ToolPartData,
-  presentation: ToolPresentation,
-  words: ToolWords,
-  readOnly: boolean,
-): ReactNode {
-  const preview =
-    part.state === "input-streaming"
-      ? undefined
-      : presentation.preview?.(stepOf(part), words);
-  const error =
-    part.state === "output-error" && part.errorText ? (
-      <ChatToolError>{part.errorText}</ChatToolError>
-    ) : null;
-  const link = readOnly ? undefined : presentation.link?.(stepOf(part), words);
-  if (!(preview || error || link)) {
+/** The actions of an approval in words, each with its main arguments. */
+export function ApprovalDetails({
+  details,
+}: {
+  details: readonly ApprovalDetail[];
+}) {
+  const { t } = useToolWords();
+  return (
+    <div className="flex min-w-0 flex-col gap-3">
+      {details.map((detail) => (
+        <div key={detail.key} className="flex min-w-0 flex-col gap-1">
+          {details.length > 1 ? (
+            <div className="flex min-w-0 flex-wrap items-baseline gap-x-2">
+              <span className="font-medium text-pretty wrap-break-word text-foreground">
+                {detail.title}
+              </span>
+              {detail.subtitle ? (
+                <span className="text-xs text-muted-foreground">
+                  {detail.subtitle}
+                </span>
+              ) : null}
+            </div>
+          ) : null}
+          {detail.fields.length > 0 ? (
+            <dl className="grid min-w-0 grid-cols-[minmax(0,auto)_minmax(0,1fr)] gap-x-3 gap-y-0.5">
+              {detail.fields.map((field) => (
+                <div key={field.key} className="contents">
+                  <dt className="max-w-36 truncate text-muted-foreground">
+                    {field.label}
+                  </dt>
+                  <dd
+                    className="line-clamp-3 min-w-0 text-pretty [overflow-wrap:anywhere] text-foreground"
+                    title={field.masked ? undefined : field.value}
+                  >
+                    {field.masked ? (
+                      <span className="text-muted-foreground">
+                        <span aria-hidden>{field.value}</span>
+                        <span className="sr-only">{t("hidden")}</span>
+                      </span>
+                    ) : (
+                      field.value
+                    )}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          ) : null}
+          {detail.more > 0 ? (
+            <span className="text-xs text-muted-foreground">
+              {t("moreDetails", { count: detail.more })}
+            </span>
+          ) : null}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** A call's preview in words: its title, and a body under it. */
+export function PreviewText({ preview }: { preview: ToolPreview }) {
+  return (
+    <div className="flex min-w-0 flex-col gap-0.5">
+      <span className="text-pretty wrap-anywhere text-foreground">
+        {preview.title}
+      </span>
+      {preview.body ? (
+        <span className="line-clamp-6 whitespace-pre-wrap text-pretty wrap-break-word">
+          {preview.body}
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
+/** What a settled row opens to, in order; null when it has nothing. */
+export function rowBody({
+  preview,
+  details,
+  description,
+  error,
+  link,
+}: {
+  preview?: ToolPreview;
+  details?: readonly ApprovalDetail[];
+  description?: string;
+  error?: string | null;
+  link?: ToolLink;
+}): ReactNode {
+  const shownDetails = details?.filter(
+    (detail) => detail.fields.length > 0 || details.length > 1,
+  );
+  if (!(preview || shownDetails?.length || description || error || link)) {
     return null;
   }
   return (
     <>
-      {preview ? (
-        <ChatToolArgs>
-          <div className="flex flex-col gap-1 rounded-lg bg-surface-secondary px-3 py-2.5 text-sm">
-            <span className="font-medium text-pretty wrap-break-word">
-              {preview.title}
-            </span>
-            {preview.body ? (
-              <span className="whitespace-pre-wrap text-pretty wrap-break-word text-muted-foreground">
-                {preview.body}
-              </span>
-            ) : null}
-          </div>
-        </ChatToolArgs>
+      {description ? (
+        <p className="whitespace-pre-wrap text-pretty wrap-break-word">
+          {description}
+        </p>
       ) : null}
-      {error}
+      {preview ? <PreviewText preview={preview} /> : null}
+      {shownDetails?.length ? <ApprovalDetails details={shownDetails} /> : null}
+      {error ? <p className="wrap-break-word">{error}</p> : null}
       {link ? <ToolLinkRow link={link} /> : null}
     </>
-  );
-}
-
-/**
- * A quiet tool's call (`ToolPresentation.quiet`): one line in the style of
- * "Thought for …", which opens to what the call was about, in words, and
- * the way to the page that manages it. No card.
- */
-function QuietToolLine({
-  part,
-  name,
-  presentation,
-  words,
-  readOnly,
-  still,
-}: {
-  part: ToolPartData;
-  name: string;
-  presentation: ToolPresentation;
-  words: ToolWords;
-  readOnly: boolean;
-  /** A snapshot: a call it caught running does not shimmer. */
-  still: boolean;
-}) {
-  const step = stepOf(part);
-  const label = presentation.label(step, words);
-  const running = step.state === "running";
-  const preview = running ? undefined : presentation.preview?.(step, words);
-  const error =
-    part.state === "output-error" && part.errorText ? part.errorText : null;
-  if (!(preview || error)) {
-    return (
-      <p
-        data-slot="tool-line"
-        data-tool={name}
-        className="flex min-h-8 items-center font-medium text-sm"
-      >
-        {running && !still ? <TextShimmer>{label}</TextShimmer> : label}
-      </p>
-    );
-  }
-  const link = readOnly ? undefined : presentation.link?.(step, words);
-  return (
-    <Collapsible data-slot="tool-line" data-tool={name} className="max-w-xl">
-      <CollapsibleTrigger
-        className={cn(traceCollapsibleTriggerClassName, "text-foreground")}
-      >
-        <span className="min-w-0 truncate">{label}</span>
-        <ChevronRightIcon
-          aria-hidden
-          className="pointer-events-none size-3.5 shrink-0 text-muted-foreground transition duration-250 group-aria-expanded/collapsible-trigger:rotate-90 motion-reduce:transition-none rtl:-scale-x-100"
-        />
-      </CollapsibleTrigger>
-      <TraceCollapsibleContent className="ms-1 mt-1 mb-2 border-separator border-s-2 py-0.5 ps-3 text-foreground">
-        {preview ? (
-          <span className="text-pretty wrap-anywhere">{preview.title}</span>
-        ) : null}
-        {error ? (
-          <span className="block text-muted-foreground">{error}</span>
-        ) : null}
-        {link ? (
-          <>
-            {" "}
-            <Link
-              href={link.href}
-              data-slot="tool-link"
-              className="rounded-md text-muted-foreground text-xs underline decoration-separator-tertiary underline-offset-4 outline-none transition-colors duration-150 hover:text-foreground hover:decoration-muted-foreground focus-visible:focus-ring"
-            >
-              {link.label}
-            </Link>
-          </>
-        ) : null}
-      </TraceCollapsibleContent>
-    </Collapsible>
   );
 }
 
@@ -208,48 +165,33 @@ export function ToolPart({
   readOnly?: boolean;
 }) {
   const words = useToolWords();
-  const state = cardStateOf(part);
   const name = toolNameOf(part);
   const audience = useChatAudience();
   const presentation = presentationOf(name, audience);
-  // A viewer of a share reads that a step failed from its label; the
-  // projection's error text is not in their language.
-  const shown =
-    audience === "shared" ? { ...part, errorText: undefined } : part;
-  if (presentation.quiet) {
-    return (
-      <QuietToolLine
-        part={shown}
-        name={name}
-        presentation={presentation}
-        words={words}
-        readOnly={readOnly}
-        still={audience === "shared"}
-      />
-    );
-  }
-  const Icon = presentation.icon;
-  const details = detailsOf(shown, presentation, words, readOnly);
-
+  const step = stepOfPart(part);
+  const running = step.state === "running";
   return (
-    <ChatTool
-      state={state}
+    <ToolRow
+      tool={name}
+      state={step.state}
+      label={presentation.label(step, words)}
+      detail={presentation.detail?.(step, words)}
+      failed={step.state === "error"}
       // A snapshot is still: a call it caught running does not shimmer.
-      active={audience === "shared" ? false : undefined}
-      data-tool={name}
-      className="max-w-xl"
+      live={running && audience === "owner"}
     >
-      <ChatToolTrigger>
-        <ChatToolStatusIcon>
-          {state === "input-available" || state === "input-streaming" ? (
-            <Icon />
-          ) : undefined}
-        </ChatToolStatusIcon>
-        <span className="min-w-0 truncate">
-          {presentation.label(stepOf(part), words)}
-        </span>
-      </ChatToolTrigger>
-      {details ? <ChatToolContent>{details}</ChatToolContent> : null}
-    </ChatTool>
+      {running
+        ? null
+        : rowBody({
+            preview: presentation.preview?.(step, words),
+            // A viewer of a share reads that a step failed from its label;
+            // the projection's error text is not in their language.
+            error:
+              audience === "owner" && part.state === "output-error"
+                ? part.errorText
+                : null,
+            link: readOnly ? undefined : presentation.link?.(step, words),
+          })}
+    </ToolRow>
   );
 }

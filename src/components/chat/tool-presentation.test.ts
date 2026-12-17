@@ -167,35 +167,34 @@ describe("tool presentation", () => {
     ).toBe("Used a tool");
   });
 
-  it("words a note's outcome with and without a subject", () => {
-    const outcome = TOOL_PRESENTATION.sendNoteToSelf.approval?.outcome;
-    const output = {
-      to: "me@example.com",
-      sent: true as const,
-      sentAt: "2026-12-14T15:30:00.000Z",
+  it("words an answered request's row: what it did, or that it was declined", () => {
+    const note = TOOL_PRESENTATION.sendNoteToSelf;
+    expect(
+      note.approval?.declined(
+        { state: "error", input: { body: "x" }, output: undefined },
+        words,
+      ),
+    ).toBe("Didn't send the note");
+    const ask = TOOL_PRESENTATION.requestApproval.approval;
+    const rewrite = {
+      input: { action: "Rewrite the plan" },
+      output: undefined,
     };
+    expect(ask?.approved?.({ ...rewrite, state: "done" }, words)).toBe(
+      "Approved: Rewrite the plan",
+    );
+    expect(ask?.approved?.({ ...rewrite, state: "error" }, words)).toBe(
+      "Approved, then it failed",
+    );
+    expect(ask?.declined({ ...rewrite, state: "error" }, words)).toBe(
+      "Declined: Rewrite the plan",
+    );
     expect(
-      outcome?.(
-        {
-          state: "done",
-          input: { subject: "Hi", body: "x" },
-          output,
-          declined: false,
-        },
+      TOOL_PRESENTATION.saveMemory.approval?.declined(
+        { state: "error", input: undefined, output: undefined },
         words,
       ),
-    ).toBe("Sent “Hi” to me@example.com");
-    expect(
-      outcome?.(
-        {
-          state: "done",
-          input: { body: "x" },
-          output,
-          declined: false,
-        },
-        words,
-      ),
-    ).toBe("Sent to me@example.com");
+    ).toBe("Didn't save to memory");
   });
 
   it("tells the time in the viewer's digits", () => {
@@ -419,26 +418,9 @@ describe("tool presentation", () => {
         "Send message (Slack)",
         "Fetch emails (Gmail)",
       ]);
-      expect(approval?.outcome({ ...several, declined: true }, words)).toBe(
-        "Declined",
+      expect(approval?.declined(several, words)).toBe(
+        "Didn't run 3 actions in Gmail and Slack",
       );
-      expect(
-        approval?.outcome(
-          {
-            ...several,
-            state: "done",
-            output: { results: [] },
-            declined: false,
-          },
-          words,
-        ),
-      ).toBe("Done");
-      expect(
-        approval?.outcome(
-          { ...several, state: "error", declined: false },
-          words,
-        ),
-      ).toBe("Approved, then it failed");
     });
 
     it("shows each action's main arguments in words, never JSON", () => {
@@ -638,18 +620,7 @@ describe("tool presentation for a shared chat's viewer", () => {
       note.label(step("running", input, undefined), words),
       note.label(step("error", input, undefined), words),
       note.approval?.title(step("running", input, undefined), words),
-      note.approval?.outcome(
-        { ...step("done", input, output), declined: false },
-        words,
-      ),
-      note.approval?.outcome(
-        { ...step("running", input, undefined), declined: false },
-        words,
-      ),
-      note.approval?.outcome(
-        { ...step("error", input, undefined), declined: true },
-        words,
-      ),
+      note.approval?.declined(step("error", input, undefined), words),
       presentationOf("askUser", "shared").label(
         step("done", {}, undefined),
         words,
@@ -670,17 +641,8 @@ describe("tool presentation for a shared chat's viewer", () => {
       "Emailed a note",
     );
     expect(
-      note.approval?.outcome(
-        { ...step("done", input, output), declined: false },
-        words,
-      ),
-    ).toBe("Emailed “Buy milk”");
-    expect(
-      note.approval?.outcome(
-        { ...step("running", input, undefined), declined: false },
-        words,
-      ),
-    ).toBe("Approved");
+      note.approval?.declined(step("error", input, undefined), words),
+    ).toBe("Didn't send the note");
     expect(
       presentationOf("askUser", "shared").label(
         step("done", {}, undefined),
@@ -754,12 +716,12 @@ describe("tool presentation for a shared chat's viewer", () => {
     expect(
       run.detail?.(step("done", tools, { outcome: "done", failed: 1 }), words),
     ).toBe("1 failed");
-    expect(
-      run.approval?.outcome(
-        { ...step("done", tools, { outcome: "unknown" }), declined: false },
-        words,
-      ),
-    ).toBe("Approved, but it isn't known whether it ran");
+    expect(run.label(step("done", tools, { outcome: "unknown" }), words)).toBe(
+      "Couldn't confirm whether “Send email” ran in Gmail",
+    );
+    expect(run.approval?.declined(step("error", tools, undefined), words)).toBe(
+      "Didn't run “Send email” in Gmail",
+    );
     expect(
       run.approval?.details?.(step("running", tools, undefined), words),
     ).toEqual([

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { AppHeader } from "@/components/app-shell/app-header";
 import { ChatPageSkeleton } from "@/components/chat/chat-page-skeleton";
+import { ChatTrayProvider } from "@/components/chat/chat-tray";
 import { Composer, type ComposerContext } from "@/components/chat/composer";
 import { CONTENT_WIDTH } from "@/components/chat/content-width";
 import {
@@ -23,9 +24,11 @@ import {
   errorThread,
   LIST_ITEMS,
   longThread,
+  QUESTION_THREAD,
   SHORT_THREAD,
   STREAMING_THREAD,
 } from "@/stories/fixtures/chat-fixtures";
+import { useStoryTray } from "@/stories/fixtures/tray-story";
 
 /*
  * The chat page assembled from the same presentational parts the app uses,
@@ -130,7 +133,10 @@ function ChatPage({
   const visible = initial.map((message) =>
     redactMessage(message, { showUsage: admin }),
   );
-  const messages = useSimulatedStream(visible, streaming);
+  const { messages: settled, tray } = useStoryTray(visible, {
+    busy: streaming,
+  });
+  const messages = useSimulatedStream(settled, streaming);
   const [draft, setDraft] = useState("");
   const [selection, setSelection] = useState<{
     model: ModelId;
@@ -143,48 +149,57 @@ function ChatPage({
       balance={balance}
       unlimited={admin}
     >
-      <ReasoningTimesProvider times={TIMES}>
-        <div className="flex h-dvh min-h-0 flex-col">
-          <AppHeader title={title ?? null} onNewChat={() => undefined} />
-          {mock ? <MockBanner /> : null}
-          {messages.length === 0 ? (
-            <NewChatWelcome name="Ada" onSuggestion={setDraft} />
-          ) : (
-            <MessageList
-              messages={messages}
-              streamingId={streaming && last ? last.id : null}
-              submitted={false}
-              busy={streaming}
-              onRegenerate={() => undefined}
-              onApproval={() => undefined}
-            />
-          )}
-          <div
-            className={`${CONTENT_WIDTH} shrink-0 pb-[max(env(safe-area-inset-bottom),0.75rem)]`}
-          >
-            <Composer
-              value={draft}
-              onValueChange={setDraft}
-              onSubmit={() => setDraft("")}
-              onStop={() => undefined}
-              status={streaming ? "streaming" : "ready"}
-              attachments={[]}
-              onAddFiles={() => undefined}
-              onRemoveAttachment={() => undefined}
-              onRetryAttachment={() => undefined}
-              queue={[]}
-              onRemoveQueued={() => undefined}
-              onEditQueued={() => undefined}
-              model={selection.model}
-              effort={selection.effort}
-              onModelChange={setSelection}
-              context={contextFor(messages.length > 0, admin)}
-              connection={connection}
-              footer="AI can make mistakes. Check important information."
-            />
+      <ChatTrayProvider value={tray.value}>
+        <ReasoningTimesProvider times={TIMES}>
+          <div className="flex h-dvh min-h-0 flex-col">
+            <AppHeader title={title ?? null} onNewChat={() => undefined} />
+            {mock ? <MockBanner /> : null}
+            {messages.length === 0 ? (
+              <NewChatWelcome name="Ada" onSuggestion={setDraft} />
+            ) : (
+              <MessageList
+                messages={messages}
+                streamingId={streaming && last ? last.id : null}
+                submitted={false}
+                busy={streaming}
+                onRegenerate={() => undefined}
+              />
+            )}
+            <div
+              className={`${CONTENT_WIDTH} shrink-0 pb-[max(env(safe-area-inset-bottom),0.75rem)]`}
+            >
+              <Composer
+                value={draft}
+                onValueChange={setDraft}
+                onSubmit={() => {
+                  const text = draft.trim();
+                  if (tray.typed && text) {
+                    tray.typed.answer(text);
+                  }
+                  setDraft("");
+                }}
+                tray={tray.tray}
+                placeholder={tray.typed?.placeholder}
+                onStop={() => undefined}
+                status={streaming ? "streaming" : "ready"}
+                attachments={[]}
+                onAddFiles={() => undefined}
+                onRemoveAttachment={() => undefined}
+                onRetryAttachment={() => undefined}
+                queue={[]}
+                onRemoveQueued={() => undefined}
+                onEditQueued={() => undefined}
+                model={selection.model}
+                effort={selection.effort}
+                onModelChange={setSelection}
+                context={contextFor(messages.length > 0, admin)}
+                connection={connection}
+                footer="AI can make mistakes. Check important information."
+              />
+            </div>
           </div>
-        </div>
-      </ReasoningTimesProvider>
+        </ReasoningTimesProvider>
+      </ChatTrayProvider>
     </AppStoryFrame>
   );
 }
@@ -268,6 +283,10 @@ export const stories: StoryFile = {
       render: () => (
         <ChatPage title="Note to self" messages={APPROVAL_THREAD} />
       ),
+    },
+    {
+      name: "Questions",
+      render: () => <ChatPage title="Launch post" messages={QUESTION_THREAD} />,
     },
     {
       name: "Attachments",

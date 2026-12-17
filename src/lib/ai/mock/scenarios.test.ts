@@ -289,7 +289,7 @@ describe("mock scenarios", () => {
       }),
     );
     expect(ask.toolCall).toBeNull();
-    expect(ask.chunks.join("")).toContain("with the card");
+    expect(ask.chunks.join("")).toContain("Connect Google Docs, then tell me");
     expect(ask.chunks.join("")).not.toMatch(/https?:/);
     const connected = scriptFor(
       prompt({

@@ -123,6 +123,8 @@ export const storyManifest = [
   { slug: "connect-card", title: "Connect Card", group: "AI" },
   { slug: "permission-picker", title: "Permission Picker", group: "AI" },
   { slug: "tool-approval", title: "Tool Approval", group: "AI" },
+  { slug: "tool-row", title: "Tool Row", group: "AI" },
+  { slug: "composer-tray", title: "Composer Tray", group: "AI" },
   { slug: "memory-tools", title: "Memory Tools", group: "AI" },
   { slug: "waveform", title: "Waveform", group: "Voice" },
   { slug: "audio-player", title: "Audio Player", group: "Voice" },

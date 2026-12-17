@@ -70,8 +70,10 @@ const assistant = (page: Page) =>
   page.locator('[data-role="assistant"]').filter({ visible: true });
 const user = (page: Page) =>
   page.locator('[data-role="user"]').filter({ visible: true });
+/** What the latest answer waits for, on the composer. */
+const tray = (page: Page) => page.locator('[data-slot="composer-tray"]');
 const connectCard = (page: Page) =>
-  page.locator('[data-slot="connect-card"]').filter({ visible: true });
+  tray(page).locator('[data-slot="connect-card"]').filter({ visible: true });
 const approvalCard = (page: Page) =>
   page.locator('[data-slot="approval-request"]').filter({ visible: true });
 const picker = (page: Page) =>
@@ -152,7 +154,7 @@ async function pageMarkup(page: Page): Promise<string> {
   );
 }
 
-test("connect from the chat: a new tab, Allow, connected in place, Continue", async ({
+test("connect from the chat: the tray, a new tab, Allow, connected in place, Continue", async ({
   page,
   baseURL,
 }) => {
@@ -161,15 +163,26 @@ test("connect from the chat: a new tab, Allow, connected in place, Continue", as
   await startChat(page, "Write a doc mock:connect");
   await answered(page);
 
+  // One app to connect: one line on the composer, one button.
   const card = connectCard(page);
   await expect(card).toBeVisible();
+  await expect(card).toHaveAttribute("data-compact", "");
   await expect(
     card.getByRole("heading", { name: "Connect Google Docs" }),
   ).toBeVisible();
-  const row = card.locator(
-    '[data-slot="connect-row"][data-toolkit="googledocs"]',
+  const app = card.locator(
+    '[data-slot="connect-app"][data-toolkit="googledocs"]',
   );
-  await expect(row).toHaveAttribute("data-status", "needs-connection");
+  await expect(app).toHaveAttribute("data-status", "needs-connection");
+  // The message says where it stopped.
+  const waiting = assistant(page).last().locator('[data-slot="waiting-line"]');
+  await expect(waiting).toHaveText("Google Docs needs connecting");
+
+  // Put away, the tray comes back from the message's line.
+  await tray(page).getByRole("button", { name: "Not now" }).click();
+  await expect(tray(page)).toHaveCount(0);
+  await waiting.click();
+  await expect(card).toBeVisible();
 
   // No link, and no word of the provider, until the user asks for one.
   expect(await pageMarkup(page)).not.toMatch(/mock-authorize|composio/i);
@@ -179,7 +192,7 @@ test("connect from the chat: a new tab, Allow, connected in place, Continue", as
   await expect(assistant(page).last()).not.toContainText(/https?:\/\//);
 
   const popup = page.context().waitForEvent("page");
-  await row.getByRole("button", { name: "Connect Google Docs" }).click();
+  await card.getByRole("button", { name: "Connect Google Docs" }).click();
   const tab = await popup;
   await expect(tab).toHaveURL(/\/connections\/mock-authorize\?token=/);
   // The chat stayed put.
@@ -193,42 +206,28 @@ test("connect from the chat: a new tab, Allow, connected in place, Continue", as
   );
   await tab.close();
 
-  // The callback tab told this one: without a reload, the card of rows
-  // becomes one line that says so (a result is not a task).
-  await expect(card).toHaveAttribute("data-compact", "");
-  await expect(
-    card.locator('[data-slot="connect-app"][data-toolkit="googledocs"]'),
-  ).toHaveAttribute("data-status", "connected");
-  await expect(card).toContainText("Google Docs is connected");
-  await expect(row).toHaveCount(0);
-  const box = await card.boundingBox();
-  // A line, not a card, and nothing to press in it.
-  expect(box?.height).toBeLessThanOrEqual(48);
-  await expect(card.getByRole("button")).toHaveCount(0);
-  // Continue is the answer's last word: under its text, not in the card.
-  const answer = assistant(page).first();
-  const proceed = answer.getByRole("button", {
+  // The callback tab told this one: without a reload, the message's line
+  // says so and the tray offers Continue.
+  const settled = assistant(page).last().locator('[data-slot="connect-card"]');
+  await expect(settled).toContainText("Google Docs is connected");
+  await expect(waiting).toHaveCount(0);
+  const proceed = tray(page).getByRole("button", {
     name: "Continue",
     exact: true,
   });
   await expect(proceed).toBeVisible();
-  const text = await answer
-    .getByText("Connect Google Docs with the card above")
-    .boundingBox();
-  const button = await proceed.boundingBox();
-  expect(text).not.toBeNull();
-  expect(button?.y).toBeGreaterThanOrEqual(
-    (text?.y ?? 0) + (text?.height ?? 0),
-  );
+  await expect(tray(page)).toContainText("Google Docs is connected");
   await proceed.click();
   await expect(user(page).last()).toHaveText("I've connected Google Docs.");
   await answered(page);
-  // Once the conversation moved on, Continue is gone and the line is as
-  // it was.
+  // Once the conversation moved on, the tray is gone and the row stays.
+  await expect(tray(page)).toHaveCount(0);
   await expect(
     page.getByRole("button", { name: "Continue", exact: true }),
   ).toHaveCount(0);
-  expect((await card.boundingBox())?.height).toBe(box?.height);
+  await expect(
+    assistant(page).first().locator('[data-slot="connect-card"]'),
+  ).toContainText("Google Docs is connected");
   expect(problems).toEqual([]);
 });
 
@@ -239,9 +238,9 @@ test("deny in the sign-in tab: the app stays not connected", async ({
   await signedIn(page, baseURL, "chat-connect-deny");
   await startChat(page, "Write a doc mock:connect");
   await answered(page);
-  const row = connectCard(page).locator('[data-toolkit="googledocs"]');
+  const card = connectCard(page);
   const popup = page.context().waitForEvent("page");
-  await row.getByRole("button", { name: "Connect Google Docs" }).click();
+  await card.getByRole("button", { name: "Connect Google Docs" }).click();
   const tab = await popup;
   await tab.getByRole("button", { name: "Deny" }).click();
   await expect(tab.getByTestId("connection-callback-title")).toHaveText(
@@ -249,10 +248,12 @@ test("deny in the sign-in tab: the app stays not connected", async ({
   );
   await tab.close();
   await page.bringToFront();
-  await expect(row).toHaveAttribute("data-status", "needs-connection");
+  await expect(
+    card.locator('[data-slot="connect-app"][data-toolkit="googledocs"]'),
+  ).toHaveAttribute("data-status", "needs-connection");
   // The flow is over: Connect again, and no Continue.
   await expect(
-    row.getByRole("button", { name: "Connect Google Docs" }),
+    card.getByRole("button", { name: "Connect Google Docs" }),
   ).toBeVisible();
   await expect(
     page.getByRole("button", { name: "Continue", exact: true }),
@@ -266,9 +267,9 @@ test("a blocked tab gets a plain link instead", async ({ page, baseURL }) => {
   await page.evaluate(() => {
     window.open = () => null;
   });
-  const row = connectCard(page).locator('[data-toolkit="googledocs"]');
-  await row.getByRole("button", { name: "Connect Google Docs" }).click();
-  const link = row.getByRole("link", {
+  const card = connectCard(page);
+  await card.getByRole("button", { name: "Connect Google Docs" }).click();
+  const link = card.getByRole("link", {
     name: "Open the sign-in page for Google Docs",
   });
   await expect(link).toHaveAttribute(
@@ -342,7 +343,7 @@ test("bypass mode: the write runs with no card; reads never ask", async ({
   await expect(approvalCard(page)).toHaveCount(0);
 });
 
-test("bypass mode: a note is an ordinary card, not an answered approval", async ({
+test("bypass mode: a note is an ordinary row, not an answered approval", async ({
   page,
   baseURL,
 }) => {
@@ -352,7 +353,7 @@ test("bypass mode: a note is an ordinary card, not an answered approval", async 
   await startChat(page, "Remind me mock:approval");
   await answered(page);
   await expect(approvalCard(page)).toHaveCount(0);
-  await expect(page.locator('[data-slot="answer-card"]')).toHaveCount(0);
+  await expect(page.locator('[data-slot="waiting-line"]')).toHaveCount(0);
   await expect(
     page.locator('[data-tool="sendNoteToSelf"]').filter({ visible: true }),
   ).toContainText("Sent a note to your email");
@@ -463,10 +464,8 @@ test("in Bengali: the Connect card, the picker and the approval card", async ({
   await expect(
     card.getByRole("heading", { name: "Google Docs সংযোগ করুন" }),
   ).toBeVisible();
-  const row = card.locator('[data-toolkit="googledocs"]');
-  await expect(row).toContainText("সংযুক্ত নয়। সাইন ইন করতে একটি নতুন ট্যাব খুলবে।");
   await expect(
-    row.getByRole("button", { name: "Google Docs সংযোগ করুন" }),
+    card.getByRole("button", { name: "Google Docs সংযোগ করুন" }),
   ).toHaveText("সংযোগ করুন");
   // The connection tools' lines in the thinking block are Bengali too.
   await expect(assistant(page).last()).not.toContainText(
@@ -494,14 +493,17 @@ test("in Bengali: the Connect card, the picker and the approval card", async ({
     "Understood, I did not create the document.",
     { timeout: 60_000 },
   );
-  await expect(
-    page.locator('[data-slot="answer-card"]').filter({ visible: true }),
-  ).toContainText("প্রত্যাখ্যাত");
+  const declined = page
+    .locator('[data-slot="tool-row"][data-tool="COMPOSIO_MULTI_EXECUTE_TOOL"]')
+    .filter({ visible: true });
+  await expect(declined).toContainText(
+    "Google Docs-এ “Create document markdown” চালানো হয়নি",
+  );
 
   // A stored message reads in the viewer's language after a reload.
   await page.reload({ waitUntil: "networkidle" });
-  await expect(
-    page.locator('[data-slot="answer-card"]').filter({ visible: true }),
-  ).toContainText("Google Docs-এ “Create document markdown” চালাবেন?");
+  await expect(declined).toContainText(
+    "Google Docs-এ “Create document markdown” চালানো হয়নি",
+  );
   expect(problems).toEqual([]);
 });

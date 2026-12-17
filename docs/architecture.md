@@ -110,6 +110,18 @@ output, step results, encrypted) in the `workflow` schema and its queue in
    the assembled message is saved exactly as a client sees it, with its tool
    calls, the run's status, and `chat.active_run_id` cleared.
 
+**How an answer shows** (`src/components/chat/message-body.tsx`): its parts
+in the order the model sent them, whatever the model. The reasoning and
+background tool calls between two things it said are one row where they
+happened (`activity-block.tsx`: "Thought for 4s", the call's own sentence,
+"Searched the web", "Used 3 tools"), closed by default and while it runs,
+opening onto the steps in order. Every other tool call is a row of its own
+(`tool-row.tsx`). What the latest answer waits for (an approval, questions,
+apps to connect) sits on the composer in a tray (`chat-tray.tsx`); the
+message shows one waiting line there, and once answered the request
+settles into a row ("Sent a note to your email", "Asked you 2 questions").
+A question that takes a typed answer takes it from the composer.
+
 ## Refresh, stop, crash
 
 - **Refresh or a closed tab.** The run does not depend on the request. The
@@ -459,16 +471,18 @@ off):
 2. `COMPOSIO_MANAGE_CONNECTIONS` checks or starts a connection. Its output
    is rebuilt by us (`ManageConnectionsOutput`: app, name, logo, status)
    with no link in it: Composio's links expire in ten minutes and a stored
-   message is replayed for good. The message shows the **Connect card**;
-   Connect asks `POST /api/connections/link` for a fresh link and opens it
-   in a new tab. Composio's hosted page handles OAuth or collects a key,
+   message is replayed for good. On the latest answer the apps to connect
+   wait in the **composer's tray** (`ConnectTray`: one line with one
+   button for a single app, a row per app for more; the message shows one
+   waiting line). Connect asks `POST /api/connections/link` for a fresh
+   link and opens it in a new tab. Composio's hosted page handles OAuth or collects a key,
    then sends the tab to `/connections/callback`, which checks on the
    server that the returned account is the signed-in user's and active
    before saying so, and tells other tabs over a `BroadcastChannel`. The
-   card re-reads the status (`GET /api/connections/status`) and becomes
-   one line once everything is connected; the answer then ends with
-   "Continue", one button for every app it asked for, which sends a short
-   message for the user.
+   tray re-reads the status (`GET /api/connections/status`); once every
+   app is connected the message's line says so and the tray offers
+   "Continue", one button for every app the answer asked for, which sends
+   a short message for the user.
 3. `COMPOSIO_GET_TOOL_SCHEMAS` loads full input schemas when the search
    returned references.
 4. `COMPOSIO_MULTI_EXECUTE_TOOL` runs up to 50 app tools. Its result is cut
@@ -815,8 +829,9 @@ characters, with up to 40 of its links: Fetch's Markdown keeps none). With `AI_M
   ask the model to pick among them, so which pages a run reads says a few
   bits each (at most `MAX_WEB_CALLS_PER_RUN` reads). And an answer can still
   contain a Markdown link with data in it, sent only if the user clicks.
-- **UI:** both tools fold into the "Thought for …" block as one line each
-  ("Searched for “…” · 8 results", "Read example.com"). The answer's sources
+- **UI:** both tools are steps of the activity row they ran in, with the
+  thinking around them ("Searched the web", which opens to "Searched for
+  “…” · 8 results", itself opening to the pages, and "Read example.com"). The answer's sources
   (`src/components/chat/sources.ts`) are every page found, once: an "N
   sources" action in the answer's footer opens a panel (side sheet on
   desktop, bottom drawer on phones) listing each page's icon, site, title
@@ -1302,8 +1317,8 @@ add a key. "Inferred" means nothing in the code says so; it follows from it.
 four tool schemas, searched, called `COMPOSIO_MANAGE_CONNECTIONS` and wrote
 no link; nothing past that has run for real)
 
-- A completed sign-in: the callback, the card turning "Connected",
-  "Continue", then a real read and a real write with its approval card.
+- A completed sign-in: the callback, the tray turning "Connected",
+  "Continue", then a real read and a real write with its approval.
 - Long results against the 60,000-character cut, and whether Claude narrows
   the request when told a result was cut.
 - That Claude keeps writes in their own batch, as the tool description
