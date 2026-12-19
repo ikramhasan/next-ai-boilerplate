@@ -6,7 +6,7 @@ import { db } from "@/db/client";
 import { adminEvent, admin as adminTable } from "@/db/schema/admin";
 import { authEvent, passkey, session, user } from "@/db/schema/auth";
 import { chat, run } from "@/db/schema/chat";
-import { creditGrant } from "@/db/schema/credit";
+import { type CreditGrantKind, creditGrant } from "@/db/schema/credit";
 import {
   getTodaySpend,
   getUsageSummary,
@@ -80,10 +80,13 @@ export interface AdminSessionRow {
 /** @public How many live sessions the detail lists (most recent first). */
 export const ADMIN_DETAIL_SESSIONS = 20;
 
-/** One row of `credit_grant` (the sign-up grant or an admin's change). */
+/**
+ * One row of `credit_grant`: the sign-up grant, an admin's change, or a
+ * paid plan's monthly credits (granted, topped up, expired).
+ */
 export interface AdminCreditGrantRow {
   id: string;
-  kind: "signup" | "admin";
+  kind: CreditGrantKind;
   /** Signed micro-credits. */
   amountMicros: number;
   /** The admin's reason; null for the sign-up grant. */

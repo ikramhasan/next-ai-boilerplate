@@ -61,6 +61,7 @@ import {
 } from "./message-body";
 import { MessageFeedback, type MessageFeedbackProps } from "./message-feedback";
 import { MessageSourcesAction } from "./message-sources";
+import { usePlansAvailable } from "./plans-available";
 import { sourcesOf } from "./sources";
 
 /*
@@ -122,11 +123,23 @@ const ERROR_LINK = buttonVariants({
   className: "text-muted-foreground hover:text-foreground",
 });
 
-function errorAction(kind: ChatErrorKind, label: string): ReactNode {
+function errorAction(
+  kind: ChatErrorKind,
+  labels: { newChat: string; upgrade: string },
+  plansAvailable: boolean,
+): ReactNode {
   if (kind === "context-length") {
     return (
       <Link href="/" className={ERROR_LINK}>
-        {label}
+        {labels.newChat}
+      </Link>
+    );
+  }
+  // Only where plans are sold, and never in someone else's view of a chat.
+  if (kind === "out-of-credits" && plansAvailable) {
+    return (
+      <Link href="/settings/billing" className={ERROR_LINK}>
+        {labels.upgrade}
       </Link>
     );
   }
@@ -156,7 +169,12 @@ export function TurnError({
   busy?: boolean;
 }) {
   const t = useTranslations("chat");
-  const action = errorAction(error.kind, t("message.startNewChat"));
+  const plansAvailable = usePlansAvailable();
+  const action = errorAction(
+    error.kind,
+    { newChat: t("message.startNewChat"), upgrade: t("message.upgrade") },
+    plansAvailable,
+  );
   const canRetry =
     retryable &&
     onRetry !== undefined &&

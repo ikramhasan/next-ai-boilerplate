@@ -432,8 +432,11 @@ balance is their difference, recomputed on each read
   (`usage.contextPercent`); admins keep the token figures.
 - **Balance.** The sidebar's credit meter (`SidebarCredits` in
   `sidebar-slots.tsx`, its own `<Suspense>`): the plan's name
-  (`src/lib/credits/plan.ts`, one hard-coded "Free" plan until there is a
-  plan lookup) and micro-credit numbers. It warns from 80% used, says "Out
+  (`src/lib/credits/user-plan.ts`: the plan of the user's subscription,
+  else "Free"; see "Billing") and micro-credit numbers. For a subscriber
+  the figures are measured from the start of their month ("320 of 2,500
+  credits used"), not from everything the account ever had. Where plans
+  are sold, the Free plan's card ends in an "Upgrade" link. It warns from 80% used, says "Out
   of credits" at zero (the `out-of-credits` error says the same), and an
   admin's says "Not limited". One client store per app
   (`ChatAppProvider`'s `credits`, `src/lib/credits/balance-store.ts`) feeds
@@ -441,6 +444,193 @@ balance is their difference, recomputed on each read
   `GET /api/credits` when a turn ends here or in another tab (then once
   more 3 s later for the title's charge) and when the tab regains focus; it
   never polls.
+
+## Billing
+
+Paid plans through Creem (a merchant of record: it takes the payment,
+handles tax and sends the receipts). Three plans, monthly or yearly, each
+a monthly allowance of credits; the code is `src/lib/billing/`. Optional:
+without `CREEM_API_KEY` (or `CREEM_MOCK=true`) there is no billing page
+and everyone is on the Free plan.
+
+| Plan | Monthly | Yearly | Credits a month |
+| ---- | ------- | ------ | --------------- |
+| Plus | $20     | $200   | 2,000           |
+| Pro  | $100    | $1,000 | 10,000          |
+| Max  | $200    | $2,000 | 20,000          |
+
+Yearly is ten months' price. The table is `plans.ts`, the only place a
+price is written; `pnpm billing:provision` creates the six products in the
+store the key belongs to, keyed by `external_id` (`plus-monthly` …).
+
+### The idea: the provider is the truth, a webhook is a hint
+
+A subscription changes at Creem, not here: a renewal, a failed card, a
+cancellation in its portal. We hear of it by webhook, but a webhook is the
+least reliable thing in the system. Observed against the test store:
+`subscription.paid` arrives before `checkout.completed`, `subscription.active`
+is not sent for a new subscription at all, the same event is retried with
+the same id while a manual resend has a new one, retries stop after 24
+hours, and the signature covers no timestamp.
+
+So no event is believed. Every path that learns something might have
+changed does the same thing: fetch the subscription from Creem and write
+what it says (`syncSubscription` → `applySnapshot`, `sync.ts`).
+
+```
+webhook ──► verify signature ──► billing_event (unique on event id) ──► 200
+                                        │
+checkout return ──┐                     ▼
+user's action ────┼──► syncSubscription(id): fetch from Creem
+daily sweep ──────┘         │
+                            ▼
+              one transaction, under the user's row lock:
+              write billing_subscription  +  settle the credit ledger
+```
+
+- **Duplicates and replays** change nothing: the event id is unique, and
+  an event that is worked on twice fetches the same truth twice.
+- **Out of order**: the fetch is of the present, whatever order the events
+  came in. Two fetches racing each other are ordered by `synced_at` (the
+  database's clock when each was started): the older one is dropped.
+- **A lost webhook** is corrected by the daily sweep
+  (`sweepSubscriptions`), which reads every subscription from Creem
+  through the same path. Until then nothing is granted that was not paid
+  for: credits follow the stored paid period, which ends by itself. The
+  one that matters most to a subscriber, a renewal, does not wait for the
+  sweep: a subscription whose paid period has ended is asked about every
+  ten minutes until Creem's answer moves it on
+  (`syncOverdueSubscriptions`).
+- **Creem down**: nothing at request time asks Creem. A subscriber keeps
+  their plan and credits from the stored row; only checkout, plan changes
+  and the portal need Creem, and say so when it is away.
+- **Our server down mid-event**: the event is stored before it is worked
+  on. `billing-work` (every minute) picks up what is `pending`, with a
+  growing delay, up to `EVENT_MAX_ATTEMPTS`.
+
+### Data
+
+- `billing_subscription`: our copy of a subscription. Status as Creem
+  spells it, the paid period, the plan (from the product's `external_id`),
+  a change waiting for the period's end, and `allowance_due_at`. One live
+  row per user (a partial unique index).
+- `billing_allowance`: one row per month of a paid period.
+- `billing_event`: the webhook inbox. No payload: only the event's id and
+  type and the subscription it is about.
+- `credit_grant` gains three kinds, all written by `allowance.ts` only:
+  `subscription`, `subscription_topup`, `subscription_expiry`.
+
+### Credits: a month at a time, nothing rolls over
+
+A plan's credits are a monthly allowance. A yearly subscriber gets theirs
+month by month too (twelve rows for one paid period), which bounds what a
+refund can leave behind. The balance stays what it always was, the sum of
+`credit_grant` minus the sum of charges; expiry is just another appended
+row.
+
+```
+month begins   subscription          +2,000
+               (an upgrade)          +4,000   subscription_topup, for the time left
+month ends     subscription_expiry   −1,500   what was not used
+```
+
+To know what was not used without attributing every charge to a grant,
+the first grant of a month records two numbers on its `billing_allowance`
+row: the user's balance just before it (`base_micros`) and their total
+usage at that moment (`used_before_micros`). Usage since then is drawn
+from the month's credits first, so credits that do not expire (sign-up,
+an admin's) are spent last:
+
+```
+unused = clamp(granted + min(base, 0) − (used_now − used_before), 0, granted)
+```
+
+A debt brought into the month (`base < 0`) is paid first. The rules are
+pure functions in `state.ts`, tested on their own; `allowance.ts` applies
+them.
+
+`settleAllowance` derives everything from the stored subscription and the
+time: close the months that are over, then grant or top up the month in
+force if it is paid. It never asks which webhook arrived, so it gives the
+same ledger run twice, late or in any order. It runs in the transaction
+that writes the subscription, when a balance read finds a month due
+(`getCreditBalance`, so a turn is never allowed or refused on a stale
+balance), and from the scheduler for users who are not looking.
+
+- **Renewal without a gap.** The last month of a period that should renew
+  stays open for an hour after the period's end (`RENEWAL_GRACE_MS`). The
+  renewal, which arrives seconds later, closes it and grants the next in
+  one transaction. If the payment fails instead, the month closes as soon
+  as that is known.
+- **A period that has not begun by our clock** (Creem's runs slightly
+  ahead, or announces a renewal early) is granted when it begins:
+  `allowance_due_at` is set to its start.
+- **Upgrade.** Creem keeps the paid period and charges the prorated
+  difference; the month is topped up with the plans' difference for the
+  time left, once (the row remembers the plan it was raised to).
+- **A restarted period.** Monthly to yearly makes Creem start a new period
+  at once and refund the unused time of the old one. The old month is
+  closed, and what was used beyond the share of it that had passed is
+  carried into the new period's first grant (`carry_micros`), so nobody
+  gets a second full month for the price of a few days.
+- **Refund.** A full refund of the period in force shows on the
+  subscription as its last payment being `refunded`: the month's unused
+  credits are taken back and no more are granted in that period. Read from
+  the subscription, not from `refund.created`, which Creem also sends for
+  the unused time of a restarted period.
+- **Dispute.** The subscription is ended at Creem at once (charging a
+  disputed card again only adds disputes), which closes its month.
+
+### Buying, changing, ending
+
+- **Checkout.** `startCheckoutAction` makes a hosted checkout for the
+  plan's product with `metadata.userId` (the session's), and the browser
+  goes there. Back on `/settings/billing?checkout_id=…` the page asks the
+  server about that checkout (`confirmCheckoutAction`): it is fetched from
+  Creem, must be this user's, and its subscription is synced on the spot,
+  so the plan is there without waiting for the webhook. The return URL
+  itself proves nothing and is never trusted.
+- **One subscription per user.** Someone with a plan changes it instead of
+  buying another. Two checkouts paid side by side would make two
+  subscriptions at Creem: the second is refunded and ended when it is
+  synced.
+- **Changing plan.** An upgrade (the plan does not go down, the term does
+  not get shorter) is sent now. Anything else waits on the row and is sent
+  with no proration in the last hour before the renewal
+  (`applyDuePendingChanges`, checked against a fresh snapshot, never in
+  the final five minutes): Creem restarts the period and charges at once
+  on a change of interval, so a change that landed after the renewal would
+  charge twice. A change that misses its window (the server was down for
+  that hour) stays on the row and goes out before the next renewal.
+- **Cancelling** is at the period's end and can be resumed until then. A
+  plan whose payment failed ends at once: it has nothing left to run.
+- **Card and invoices** are Creem's portal, opened with a link made for
+  that click. We build no payment form.
+- **Deleting an account** ends the subscription at Creem first; if Creem
+  cannot be reached the account is not deleted. **A ban** for good (or
+  past the period's end) sets the subscription to end with its period.
+
+### The mock, and time
+
+`CREEM_MOCK=true` swaps the client for an in-process fake with the rules
+observed at Creem (a change within an interval keeps the period, a change
+of interval restarts it, only an active subscription can be changed). Its
+checkout is `/settings/billing/mock-checkout`, and it delivers its own
+webhooks, signed, through the real `acceptWebhook`. Creem has no test
+clock, and neither does the mock: `integration/billing.test.ts` passes the
+time into `applySnapshot` and the settle pass (a year of months, month by
+month), and `/api/billing/mock` moves a subscription one step (a renewal,
+a failed payment, a refund) for e2e.
+
+### Checking it against Creem
+
+- `pnpm billing:drift` reads every subscription through Creem's own CLI
+  (not our client, so it does not share our reading of the API), compares
+  it with the database, checks the ledger's own rules (one grant per
+  month, grants add up, expiries match), and exits 1 on any difference.
+- `CREEM_LIVE=1 pnpm test:integration integration/creem-live.test.ts`
+  (a test key) is the tripwire for Creem's shapes, which were recorded from
+  the test API into `test-fixtures/creem/`.
 
 ## Connections
 
@@ -1134,6 +1324,23 @@ of unknown usage, because its cost is known.
 
 ## Known limits
 
+- Billing: a real renewal, a real failed renewal and a real dispute have
+  never been observed (Creem has no test clock, and a test card that pays
+  cannot be made to fail later). `past_due`, `unpaid` and
+  `dispute.created` are handled from Creem's documentation, the mock and
+  the time-injected tests. Watch the first real renewals with
+  `pnpm billing:drift`.
+- Billing: the daily sweep reads every subscription the store has ever
+  had (`SWEEP_PAGE_SIZE` a page). Fine for thousands; a store with
+  hundreds of thousands wants a sweep of the live ones only.
+- Billing: a plan change waiting for the period's end is sent by the
+  scheduler in the last hour before the renewal. If no server runs in that
+  hour, the renewal bills the old plan and the change goes out before the
+  next one.
+- Billing: a partial refund (only possible from Creem's dashboard) changes
+  nothing here; only a full refund of the period in force takes credits
+  back. Adjust the user's credits by hand if a partial one should.
+- Billing: plan prices are shown before tax; Creem adds tax at checkout.
 - A deleted or edited memory's old text stays wherever it was already
   written: in the snapshots stored in chats that saw it, in `tool_call`
   (the tool's input and output) and in `tool_effect` (the recorded result).

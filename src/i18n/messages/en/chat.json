@@ -37,6 +37,7 @@
   "message": {
     "thinking": "Thinking",
     "startNewChat": "Start a new chat",
+    "upgrade": "Upgrade",
     "fallback": "Answered by {model} because {requested} was unavailable.",
     "theModel": "the model",
     "stopped": "You stopped this response.",

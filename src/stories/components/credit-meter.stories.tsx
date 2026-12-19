@@ -28,11 +28,27 @@ interface Case {
   plan?: string;
   balance: CreditMeterBalance;
   unlimited?: boolean;
+  /** The link to the plans, as the Free plan has where plans are sold. */
+  upgrade?: boolean;
 }
+
+/** The sidebar's link, without its navigation. */
+const UPGRADE = <span className="font-medium text-link">Upgrade</span>;
 
 const CASES: Case[] = [
   { label: "Normal (64% used)", balance: balance(500, 320) },
   { label: "Fresh account", balance: balance(500, 0) },
+  {
+    label: "Free, where plans are sold",
+    balance: balance(500, 320),
+    upgrade: true,
+  },
+  {
+    label: "Out of credits, with the way out",
+    balance: balance(500, 500),
+    upgrade: true,
+  },
+  { label: "A paid plan's month", plan: "Pro", balance: balance(10_500, 320) },
   { label: "Low (82% used)", balance: balance(500, 410.5) },
   { label: "Out of credits", balance: balance(500, 500) },
   { label: "Overdrawn (bar clamps)", balance: balance(500, 512.43) },
@@ -54,6 +70,11 @@ const WORST_CASES: Case[] = [
     label: "Long plan name",
     plan: "Enterprise Plus (annual, billed yearly)",
     balance: balance(25_000, 3_210.5),
+  },
+  {
+    label: "Very large, with the link",
+    balance: balance(50_000_000, 12_345_678.9),
+    upgrade: true,
   },
   { label: "A sliver used", balance: balance(500, 0.004) },
   { label: "Fractional grant", balance: balance(3.5, 1.25) },
@@ -91,6 +112,7 @@ function CardsStory({ cases }: { cases: Case[] }) {
             <CreditMeter
               plan={item.plan ?? "Free"}
               unlimited={item.unlimited}
+              action={item.upgrade ? UPGRADE : undefined}
               {...item.balance}
             />
           </SidebarColumn>
