@@ -129,7 +129,8 @@
         "src/instrumentation-node.ts",
         "src/request-guard/guard.ts",
         "scripts/db-migrate.mts",
-        "scripts/admin.mts"
+        "scripts/admin.mts",
+        "scripts/billing.mts"
       ],
       "linter": {
         "rules": {

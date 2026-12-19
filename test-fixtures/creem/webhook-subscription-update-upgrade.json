@@ -1,0 +1,74 @@
+{
+  "eventType": "subscription.update",
+  "object": {
+    "id": "sub_fixture001",
+    "object": "subscription",
+    "product": {
+      "id": "prod_fixture002",
+      "object": "product",
+      "name": "Pro (monthly)",
+      "description": "10,000 credits a month.",
+      "price": 10000,
+      "currency": "USD",
+      "billing_type": "recurring",
+      "billing_period": "every-month",
+      "recurring_interval": "month",
+      "recurring_interval_count": 1,
+      "trial_period_days": null,
+      "trial_price": null,
+      "pay_what_you_want": false,
+      "suggested_price": null,
+      "status": "active",
+      "tax_mode": "exclusive",
+      "business_net_pricing": false,
+      "tax_category": "saas",
+      "default_success_url": null,
+      "external_id": "pro-monthly",
+      "metadata": null,
+      "created_at": "2026-12-15T23:55:32.451Z",
+      "updated_at": "2026-12-15T23:55:32.451Z",
+      "mode": "test"
+    },
+    "customer": {
+      "id": "cust_fixture001",
+      "object": "customer",
+      "email": "buyer-one@example.com",
+      "name": "Test Buyer",
+      "metadata": {
+        "plan": "plus",
+        "userId": "00000000-0000-7000-8000-000000000001"
+      },
+      "country": "BD",
+      "external_id": null,
+      "created_at": "2026-12-15T23:57:56.108Z",
+      "updated_at": "2026-12-15T23:57:56.108Z",
+      "mode": "test"
+    },
+    "items": [
+      {
+        "object": "subscription_item",
+        "id": "sitem_fixture001",
+        "product_id": "prod_fixture002",
+        "price_id": "pprice_fixture002",
+        "units": 1,
+        "created_at": "2026-12-15T23:58:00.508Z",
+        "updated_at": "2026-12-15T23:59:05.665Z",
+        "mode": "test"
+      }
+    ],
+    "collection_method": "charge_automatically",
+    "status": "active",
+    "current_period_start_date": "2026-12-15T23:57:58.689Z",
+    "current_period_end_date": "2027-01-15T23:57:58.689Z",
+    "canceled_at": null,
+    "created_at": "2026-12-15T23:58:00.495Z",
+    "updated_at": "2026-12-15T23:59:05.632Z",
+    "metadata": {
+      "plan": "plus",
+      "userId": "00000000-0000-7000-8000-000000000001"
+    },
+    "mode": "test"
+  },
+  "id": "evt_fixture003",
+  "created_at": 1797379145769
+}

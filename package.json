@@ -36,7 +36,10 @@
     "admin:grant": "node scripts/admin.mts grant",
     "admin:revoke": "node scripts/admin.mts revoke",
     "admin:list": "node scripts/admin.mts list",
-    "admin:seed": "node scripts/seed-admin.mts"
+    "admin:seed": "node scripts/seed-admin.mts",
+    "billing:provision": "node scripts/billing.mts provision",
+    "billing:listen": "node scripts/billing.mts listen",
+    "billing:drift": "node scripts/billing.mts drift"
   },
   "dependencies": {
     "@ai-sdk/anthropic": "4.0.120",

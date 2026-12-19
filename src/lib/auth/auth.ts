@@ -39,6 +39,7 @@ import {
 import { emailLocale, notifyPasswordChanged } from "@/lib/auth/notices";
 import { passwordCheckRetry } from "@/lib/auth/password-check-retry";
 import { appSecurity } from "@/lib/auth/security-plugin";
+import { endSubscriptionForDeletedAccount } from "@/lib/billing/manage";
 import { deleteAllUserConnections } from "@/lib/connections/accounts";
 import { connectionsEnabled } from "@/lib/connections/config";
 import { queueEmail } from "@/lib/email/send";
@@ -238,6 +239,20 @@ function createAuth() {
       },
       deleteUser: {
         enabled: true,
+        // Before, not after: an account must never be deleted while its
+        // subscription keeps charging a card. When the provider cannot be
+        // reached the account stays, and the user is told to try again.
+        beforeDelete: async (user) => {
+          try {
+            await endSubscriptionForDeletedAccount(user.id);
+          } catch (error) {
+            console.error("[auth] failed to end the subscription", error);
+            throw APIError.from("BAD_REQUEST", {
+              code: "SUBSCRIPTION_NOT_ENDED",
+              message: "The subscription could not be ended.",
+            });
+          }
+        },
         afterDelete: async (user, request) => {
           await deleteAllUserAvatars(user.id).catch((error: unknown) => {
             console.error("[auth] failed to delete avatars", error);

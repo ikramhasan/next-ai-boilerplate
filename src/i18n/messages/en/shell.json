@@ -142,6 +142,7 @@
       "exhausted": "Out of credits: {used} of {granted} used, so new answers can't be written.",
       "empty": "Your plan has no credits, so new answers can't be written.",
       "unlimited": "{used} credits used. Your usage is metered, not limited."
-    }
+    },
+    "upgrade": "Upgrade"
   }
 }
