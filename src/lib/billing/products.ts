@@ -1,9 +1,11 @@
 import "server-only";
 import { getBackend } from "./backend";
-import { productProblems } from "./catalogue";
+import { packProductProblems, productProblems } from "./catalogue";
 import { billingSource } from "./config";
+import type { CreemProduct } from "./creem-schemas";
 import { BillingCatalogueError } from "./errors";
 import { PRODUCT_CACHE_MS } from "./limits";
+import { externalIdOfPack, type PackId } from "./packs";
 import { externalIdOf, type PlanChoice } from "./plans";
 
 /*
@@ -21,8 +23,23 @@ import { externalIdOf, type PlanChoice } from "./plans";
 const cache = new Map<string, { productId: string; until: number }>();
 
 /** Throws `BillingCatalogueError` when the store has no usable product. */
-export async function productIdFor(choice: PlanChoice): Promise<string> {
-  const externalId = externalIdOf(choice);
+export function productIdFor(choice: PlanChoice): Promise<string> {
+  return checkedProductId(externalIdOf(choice), (product) =>
+    productProblems(product, choice),
+  );
+}
+
+/** The same for a credit pack's product. */
+export function packProductIdFor(pack: PackId): Promise<string> {
+  return checkedProductId(externalIdOfPack(pack), (product) =>
+    packProductProblems(product, pack),
+  );
+}
+
+async function checkedProductId(
+  externalId: string,
+  problemsOf: (product: CreemProduct) => string[],
+): Promise<string> {
   const key = `${billingSource()}:${externalId}`;
   const hit = cache.get(key);
   if (hit && hit.until > Date.now()) {
@@ -34,10 +51,10 @@ export async function productIdFor(choice: PlanChoice): Promise<string> {
       `The store has no product with external id "${externalId}" (run pnpm billing:provision).`,
     );
   }
-  const problems = productProblems(product, choice);
+  const problems = problemsOf(product);
   if (problems.length > 0) {
     throw new BillingCatalogueError(
-      `Product "${externalId}" (${product.id}) does not match the plan: ${problems.join("; ")}.`,
+      `Product "${externalId}" (${product.id}) does not match the code: ${problems.join("; ")}.`,
     );
   }
   cache.set(key, {

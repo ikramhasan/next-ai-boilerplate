@@ -8,6 +8,7 @@ import { intlLocale, isLocale } from "@/i18n/config";
 import { requireUser } from "@/lib/auth/session";
 import { billingEnabled } from "@/lib/billing/config";
 import { getSubscriptionView } from "@/lib/billing/manage";
+import { canBuyPacks } from "@/lib/billing/packs-store";
 import { isTimeZone } from "@/lib/chat-ui/group-chats";
 import { TIME_ZONE_COOKIE } from "@/lib/chat-ui/preferences";
 import { BillingForm } from "./billing-form";
@@ -19,7 +20,8 @@ export async function generateMetadata(): Promise<Metadata> {
 
 /**
  * The user's plan: the plans to choose from, or the one they are on and
- * what can be done with it. Read per request for the session's user,
+ * what can be done with it, and credit packs while it is paid. Read per
+ * request for the session's user,
  * never cached. A 404 where billing is off (the proxy answers first).
  */
 export default function BillingPage(
@@ -40,8 +42,9 @@ async function Billing({
   if (!billingEnabled()) {
     notFound();
   }
-  const [subscription, locale, jar] = await Promise.all([
+  const [subscription, packs, locale, jar] = await Promise.all([
     getSubscriptionView(user.id),
+    canBuyPacks(user.id),
     getLocale(),
     cookies(),
   ]);
@@ -71,6 +74,10 @@ async function Billing({
           : null
       }
       checkoutId={checkoutId}
+      // What the checkout was for: a pack's success URL says so. Only a
+      // hint for which question to ask; the answer comes from the provider.
+      purchase={params.purchase === "credits" ? "credits" : "plan"}
+      packs={packs}
     />
   );
 }

@@ -562,6 +562,8 @@
     "planGrant": "Plan credits for the month",
     "planTopUp": "Plan upgrade",
     "planExpiry": "Unused plan credits expired",
+    "packGrant": "Credit pack bought",
+    "packRefund": "Credit pack refunded",
     "addedBy": "Added by <strong>{email}</strong>",
     "removedBy": "Removed by <strong>{email}</strong>",
     "deletedAdmin": "a deleted admin",

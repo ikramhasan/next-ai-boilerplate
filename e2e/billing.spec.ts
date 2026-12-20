@@ -10,9 +10,10 @@ import { database, type Session, signIn } from "./chat-helpers.mts";
  * there on return; a plan is changed (now for an upgrade, at the period's
  * end otherwise), cancelled and resumed; a failed payment, a renewal and a
  * refund show as they would over weeks (the mock's lifecycle route stands
- * in for time). The sidebar offers the plans on the Free plan only, "out
- * of credits" offers them too, the page speaks Bengali, and the webhook
- * route takes nothing that is not signed.
+ * in for time). A subscriber buys a credit pack the same way and a refund
+ * takes it back. The sidebar offers the plans on the Free plan only, "out
+ * of credits" offers them too (a credit pack to a subscriber), the page
+ * speaks Bengali, and the webhook route takes nothing that is not signed.
  */
 
 test.setTimeout(120_000);
@@ -224,7 +225,7 @@ test("a plan is cancelled at the period's end and resumed before it", async ({
   await expect(dialog.getByText("Cancel Plus?")).toBeVisible();
   await expect(
     dialog.getByText(
-      /Your plan ends on .+\. Unused credits don't carry over\./,
+      /Your plan ends on .+\. Unused plan credits don't carry over\./,
     ),
   ).toBeVisible();
   await dialog.getByRole("button", { name: "Keep plan" }).click();
@@ -331,6 +332,92 @@ test("the sidebar offers the plans on the Free plan, and so does running out", a
   await expect(
     page.getByRole("link", { name: "Billing", exact: true }),
   ).toHaveAttribute("aria-current", "page");
+});
+
+const pack = (page: Page, id: string) =>
+  page.locator(`[data-slot="credit-pack"][data-pack="${id}"]`).filter({
+    visible: true,
+  });
+
+async function packGrants(userId: string): Promise<[string, number][]> {
+  const result = await db.query<{ kind: string; credits: string }>(
+    "select kind, amount_micros / 1000000 as credits from credit_grant where user_id = $1 and kind like 'credit_pack%' order by id",
+    [userId],
+  );
+  return result.rows.map((row) => [row.kind, Number(row.credits)]);
+}
+
+test("a subscriber buys a credit pack, and a refund takes it back", async ({
+  page,
+  baseURL,
+}) => {
+  const problems = watchConsole(page);
+  const session = await signedIn(page, baseURL, "billing-pack");
+
+  // No plan: no packs.
+  await page.goto("/settings/billing", HYDRATED);
+  await expect(plan(page, "plus")).toBeVisible();
+  await expect(page.locator('[data-slot="credit-pack"]')).toHaveCount(0);
+
+  await subscribe(page, "plus");
+  await expect(pack(page, "credits-1000")).toContainText("1,000");
+  await expect(pack(page, "credits-1000")).toContainText("$10");
+  await expect(pack(page, "credits-10000")).toContainText("$100");
+
+  await pack(page, "credits-5000")
+    .getByRole("button", { name: "Buy 5,000 credits for $50" })
+    .click();
+  await expect(page).toHaveURL(/\/settings\/billing\/mock-checkout\?checkout=/);
+  await expect(
+    page.getByText("5,000 credits").filter({ visible: true }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Pay $50" }).click();
+
+  // Back: the credits are added once, and the URL is clean again.
+  await expect(page.getByText("5,000 credits added")).toBeVisible();
+  await expect(page).toHaveURL(/\/settings\/billing$/);
+  expect(await packGrants(session.userId)).toEqual([["credit_pack", 5000]]);
+  await expect(meter(page)).toContainText("7,500");
+
+  await step(page, baseURL, "refund-pack");
+  expect(await packGrants(session.userId)).toEqual([
+    ["credit_pack", 5000],
+    ["credit_pack_refund", -5000],
+  ]);
+  expect(problems).toEqual([]);
+});
+
+test("a subscriber who runs out is offered credits, not plans", async ({
+  page,
+  baseURL,
+}) => {
+  const session = await signedIn(page, baseURL, "billing-pack-offer");
+  await subscribe(page, "plus");
+  // Everything used: the plan's month and the sign-up grant.
+  await db.query(
+    "insert into tool_charge (user_id, charge_key, tool_name, operation, units, price_per_thousand_nano_usd, cost_nano_usd, credit_markup_bps, credit_micros) select $1, 'e2e:' || gen_random_uuid(), 'test', 'test', 1, 0, 0, 0, sum(amount_micros) from credit_grant where user_id = $1",
+    [session.userId],
+  );
+  await page.goto("/", HYDRATED);
+  await page.getByRole("textbox", { name: "Message" }).fill("Hello");
+  await page.getByRole("textbox", { name: "Message" }).press("Enter");
+  await expect(page.getByText("You're out of credits")).toBeVisible({
+    timeout: 30_000,
+  });
+  const block = page.locator('[data-kind="out-of-credits"]');
+  await expect(block.getByRole("link", { name: "Upgrade" })).toHaveCount(0);
+  await block.getByRole("link", { name: "Buy credits" }).click();
+  await expect(page).toHaveURL(/\/settings\/billing#credits$/);
+  await expect(pack(page, "credits-1000")).toBeVisible();
+
+  await expect(
+    page
+      .locator('[data-slot="credit-meter-upgrade"]')
+      .filter({ visible: true }),
+  ).toHaveCount(0);
+  await expect(
+    page.locator('[data-slot="credit-meter-buy"]').filter({ visible: true }),
+  ).toBeVisible();
 });
 
 test("nobody pays or steps another user's checkout", async ({

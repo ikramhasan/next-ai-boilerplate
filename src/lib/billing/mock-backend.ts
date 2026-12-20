@@ -5,11 +5,18 @@ import { expectedProduct } from "./catalogue";
 import { billingMocked } from "./config";
 import {
   parseCheckout,
+  parsePayment,
   parseProduct,
   parseSubscription,
 } from "./creem-schemas";
 import { BillingUpstreamError } from "./errors";
 import { SWEEP_PAGE_SIZE } from "./limits";
+import {
+  type CreditPack,
+  currentPackId,
+  expectedPackProduct,
+  packOfExternalId,
+} from "./packs";
 import {
   type BillingInterval,
   externalIdOf,
@@ -30,6 +37,8 @@ import { addMonths } from "./state";
  *   `scheduled_cancel` one resumed, and a cancelled one stays cancelled.
  * - A refund leaves the subscription active and marks its last payment
  *   `refunded`.
+ * - A credit pack (a one-time product) is an order with one payment; a
+ *   refund marks that payment `refunded` and leaves the order `paid`.
  *
  * State lives on `globalThis` so dev hot reloads keep it. Paying happens
  * on `/settings/billing/mock-checkout`, and time is moved by hand
@@ -61,11 +70,34 @@ interface MockCheckout {
   customerId: string;
   successUrl: string;
   subscriptionId: string | null;
+  /** A credit pack's order once paid: its payment's id. */
+  order: { id: string; transactionId: string } | null;
+  /** How many the buyer bought (1 unless a test says otherwise). */
+  units: number;
+}
+
+interface MockPayment {
+  id: string;
+  amountCents: number;
+  /** Given back, as the payment shows it. */
+  refundedCents: number;
+  /** Given back, but not shown on the payment yet (Creem's lag). */
+  lagCents: number;
+  orderId: string;
+}
+
+function paymentStatus(payment: MockPayment): string {
+  if (payment.refundedCents >= payment.amountCents) {
+    return "refunded";
+  }
+  return payment.refundedCents > 0 ? "partially_refunded" : "paid";
 }
 
 interface MockState {
   subscriptions: Map<string, MockSubscription>;
   checkouts: Map<string, MockCheckout>;
+  /** Credit packs' payments, by id. */
+  payments: Map<string, MockPayment>;
   /** Customer ids by the email a checkout named. */
   customers: Map<string, string>;
   /** Test hook: every write the app made, in order. */
@@ -85,6 +117,7 @@ function state(): MockState {
   globalForMock.__billingMock ??= {
     subscriptions: new Map(),
     checkouts: new Map(),
+    payments: new Map(),
     customers: new Map(),
     calls: [],
     failure: null,
@@ -101,16 +134,28 @@ const productIdOf = (externalId: string) => `mock_prod_${externalId}`;
 
 function externalIdOfProduct(productId: string): string | null {
   const externalId = productId.replace(/^mock_prod_/, "");
-  return planOfExternalId(externalId) ? externalId : null;
+  return planOfExternalId(externalId) || packOfExternalId(externalId)
+    ? externalId
+    : null;
+}
+
+function expectedOf(externalId: string) {
+  const choice = planOfExternalId(externalId);
+  if (choice) {
+    return expectedProduct(choice);
+  }
+  const pack = packOfExternalId(externalId);
+  const current = pack ? currentPackId(pack.id) : null;
+  return current ? expectedPackProduct(current) : null;
 }
 
 function rawProduct(externalId: string) {
-  const choice = planOfExternalId(externalId);
-  if (!choice) {
+  const expected = expectedOf(externalId);
+  if (!expected) {
     return null;
   }
   return {
-    ...expectedProduct(choice),
+    ...expected,
     id: productIdOf(externalId),
     object: "product",
     status: "active",
@@ -140,17 +185,49 @@ function rawSubscription(sub: MockSubscription) {
 }
 
 function rawCheckout(checkout: MockCheckout, withUrl: boolean) {
+  const paid = checkout.subscriptionId !== null || checkout.order !== null;
   return {
     id: checkout.id,
     object: "checkout",
-    status: checkout.subscriptionId ? "completed" : "pending",
+    status: paid ? "completed" : "pending",
     ...(withUrl
       ? {
           checkout_url: `/settings/billing/mock-checkout?checkout=${checkout.id}`,
+          product: productIdOf(checkout.externalId),
         }
-      : {}),
+      : { product: rawProduct(checkout.externalId) }),
+    units: checkout.units,
     metadata: { userId: checkout.userId },
     subscription: checkout.subscriptionId,
+    // Like the provider's: the order stays `paid` after a refund (the
+    // payment says `refunded`).
+    ...(checkout.order
+      ? {
+          order: {
+            object: "order",
+            id: checkout.order.id,
+            status: "paid",
+            type: "onetime",
+            transaction: checkout.order.transactionId,
+          },
+        }
+      : {}),
+    mode: "test",
+  };
+}
+
+function rawPayment(payment: MockPayment) {
+  return {
+    id: payment.id,
+    object: "transaction",
+    amount: payment.amountCents,
+    amount_paid: payment.amountCents,
+    currency: "USD",
+    type: "payment",
+    status: paymentStatus(payment),
+    refunded_amount: payment.refundedCents > 0 ? payment.refundedCents : null,
+    order: payment.orderId,
+    description: "One-time payment",
     mode: "test",
   };
 }
@@ -216,6 +293,8 @@ const backend: BillingBackend = {
       customerId,
       successUrl,
       subscriptionId: null,
+      order: null,
+      units: 1,
     };
     mock.checkouts.set(checkout.id, checkout);
     mock.calls.push(`checkout:${externalId}`);
@@ -226,6 +305,12 @@ const backend: BillingBackend = {
     failIfAsked();
     const checkout = state().checkouts.get(checkoutId);
     return checkout ? parseCheckout(rawCheckout(checkout, false)) : null;
+  },
+
+  async getPayment(transactionId) {
+    failIfAsked();
+    const payment = state().payments.get(transactionId);
+    return payment ? parsePayment(rawPayment(payment)) : null;
   },
 
   async getSubscription(subscriptionId) {
@@ -322,6 +407,10 @@ const backend: BillingBackend = {
         sub.lastTransaction.status = "refunded";
       }
     }
+    const payment = state().payments.get(transactionId);
+    if (payment) {
+      payment.refundedCents = payment.amountCents;
+    }
     state().calls.push(`refund:${transactionId}`);
   },
 };
@@ -378,17 +467,133 @@ export function mockPeriodStart(subscriptionId: string): number | null {
   return state().subscriptions.get(subscriptionId)?.periodStart ?? null;
 }
 
-/** Who a mock checkout was made for, and what for. */
-export function mockCheckoutOf(
-  checkoutId: string,
-): { userId: string; choice: PlanChoice; paid: boolean } | null {
+/** Who a mock checkout was made for, and what for: a plan or a pack. */
+export function mockCheckoutOf(checkoutId: string): {
+  userId: string;
+  choice: PlanChoice | null;
+  pack: CreditPack | null;
+  paid: boolean;
+} | null {
   const checkout = state().checkouts.get(checkoutId);
-  const choice = checkout ? planOfExternalId(checkout.externalId) : null;
-  return checkout && choice
+  if (!checkout) {
+    return null;
+  }
+  const choice = planOfExternalId(checkout.externalId);
+  const pack = packOfExternalId(checkout.externalId);
+  return choice || pack
     ? {
         userId: checkout.userId,
         choice,
-        paid: checkout.subscriptionId !== null,
+        pack,
+        paid: checkout.subscriptionId !== null || checkout.order !== null,
+      }
+    : null;
+}
+
+/** The customer pays a credit pack's checkout: an order with one payment. */
+export function mockPayPackCheckout(
+  checkoutId: string,
+  { units = 1 }: { units?: number } = {},
+): {
+  checkout: unknown;
+  successUrl: string;
+} | null {
+  const mock = state();
+  const checkout = mock.checkouts.get(checkoutId);
+  const pack = checkout ? packOfExternalId(checkout.externalId) : null;
+  if (!(checkout && pack) || checkout.order) {
+    return null;
+  }
+  checkout.units = units;
+  const payment: MockPayment = {
+    id: nextId("tran"),
+    amountCents: pack.priceCents * units,
+    refundedCents: 0,
+    lagCents: 0,
+    orderId: nextId("ord"),
+  };
+  mock.payments.set(payment.id, payment);
+  checkout.order = { id: payment.orderId, transactionId: payment.id };
+  const url = new URL(checkout.successUrl);
+  url.searchParams.set("checkout_id", checkout.id);
+  url.searchParams.set("order_id", payment.orderId);
+  return { checkout: rawCheckout(checkout, false), successUrl: url.toString() };
+}
+
+function packPayment(checkoutId: string) {
+  const mock = state();
+  const checkout = mock.checkouts.get(checkoutId);
+  const payment = checkout?.order
+    ? mock.payments.get(checkout.order.transactionId)
+    : undefined;
+  return checkout && payment ? { checkout, payment } : null;
+}
+
+/**
+ * The merchant refunds a paid credit pack, in full or `cents` of it.
+ * Returns the webhook the provider sends (its transaction as it was
+ * before the refund, like Creem's), or null when nothing is left to
+ * refund. `lagging`: the payment does not show the refund yet, as Creem's
+ * may not for a moment after the webhook (`mockSettlePackRefunds`).
+ */
+export function mockRefundPack(
+  checkoutId: string,
+  { cents, lagging = false }: { cents?: number; lagging?: boolean } = {},
+): { type: string; object: unknown } | null {
+  const found = packPayment(checkoutId);
+  if (!found) {
+    return null;
+  }
+  const { checkout, payment } = found;
+  const left = payment.amountCents - payment.refundedCents - payment.lagCents;
+  const amount = Math.min(cents ?? left, left);
+  if (amount <= 0) {
+    return null;
+  }
+  const before = rawPayment(payment);
+  if (lagging) {
+    payment.lagCents += amount;
+  } else {
+    payment.refundedCents += amount;
+  }
+  state().calls.push(`refund:${payment.id}`);
+  return {
+    type: "refund.created",
+    object: {
+      id: nextId("ref"),
+      object: "refund",
+      status: "succeeded",
+      refund_amount: amount,
+      transaction: before,
+      checkout: { id: checkout.id, object: "checkout" },
+      order: { id: payment.orderId, object: "order" },
+    },
+  };
+}
+
+/** The payment catches up with the refunds it did not show yet. */
+export function mockSettlePackRefunds(checkoutId: string): void {
+  const found = packPayment(checkoutId);
+  if (found) {
+    found.payment.refundedCents += found.payment.lagCents;
+    found.payment.lagCents = 0;
+  }
+}
+
+/** The buyer's bank disputes a paid credit pack: the webhook it sends. */
+export function mockDisputePack(
+  checkoutId: string,
+): { type: string; object: unknown } | null {
+  const found = packPayment(checkoutId);
+  return found
+    ? {
+        type: "dispute.created",
+        object: {
+          id: nextId("disp"),
+          object: "dispute",
+          transaction: rawPayment(found.payment),
+          checkout: { id: checkoutId, object: "checkout" },
+        },
       }
     : null;
 }

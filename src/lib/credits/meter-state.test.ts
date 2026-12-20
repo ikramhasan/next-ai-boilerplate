@@ -4,6 +4,7 @@ import { MESSAGES } from "@/i18n/messages";
 import { MICRO_CREDITS_PER_CREDIT } from "@/lib/ai/limits";
 import {
   type CreditMeterBalance,
+  isCreditMeterShort,
   readCreditMeter as read,
 } from "./meter-state";
 
@@ -15,7 +16,7 @@ const en = createTranslator({
 
 const readCreditMeter = (
   value: CreditMeterBalance,
-  options: { unlimited?: boolean } = {},
+  options: { unlimited?: boolean; linkChars?: number } = {},
 ) => read(value, { ...options, locale: "en", t: en });
 
 const c = (credits: number) => credits * MICRO_CREDITS_PER_CREDIT;
@@ -109,5 +110,30 @@ describe("readCreditMeter", () => {
     const reading = read(balance(500, 320), { locale: "bn", t: bn });
     expect(reading.status).toBe("১৮০ বাকি");
     expect(reading.summary).toContain("৩২০");
+  });
+});
+
+describe("the figures beside a link", () => {
+  it("stay whole beside a short link and shorten beside a longer one", () => {
+    expect(
+      readCreditMeter(balance(500, 0), { linkChars: "Upgrade".length }).figures,
+    ).toBe("0 of 500 credits used");
+    expect(
+      readCreditMeter(balance(2500, 2100), { linkChars: "Buy credits".length })
+        .figures,
+    ).toBe("400 of 2,500 left");
+    expect(readCreditMeter(balance(2500, 2100)).figures).toBe(
+      "400 of 2,500 credits left",
+    );
+  });
+});
+
+describe("isCreditMeterShort", () => {
+  it("is true from 80% used, at zero and overdrawn, and not before", () => {
+    expect(isCreditMeterShort(balance(2500, 1999))).toBe(false);
+    expect(isCreditMeterShort(balance(2500, 2000))).toBe(true);
+    expect(isCreditMeterShort(balance(2500, 2500))).toBe(true);
+    expect(isCreditMeterShort(balance(2500, 2600))).toBe(true);
+    expect(isCreditMeterShort(balance(0, 0))).toBe(true);
   });
 });

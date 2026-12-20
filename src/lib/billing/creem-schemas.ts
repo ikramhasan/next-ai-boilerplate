@@ -117,12 +117,23 @@ export function parseProduct(raw: unknown): CreemProduct {
   return productSchema.parse(raw);
 }
 
+const orderSchema = z.object({
+  id: z.string().min(1),
+  status: z.string(),
+  type: z.string().optional(),
+  transaction: idOrObject.nullish(),
+});
+
 const checkoutSchema = z.object({
   id: z.string().min(1),
   status: z.string().optional(),
   checkout_url: z.string().optional(),
   metadata,
   subscription: idOrObject.nullish(),
+  // Expanded on a fetched checkout (an id on the answer to creating one).
+  product: z.union([z.string().min(1), productSchema]).nullish(),
+  units: z.number().int().positive().nullish(),
+  order: orderSchema.nullish(),
 });
 
 export interface CreemCheckout {
@@ -133,6 +144,14 @@ export interface CreemCheckout {
   userId: string | null;
   /** Set once the payment went through. */
   subscriptionId: string | null;
+  /** `completed` once paid; `pending` before. */
+  status: string | null;
+  /** The product's `external_id`, when the product came expanded. */
+  productExternalId: string | null;
+  /** How many of the product were bought (1 unless the buyer changed it). */
+  units: number;
+  /** The order, once there is one: `paid` with the payment's transaction. */
+  order: { id: string; status: string; transactionId: string | null } | null;
 }
 
 export function parseCheckout(raw: unknown): CreemCheckout {
@@ -142,6 +161,53 @@ export function parseCheckout(raw: unknown): CreemCheckout {
     url: data.checkout_url ?? null,
     userId: userIdOf(data.metadata),
     subscriptionId: data.subscription ? idOf(data.subscription) : null,
+    status: data.status ?? null,
+    productExternalId:
+      data.product && typeof data.product === "object"
+        ? (data.product.external_id ?? null)
+        : null,
+    units: data.units ?? 1,
+    order: data.order
+      ? {
+          id: data.order.id,
+          status: data.order.status,
+          transactionId: data.order.transaction
+            ? idOf(data.order.transaction)
+            : null,
+        }
+      : null,
+  };
+}
+
+const paymentSchema = z.object({
+  id: z.string().min(1),
+  status: z.string().min(1),
+  amount_paid: z.number().int().nonnegative().nullish(),
+  amount: z.number().int().nonnegative().nullish(),
+  refunded_amount: z.number().int().nonnegative().nullish(),
+  order: idOrObject.nullish(),
+});
+
+/** A payment (Creem's transaction), as a credit pack is judged by it. */
+export interface CreemPayment {
+  id: string;
+  /** `paid`, `refunded`, `partially_refunded`, `declined`, ... */
+  status: string;
+  /** Cents the customer paid, tax included. */
+  amountPaidCents: number;
+  /** Cents given back so far. */
+  refundedCents: number;
+  orderId: string | null;
+}
+
+export function parsePayment(raw: unknown): CreemPayment {
+  const data = paymentSchema.parse(raw);
+  return {
+    id: data.id,
+    status: data.status,
+    amountPaidCents: data.amount_paid ?? data.amount ?? 0,
+    refundedCents: data.refunded_amount ?? 0,
+    orderId: data.order ? idOf(data.order) : null,
   };
 }
 
@@ -195,16 +261,48 @@ export interface WebhookEvent {
   type: string;
   /** The subscription the event is about; null when it has none. */
   subscriptionId: string | null;
+  /**
+   * The checkout an event without a subscription is about (a credit
+   * pack's `checkout.completed` or `refund.created`); null otherwise.
+   */
+  checkoutId: string | null;
 }
 
 /** Throws a `ZodError` for a body that is not a Creem event. */
 export function parseWebhookEvent(raw: unknown): WebhookEvent {
   const envelope = envelopeSchema.parse(raw);
+  const subscriptionId = subscriptionIdOf(envelope.eventType, envelope.object);
   return {
     id: envelope.id,
     type: envelope.eventType,
-    subscriptionId: subscriptionIdOf(envelope.eventType, envelope.object),
+    subscriptionId,
+    checkoutId:
+      subscriptionId === null
+        ? checkoutIdOf(envelope.eventType, envelope.object)
+        : null,
   };
+}
+
+const withCheckout = z.object({ checkout: idOrObject.nullish() });
+
+/**
+ * `checkout.completed`: the object is the checkout. `refund.created`,
+ * `dispute.created`: the checkout sits on the object.
+ */
+function checkoutIdOf(
+  type: string,
+  object: Record<string, unknown>,
+): string | null {
+  if (type.startsWith("subscription.")) {
+    return null;
+  }
+  if (type === "checkout.completed") {
+    return typeof object.id === "string" && object.id ? object.id : null;
+  }
+  const parsed = withCheckout.safeParse(object);
+  return parsed.success && parsed.data.checkout
+    ? idOf(parsed.data.checkout)
+    : null;
 }
 
 function subscriptionIdOf(

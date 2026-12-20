@@ -12,6 +12,7 @@ import {
   EVENT_RETENTION_MS,
   EVENT_RETRY_DELAYS_MS,
 } from "./limits";
+import { syncPackCheckout } from "./packs-store";
 import { isLiveStatus } from "./state";
 import {
   findLiveSubscription,
@@ -26,8 +27,10 @@ import {
  * up after five tries in 24 hours; this does not depend on it.
  *
  * Working on an event means fetching its subscription and writing what
- * the provider says now (`sync.ts`). The event's type and payload decide
- * nothing, with one exception: a dispute also ends the subscription.
+ * the provider says now (`sync.ts`), or, for an event about a credit pack
+ * (no subscription, a checkout), fetching its checkout and payment
+ * (`packs-store.ts`). The event's type and payload decide nothing, with
+ * one exception: a dispute also ends the subscription.
  */
 
 /** How long a claimed event is left alone before someone else may try. */
@@ -39,7 +42,8 @@ const msFromNow = (ms: number) =>
 /**
  * Store a verified delivery. Returns the row's id and whether it is new:
  * a redelivery (same event id) finds the row already there. An event
- * about no subscription is stored as `ignored`, so it is on record.
+ * about neither a subscription nor a checkout is stored as `ignored`, so
+ * it is on record.
  */
 export async function receiveEvent(
   event: WebhookEvent,
@@ -52,10 +56,11 @@ export async function receiveEvent(
       eventId: event.id,
       type: event.type,
       subscriptionId: event.subscriptionId,
-      ...(event.subscriptionId === null
+      checkoutId: event.checkoutId,
+      ...(event.subscriptionId === null && event.checkoutId === null
         ? {
             status: "ignored" as const,
-            outcome: "not about a subscription",
+            outcome: "not about a subscription or a checkout",
             processedAt: sql`now()`,
           }
         : {}),
@@ -128,9 +133,47 @@ async function endDisputed(userId: string, subscriptionId: string) {
   await syncSubscription(subscriptionId);
 }
 
+/**
+ * An event about a credit pack: sync its checkout. A dispute is logged
+ * whatever the outcome (a person decides: the pack's credits may be spent
+ * already). A refund the provider does not show yet (its payment is
+ * updated a moment after the webhook) is tried again, so the credits are
+ * not left spendable until the daily sweep.
+ */
+async function handlePack(event: BillingEventRow, checkoutId: string) {
+  if (event.type === "dispute.created") {
+    console.error(`[billing] credit pack checkout ${checkoutId} was disputed`);
+  }
+  const result = await syncPackCheckout(checkoutId);
+  switch (result.outcome) {
+    case "granted":
+      if (event.type === "refund.created" && !result.paymentRefunded) {
+        throw new Error("The provider does not show the refund yet.");
+      }
+      return { status: "processed" as const, outcome: "credit pack synced" };
+    case "ignored":
+      return { status: "ignored" as const, outcome: result.reason };
+    case "pending":
+      if (event.type === "checkout.completed") {
+        // A completed checkout the provider does not show as paid yet.
+        throw new Error("The provider does not show the pack as paid yet.");
+      }
+      // A refund or dispute of a checkout that never paid: nothing to do.
+      return { status: "ignored" as const, outcome: "not paid" };
+    case "missing":
+      throw new Error("The provider does not know the checkout yet.");
+  }
+}
+
 async function handle(event: BillingEventRow) {
   if (event.subscriptionId === null) {
-    return { status: "ignored" as const, outcome: "not about a subscription" };
+    if (event.checkoutId !== null) {
+      return handlePack(event, event.checkoutId);
+    }
+    return {
+      status: "ignored" as const,
+      outcome: "not about a subscription or a checkout",
+    };
   }
   const result = await syncSubscription(event.subscriptionId);
   const described = describe(result);

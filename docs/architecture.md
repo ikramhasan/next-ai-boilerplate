@@ -463,7 +463,8 @@ balance is their difference, recomputed on each read
 
 Paid plans through Creem (a merchant of record: it takes the payment,
 handles tax and sends the receipts). Three plans, monthly or yearly, each
-a monthly allowance of credits; the code is `src/lib/billing/`. Optional:
+a monthly allowance of credits, and credit packs a subscriber can buy
+once when a month runs short; the code is `src/lib/billing/`. Optional:
 without `CREEM_API_KEY` (or `CREEM_MOCK=true`) there is no billing page
 and everyone is on the Free plan.
 
@@ -533,6 +534,9 @@ daily sweep ──────┘         │
   type and the subscription it is about.
 - `credit_grant` gains three kinds, all written by `allowance.ts` only:
   `subscription`, `subscription_topup`, `subscription_expiry`.
+- `credit_pack_order`: one row per credit pack checkout, and two more
+  kinds written by `packs-store.ts` only: `credit_pack`, `credit_pack_refund`
+  ("Credit packs" below).
 
 ### Credits: a month at a time, nothing rolls over
 
@@ -623,6 +627,71 @@ balance), and from the scheduler for users who are not looking.
 - **Deleting an account** ends the subscription at Creem first; if Creem
   cannot be reached the account is not deleted. **A ban** for good (or
   past the period's end) sets the subscription to end with its period.
+
+### Credit packs
+
+| Pack            | Price | Credits |
+| --------------- | ----- | ------- |
+| `credits-1000`  | $10   | 1,000   |
+| `credits-5000`  | $50   | 5,000   |
+| `credits-10000` | $100  | 10,000  |
+
+A one-time purchase of credits that never expire, for a subscriber who
+runs out in the middle of a month (`packs.ts` is the table; the products
+are one-time ones, `billing_type: onetime`, made by `pnpm
+billing:provision`). The same rate as the plans, so nobody is better off
+not subscribing.
+
+- **Who.** Only a subscriber whose plan is paid (`active`, `trialing`,
+  `scheduled_cancel`): someone without a plan subscribes, one whose card
+  failed fixes it first. One rule, `packRefusal`, decides it: enforced by
+  `startPackCheckout` on the server;
+  the billing page shows the "Buy credits" card, the meter its "Buy
+  credits" link (once credits run low) and the chat's out-of-credits block
+  its link only to such a user (`getUserPlan`'s `offer`: `upgrade` on the
+  Free plan, `buy-credits` on a paid one, nothing for admins). Credits
+  bought stay when the plan ends.
+- **Granting.** Making the checkout writes a `credit_pack_order` row
+  (pending). The pack is granted from the checkout and its payment
+  fetched from Creem, never from a webhook's body: the checkout
+  `completed`, its order `paid`, its product a pack, its user ours
+  (`syncPackCheckout`). In one transaction under the user's lock the row
+  becomes `paid` and one `credit_pack` grant is appended (a partial unique
+  index refuses a second). Who asks does not matter: the buyer's return
+  (`?purchase=credits&checkout_id=…`, polled like a plan's; it says
+  "credits added" only for a pack just paid and not refunded), the
+  `checkout.completed` webhook (stored with its `checkout_id`), or the
+  scheduler, which asks about an open checkout with a growing delay for a
+  day (`checkDuePackOrders`), so a lost webhook and a closed tab still
+  grant. It watches a user's three newest open checkouts; opening more
+  stops watching the oldest (a webhook or the return still grants them).
+  After a day the row is `abandoned`; a payment heard of later still
+  grants. Nothing about a checkout is judged before it is paid, and a
+  paid one whose product arrives as a bare id is asked about again, never
+  ignored. A paid checkout we have no row for (the row's write failed
+  after the checkout was made) is taken from `metadata.userId`, which only
+  our checkout sets; one for an account deleted meanwhile is logged for a
+  person to refund. A retired pack stays in `LEGACY_PACKS` (the column is
+  not constrained to today's ids), so its open checkouts still grant.
+- **Refunds.** Creem leaves the order `paid` after a refund; the payment
+  (its transaction, `GET /v1/transactions`) says `refunded` and how much.
+  The share refunded of what was paid is taken back as `credit_pack_refund`
+  rows (negative), appending only the difference to what was taken back
+  already, never more in total than the grant. The balance may go below
+  zero if the credits were spent: a debt like any overdraft. The
+  `refund.created` webhook carries the checkout; if the payment does not
+  show the refund yet (Creem updates it a moment later), the event is
+  tried again. The daily sweep reads the payments of packs paid in the
+  last 180 days again, least recently checked first (`refund_checked_at`,
+  up to 5,000 a day), so a lost refund webhook is corrected within a day
+  for any store that size. A dispute is logged for a person to decide.
+- **Spending order.** A month's plan credits are drawn first and what is
+  left of them expires (`unusedMicros`); a pack's credits are not part of
+  a month, so they are drawn last and never expire. A subscriber's meter
+  counts them in what they have this month. A month's expiry never takes
+  more than the user holds (`expiryMicros`): a pack refunded in a later
+  month than its credits were spent already took them back, and must not
+  be charged again.
 
 ### The mock, and time
 
@@ -1457,9 +1526,20 @@ of unknown usage, because its cost is known.
   scheduler in the last hour before the renewal. If no server runs in that
   hour, the renewal bills the old plan and the change goes out before the
   next one.
-- Billing: a partial refund (only possible from Creem's dashboard) changes
-  nothing here; only a full refund of the period in force takes credits
-  back. Adjust the user's credits by hand if a partial one should.
+- Billing: a partial refund of a plan's payment (only possible from
+  Creem's dashboard) changes nothing here; only a full refund of the
+  period in force takes credits back. Adjust the user's credits by hand if
+  a partial one should. (A credit pack's partial refund does take its
+  share back: "Credit packs".)
+- Billing: "subscribers only" for credit packs is decided when the
+  checkout is made. A checkout opened while subscribed and paid after the
+  plan ended still grants (the buyer paid for it), for as long as Creem
+  keeps the checkout payable.
+- Billing: whether `dispute.created` carries the checkout of a one-time
+  order, and the status Creem gives a partly refunded or charged-back
+  payment, were never observed. A pack's dispute is logged when its event
+  names the checkout; refunds are read from the payment's amounts, not its
+  status word, once a pack is granted.
 - Billing: plan prices are shown before tax; Creem adds tax at checkout.
 - A deleted or edited memory's old text stays wherever it was already
   written: in the snapshots stored in chats that saw it, in `tool_call`

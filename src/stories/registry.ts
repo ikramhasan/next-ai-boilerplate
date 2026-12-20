@@ -80,6 +80,7 @@ import { stories as micSelectorStories } from "@/stories/components/mic-selector
 import { stories as modelSelectorStories } from "@/stories/components/model-selector.stories";
 import { stories as nativeSelectStories } from "@/stories/components/native-select.stories";
 import { stories as navigationMenuStories } from "@/stories/components/navigation-menu.stories";
+import { stories as packPickerStories } from "@/stories/components/pack-picker.stories";
 import { stories as paginationStories } from "@/stories/components/pagination.stories";
 import { stories as permissionPickerStories } from "@/stories/components/permission-picker.stories";
 import { stories as popoverStories } from "@/stories/components/popover.stories";
@@ -250,6 +251,7 @@ export const storyFiles: Record<StorySlug, StoryFile> = {
   "composer-tray": composerTrayStories,
   "memory-tools": memoryToolsStories,
   "credit-meter": creditMeterStories,
+  "pack-picker": packPickerStories,
   "message-credits": messageCreditsStories,
   "message-attachment": messageAttachmentStories,
   "message-usage": messageUsageStories,

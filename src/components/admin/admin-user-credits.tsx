@@ -341,6 +341,8 @@ const SYSTEM_GRANT_LABEL = {
   subscription: "planGrant",
   subscription_topup: "planTopUp",
   subscription_expiry: "planExpiry",
+  credit_pack: "packGrant",
+  credit_pack_refund: "packRefund",
   admin: null,
 } as const satisfies Record<Grant["kind"], string | null>;
 
@@ -351,10 +353,20 @@ function grantLook(grant: Grant) {
       tone: "bg-primary-soft text-primary-soft-foreground",
     };
   }
-  if (grant.kind === "subscription" || grant.kind === "subscription_topup") {
+  if (
+    grant.kind === "subscription" ||
+    grant.kind === "subscription_topup" ||
+    grant.kind === "credit_pack"
+  ) {
     return {
       Icon: CreditCardIcon,
       tone: "bg-primary-soft text-primary-soft-foreground",
+    };
+  }
+  if (grant.kind === "credit_pack_refund") {
+    return {
+      Icon: MinusIcon,
+      tone: "bg-danger-soft text-danger-soft-foreground",
     };
   }
   if (grant.kind === "subscription_expiry") {

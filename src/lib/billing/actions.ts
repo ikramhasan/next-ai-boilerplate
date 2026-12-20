@@ -12,6 +12,7 @@ import {
   BILLING_CHANGE_RATE_LIMIT,
   BILLING_READ_RATE_LIMIT,
   CHECKOUT_RATE_LIMIT,
+  PACK_CHECKOUT_RATE_LIMIT,
 } from "./limits";
 import {
   cancelPlan,
@@ -23,6 +24,8 @@ import {
   startCheckout,
 } from "./manage";
 import { payMockCheckout } from "./mock-controls";
+import { PACK_IDS } from "./packs";
+import { confirmPackCheckout, startPackCheckout } from "./packs-store";
 import { BILLING_INTERVALS, PLAN_IDS } from "./plans";
 
 /*
@@ -114,6 +117,49 @@ export async function changePlanAction(
     (choice, user) =>
       answer(async () => ({ result: await changePlan(user.id, choice) })),
     { rateLimit: { name: "billing-change", ...BILLING_CHANGE_RATE_LIMIT } },
+  );
+}
+
+const packSchema = z.object({ pack: z.enum(PACK_IDS) });
+
+/** A checkout for a credit pack (subscribers only); the browser goes to `url`. */
+export async function startPackCheckoutAction(
+  input: unknown,
+): Promise<ActionResult<{ url: string }>> {
+  return runAction(
+    packSchema,
+    input,
+    ({ pack }, user) =>
+      answer(async () => ({
+        url: await startPackCheckout({ id: user.id, email: user.email }, pack),
+      })),
+    {
+      rateLimit: { name: "billing-pack-checkout", ...PACK_CHECKOUT_RATE_LIMIT },
+    },
+  );
+}
+
+/**
+ * Back from a pack's checkout: `added` once its credits are in the
+ * ledger, `done` for a pack paid long ago (the return URL opened again),
+ * `pending` while the payment is not through yet (or the checkout is not
+ * this user's, which looks the same).
+ */
+export async function confirmPackCheckoutAction(
+  input: unknown,
+): Promise<
+  ActionResult<
+    | { state: "added"; credits: number }
+    | { state: "done" }
+    | { state: "pending" }
+  >
+> {
+  return runAction(
+    confirmSchema,
+    input,
+    ({ checkoutId }, user) =>
+      answer(() => confirmPackCheckout(user.id, checkoutId)),
+    { rateLimit: { name: "billing-confirm", ...BILLING_READ_RATE_LIMIT } },
   );
 }
 

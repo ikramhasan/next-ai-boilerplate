@@ -1,7 +1,10 @@
 import { z } from "zod";
 import { withUser } from "@/lib/auth/route";
 import { billingMocked } from "@/lib/billing/config";
-import { stepMockSubscription } from "@/lib/billing/mock-controls";
+import {
+  refundMockPack,
+  stepMockSubscription,
+} from "@/lib/billing/mock-controls";
 
 /*
  * Test scaffolding: move the signed-in user's own mock subscription one
@@ -12,7 +15,15 @@ import { stepMockSubscription } from "@/lib/billing/mock-controls";
  */
 
 const schema = z.object({
-  step: z.enum(["renew", "fail-payment", "recover", "refund", "dispute"]),
+  step: z.enum([
+    "renew",
+    "fail-payment",
+    "recover",
+    "refund",
+    "dispute",
+    // The user's latest credit pack is refunded.
+    "refund-pack",
+  ]),
 });
 
 function answer(status: number, body: unknown): Response {
@@ -30,6 +41,10 @@ export const POST = withUser(async (request, { user }) => {
   if (!parsed.success) {
     return answer(400, { error: "bad_request" });
   }
-  const stepped = await stepMockSubscription(user.id, parsed.data.step);
+  const { step } = parsed.data;
+  const stepped =
+    step === "refund-pack"
+      ? await refundMockPack(user.id)
+      : await stepMockSubscription(user.id, step);
   return answer(stepped ? 200 : 409, { stepped });
 });

@@ -30,10 +30,20 @@ interface Case {
   unlimited?: boolean;
   /** The link to the plans, as the Free plan has where plans are sold. */
   upgrade?: boolean;
+  /** The link to the credit packs, as a paid plan has once running low. */
+  buy?: boolean;
 }
 
-/** The sidebar's link, without its navigation. */
+/** The sidebar's links, without their navigation. */
 const UPGRADE = <span className="font-medium text-link">Upgrade</span>;
+const BUY = <span className="font-medium text-link">Buy credits</span>;
+
+function actionOf(item: Case): ReactNode {
+  if (item.upgrade) {
+    return UPGRADE;
+  }
+  return item.buy ? BUY : undefined;
+}
 
 const CASES: Case[] = [
   { label: "Normal (64% used)", balance: balance(500, 320) },
@@ -49,6 +59,18 @@ const CASES: Case[] = [
     upgrade: true,
   },
   { label: "A paid plan's month", plan: "Pro", balance: balance(10_500, 320) },
+  {
+    label: "A paid plan, running low",
+    plan: "Plus",
+    balance: balance(2000, 1720),
+    buy: true,
+  },
+  {
+    label: "A paid plan, out of credits",
+    plan: "Plus",
+    balance: balance(2000, 2000),
+    buy: true,
+  },
   { label: "Low (82% used)", balance: balance(500, 410.5) },
   { label: "Out of credits", balance: balance(500, 500) },
   { label: "Overdrawn (bar clamps)", balance: balance(500, 512.43) },
@@ -112,7 +134,7 @@ function CardsStory({ cases }: { cases: Case[] }) {
             <CreditMeter
               plan={item.plan ?? "Free"}
               unlimited={item.unlimited}
-              action={item.upgrade ? UPGRADE : undefined}
+              action={actionOf(item)}
               {...item.balance}
             />
           </SidebarColumn>

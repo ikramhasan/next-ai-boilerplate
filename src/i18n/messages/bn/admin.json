@@ -562,6 +562,8 @@
     "planGrant": "এই মাসের প্ল্যান ক্রেডিট",
     "planTopUp": "প্ল্যান আপগ্রেড",
     "planExpiry": "অব্যবহৃত প্ল্যান ক্রেডিটের মেয়াদ শেষ",
+    "packGrant": "ক্রেডিট প্যাক কেনা হয়েছে",
+    "packRefund": "ক্রেডিট প্যাক ফেরত দেওয়া হয়েছে",
     "addedBy": "যোগ করেছেন <strong>{email}</strong>",
     "removedBy": "সরিয়েছেন <strong>{email}</strong>",
     "deletedAdmin": "একজন মুছে ফেলা অ্যাডমিন",

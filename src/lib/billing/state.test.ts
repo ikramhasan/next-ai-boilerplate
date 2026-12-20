@@ -4,6 +4,7 @@ import {
   addMonths,
   allowanceMonthAt,
   carryMicros,
+  expiryMicros,
   firstGrantMicros,
   isLiveStatus,
   isPaidStatus,
@@ -445,5 +446,17 @@ describe("pendingChangeDue", () => {
     expect(pendingChangeDue({ ...window, now: minutesBefore(-10) })).toBe(
       false,
     );
+  });
+});
+
+describe("expiryMicros", () => {
+  const C = 1_000_000;
+  it("takes back what is left, but never more than the user holds", () => {
+    expect(expiryMicros(1500 * C, 2500 * C)).toBe(1500 * C);
+    // A refund in the month took 1,000: only 600 are really there.
+    expect(expiryMicros(600 * C, 0)).toBe(0);
+    expect(expiryMicros(600 * C, 200 * C)).toBe(200 * C);
+    expect(expiryMicros(600 * C, -400 * C)).toBe(0);
+    expect(expiryMicros(0, 900 * C)).toBe(0);
   });
 });

@@ -1,3 +1,4 @@
+import { expectedPackProduct, type PackId } from "./packs.ts";
 import {
   type BillingInterval,
   externalIdOf,
@@ -40,22 +41,22 @@ export function expectedProduct(choice: PlanChoice) {
   } as const;
 }
 
-/**
- * Why a store's product cannot be sold as `choice`; empty when it can.
- * A product at another price is never sold: the page would show one
- * amount and the checkout charge another.
- */
-export function productProblems(
-  product: {
-    price: number;
-    currency: string;
-    billing_type: string;
-    billing_period: string;
-    status?: string | undefined;
-  },
-  choice: PlanChoice,
-): string[] {
-  const expected = expectedProduct(choice);
+interface StoreProduct {
+  price: number;
+  currency: string;
+  billing_type: string;
+  billing_period: string;
+  status?: string | undefined;
+}
+
+interface ExpectedProduct {
+  price: number;
+  currency: string;
+  billing_type: string;
+  billing_period: string;
+}
+
+function mismatches(product: StoreProduct, expected: ExpectedProduct) {
   const problems: string[] = [];
   if (product.price !== expected.price) {
     problems.push(`price is ${product.price}, expected ${expected.price}`);
@@ -66,7 +67,9 @@ export function productProblems(
     );
   }
   if (product.billing_type !== expected.billing_type) {
-    problems.push(`billing type is ${product.billing_type}, not recurring`);
+    problems.push(
+      `billing type is ${product.billing_type}, expected ${expected.billing_type}`,
+    );
   }
   if (product.billing_period !== expected.billing_period) {
     problems.push(
@@ -77,4 +80,24 @@ export function productProblems(
     problems.push(`status is ${product.status}, not active`);
   }
   return problems;
+}
+
+/**
+ * Why a store's product cannot be sold as `choice`; empty when it can.
+ * A product at another price is never sold: the page would show one
+ * amount and the checkout charge another.
+ */
+export function productProblems(
+  product: StoreProduct,
+  choice: PlanChoice,
+): string[] {
+  return mismatches(product, expectedProduct(choice));
+}
+
+/** The same check for a credit pack's product. */
+export function packProductProblems(
+  product: StoreProduct,
+  pack: PackId,
+): string[] {
+  return mismatches(product, expectedPackProduct(pack));
 }

@@ -27,7 +27,7 @@ import type { BillingSubscriptionView } from "./types";
  * A link the provider gave us, checked before a browser is sent there:
  * `https` on one of Creem's hosts. The mock's are paths inside the app.
  */
-function providerLink(url: string | null): string {
+export function providerLink(url: string | null): string {
   if (url && billingMocked() && url.startsWith("/") && !url.startsWith("//")) {
     return url;
   }

@@ -1,12 +1,17 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
+import { and, desc, eq } from "drizzle-orm";
+import { db } from "@/db/client";
+import { creditPackOrder } from "@/db/schema/billing";
 import { webhookSecret } from "./config";
 import {
   type MockLifecycleStep,
   mockCheckoutOf,
   mockLifecycle,
   mockPayCheckout,
+  mockPayPackCheckout,
   mockPeriodStart,
+  mockRefundPack,
 } from "./mock-backend";
 import { signWebhookBody } from "./signature";
 import { findLiveSubscription } from "./sync";
@@ -25,7 +30,11 @@ const DELIVERY_BUDGET_MS = 30_000;
 /** Apart by more than the second two period starts may differ by. */
 const DISTINCT_PERIOD_MS = 1100;
 
-async function deliver(type: string, object: unknown): Promise<void> {
+/** Deliver one webhook as the provider would: signed, through the real path. */
+export async function deliverMockWebhook(
+  type: string,
+  object: unknown,
+): Promise<void> {
   const secret = webhookSecret();
   if (!secret) {
     throw new Error("The billing mock has no webhook secret.");
@@ -59,13 +68,21 @@ export async function payMockCheckout(
   if (!checkout || checkout.userId !== userId || checkout.paid) {
     return null;
   }
+  if (checkout.pack) {
+    const bought = mockPayPackCheckout(checkoutId);
+    if (!bought) {
+      return null;
+    }
+    await deliverMockWebhook("checkout.completed", bought.checkout);
+    return bought.successUrl;
+  }
   const paid = mockPayCheckout(checkoutId);
   if (!paid) {
     return null;
   }
   // The order Creem really sends them in: paid first, then completed.
-  await deliver("subscription.paid", paid.subscription);
-  await deliver("checkout.completed", {
+  await deliverMockWebhook("subscription.paid", paid.subscription);
+  await deliverMockWebhook("checkout.completed", {
     id: checkoutId,
     object: "checkout",
     status: "completed",
@@ -96,6 +113,28 @@ export async function stepMockSubscription(
   if (!event) {
     return false;
   }
-  await deliver(event.type, event.object);
+  await deliverMockWebhook(event.type, event.object);
+  return true;
+}
+
+/** Refund the signed-in user's latest paid credit pack (tests, e2e). */
+export async function refundMockPack(userId: string): Promise<boolean> {
+  const [order] = await db
+    .select({ checkoutId: creditPackOrder.checkoutId })
+    .from(creditPackOrder)
+    .where(
+      and(
+        eq(creditPackOrder.source, "mock"),
+        eq(creditPackOrder.userId, userId),
+        eq(creditPackOrder.status, "paid"),
+      ),
+    )
+    .orderBy(desc(creditPackOrder.paidAt))
+    .limit(1);
+  const event = order ? mockRefundPack(order.checkoutId) : null;
+  if (!event) {
+    return false;
+  }
+  await deliverMockWebhook(event.type, event.object);
   return true;
 }

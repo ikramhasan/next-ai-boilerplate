@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { env } from "@/env";
-import { productProblems } from "@/lib/billing/catalogue";
+import { packProductProblems, productProblems } from "@/lib/billing/catalogue";
 import { createCreemBackend } from "@/lib/billing/creem-backend";
 import { BillingUpstreamError } from "@/lib/billing/errors";
 import { CREEM_TEST_KEY_PREFIX } from "@/lib/billing/limits";
+import { externalIdOfPack, PACK_IDS } from "@/lib/billing/packs";
 import { catalogueProducts } from "@/lib/billing/plans";
 
 /*
@@ -15,7 +16,8 @@ import { catalogueProducts } from "@/lib/billing/plans";
  *   CREEM_LIVE=1 pnpm test:integration integration/creem-live.test.ts
  *
  * Needs a test-mode CREEM_API_KEY (in `.env.local`) whose store has the
- * plans' products (`pnpm billing:provision`); skipped otherwise, so the
+ * plans' and credit packs' products (`pnpm billing:provision`); skipped
+ * otherwise, so the
  * suite never depends on the network. Reads only, and never runs with a
  * live key. Run it before a release.
  */
@@ -45,8 +47,17 @@ describe.skipIf(!live)("Creem (live test API)", () => {
     }
   }, 60_000);
 
+  it("has every credit pack's product, as the code describes it", async () => {
+    for (const pack of PACK_IDS) {
+      const found = await backend.findProduct(externalIdOfPack(pack));
+      expect(found, pack).not.toBeNull();
+      expect(found ? packProductProblems(found, pack) : [], pack).toEqual([]);
+    }
+  }, 60_000);
+
   it("answers null for what it does not know", async () => {
     expect(await backend.findProduct("no-such-product-key")).toBeNull();
+    expect(await backend.getPayment("tran_doesnotexist")).toBeNull();
     expect(await backend.getSubscription("sub_doesnotexist")).toBeNull();
     expect(await backend.getCheckout("ch_doesnotexist")).toBeNull();
   }, 60_000);

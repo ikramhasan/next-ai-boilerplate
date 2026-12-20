@@ -11,7 +11,11 @@ import {
 } from "@/components/ui/credit-meter";
 import { useSidebar } from "@/components/ui/sidebar";
 import { Link } from "@/i18n/navigation";
-import type { CreditMeterBalance } from "@/lib/credits/meter-state";
+import {
+  type CreditMeterBalance,
+  isCreditMeterShort,
+} from "@/lib/credits/meter-state";
+import type { CreditOffer } from "@/lib/credits/plan";
 
 /*
  * The sidebar's credit meter, kept current without reloads and without
@@ -40,29 +44,63 @@ export function CreditMeterContainer({
   plan,
   initial,
   unlimited,
-  plans,
-  upgrade,
+  offer,
 }: {
   plan: string;
   initial: CreditMeterBalance;
   unlimited: boolean;
-  /** This deployment sells plans (decided on the server, per request). */
-  plans: boolean;
-  /** Offer them here: the user is on the Free plan. */
-  upgrade: boolean;
+  /** What the user is offered for more credits (decided on the server). */
+  offer: CreditOffer;
 }) {
   const balance = useCreditBalance(initial);
   const { credits } = useChatApp();
   useEffect(() => {
-    credits.seedPlans(plans);
-  }, [credits, plans]);
+    credits.seedOffer(offer);
+  }, [credits, offer]);
   return (
     <SidebarCreditMeter
       plan={plan}
       balance={balance}
       unlimited={unlimited}
-      upgrade={upgrade}
+      offer={offer}
     />
+  );
+}
+
+const METER_LINK =
+  // A 16px line of text: the hit area reaches past it.
+  "relative rounded-sm font-medium text-link outline-none after:absolute after:-inset-x-2 after:-inset-y-3 hover:underline focus-visible:focus-ring";
+
+/**
+ * The link at the end of the figures line: the plans, always, on the Free
+ * plan; a credit pack on a paid plan, once credits run low.
+ */
+function meterLink(
+  offer: CreditOffer,
+  balance: CreditMeterBalance,
+): "upgrade" | "buyCredits" | null {
+  if (offer === "upgrade") {
+    return "upgrade";
+  }
+  return offer === "buy-credits" && isCreditMeterShort(balance)
+    ? "buyCredits"
+    : null;
+}
+
+function MeterLink({ link }: { link: "upgrade" | "buyCredits" }) {
+  const t = useTranslations("shell.creditMeter");
+  return (
+    <Link
+      href={
+        link === "upgrade" ? "/settings/billing" : "/settings/billing#credits"
+      }
+      data-slot={
+        link === "upgrade" ? "credit-meter-upgrade" : "credit-meter-buy"
+      }
+      className={METER_LINK}
+    >
+      {t(link)}
+    </Link>
   );
 }
 
@@ -75,34 +113,25 @@ export function SidebarCreditMeter({
   plan,
   balance,
   unlimited = false,
-  upgrade = false,
+  offer = null,
 }: {
   plan: string;
   balance: CreditMeterBalance;
   unlimited?: boolean;
-  /** Show the link to the plans (the Free plan, where plans are sold). */
-  upgrade?: boolean;
+  /** What to link to for more credits (`MeterAction`). */
+  offer?: CreditOffer;
 }) {
   const { setOpen } = useSidebar();
   const t = useTranslations("shell.creditMeter");
+  const link = meterLink(offer, balance);
   return (
     <>
       <CreditMeter
         plan={plan}
         unlimited={unlimited}
         {...balance}
-        action={
-          upgrade ? (
-            <Link
-              href="/settings/billing"
-              data-slot="credit-meter-upgrade"
-              // A 16px line of text: the hit area reaches past it.
-              className="relative rounded-sm font-medium text-link outline-none after:absolute after:-inset-x-2 after:-inset-y-3 hover:underline focus-visible:focus-ring"
-            >
-              {t("upgrade")}
-            </Link>
-          ) : null
-        }
+        action={link ? <MeterLink link={link} /> : null}
+        {...(link ? { actionLabel: t(link) } : {})}
         className="group-data-[collapsible=icon]:hidden"
       />
       <CreditMeterCompact

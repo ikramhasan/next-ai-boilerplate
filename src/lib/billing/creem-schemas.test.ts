@@ -4,12 +4,14 @@ import { productProblems } from "./catalogue";
 import {
   parseCheckout,
   parseErrorBody,
+  parsePayment,
   parsePortalLink,
   parseProduct,
   parseSearchPage,
   parseSubscription,
   parseWebhookEvent,
 } from "./creem-schemas";
+import { packOfExternalId } from "./packs";
 import { planOfExternalId } from "./plans";
 import { isPeriodRefunded } from "./state";
 
@@ -284,5 +286,78 @@ describe("products, checkouts and the rest", () => {
       code: undefined,
       message: "",
     });
+  });
+});
+
+describe("credit packs", () => {
+  it("reads a paid one-time checkout: the pack, the order and its payment", () => {
+    const checkout = parseCheckout(fixture("api-checkout-pack-completed"));
+    expect(checkout).toMatchObject({
+      id: "ch_packfixture01",
+      status: "completed",
+      subscriptionId: null,
+      productExternalId: "credits-1000",
+      units: 1,
+      userId: "00000000-0000-7000-8000-0000000000aa",
+      order: {
+        id: "ord_packfixture01",
+        status: "paid",
+        transactionId: "tran_packfixture01",
+      },
+    });
+    expect(packOfExternalId(checkout.productExternalId)?.credits).toBe(1000);
+  });
+
+  it("reads a checkout just made: no order, the product as an id", () => {
+    const checkout = parseCheckout({
+      id: "ch_1",
+      object: "checkout",
+      product: "prod_1",
+      units: 1,
+      status: "pending",
+      checkout_url: "https://creem.io/test/checkout/prod_1/ch_1",
+      metadata: { userId: USER_ID },
+    });
+    expect(checkout).toMatchObject({
+      status: "pending",
+      productExternalId: null,
+      order: null,
+      url: "https://creem.io/test/checkout/prod_1/ch_1",
+    });
+  });
+
+  it("reads a payment before and after its refund", () => {
+    expect(parsePayment(fixture("api-transaction-pack-paid"))).toEqual({
+      id: "tran_packfixture01",
+      status: "paid",
+      amountPaidCents: 1000,
+      refundedCents: 0,
+      orderId: "ord_packfixture01",
+    });
+    expect(parsePayment(fixture("api-transaction-pack-refunded"))).toEqual({
+      id: "tran_packfixture01",
+      status: "refunded",
+      amountPaidCents: 1000,
+      refundedCents: 1000,
+      orderId: "ord_packfixture01",
+    });
+  });
+
+  it("finds the checkout of a pack's webhooks, never a subscription", () => {
+    for (const [name, type] of [
+      ["webhook-checkout-completed-pack", "checkout.completed"],
+      ["webhook-refund-created-pack", "refund.created"],
+    ] as const) {
+      const event = parseWebhookEvent(fixture(name));
+      expect(event.type, name).toBe(type);
+      expect(event.subscriptionId, name).toBeNull();
+      expect(event.checkoutId, name).toBe("ch_packfixture01");
+    }
+  });
+
+  it("leaves the checkout off a subscription's events", () => {
+    const event = parseWebhookEvent(fixture("webhook-checkout-completed"));
+    expect(event.subscriptionId).toMatch(/^sub_/);
+    expect(event.checkoutId).toBeNull();
   });
 });
