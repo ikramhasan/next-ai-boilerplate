@@ -4,6 +4,10 @@ import { settleDueAllowances } from "@/lib/billing/allowance";
 import { billingEnabled } from "@/lib/billing/config";
 import { processDueEvents, pruneEvents } from "@/lib/billing/events";
 import {
+  checkDuePackOrders,
+  sweepPackRefunds,
+} from "@/lib/billing/packs-store";
+import {
   applyDuePendingChanges,
   endSubscriptionsOfBannedUsers,
   sweepSubscriptions,
@@ -45,8 +49,9 @@ export const TASKS: readonly ScheduledTaskDefinition[] = [
   {
     // Billing's minute-by-minute work (src/lib/billing/): webhook events
     // not finished yet, subscriptions whose paid period ended without our
-    // hearing what came next, months of credits that ended or began, and
-    // plan changes waiting for a period's end. Every tick, so none of them
+    // hearing what came next, months of credits that ended or began, plan
+    // changes waiting for a period's end, and credit pack checkouts not
+    // paid yet as far as we know. Every tick, so none of them
     // is ever more than a minute late.
     name: "billing-work",
     intervalMs: MINUTE,
@@ -60,14 +65,16 @@ export const TASKS: readonly ScheduledTaskDefinition[] = [
       const overdue = await syncOverdueSubscriptions();
       const settled = await settleDueAllowances();
       const changes = await applyDuePendingChanges();
-      return events + overdue + settled + changes === 0
+      const packs = await checkDuePackOrders();
+      return events + overdue + settled + changes + packs === 0
         ? ""
-        : `${events} event(s), ${overdue} overdue subscription(s) asked about, ${settled} user(s) settled, ${changes} plan change(s) sent`;
+        : `${events} event(s), ${overdue} overdue subscription(s) asked about, ${settled} user(s) settled, ${changes} plan change(s) sent, ${packs} pack checkout(s) asked about`;
     },
   },
   {
-    // Every subscription compared with the provider: what a lost webhook
-    // left wrong is right again within a day.
+    // Every subscription compared with the provider, and every recent
+    // credit pack's payment read again: what a lost webhook left wrong is
+    // right again within a day.
     name: "billing-reconcile",
     intervalMs: 24 * 60 * MINUTE,
     leaseMs: 60 * MINUTE,
@@ -79,7 +86,8 @@ export const TASKS: readonly ScheduledTaskDefinition[] = [
       const sweep = await sweepSubscriptions();
       const banned = await endSubscriptionsOfBannedUsers();
       const pruned = await pruneEvents();
-      return `${sweep.seen} seen, ${sweep.written} written, ${sweep.refetched} refetched, ${sweep.missing.length} missing, ${sweep.failed} failed, ${banned} ended for bans, ${pruned} old event(s) removed`;
+      const packs = await sweepPackRefunds();
+      return `${sweep.seen} seen, ${sweep.written} written, ${sweep.refetched} refetched, ${sweep.missing.length} missing, ${sweep.failed} failed, ${banned} ended for bans, ${pruned} old event(s) removed, ${packs} pack payment(s) read`;
     },
   },
 ];

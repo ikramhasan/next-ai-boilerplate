@@ -16,6 +16,7 @@ import {
   type AllowanceMonth,
   allowanceMonthAt,
   carryMicros,
+  expiryMicros,
   firstGrantMicros,
   isPaidStatus,
   planRateMicros,
@@ -145,17 +146,22 @@ async function closeMonth(
     usedBeforeMicros: row.usedBeforeMicros,
     usedNowMicros: totals.usedMicros,
   });
-  if (unused > 0) {
+  // Never below what the user holds (a refund in the month took some).
+  const expired = expiryMicros(
+    unused,
+    totals.grantedMicros - totals.usedMicros,
+  );
+  if (expired > 0) {
     await tx.insert(creditGrant).values({
       userId: sub.userId,
       kind: "subscription_expiry",
-      amountMicros: -unused,
+      amountMicros: -expired,
       allowanceId: row.id,
     });
   }
   await tx
     .update(billingAllowance)
-    .set({ settledAt: now, expiredMicros: unused })
+    .set({ settledAt: now, expiredMicros: expired })
     .where(eq(billingAllowance.id, row.id));
   // A new period started before this month was over (the provider
   // restarted it and refunded the unused time): what was used ahead of

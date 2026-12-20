@@ -206,6 +206,17 @@ export function unusedMicros(args: {
 }
 
 /**
+ * What a month's expiry takes back: what is left of its credits, but
+ * never more than the user holds. Credits taken back during the month by
+ * something other than usage (a credit pack's refund, an admin's negative
+ * adjustment) are invisible to `unusedMicros`; without this cap the
+ * expiry would take them a second time and leave a debt.
+ */
+export function expiryMicros(unused: number, balanceMicros: number): number {
+  return Math.min(unused, Math.max(balanceMicros, 0));
+}
+
+/**
  * Credits used ahead of time in a month that a new period cut short at
  * `now`: what was used beyond the share of the month that had passed.
  * The provider refunds the unused time of such a month, so this much was

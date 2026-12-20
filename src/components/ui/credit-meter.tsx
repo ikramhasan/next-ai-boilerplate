@@ -82,17 +82,15 @@ const FILL: Record<CreditMeterLevel, string> = {
   unlimited: "bg-primary",
 };
 
-function useReading({
-  grantedMicros,
-  usedMicros,
-  remainingMicros,
-  unlimited,
-}: CreditMeterProps): CreditMeterReading {
+function useReading(
+  { grantedMicros, usedMicros, remainingMicros, unlimited }: CreditMeterProps,
+  linkChars = 0,
+): CreditMeterReading {
   const t = useTranslations("shell.creditMeter");
   const locale = useLocale();
   return readCreditMeter(
     { grantedMicros, usedMicros, remainingMicros },
-    { unlimited, locale, t },
+    { unlimited, locale, t, linkChars },
   );
 }
 
@@ -119,22 +117,25 @@ function CreditMeter({
   remainingMicros,
   unlimited,
   action,
+  actionLabel,
   className,
   ...props
 }: Omit<ComponentProps<"div">, "children"> &
   CreditMeterProps & {
     /** A link at the end of the figures line ("Upgrade"); the card keeps its size. */
     action?: ReactNode;
+    /**
+     * The link's text, so the figures beside it are shortened when both
+     * would not fit. Without it a link counts as one as long as "Upgrade".
+     */
+    actionLabel?: string;
   }) {
   const t = useTranslations("shell.creditMeter");
   const locale = useLocale();
-  const reading = useReading({
-    plan,
-    grantedMicros,
-    usedMicros,
-    remainingMicros,
-    unlimited,
-  });
+  const reading = useReading(
+    { plan, grantedMicros, usedMicros, remainingMicros, unlimited },
+    action ? (actionLabel ?? "Upgrade").length : 0,
+  );
   const percent = Math.round(reading.ratio * 1000) / 10;
   return (
     <div

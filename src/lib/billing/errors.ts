@@ -58,7 +58,9 @@ export type BillingRefusalCode =
   /** The last payment failed: the card comes first. */
   | "paymentFailed"
   /** Nothing to resume. */
-  | "notEnding";
+  | "notEnding"
+  /** The plan is on hold: credits are sold to a running plan only. */
+  | "planInactive";
 
 export class BillingRefusal extends Error {
   override name = "BillingRefusal";

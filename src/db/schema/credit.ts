@@ -11,7 +11,7 @@ import {
 // Relative, not `@/`: drizzle-kit loads schema files without tsconfig paths.
 import { primaryId, timestamptz } from "../columns";
 import { user } from "./auth";
-import { billingAllowance } from "./billing";
+import { billingAllowance, creditPackOrder } from "./billing";
 
 /*
  * Credits (`src/lib/credits/`, AGENTS.md "Credits").
@@ -27,6 +27,8 @@ const CREDIT_GRANT_KINDS = [
   "subscription",
   "subscription_topup",
   "subscription_expiry",
+  "credit_pack",
+  "credit_pack_refund",
 ] as const;
 export type CreditGrantKind = (typeof CREDIT_GRANT_KINDS)[number];
 
@@ -44,6 +46,11 @@ export type CreditGrantKind = (typeof CREDIT_GRANT_KINDS)[number];
  * - `subscription_expiry`: what was left of that month's credits when it
  *   ended, taken back (negative), once per month. Written only by
  *   `src/lib/billing/allowance.ts`, like the two above.
+ * - `credit_pack`: a credit pack a subscriber bought (`credit_pack_order`),
+ *   once per order (the partial unique index). Never expires.
+ * - `credit_pack_refund`: what a refund of that order took back
+ *   (negative); the rows of one order never add up to more than its
+ *   grant. Both written only by `src/lib/billing/packs-store.ts`.
  */
 export const creditGrant = pgTable(
   "credit_grant",
@@ -61,6 +68,10 @@ export const creditGrant = pgTable(
     createdBy: uuid().references(() => user.id, { onDelete: "set null" }),
     /** The month of a paid plan the row belongs to; null for other kinds. */
     allowanceId: uuid().references(() => billingAllowance.id, {
+      onDelete: "cascade",
+    }),
+    /** The credit pack order the row belongs to; null for other kinds. */
+    packOrderId: uuid().references(() => creditPackOrder.id, {
       onDelete: "cascade",
     }),
     createdAt: timestamptz().notNull().defaultNow(),
@@ -84,9 +95,14 @@ export const creditGrant = pgTable(
       .where(sql`${table.kind} = 'subscription_expiry'`),
     // Deleting a month's row (with its user) deletes its grants through this.
     index("credit_grant_allowance_id_idx").on(table.allowanceId),
+    // One grant per credit pack order.
+    uniqueIndex("credit_grant_pack_order_grant_key")
+      .on(table.packOrderId)
+      .where(sql`${table.kind} = 'credit_pack'`),
+    index("credit_grant_pack_order_id_idx").on(table.packOrderId),
     check(
       "credit_grant_kind_check",
-      sql`${table.kind} in ('signup', 'admin', 'subscription', 'subscription_topup', 'subscription_expiry')`,
+      sql`${table.kind} in ('signup', 'admin', 'subscription', 'subscription_topup', 'subscription_expiry', 'credit_pack', 'credit_pack_refund')`,
     ),
     check(
       "credit_grant_signup_amount_check",
@@ -99,6 +115,14 @@ export const creditGrant = pgTable(
     check(
       "credit_grant_allowance_check",
       sql`(${table.kind} in ('subscription', 'subscription_topup', 'subscription_expiry')) = (${table.allowanceId} is not null)`,
+    ),
+    check(
+      "credit_grant_pack_order_check",
+      sql`(${table.kind} in ('credit_pack', 'credit_pack_refund')) = (${table.packOrderId} is not null)`,
+    ),
+    check(
+      "credit_grant_pack_amount_check",
+      sql`(${table.kind} <> 'credit_pack' or ${table.amountMicros} > 0) and (${table.kind} <> 'credit_pack_refund' or ${table.amountMicros} < 0)`,
     ),
   ],
 );

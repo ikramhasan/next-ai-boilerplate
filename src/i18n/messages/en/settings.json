@@ -202,12 +202,19 @@
     "laterTitle": "Change to {plan}?",
     "laterBody": "Your plan changes on {date}.",
     "cancelTitle": "Cancel {plan}?",
-    "cancelBody": "Your plan ends on {date}. Unused credits don't carry over.",
+    "cancelBody": "Your plan ends on {date}. Unused plan credits don't carry over.",
     "cancelNowBody": "Your plan ends now.",
     "keep": "Keep plan",
     "confirming": "Finishing up",
     "stillProcessing": "Your payment is still being processed.",
     "more": "More",
+    "packs": {
+      "title": "Buy credits",
+      "amount": "{credits} <unit>credits</unit>",
+      "buy": "Buy",
+      "buyLabel": "Buy {credits} credits for {price}",
+      "added": "{credits} credits added"
+    },
     "errors": {
       "unavailable": "Billing isn't available.",
       "provider": "That didn't work. Try again in a moment.",
@@ -215,13 +222,15 @@
       "noSubscription": "You don't have a plan.",
       "ending": "Resume your plan before changing it.",
       "paymentFailed": "Update your card first.",
-      "notEnding": "Your plan isn't ending."
+      "notEnding": "Your plan isn't ending.",
+      "planInactive": "Your plan isn't active."
     },
     "mock": {
       "pageTitle": "Test checkout",
       "title": "Test checkout",
       "pay": "Pay {price}",
-      "missing": "This checkout isn't available."
+      "missing": "This checkout isn't available.",
+      "pack": "{credits} credits"
     }
   }
 }

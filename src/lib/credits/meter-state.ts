@@ -61,19 +61,39 @@ export type CreditMeterTranslator = (
   values?: Record<string, string>,
 ) => string;
 
-/** Longer figures lines drop the word "credits" to stay on one line. */
+/**
+ * Longer figures lines drop the word "credits" to stay on one line. A
+ * link beside them ("Upgrade", "Buy credits") shares the line: the two
+ * together get `LINE_MAX_CHARS`.
+ */
 const FIGURES_MAX_CHARS = 28;
+const LINE_MAX_CHARS = 32;
 
 function figuresLine(
   t: CreditMeterTranslator,
   amount: string,
   granted: string,
   verb: "used" | "left",
+  maxChars: number,
 ): string {
   const full = t(`figures.${verb}`, { amount, granted });
-  return full.length <= FIGURES_MAX_CHARS
+  return full.length <= maxChars
     ? full
     : t(`figures.${verb}Short`, { amount, granted });
+}
+
+/**
+ * Whether the balance needs attention: `low` or `exhausted` (or a plan
+ * that granted nothing). Where a subscriber is offered a credit pack.
+ */
+export function isCreditMeterShort(balance: CreditMeterBalance): boolean {
+  if (balance.remainingMicros <= 0) {
+    return true;
+  }
+  return (
+    balance.grantedMicros > 0 &&
+    balance.usedMicros / balance.grantedMicros >= LOW_CREDITS_AT
+  );
 }
 
 export function readCreditMeter(
@@ -82,8 +102,16 @@ export function readCreditMeter(
     unlimited,
     locale,
     t,
-  }: { unlimited?: boolean; locale: Locale; t: CreditMeterTranslator },
+    linkChars = 0,
+  }: {
+    unlimited?: boolean;
+    locale: Locale;
+    t: CreditMeterTranslator;
+    /** The length of a link's label sharing the figures line; 0: none. */
+    linkChars?: number;
+  },
 ): CreditMeterReading {
+  const maxChars = Math.min(FIGURES_MAX_CHARS, LINE_MAX_CHARS - linkChars);
   const used = formatCredits(Math.max(balance.usedMicros, 0), locale);
   const granted = formatCredits(Math.max(balance.grantedMicros, 0), locale);
   const left = formatCredits(Math.max(balance.remainingMicros, 0), locale);
@@ -112,7 +140,7 @@ export function readCreditMeter(
       level: "exhausted",
       ratio: 1,
       status: t("status.exhausted"),
-      figures: figuresLine(t, used, granted, "used"),
+      figures: figuresLine(t, used, granted, "used", maxChars),
       summary: t("summary.exhausted", values),
     };
   }
@@ -126,7 +154,7 @@ export function readCreditMeter(
       ratio,
       status: t("status.low"),
       // The figure that matters now is what is left.
-      figures: figuresLine(t, left, granted, "left"),
+      figures: figuresLine(t, left, granted, "left", maxChars),
       summary: t("summary.low", values),
     };
   }
@@ -134,7 +162,7 @@ export function readCreditMeter(
     level: "normal",
     ratio,
     status: t("status.normal", values),
-    figures: figuresLine(t, used, granted, "used"),
+    figures: figuresLine(t, used, granted, "used", maxChars),
     summary: t("summary.normal", values),
   };
 }

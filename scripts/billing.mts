@@ -3,17 +3,18 @@
  * what an operator does once per store, and the check that the app and
  * the provider agree.
  *
- *   pnpm billing:provision      create the plans' products in the store the
+ *   pnpm billing:provision      create the plans' and credit packs' products in the store the
  *                               key belongs to (test or live); change nothing
  *                               that exists, and say where one does not match
  *   pnpm billing:listen [port]  forward the store's webhooks to a local
  *                               server (`/api/billing/webhook`, port 3000)
  *   pnpm billing:drift          compare every subscription at Creem with
- *                               our database, and the credit ledger with
- *                               itself; exit 1 on any difference
+ *                               our database, and the credit ledger (plans'
+ *                               months, credit packs) with itself; exit 1
+ *                               on any difference
  *
- * - The products come from the plans in the code
- *   (`src/lib/billing/plans.ts`, `catalogue.ts`): the one place a price is
+ * - The products come from the plans and packs in the code
+ *   (`src/lib/billing/plans.ts`, `packs.ts`, `catalogue.ts`): the one place a price is
  *   written. To copy a test store's products to the live store, Creem's
  *   own `creem catalog promote` does it by `external_id`.
  * - `drift` reads Creem through the CLI, not through the app's client, so
@@ -31,8 +32,10 @@ import { fileURLToPath } from "node:url";
 import pg from "pg";
 import {
   expectedProduct,
+  packProductProblems,
   productProblems,
 } from "../src/lib/billing/catalogue.ts";
+import { expectedPackProduct, PACK_IDS } from "../src/lib/billing/packs.ts";
 import {
   catalogueProducts,
   planOfExternalId,
@@ -125,10 +128,37 @@ function asApiProduct(product: Record<string, unknown>) {
   };
 }
 
+interface Wanted {
+  want:
+    | ReturnType<typeof expectedProduct>
+    | ReturnType<typeof expectedPackProduct>;
+  problems: (found: ReturnType<typeof asApiProduct>) => string[];
+  /** What the app will not sell while the product does not match. */
+  what: string;
+}
+
+/** Every product the app sells today: the plans', then the packs'. */
+function wantedProducts(): Wanted[] {
+  const plans = catalogueProducts()
+    .filter((item) => item.current)
+    .map((product) => ({
+      want: expectedProduct(product),
+      problems: (found: ReturnType<typeof asApiProduct>) =>
+        productProblems(found, product),
+      what: "plan",
+    }));
+  const packs = PACK_IDS.map((pack) => ({
+    want: expectedPackProduct(pack),
+    problems: (found: ReturnType<typeof asApiProduct>) =>
+      packProductProblems(found, pack),
+    what: "credit pack",
+  }));
+  return [...plans, ...packs];
+}
+
 function provision(): boolean {
   let allGood = true;
-  for (const product of catalogueProducts().filter((item) => item.current)) {
-    const want = expectedProduct(product);
+  for (const { want, problems: problemsOf, what } of wantedProducts()) {
     const created = creem(
       // Create only: a product with this key is never changed from here.
       ["products", "create", "--if-none-match", "*", "--data", "-"],
@@ -138,7 +168,10 @@ function provision(): boolean {
         price: want.price,
         currency: want.currency,
         billingType: want.billing_type,
-        billingPeriod: want.billing_period,
+        // A one-time product takes no period (Creem reports it as `once`).
+        ...(want.billing_type === "recurring"
+          ? { billingPeriod: want.billing_period }
+          : {}),
         taxMode: want.tax_mode,
         taxCategory: want.tax_category,
         externalId: want.external_id,
@@ -157,14 +190,14 @@ function provision(): boolean {
       creem(["products", "list", "--external-id", want.external_id]).data,
     ).find((item) => item.externalId === want.external_id);
     const problems = found
-      ? productProblems(asApiProduct(found), product)
+      ? problemsOf(asApiProduct(found))
       : ["it exists but could not be read back"];
     if (problems.length === 0) {
       console.info(`exists    ${want.external_id}`);
     } else {
       allGood = false;
       console.error(
-        `MISMATCH  ${want.external_id}: ${problems.join("; ")}. The app will not sell this plan until the product matches (a new price is a new product: see src/lib/billing/plans.ts).`,
+        `MISMATCH  ${want.external_id}: ${problems.join("; ")}. The app will not sell this ${what} until the product matches (a new price is a new product: see src/lib/billing/plans.ts and packs.ts).`,
       );
     }
   }
@@ -302,6 +335,27 @@ const LEDGER_CHECKS: { name: string; sql: string }[] = [
     name: "a webhook event still not worked on after a day",
     sql: `select e.event_id as id from billing_event e
       where e.status = 'pending' and e.received_at < now() - interval '1 day'`,
+  },
+  {
+    name: "a paid credit pack without exactly one grant of its credits",
+    sql: `select o.id from credit_pack_order o
+      left join credit_grant g on g.pack_order_id = o.id and g.kind = 'credit_pack'
+      where o.status = 'paid'
+      group by o.id, o.credit_micros
+      having count(g.id) <> 1 or coalesce(sum(g.amount_micros), 0) <> o.credit_micros`,
+  },
+  {
+    name: "credits granted for a credit pack that is not paid",
+    sql: `select o.id from credit_pack_order o
+      join credit_grant g on g.pack_order_id = o.id
+      where o.status <> 'paid'`,
+  },
+  {
+    name: "a credit pack refunded for more than it granted",
+    sql: `select o.id from credit_pack_order o
+      join credit_grant g on g.pack_order_id = o.id and g.kind = 'credit_pack_refund'
+      group by o.id, o.credit_micros
+      having -sum(g.amount_micros) > o.credit_micros`,
   },
 ];
 

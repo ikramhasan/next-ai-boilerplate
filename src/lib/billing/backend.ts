@@ -2,7 +2,11 @@ import "server-only";
 import { env } from "@/env";
 import { billingMocked } from "./config";
 import { createCreemBackend } from "./creem-backend";
-import type { CreemCheckout, CreemProduct } from "./creem-schemas";
+import type {
+  CreemCheckout,
+  CreemPayment,
+  CreemProduct,
+} from "./creem-schemas";
 import { BillingUnavailableError } from "./errors";
 import { getMockBackend } from "./mock-backend";
 import type { SubscriptionSnapshot } from "./state";
@@ -28,6 +32,11 @@ export interface BillingBackend {
   }): Promise<CreemCheckout>;
   /** Null when Creem does not know the checkout. */
   getCheckout(checkoutId: string): Promise<CreemCheckout | null>;
+  /**
+   * A payment (Creem's transaction): whether a credit pack was paid and
+   * how much of it was refunded. Null when Creem does not know it.
+   */
+  getPayment(transactionId: string): Promise<CreemPayment | null>;
   /** Null when Creem does not know the subscription. */
   getSubscription(subscriptionId: string): Promise<SubscriptionSnapshot | null>;
   /**

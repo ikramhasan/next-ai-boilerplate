@@ -11,3 +11,11 @@ export interface CreditPlan {
 }
 
 export const FREE_PLAN: CreditPlan = { id: "free", name: "Free" };
+
+/**
+ * What a user is offered for more credits, where paid plans are sold:
+ * `upgrade` (the plans) on the Free plan, `buy-credits` (a credit pack) on
+ * a paid plan whose payment is in order, null otherwise (no billing, an
+ * admin, a plan whose payment failed).
+ */
+export type CreditOffer = "upgrade" | "buy-credits" | null;

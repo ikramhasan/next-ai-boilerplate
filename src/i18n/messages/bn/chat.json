@@ -38,6 +38,7 @@
     "thinking": "ভাবছে",
     "startNewChat": "নতুন চ্যাট শুরু করুন",
     "upgrade": "আপগ্রেড",
+    "buyCredits": "ক্রেডিট কিনুন",
     "fallback": "{requested} পাওয়া যায়নি, তাই {model} উত্তর দিয়েছে।",
     "theModel": "মডেল",
     "stopped": "আপনি এই উত্তরটি থামিয়েছেন।",

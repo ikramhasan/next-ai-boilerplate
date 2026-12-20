@@ -1,0 +1,76 @@
+{
+  "eventType": "refund.created",
+  "object": {
+    "id": "ref_packfixture01",
+    "object": "refund",
+    "status": "succeeded",
+    "refund_amount": 1000,
+    "refund_currency": "USD",
+    "reason": "requested_by_customer",
+    "transaction": {
+      "id": "tran_packfixture01",
+      "object": "transaction",
+      "amount": 1000,
+      "amount_paid": 1000,
+      "currency": "USD",
+      "type": "payment",
+      "tax_country": "BD",
+      "tax_amount": 0,
+      "status": "paid",
+      "refunded_amount": null,
+      "order": "ord_packfixture01",
+      "customer": "cust_packfixture01",
+      "description": "One-time payment",
+      "created_at": 1797780051858,
+      "mode": "test"
+    },
+    "checkout": {
+      "id": "ch_packfixture01",
+      "object": "checkout",
+      "product": "prod_packfixture01",
+      "units": 1,
+      "success_url": "http://localhost:3000/settings/billing?purchase=credits",
+      "status": "completed",
+      "metadata": {
+        "userId": "00000000-0000-7000-8000-0000000000aa"
+      },
+      "mode": "test"
+    },
+    "order": {
+      "object": "order",
+      "id": "ord_packfixture01",
+      "customer": "cust_packfixture01",
+      "product": "prod_packfixture01",
+      "amount": 1000,
+      "currency": "USD",
+      "sub_total": 1000,
+      "tax_amount": 0,
+      "amount_due": 1000,
+      "amount_paid": 1000,
+      "status": "paid",
+      "type": "onetime",
+      "transaction": "tran_packfixture01",
+      "created_at": "2026-12-20T15:19:59.372Z",
+      "updated_at": "2026-12-20T15:20:51.664Z",
+      "mode": "test"
+    },
+    "customer": {
+      "id": "cust_packfixture01",
+      "object": "customer",
+      "email": "buyer-pack@example.com",
+      "name": "Test Buyer",
+      "metadata": {
+        "userId": "00000000-0000-7000-8000-0000000000aa"
+      },
+      "country": "BD",
+      "external_id": null,
+      "created_at": "2026-12-20T15:20:48.258Z",
+      "updated_at": "2026-12-20T15:20:48.258Z",
+      "mode": "test"
+    },
+    "created_at": 1797780086978,
+    "mode": "test"
+  },
+  "id": "evt_packfixture02",
+  "created_at": 1797780087064
+}
