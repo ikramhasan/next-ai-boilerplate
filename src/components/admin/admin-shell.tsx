@@ -13,6 +13,7 @@ import {
   SettingsIcon,
   ShieldIcon,
   SunIcon,
+  UserRoundPlusIcon,
   UsersIcon,
 } from "lucide-react";
 import { usePathname } from "next/navigation";
@@ -79,6 +80,7 @@ const NAV = [
   { href: "/admin/users", label: "users", icon: UsersIcon },
   { href: "/admin/usage", label: "usage", icon: ChartColumnIcon },
   { href: "/admin/feedback", label: "feedback", icon: MessageSquareHeartIcon },
+  { href: "/admin/waitlist", label: "waitlist", icon: UserRoundPlusIcon },
   { href: "/admin/audit", label: "audit", icon: ScrollTextIcon },
   { href: "/admin/settings", label: "settings", icon: SettingsIcon },
 ] as const satisfies readonly {

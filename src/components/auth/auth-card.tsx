@@ -18,14 +18,17 @@ import { Link } from "@/i18n/navigation";
  * pick a language before signing in. Presentational; safe in stories.
  */
 export function AuthCard({
+  icon,
   title,
   description,
   children,
   footer,
 }: {
+  /** A state's mark (done, failed): centres the header under it. */
+  icon?: ReactNode;
   title: ReactNode;
   description?: ReactNode;
-  children: ReactNode;
+  children?: ReactNode;
   footer?: ReactNode;
 }) {
   return (
@@ -41,7 +44,14 @@ export function AuthCard({
           {siteConfig.name}
         </Link>
         <Card className="gap-5 p-6">
-          <CardHeader className="gap-1">
+          <CardHeader
+            className={
+              icon ? "justify-items-center gap-1 text-center" : "gap-1"
+            }
+          >
+            {icon ? (
+              <div className="mb-4 flex justify-center">{icon}</div>
+            ) : null}
             <CardTitle className="text-balance font-semibold text-lg leading-7">
               {typeof title === "string" ? <h1>{title}</h1> : title}
             </CardTitle>
@@ -51,7 +61,9 @@ export function AuthCard({
               </CardDescription>
             ) : null}
           </CardHeader>
-          <CardContent className="gap-4">{children}</CardContent>
+          {children ? (
+            <CardContent className="gap-4">{children}</CardContent>
+          ) : null}
         </Card>
         {footer ? (
           <p className="text-center text-muted-foreground text-sm">{footer}</p>

@@ -9,6 +9,7 @@ import { stories as adminUserActionsStories } from "@/stories/components/admin-u
 import { stories as adminUserChatsStories } from "@/stories/components/admin-user-chats.stories";
 import { stories as adminUserDetailStories } from "@/stories/components/admin-user-detail.stories";
 import { stories as adminUsersTableStories } from "@/stories/components/admin-users-table.stories";
+import { stories as adminWaitlistStories } from "@/stories/components/admin-waitlist.stories";
 import { stories as agentProgressStories } from "@/stories/components/agent-progress.stories";
 import { stories as alertStories } from "@/stories/components/alert.stories";
 import { stories as alertDialogStories } from "@/stories/components/alert-dialog.stories";
@@ -158,6 +159,7 @@ export const storyFiles: Record<StorySlug, StoryFile> = {
   "admin-user-chats": adminUserChatsStories,
   "admin-chat-view": adminChatViewStories,
   "admin-feedback": adminFeedbackStories,
+  "admin-waitlist": adminWaitlistStories,
   "admin-audit-log": adminAuditLogStories,
   "admin-settings": adminSettingsStories,
   "button-group": buttonGroupStories,

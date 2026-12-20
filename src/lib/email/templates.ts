@@ -289,3 +289,34 @@ function displayTitle(title: string): string {
   const clean = title.replace(/\s+/g, " ").trim();
   return clean.length > 80 ? `${clean.slice(0, 79)}…` : clean;
 }
+
+/**
+ * A waitlist invitation (`src/lib/admin/mutations.ts`). The link only
+ * fills in the sign-up form; the account must be created with this
+ * address (an invitation is for the address, not for whoever holds the
+ * link).
+ */
+export function waitlistInviteTemplate(input: {
+  /** Absolute sign-up link (`invitationUrl`). */
+  url: string;
+  /** The language the address joined in. */
+  locale: Locale;
+}): EmailContent {
+  const { locale } = input;
+  const t = getServerTranslator(locale, "email");
+  const body = t("waitlistInvite.body", { appName });
+  const footnote = t("waitlistInvite.footnote");
+  return {
+    subject: t("waitlistInvite.subject", { appName }),
+    html: layout({
+      locale,
+      t,
+      preheader: body,
+      heading: t("waitlistInvite.heading"),
+      paragraphs: [escapeHtml(body)],
+      action: { label: t("waitlistInvite.action"), url: input.url },
+      footnote,
+    }),
+    text: [body, "", input.url, "", footnote].join("\n"),
+  };
+}

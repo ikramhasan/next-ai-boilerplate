@@ -61,6 +61,8 @@ signup_credit_claim (HMAC of each email that had sign-up credits; outlives
               the account; no reference to user)
 app_setting  (one row: signups_enabled, chat_enabled, credit markup, sign-up
               credits; missing = on, defaults from limits.ts)
+waitlist_entry (an address waiting for, or holding, an invitation; no
+              reference to user; deleted with the account of that address)
 connection_toolkit (our copy of Composio's catalogue, synced daily)
 connection_tool    (cache: is a Composio tool read-only or a write)
 ```
@@ -1064,6 +1066,48 @@ other one. The chat page reads the ratings with `getChatFeedback`; the
 client keeps its own clicks over them, so the screen's re-syncs (which
 carry no ratings) never undo one. Admins read ratings and notes on
 `/admin/feedback` ("Admin").
+
+## Waitlist
+
+Closing sign-ups (Admin → Settings) turns the sign-up page into a waitlist
+instead of a dead end. The pieces:
+
+1. **Joining.** `/sign-up` reads `app_setting` per request; closed, it
+   renders `WaitlistForm` (one email field and Turnstile). `POST
+   /api/waitlist` checks the origin, that sign-ups are still closed, the
+   body's declared size, a per-address limit on attempts (before the
+   captcha, so junk tokens cannot keep the server calling Cloudflare), the
+   captcha (`verifyTurnstile`: Cloudflare's siteverify, hostname pinned for
+   real keys), a per-address and a global limit on joins, then inserts the
+   address unless it is already listed or an account has it. The answer is
+   the same for every address, and nothing is emailed: anyone can type
+   anyone's address.
+2. **Inviting.** `/admin/waitlist` lists Waiting (oldest first), Invited
+   and Joined (an account has the address; derived by a join on
+   `user.email`, never stored). An admin invites a row, a page's
+   selection, or a typed address (which joins the list in the admin's
+   language). `inviteToWaitlist` locks the rows (in id order), skips
+   addresses that have an account, sets `invited_at`, `invited_by` and a
+   fresh token hash, and writes one `waitlist.invite` event, in one
+   transaction; the emails go out after the commit, a few at a time, and
+   the toast names the addresses the mail server refused (Resend tries
+   again). Removing an entry ends its invitation.
+3. **Signing up.** The email links to `/sign-up?invite=<token>`. A known
+   token shows the normal sign-up form with the address filled in and
+   locked; a stale or unknown one shows the waitlist. The token is a
+   convenience only: `mayCreateAccount(email)` lets an account be created
+   while sign-ups are closed when that exact address is invited, and it is
+   asked by the sign-up route, Better Auth's `/sign-up/email` hook and the
+   user-create hook every method ends in (so an invited Google account
+   works too). The refusal comes from the hook, after Better Auth's captcha
+   check, so telling an invited address from another costs a solved
+   captcha per try; the route only skips the photo for an address that may
+   not sign up. Email verification then proves the address.
+
+Opening sign-ups again lets everyone in; the list stays for later. What it
+deliberately leaves out: invitation expiry (a link is useless without the
+address), referral or position-in-line numbers, and any email to an
+address that has not been invited.
 
 ## Search
 

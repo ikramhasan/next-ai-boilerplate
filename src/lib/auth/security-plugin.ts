@@ -20,15 +20,12 @@ import {
 import { localeCookie } from "@/i18n/cookie";
 import { messageKey } from "@/i18n/keys";
 import { translateKey } from "@/i18n/server";
-import {
-  isUserBanned,
-  readAppSettings,
-  SIGNUPS_CLOSED_MESSAGE,
-} from "@/lib/admin/enforcement";
+import { isUserBanned, SIGNUPS_CLOSED_MESSAGE } from "@/lib/admin/enforcement";
 import { type AuthEventType, recordAuthEvent } from "@/lib/auth/audit";
 import { notifyPasswordChanged } from "@/lib/auth/notices";
 import { consumeRateLimit, emailKey } from "@/lib/auth/rate-limit";
 import { isSessionFresh } from "@/lib/auth/sudo";
+import { mayCreateAccount } from "@/lib/waitlist/store";
 
 /*
  * The app's own Better Auth plugin: banned sessions refused, input rules
@@ -163,14 +160,17 @@ function checkInput(path: string, body: Body, locale: Locale) {
 }
 
 /**
- * Closed sign-ups refuse `/sign-up/email` before anything looks at the
- * email, so a new and a registered address get the same answer.
+ * Closed sign-ups refuse `/sign-up/email` unless the address was invited
+ * from the waitlist (`mayCreateAccount`), before Better Auth looks the
+ * address up, so a new and a registered address get the same answer. The
+ * captcha plugin (`onRequest`) has run by then: telling an invited address
+ * from another costs a solved captcha per try.
  */
-async function enforceSignupsOpen(path: string) {
+async function enforceSignupsOpen(path: string, body: Body) {
   if (path !== "/sign-up/email") {
     return;
   }
-  if (!(await readAppSettings()).signupsEnabled) {
+  if (!(await mayCreateAccount(body.email))) {
     throw APIError.from("FORBIDDEN", {
       code: "SIGNUPS_CLOSED",
       message: SIGNUPS_CLOSED_MESSAGE,
@@ -419,7 +419,7 @@ export const appSecurity = () =>
               body,
               headers ? localeOfRequest(headers) : DEFAULT_LOCALE,
             );
-            await enforceSignupsOpen(ctx.path);
+            await enforceSignupsOpen(ctx.path, body);
             await enforceEmailLimit(ctx.path, body);
             await sessionChecks(
               ctx.path,

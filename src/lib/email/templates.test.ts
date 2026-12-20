@@ -8,6 +8,7 @@ const {
   passwordChangedTemplate,
   resetPasswordTemplate,
   verifyEmailTemplate,
+  waitlistInviteTemplate,
 } = await import("@/lib/email/templates");
 
 const hostile = '<img src=x onerror="alert(1)">';
@@ -202,5 +203,20 @@ describe("chatSharedTemplate", () => {
         locale: "bn",
       }).subject,
     ).toBe("একজন আপনার সঙ্গে একটি চ্যাট শেয়ার করেছেন");
+  });
+});
+
+describe("waitlistInviteTemplate", () => {
+  const url = "https://app.test/sign-up?invite=abc_DEF-123";
+
+  it("links the sign-up in both parts, in the address's language", () => {
+    const en = waitlistInviteTemplate({ url, locale: "en" });
+    expect(en.subject).toBe("You're invited to Next AI Boilerplate");
+    expect(en.text).toContain(url);
+    expect(en.html).toContain(`href="${url}"`);
+    expect(en.text).toContain("with this email address");
+    const bn = waitlistInviteTemplate({ url, locale: "bn" });
+    expect(bn.subject).toContain("আমন্ত্রণ");
+    expect(bn.html).toContain('lang="bn"');
   });
 });
