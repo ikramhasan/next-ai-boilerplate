@@ -1,319 +1,109 @@
 "use client";
 
-import { LockIcon } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
-import {
-  ChatTool,
-  ChatToolStatusIcon,
-  ChatToolTrigger,
-} from "@/components/ui/chat-tool";
-import { AnswerCard } from "./answer-card";
 import { useChatAudience } from "./chat-audience";
 import { MemoryEntryPreview } from "./memory-entry-preview";
-import { ToolLinkRow } from "./tool-link";
-import type { ToolPartData } from "./tool-part";
 import {
-  type ApprovalDetail,
+  ApprovalDetails,
+  PreviewText,
+  rowBody,
+  stepOfPart,
+  type ToolPartData,
+} from "./tool-part";
+import {
   presentationOf,
-  stepStateOf,
   type ToolPresentation,
   type ToolStep,
+  type ToolWords,
   toolNameOf,
   useToolWords,
 } from "./tool-presentation";
+import { ToolRow, WaitingLine } from "./tool-row";
+import { TrayHeader, TrayMark } from "./tray-parts";
 
 /** Actions shown before "Show all" (a batch may hold up to 50). */
 const VISIBLE_ACTIONS = 4;
 
 /*
- * A tool that needs the user's approval (`needsApproval`, with an
- * `approval` presentation: `sendNoteToSelf`, `requestApproval`). It looks
- * like a question, because it is one: while the message waits, the request
- * on the questionnaire's surface card (title, what it changes, Decline and
- * Approve); once answered, or once the chat moved on, the answer card with
- * the request and its outcome. The wording comes from the presentation; the
- * model's text is only ever rendered as text. Read by someone else
- * (`readOnly`: an admin, or a viewer of a shared chat), a request still
- * waiting says it waits for the user, with no buttons.
+ * A tool call that asked for the user's approval (`approval.ts`), with an
+ * `approval` presentation.
+ *
+ * - In the message: while it waits, one waiting line; the request itself
+ *   is in the composer's tray (`ApprovalRequest`, `chat-tray.tsx`). Once
+ *   answered, or once the chat moved on, one row like every other step:
+ *   what happened ("Sent a note to your email", "Declined: …"), opening
+ *   onto what was asked.
+ * - Read by someone else (`readOnly`: an admin, a viewer of a share), a
+ *   request still waiting says it waits for the user.
+ *
+ * The wording comes from the presentation; the model's text is only ever
+ * rendered as text.
  */
 
-function stepOf(part: ToolPartData): ToolStep<unknown, unknown> {
-  return {
-    state: stepStateOf(part),
-    input:
-      typeof part.input === "object" && part.input !== null
-        ? part.input
-        : undefined,
-    output: part.output,
-  };
-}
-
-/** One action the approval would run: its name, app and main arguments. */
-function DetailBlock({
-  detail,
-  titled,
-}: {
-  detail: ApprovalDetail;
-  /** Off for a lone action: the card's title already names it. */
-  titled: boolean;
-}) {
-  const { t } = useToolWords();
-  if (!titled && detail.fields.length === 0) {
-    return null;
+/** An answered request's row: what it did, or that it was declined. */
+function settledLabel(
+  presentation: ToolPresentation,
+  step: ToolStep<unknown, unknown>,
+  words: ToolWords,
+  declined: boolean,
+): string {
+  const approval = presentation.approval;
+  if (declined) {
+    return approval?.declined(step, words) ?? words.t("declined");
   }
-  return (
-    <div
-      data-slot="approval-detail"
-      className="flex min-w-0 flex-col gap-2 rounded-2xl bg-surface-secondary px-3 py-2.5 text-sm"
-    >
-      <div
-        className={
-          titled ? "flex min-w-0 flex-wrap items-baseline gap-x-2" : "sr-only"
-        }
-      >
-        <span className="font-medium text-pretty wrap-break-word text-foreground">
-          {detail.title}
-        </span>
-        {detail.subtitle ? (
-          <span className="text-xs text-muted-foreground">
-            {detail.subtitle}
-          </span>
-        ) : null}
-      </div>
-      {detail.fields.length > 0 ? (
-        <dl className="grid min-w-0 grid-cols-[minmax(0,auto)_minmax(0,1fr)] gap-x-3 gap-y-1">
-          {detail.fields.map((field) => (
-            <div key={field.key} className="contents">
-              <dt className="max-w-36 truncate text-muted-foreground">
-                {field.label}
-              </dt>
-              <dd
-                className="line-clamp-3 min-w-0 text-pretty [overflow-wrap:anywhere] text-foreground"
-                title={field.masked ? undefined : field.value}
-              >
-                {field.masked ? (
-                  <span className="inline-flex items-center gap-1 text-muted-foreground">
-                    <LockIcon aria-hidden className="size-3" />
-                    <span aria-hidden>{field.value}</span>
-                    <span className="sr-only">{t("hidden")}</span>
-                  </span>
-                ) : (
-                  field.value
-                )}
-              </dd>
-            </div>
-          ))}
-        </dl>
-      ) : null}
-      {detail.more > 0 ? (
-        <span className="text-xs text-muted-foreground">
-          {t("moreDetails", { count: detail.more })}
-        </span>
-      ) : null}
-    </div>
-  );
+  return approval?.approved?.(step, words) ?? presentation.label(step, words);
 }
 
-function Details({ details }: { details: readonly ApprovalDetail[] }) {
-  const { t } = useToolWords();
-  const [all, setAll] = useState(false);
-  const shown = all ? details : details.slice(0, VISIBLE_ACTIONS);
-  const hidden = details.length - shown.length;
-  return (
-    <div className="mx-2 mt-1 flex flex-col gap-1.5">
-      {shown.map((detail) => (
-        <DetailBlock
-          key={detail.key}
-          detail={detail}
-          titled={details.length > 1}
-        />
-      ))}
-      {hidden > 0 ? (
-        <Button
-          size="sm"
-          variant="ghost"
-          className="self-start text-muted-foreground"
-          onClick={() => setAll(true)}
-        >
-          {t("moreActions", { count: hidden })}
-        </Button>
-      ) : null}
-    </div>
-  );
-}
-
-function RequestCard({
-  part,
-  approvalId,
-  disabled,
-  onApproval,
-}: {
-  part: ToolPartData;
-  approvalId: string;
-  disabled: boolean;
-  onApproval?: (approvalId: string, approved: boolean) => void;
-}) {
-  const words = useToolWords();
-  const { t } = words;
-  const name = toolNameOf(part);
-  // Only the owner gets the request card.
-  const presentation = presentationOf(name);
-  const step = stepOf(part);
-  const title = presentation.approval?.title(step, words) ?? t("approveThis");
-  const description = presentation.approval?.description?.(step, words);
-  const preview = presentation.preview?.(step, words);
-  const details = presentation.approval?.details?.(step, words) ?? [];
-  // A memory to forget is shown in its own words, looked up on the server
-  // for the viewer's own id (never the model's words for it).
-  const forgets =
-    name === "deleteMemory" &&
-    typeof (step.input as { id?: unknown } | undefined)?.id === "string"
-      ? (step.input as { id: string }).id
-      : null;
-  return (
-    <section
-      data-tool={name}
-      data-slot="approval-request"
-      aria-label={title}
-      className="flex w-full max-w-xl min-w-0 flex-col gap-1 rounded-3xl bg-surface p-2 text-surface-foreground shadow-surface"
-    >
-      <h3 className="px-2 pt-2 pb-1 font-heading text-base font-semibold text-pretty wrap-break-word text-foreground">
-        {title}
-      </h3>
-      {description ? (
-        <p className="px-2 pb-1 text-sm whitespace-pre-wrap text-pretty wrap-break-word text-muted-foreground">
-          {description}
-        </p>
-      ) : null}
-      {forgets ? <MemoryEntryPreview entryRef={forgets} /> : null}
-      {preview ? (
-        <div className="mx-2 mt-1 flex flex-col gap-1 rounded-2xl bg-surface-secondary px-3 py-2.5 text-sm">
-          <span className="font-medium text-pretty wrap-break-word">
-            {preview.title}
-          </span>
-          {preview.body ? (
-            <span className="whitespace-pre-wrap text-pretty wrap-break-word text-muted-foreground">
-              {preview.body}
-            </span>
-          ) : null}
-        </div>
-      ) : null}
-      {details.length > 0 ? <Details details={details} /> : null}
-      <div className="flex min-h-12 items-center justify-end gap-2 p-2">
-        <Button
-          size="sm"
-          variant="ghost"
-          disabled={disabled}
-          onClick={() => onApproval?.(approvalId, false)}
-        >
-          {t("decline")}
-        </Button>
-        <Button
-          size="sm"
-          disabled={disabled}
-          onClick={() => onApproval?.(approvalId, true)}
-        >
-          {presentation.approval?.approve(words) ?? t("approve")}
-        </Button>
-      </div>
-    </section>
-  );
-}
-
-/** While the request's input streams, before it is known whether it asks. */
-function PreparingRequest({
-  name,
-  icon: Icon,
-  still,
-}: {
-  name: string;
-  icon: ToolPresentation["icon"];
-  /** A snapshot: a request it caught being written does not shimmer. */
-  still: boolean;
-}) {
-  const { t } = useToolWords();
-  return (
-    <ChatTool
-      state="input-streaming"
-      active={still ? false : undefined}
-      data-tool={name}
-      className="max-w-xl"
-    >
-      <ChatToolTrigger>
-        <ChatToolStatusIcon>
-          <Icon />
-        </ChatToolStatusIcon>
-        <span className="min-w-0 truncate">{t("preparingRequest")}</span>
-      </ChatToolTrigger>
-    </ChatTool>
-  );
+/** The memory entry a forget request names (shown from the server). */
+function forgottenRef(
+  name: string,
+  step: ToolStep<unknown, unknown>,
+): string | null {
+  const id = (step.input as { id?: unknown } | undefined)?.id;
+  return name === "deleteMemory" && typeof id === "string" ? id : null;
 }
 
 export function ApprovalPart({
   part,
   waiting,
-  disabled = false,
-  onApproval,
+  streaming = false,
   readOnly = false,
 }: {
   part: ToolPartData;
   /** The message waits for the user (the chat's latest turn). */
   waiting: boolean;
-  /** No answers while another request is in flight. */
-  disabled?: boolean;
-  onApproval?: (approvalId: string, approved: boolean) => void;
+  /** The message is being written: a request is about to wait. */
+  streaming?: boolean;
   /** Someone else's chat: a waiting request is shown, never answerable. */
   readOnly?: boolean;
 }) {
   const words = useToolWords();
   const { t } = words;
+  const tApprovals = useTranslations("chat.approvals");
   const tReadOnly = useTranslations("chat.readOnly");
   const name = toolNameOf(part);
   const audience = useChatAudience();
   const presentation = presentationOf(name, audience);
-  const approvalId = part.approval?.id;
-  const step = stepOf(part);
+  const step = stepOfPart(part);
 
   if (part.state === "input-streaming") {
     return (
-      <PreparingRequest
-        name={name}
-        icon={presentation.icon}
-        still={audience === "shared"}
-      />
-    );
-  }
-
-  const pending = part.state === "approval-requested" && waiting;
-  if (pending && readOnly) {
-    const title =
-      presentation.approval?.title(step, words) ??
-      presentation.label(step, words);
-    return (
-      <AnswerCard
+      <ToolRow
         tool={name}
-        label={title}
-        items={[
-          {
-            key: part.toolCallId,
-            question: title,
-            answer: tReadOnly("awaitingApproval"),
-            muted: true,
-          },
-        ]}
+        state="running"
+        label={t("preparingRequest")}
+        live={audience === "owner"}
       />
     );
   }
 
-  if (pending && approvalId) {
+  if (part.state === "approval-requested" && (waiting || streaming)) {
     return (
-      <RequestCard
-        part={part}
-        approvalId={approvalId}
-        disabled={disabled}
-        onApproval={onApproval}
+      <WaitingLine
+        tool={name}
+        label={readOnly ? tReadOnly("awaitingApproval") : tApprovals("waiting")}
       />
     );
   }
@@ -324,26 +114,130 @@ export function ApprovalPart({
     part.state === "output-denied" ||
     part.state === "approval-requested" ||
     part.approval?.approved === false;
-  const title =
-    presentation.approval?.title(step, words) ??
-    presentation.label(step, words);
-  const link =
-    readOnly || declined ? undefined : presentation.link?.(step, words);
+  const approval = presentation.approval;
+  const label = settledLabel(presentation, step, words, declined);
+  const running = !declined && step.state === "running";
   return (
-    <AnswerCard
+    <ToolRow
       tool={name}
-      label={title}
-      items={[
-        {
-          key: part.toolCallId,
-          question: presentation.approval?.question?.(step, words) ?? title,
-          answer:
-            presentation.approval?.outcome({ ...step, declined }, words) ??
-            (declined ? t("declined") : t("approved")),
-          muted: declined,
-          ...(link ? { extra: <ToolLinkRow link={link} /> } : {}),
-        },
-      ]}
-    />
+      state={declined ? "declined" : step.state}
+      label={label}
+      failed={!declined && step.state === "error"}
+      live={running && audience === "owner"}
+    >
+      {rowBody({
+        description: approval?.description?.(step, words),
+        preview: presentation.preview?.(step, words),
+        details: approval?.details?.(step, words),
+        link:
+          readOnly || declined ? undefined : presentation.link?.(step, words),
+      })}
+    </ToolRow>
+  );
+}
+
+/** What exactly the request would run, in words, under its header. */
+function RequestBody({ part, name }: { part: ToolPartData; name: string }) {
+  const words = useToolWords();
+  const [all, setAll] = useState(false);
+  const presentation = presentationOf(name);
+  const step = stepOfPart(part);
+  const description = presentation.approval?.description?.(step, words);
+  const preview = presentation.preview?.(step, words);
+  const details = (presentation.approval?.details?.(step, words) ?? []).filter(
+    (detail, _index, every) => detail.fields.length > 0 || every.length > 1,
+  );
+  const shownDetails = all ? details : details.slice(0, VISIBLE_ACTIONS);
+  const hidden = details.length - shownDetails.length;
+  // A memory to forget is shown in its own words, looked up on the server
+  // for the viewer's own id (never the model's words for it).
+  const forgets = forgottenRef(name, step);
+  if (!(description || forgets || preview || details.length > 0)) {
+    return null;
+  }
+  return (
+    <div className="flex max-h-[40dvh] min-w-0 flex-col gap-2 overflow-y-auto px-3 pb-3 text-sm text-muted-foreground sm:ps-11">
+      {description ? (
+        <p className="whitespace-pre-wrap text-pretty wrap-break-word">
+          {description}
+        </p>
+      ) : null}
+      {forgets ? <MemoryEntryPreview entryRef={forgets} /> : null}
+      {preview ? <PreviewText preview={preview} /> : null}
+      {shownDetails.length > 0 ? (
+        <ApprovalDetails details={shownDetails} />
+      ) : null}
+      {hidden > 0 ? (
+        <Button
+          size="sm"
+          variant="ghost"
+          className="-ms-3 self-start text-muted-foreground"
+          onClick={() => setAll(true)}
+        >
+          {words.t("moreActions", { count: hidden })}
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * The request in the composer's tray: its icon, the question ("Send email
+ * with Gmail?"), Decline and Approve; under them what exactly would run,
+ * in words. Only the owner ever gets it.
+ */
+export function ApprovalRequest({
+  part,
+  disabled,
+  onApproval,
+}: {
+  part: ToolPartData;
+  disabled: boolean;
+  onApproval: (approvalId: string, approved: boolean) => void;
+}) {
+  const words = useToolWords();
+  const { t } = words;
+  const name = toolNameOf(part);
+  const presentation = presentationOf(name);
+  const step = stepOfPart(part);
+  const approvalId = part.approval?.id;
+  const title = presentation.approval?.title(step, words) ?? t("approveThis");
+  const Icon = presentation.icon;
+  return (
+    <section
+      data-slot="approval-request"
+      data-tool={name}
+      aria-label={title}
+      className="flex min-w-0 flex-col"
+    >
+      <TrayHeader
+        mark={
+          <TrayMark>
+            <Icon />
+          </TrayMark>
+        }
+        title={title}
+        actions={
+          <>
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={disabled || !approvalId}
+              onClick={() => approvalId && onApproval(approvalId, false)}
+            >
+              {t("decline")}
+            </Button>
+            <Button
+              size="sm"
+              disabled={disabled || !approvalId}
+              onClick={() => approvalId && onApproval(approvalId, true)}
+            >
+              {presentation.approval?.approve(words) ?? t("approve")}
+            </Button>
+          </>
+        }
+      />
+      <RequestBody part={part} name={name} />
+    </section>
   );
 }

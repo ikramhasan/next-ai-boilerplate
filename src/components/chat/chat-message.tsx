@@ -51,7 +51,6 @@ import {
   isFullUsage,
 } from "@/lib/ai/chat/types";
 import { isModelId, MODELS } from "@/lib/ai/models";
-import type { AskUserOutput } from "@/lib/ai/tools/schemas";
 import { chatErrorText } from "@/lib/chat-ui/errors";
 import { isRatableStatus } from "@/lib/feedback/types";
 import {
@@ -62,6 +61,7 @@ import {
 } from "./message-body";
 import { MessageFeedback, type MessageFeedbackProps } from "./message-feedback";
 import { MessageSourcesAction } from "./message-sources";
+import { usePlansAvailable } from "./plans-available";
 import { sourcesOf } from "./sources";
 
 /*
@@ -100,12 +100,9 @@ export interface AssistantMessageProps {
   branch?: BranchInfo;
   /** Answer again (a retry after an error is the same thing). */
   onRegenerate?: () => void;
-  onApproval?: (approvalId: string, approved: boolean) => void;
-  /** Answer the message's `askUser` questions. */
-  onAnswer?: (toolCallId: string, output: AskUserOutput) => void;
   /** Loads the run inspector's data when it opens. */
   loadTrace?: () => Promise<RunData | null>;
-  /** Approval buttons and retries wait while another request runs. */
+  /** Retries wait while another request runs. */
   busy?: boolean;
   /**
    * Thumbs up and down on an answer that finished with content. Absent:
@@ -115,14 +112,9 @@ export interface AssistantMessageProps {
   /**
    * Someone else reads this chat (no handlers): the wording speaks of "the
    * user", and a question or approval still waiting on the latest turn
-   * says so instead of showing controls.
+   * says so.
    */
   readOnly?: boolean;
-  /**
-   * Send a message for the user through the chat's normal send path
-   * ("Continue" after connecting an app). Absent where nothing can be sent.
-   */
-  onSend?: (text: string) => void;
 }
 
 const ERROR_LINK = buttonVariants({
@@ -131,11 +123,23 @@ const ERROR_LINK = buttonVariants({
   className: "text-muted-foreground hover:text-foreground",
 });
 
-function errorAction(kind: ChatErrorKind, label: string): ReactNode {
+function errorAction(
+  kind: ChatErrorKind,
+  labels: { newChat: string; upgrade: string },
+  plansAvailable: boolean,
+): ReactNode {
   if (kind === "context-length") {
     return (
       <Link href="/" className={ERROR_LINK}>
-        {label}
+        {labels.newChat}
+      </Link>
+    );
+  }
+  // Only where plans are sold, and never in someone else's view of a chat.
+  if (kind === "out-of-credits" && plansAvailable) {
+    return (
+      <Link href="/settings/billing" className={ERROR_LINK}>
+        {labels.upgrade}
       </Link>
     );
   }
@@ -165,7 +169,12 @@ export function TurnError({
   busy?: boolean;
 }) {
   const t = useTranslations("chat");
-  const action = errorAction(error.kind, t("message.startNewChat"));
+  const plansAvailable = usePlansAvailable();
+  const action = errorAction(
+    error.kind,
+    { newChat: t("message.startNewChat"), upgrade: t("message.upgrade") },
+    plansAvailable,
+  );
   const canRetry =
     retryable &&
     onRetry !== undefined &&
@@ -323,10 +332,7 @@ function AssistantFooter({
   loadTrace,
   busy,
   feedback,
-}: Omit<
-  AssistantMessageProps,
-  "onApproval" | "onAnswer" | "readOnly" | "onSend"
->) {
+}: Omit<AssistantMessageProps, "readOnly">) {
   const t = useTranslations("chat.message");
   const text = textOf(message);
   return (
@@ -382,11 +388,7 @@ export function AssistantMessage(props: AssistantMessageProps) {
           message={message}
           streaming={streaming}
           isLast={isLast}
-          onApproval={props.onApproval}
-          onAnswer={props.onAnswer}
-          busy={busy}
           readOnly={props.readOnly}
-          onSend={props.onSend}
         />
         {streaming && !hasVisibleContent(message) ? (
           <ThinkingIndicator />

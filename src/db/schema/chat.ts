@@ -572,6 +572,12 @@ export const toolCharge = pgTable(
  */
 export const charge = pgView("charge", {
   source: text({ enum: ["model", "tool"] }).notNull(),
+  /**
+   * What the credits paid for: a model call's purpose (`chat`, `title`,
+   * `dictation`), `chat` for a tool request (part of an answer). Tells a
+   * dictation session from a deleted chat's call, which both have no run.
+   */
+  purpose: text({ enum: MODEL_CALL_PURPOSES }).notNull(),
   userId: uuid(),
   runId: text(),
   createdAt: timestamptz().notNull(),
@@ -579,7 +585,7 @@ export const charge = pgView("charge", {
   costNanoUsd: bigint({ mode: "number" }),
   creditMicros: bigint({ mode: "number" }).notNull(),
 }).as(
-  sql`select 'model'::text as source, user_id, run_id, created_at, cost_nano_usd, credit_micros from ${modelCall} union all select 'tool'::text as source, user_id, run_id, created_at, cost_nano_usd, credit_micros from ${toolCharge}`,
+  sql`select 'model'::text as source, user_id, run_id, created_at, cost_nano_usd, credit_micros, purpose from ${modelCall} union all select 'tool'::text as source, user_id, run_id, created_at, cost_nano_usd, credit_micros, 'chat'::text as purpose from ${toolCharge}`,
 );
 
 export const toolCall = pgTable(

@@ -38,7 +38,7 @@ import { MOCK_WEB_RESULTS } from "./web-fixtures";
  *
  *   mock:connect           COMPOSIO_SEARCH_TOOLS (Google Docs), then
  *                          COMPOSIO_MANAGE_CONNECTIONS(["googledocs"]), then
- *                          asks the user to connect with the card (or says
+ *                          asks the user to connect it (or says
  *                          it is connected already)
  *   mock:integration       search, then COMPOSIO_MULTI_EXECUTE_TOOL with one
  *                          write (GOOGLEDOCS_CREATE_DOCUMENT_MARKDOWN: asks
@@ -549,7 +549,7 @@ function connectionAnswer(prompt: MockPrompt): string {
   if (prompt.scenario === "connect") {
     return allConnected(prompt.toolResult)
       ? "Google Docs is already connected, so I can go ahead."
-      : "Connect Google Docs with the card above, then tell me when you're done.";
+      : "Connect Google Docs, then tell me when you're done.";
   }
   if (prompt.denied) {
     return "Understood, I did not create the document.";

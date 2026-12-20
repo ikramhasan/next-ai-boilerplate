@@ -1,0 +1,470 @@
+"use client";
+
+import { cn } from "cn";
+import {
+  CircleAlertIcon,
+  MoreHorizontalIcon,
+  ReceiptTextIcon,
+  XIcon,
+} from "lucide-react";
+import { useLocale, useTranslations } from "next-intl";
+import { useState } from "react";
+import { SettingsSection } from "@/components/settings/settings-section";
+import {
+  AlertDialog,
+  AlertDialogBody,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogBody,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { Spinner } from "@/components/ui/spinner";
+import { toast } from "@/components/ui/toast";
+import { formatPrice } from "@/lib/billing/format";
+import { isUpgrade, PLANS, type PlanChoice } from "@/lib/billing/plans";
+import type { BillingSubscriptionView } from "@/lib/billing/types";
+import { PlanPicker } from "./plan-picker";
+
+/*
+ * Settings → Billing: one card. Without a plan it is the three plans to
+ * choose from. With one it is the plan, its price, when it renews (or
+ * ends, or that the payment failed), and what can be done about it: one
+ * button for the thing that matters now, the rest in a menu.
+ *
+ * Every change goes to the server through the handlers (server actions on
+ * the page, fakes in stories) and shows once the page has the new state;
+ * a failure says why in a toast.
+ */
+
+/** A handler's outcome; `error` is already in the viewer's language. */
+export type BillingResult = { ok: true } | { ok: false; error: string };
+
+export type BillingSubscription = BillingSubscriptionView & {
+  /** `periodEnd` as a date in the viewer's language and time zone. */
+  periodEndLabel: string;
+};
+
+export interface BillingViewProps {
+  subscription: BillingSubscription | null;
+  /** Start a checkout; on success the browser leaves for it. */
+  onCheckout: (choice: PlanChoice) => Promise<BillingResult>;
+  onChangePlan: (choice: PlanChoice) => Promise<BillingResult>;
+  /** Drop a change that was waiting for the period's end. */
+  onKeepPlan: () => Promise<BillingResult>;
+  onCancel: () => Promise<BillingResult>;
+  onResume: () => Promise<BillingResult>;
+  /** Open the provider's portal; on success the browser leaves for it. */
+  onPortal: () => Promise<BillingResult>;
+}
+
+/** A handler that threw (offline, a crashed action) as a failed result. */
+async function settled(
+  work: () => Promise<BillingResult>,
+  generic: string,
+): Promise<BillingResult> {
+  try {
+    return await work();
+  } catch {
+    return { ok: false, error: generic };
+  }
+}
+
+export function BillingView(props: BillingViewProps) {
+  const t = useTranslations("settings.billing");
+  return (
+    <SettingsSection id="billing" title={t("title")}>
+      {props.subscription ? (
+        <CurrentPlan {...props} subscription={props.subscription} />
+      ) : (
+        <ChoosePlan onCheckout={props.onCheckout} />
+      )}
+    </SettingsSection>
+  );
+}
+
+function ChoosePlan({ onCheckout }: Pick<BillingViewProps, "onCheckout">) {
+  const generic = useTranslations("errors")("generic");
+  const [busy, setBusy] = useState<PlanChoice | null>(null);
+  return (
+    <PlanPicker
+      action="upgrade"
+      busy={busy}
+      onChoose={(choice) => {
+        setBusy(choice);
+        void settled(() => onCheckout(choice), generic).then((result) => {
+          // On success the page is on its way to the checkout: keep the
+          // button busy until it unloads.
+          if (!result.ok) {
+            setBusy(null);
+            toast.add({ title: result.error, type: "error" });
+          }
+        });
+      }}
+    />
+  );
+}
+
+type Work = "resume" | "keep" | "portal" | null;
+
+function CurrentPlan({
+  subscription,
+  onChangePlan,
+  onKeepPlan,
+  onCancel,
+  onResume,
+  onPortal,
+}: BillingViewProps & { subscription: BillingSubscription }) {
+  const t = useTranslations("settings.billing");
+  const generic = useTranslations("errors")("generic");
+  const [working, setWorking] = useState<Work>(null);
+  const [changing, setChanging] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
+  const { state, pending } = subscription;
+  const plan = PLANS[subscription.plan];
+  const date = subscription.periodEndLabel;
+
+  async function run(
+    kind: Exclude<Work, null>,
+    work: () => Promise<BillingResult>,
+  ) {
+    setWorking(kind);
+    const result = await settled(work, generic);
+    // Leaving for the portal: stay busy until the page unloads.
+    if (!(result.ok && kind === "portal")) {
+      setWorking(null);
+    }
+    if (!result.ok) {
+      toast.add({ title: result.error, type: "error" });
+    }
+  }
+
+  return (
+    <>
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
+        <PlanSummary subscription={subscription} />
+        <div className="flex items-center gap-1.5">
+          <PrimaryAction
+            state={state}
+            working={working}
+            onChange={() => setChanging(true)}
+            onResume={() => void run("resume", onResume)}
+            onPortal={() => void run("portal", onPortal)}
+          />
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              render={
+                <Button variant="ghost" size="icon" aria-label={t("more")} />
+              }
+            >
+              <MoreHorizontalIcon />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem
+                disabled={working !== null}
+                onClick={() => void run("portal", onPortal)}
+              >
+                <ReceiptTextIcon />
+                {t("managePayment")}
+              </DropdownMenuItem>
+              {state === "ending" ? null : (
+                <DropdownMenuItem
+                  variant="destructive"
+                  onClick={() => setCancelling(true)}
+                >
+                  <XIcon />
+                  {t("cancel")}
+                </DropdownMenuItem>
+              )}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+      </div>
+
+      {pending ? (
+        <div
+          data-slot="billing-pending"
+          className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-2xl bg-surface-secondary py-2 ps-4 pe-2 text-sm"
+        >
+          <p className="min-w-0 flex-1 text-pretty">
+            {t("pendingChange", { plan: PLANS[pending.plan].name, date })}
+          </p>
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled={working !== null}
+            onClick={() => void run("keep", onKeepPlan)}
+          >
+            {working === "keep" ? <Spinner size="sm" /> : null}
+            {t("keepPlan", { plan: plan.name })}
+          </Button>
+        </div>
+      ) : null}
+
+      <ChangePlanDialog
+        open={changing}
+        onOpenChange={setChanging}
+        current={{ plan: subscription.plan, interval: subscription.interval }}
+        date={date}
+        onChangePlan={onChangePlan}
+      />
+      <CancelDialog
+        open={cancelling}
+        onOpenChange={setCancelling}
+        planName={plan.name}
+        // A paid plan runs to its period's end; any other ends now.
+        date={state === "active" ? date : null}
+        onCancel={onCancel}
+      />
+    </>
+  );
+}
+
+/** The plan, its price, and the one thing to know about it right now. */
+function PlanSummary({ subscription }: { subscription: BillingSubscription }) {
+  const t = useTranslations("settings.billing");
+  const locale = useLocale();
+  const { state, interval } = subscription;
+  const plan = PLANS[subscription.plan];
+  const date = subscription.periodEndLabel;
+  const statusText: Record<BillingSubscription["state"], string> = {
+    active: t("renews", { date }),
+    ending: t("ends", { date }),
+    "payment-failed": t("paymentFailed"),
+    paused: t("paused"),
+  };
+  const failed = state === "payment-failed";
+  return (
+    <div className="flex min-w-0 flex-col gap-0.5">
+      <p
+        data-slot="billing-plan"
+        className="font-semibold text-xl tracking-tight"
+      >
+        {plan.name}
+      </p>
+      <p className="flex flex-wrap items-center gap-x-1.5 text-muted-foreground text-sm tabular-nums">
+        <span>
+          {t(interval === "month" ? "perMonth" : "perYear", {
+            price: formatPrice(plan.priceCents[interval], locale),
+          })}
+        </span>
+        <span aria-hidden="true">·</span>
+        <span
+          data-slot="billing-status"
+          data-state={state}
+          className={cn(
+            "inline-flex items-center gap-1",
+            failed && "font-medium text-danger",
+          )}
+        >
+          {failed ? (
+            <CircleAlertIcon aria-hidden="true" className="size-3.5" />
+          ) : null}
+          {statusText[state]}
+        </span>
+      </p>
+    </div>
+  );
+}
+
+/** The one button for what matters now; none while the plan is paused. */
+function PrimaryAction({
+  state,
+  working,
+  onChange,
+  onResume,
+  onPortal,
+}: {
+  state: BillingSubscription["state"];
+  working: Work;
+  onChange: () => void;
+  onResume: () => void;
+  onPortal: () => void;
+}) {
+  const t = useTranslations("settings.billing");
+  if (state === "active") {
+    return (
+      <Button variant="tertiary" onClick={onChange}>
+        {t("changePlan")}
+      </Button>
+    );
+  }
+  if (state === "ending") {
+    return (
+      <Button disabled={working !== null} onClick={onResume}>
+        {working === "resume" ? <Spinner size="sm" /> : null}
+        {t("resume")}
+      </Button>
+    );
+  }
+  if (state === "payment-failed") {
+    return (
+      <Button disabled={working !== null} onClick={onPortal}>
+        {working === "portal" ? <Spinner size="sm" /> : null}
+        {t("updateCard")}
+      </Button>
+    );
+  }
+  return null;
+}
+
+function CancelDialog({
+  open,
+  onOpenChange,
+  planName,
+  date,
+  onCancel,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  planName: string;
+  /** When the plan ends; null: at once. */
+  date: string | null;
+  onCancel: BillingViewProps["onCancel"];
+}) {
+  const t = useTranslations("settings.billing");
+  const generic = useTranslations("errors")("generic");
+  return (
+    <AlertDialog open={open} onOpenChange={onOpenChange}>
+      <AlertDialogContent className="sm:max-w-100">
+        <AlertDialogHeader>
+          <AlertDialogTitle>
+            {t("cancelTitle", { plan: planName })}
+          </AlertDialogTitle>
+        </AlertDialogHeader>
+        <AlertDialogBody>
+          <p className="text-pretty">
+            {date ? t("cancelBody", { date }) : t("cancelNowBody")}
+          </p>
+        </AlertDialogBody>
+        <AlertDialogFooter>
+          <AlertDialogCancel>{t("keep")}</AlertDialogCancel>
+          <AlertDialogCancel
+            variant="destructive"
+            onClick={() => {
+              void settled(onCancel, generic).then((result) => {
+                if (!result.ok) {
+                  toast.add({ title: result.error, type: "error" });
+                }
+              });
+            }}
+          >
+            {t("cancel")}
+          </AlertDialogCancel>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}
+
+/**
+ * "Change plan": the plans, then one sentence saying what choosing this
+ * one does (charged now, or changed when the period ends) before it
+ * happens. One dialog, two steps; Back returns to the plans.
+ */
+function ChangePlanDialog({
+  open,
+  onOpenChange,
+  current,
+  date,
+  onChangePlan,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  current: PlanChoice;
+  date: string;
+  onChangePlan: BillingViewProps["onChangePlan"];
+}) {
+  const t = useTranslations("settings.billing");
+  const tc = useTranslations("common.actions");
+  const generic = useTranslations("errors")("generic");
+  const [chosen, setChosen] = useState<PlanChoice | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  function close(next: boolean) {
+    if (busy) {
+      return;
+    }
+    onOpenChange(next);
+    if (!next) {
+      setChosen(null);
+    }
+  }
+
+  async function confirm(choice: PlanChoice) {
+    setBusy(true);
+    const result = await settled(() => onChangePlan(choice), generic);
+    setBusy(false);
+    if (result.ok) {
+      onOpenChange(false);
+      setChosen(null);
+    } else {
+      toast.add({ title: result.error, type: "error" });
+    }
+  }
+
+  const now = chosen ? isUpgrade(current, chosen) : false;
+  return (
+    <Dialog open={open} onOpenChange={close}>
+      <DialogContent className={chosen ? "sm:max-w-100" : "sm:max-w-2xl"}>
+        {chosen ? (
+          <>
+            <DialogHeader>
+              <DialogTitle>
+                {t(now ? "upgradeTitle" : "laterTitle", {
+                  plan: PLANS[chosen.plan].name,
+                })}
+              </DialogTitle>
+            </DialogHeader>
+            <DialogBody>
+              <p className="text-pretty">
+                {now ? t("upgradeBody") : t("laterBody", { date })}
+              </p>
+            </DialogBody>
+            <DialogFooter>
+              <Button
+                variant="tertiary"
+                disabled={busy}
+                onClick={() => setChosen(null)}
+              >
+                {tc("back")}
+              </Button>
+              <Button disabled={busy} onClick={() => void confirm(chosen)}>
+                {busy ? <Spinner size="sm" /> : null}
+                {t(now ? "upgrade" : "changePlan")}
+              </Button>
+            </DialogFooter>
+          </>
+        ) : (
+          <>
+            <DialogHeader>
+              <DialogTitle>{t("changePlan")}</DialogTitle>
+            </DialogHeader>
+            <DialogBody>
+              <PlanPicker
+                action="switch"
+                current={current}
+                onChoose={setChosen}
+              />
+            </DialogBody>
+          </>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}

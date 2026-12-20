@@ -11,6 +11,9 @@ import { defineConfig } from "vitest/config";
 // Composio: the live contract test builds its own client on purpose.
 process.env.AI_MOCK = "true";
 process.env.COMPOSIO_MOCK = "true";
+// And the mock billing provider: no test ever reaches Creem, whatever key
+// `.env.local` holds (the live contract test builds its own client).
+process.env.CREEM_MOCK = "true";
 if (existsSync(".env.local")) {
   process.loadEnvFile(".env.local");
 }

@@ -240,21 +240,33 @@ test("a tool that needs approval: approve, and decline", async ({
   await signedIn(page, baseURL, "approval");
   await startChat(page, "Remind me mock:approval");
   await answered(page);
+  // The request waits in the composer's tray; the message says it waits.
+  const request = page.getByRole("region", { name: "Email you this note?" });
+  await expect(request).toBeVisible();
   await expect(
-    page.getByRole("region", { name: "Email you this note?" }),
-  ).toBeVisible();
-  await page.getByRole("button", { name: "Send note" }).click();
-  await expect(assistant(page).last()).toContainText(
-    "Sent “Reminder from your chat” to",
-    { timeout: 30_000 },
-  );
+    assistant(page).last().locator('[data-slot="waiting-line"]'),
+  ).toHaveText("Waiting for your approval");
+  await request.getByRole("button", { name: "Send note" }).click();
+  const note = assistant(page)
+    .last()
+    .locator('[data-slot="tool-row"][data-tool="sendNoteToSelf"]');
+  await expect(note).toHaveText("Sent a note to your email", {
+    timeout: 30_000,
+  });
+  await expect(request).toHaveCount(0);
   await answered(page);
 
   await startChat(page, "Remind me again mock:approval");
   await answered(page);
-  await page.getByRole("button", { name: "Decline" }).click();
-  const declined = assistant(page).last().getByRole("definition");
-  await expect(declined).toHaveText("Declined", { timeout: 30_000 });
+  await page
+    .getByRole("region", { name: "Email you this note?" })
+    .getByRole("button", { name: "Decline" })
+    .click();
+  await expect(
+    assistant(page)
+      .last()
+      .locator('[data-slot="tool-row"][data-tool="sendNoteToSelf"]'),
+  ).toHaveText("Didn't send the note", { timeout: 30_000 });
 });
 
 test("asking permission: the card shows what will happen, then approve", async ({
@@ -266,7 +278,7 @@ test("asking permission: the card shows what will happen, then approve", async (
   await startChat(page, "Rewrite my draft mock:permission");
   await answered(page);
   const last = assistant(page).last();
-  const request = last.getByRole("region", {
+  const request = page.getByRole("region", {
     name: "Rewrite all 12 sections of your draft",
   });
   await expect(request).toContainText("Every section is replaced");
@@ -274,12 +286,16 @@ test("asking permission: the card shows what will happen, then approve", async (
   await expect(last).toContainText("Here is the rewritten draft.", {
     timeout: 30_000,
   });
-  // The request settles into the answer card.
+  // The request settles into a row of the answer, which opens onto it.
   await expect(request).toHaveCount(0);
-  await expect(last.getByRole("term")).toHaveText(
-    "Rewrite all 12 sections of your draft",
+  const row = last.locator(
+    '[data-slot="tool-row"][data-tool="requestApproval"]',
   );
-  await expect(last.getByRole("definition")).toHaveText("Approved");
+  await expect(row).toHaveText(
+    "Approved: Rewrite all 12 sections of your draft",
+  );
+  await row.getByRole("button").click();
+  await expect(row).toContainText("Every section is replaced");
   await answered(page);
   expect(problems).toEqual([]);
 });
@@ -289,30 +305,27 @@ test.describe("in the user's time zone", () => {
   // the tool.
   test.use({ timezoneId: "Asia/Tokyo" });
 
-  test("a background tool folds into the one thinking block", async ({
-    page,
-    baseURL,
-  }) => {
+  test("a background tool is a row where it ran", async ({ page, baseURL }) => {
     const problems = watchConsole(page);
     await signedIn(page, baseURL, "background-tool");
     await startChat(page, "What time is it? mock:tool");
     await answered(page);
     const last = assistant(page).last();
     await expect(last).toContainText("where you are (Asia/Tokyo).");
-    // One block for the reasoning and the tool, no tool card, no raw output.
-    await expect(last.locator('[data-slot="activity"]')).toHaveCount(1);
+    // A row for the call where it ran, no tool card, no raw output.
+    const tool = last
+      .locator('[data-slot="activity"]')
+      .filter({ hasText: "Checked the time" });
+    await expect(tool).toHaveCount(1);
     await expect(last.locator('[data-slot="chat-tool"]')).toHaveCount(0);
-    await last.locator('[data-slot="reasoning-trigger"]').click();
     // The user's own time: no place named.
-    const tool = last.locator('[data-slot="activity-tool"]');
-    await expect(tool).toHaveText(/Checked the time/);
     await expect(tool).not.toContainText("Checked the time in");
     await expect(last).not.toContainText('"timeZone"');
     expect(problems).toEqual([]);
   });
 });
 
-test("a web search folds into the thinking block and the answer cites its sources", async ({
+test("a web search is one row of steps and the answer cites its sources", async ({
   page,
   baseURL,
 }) => {
@@ -324,12 +337,14 @@ test("a web search folds into the thinking block and the answer cites its source
   );
   await answered(page);
   const last = assistant(page).last();
-  // The search and the page read are quiet lines in the one block, never
-  // cards, never their raw output.
-  await expect(last.locator('[data-slot="activity"]')).toHaveCount(1);
+  // The thinking, the search and the page read happened together: one row,
+  // whose steps are quiet lines, never cards, never their raw output.
+  const run = last.locator('[data-slot="activity"]');
+  await expect(run).toHaveCount(1);
+  await expect(run.getByRole("button").first()).toHaveText("Searched the web");
   await expect(last.locator('[data-slot="chat-tool"]')).toHaveCount(0);
-  await last.locator('[data-slot="reasoning-trigger"]').click();
-  const lines = last.locator('[data-slot="activity-tool"]');
+  await run.getByRole("button").first().click();
+  const lines = run.locator('[data-slot="tool-row-step"]');
   await expect(lines.nth(0)).toHaveText(
     /Searched for “durable workflows on Postgres”\s*5 results/,
   );
@@ -417,38 +432,46 @@ test("questions: answer one at a time, survive a reload, then show the answers",
   await signedIn(page, baseURL, "questions");
   await startChat(page, "Write me a landing page mock:question");
   await answered(page);
+  // The questions wait in the composer's tray.
   const form = page.getByRole("form", { name: "Questions from the assistant" });
   await expect(form).toBeVisible();
   await expect(form).toContainText("Who is the page for?");
+  await expect(
+    assistant(page).last().locator('[data-slot="waiting-line"]'),
+  ).toHaveText("Waiting for your answers");
 
   // Still waiting after a reload.
   await page.reload();
   await expect(form).toBeVisible();
 
-  // A single choice has no Continue: a pick moves on. Enter without an
-  // answer shows the error instead.
+  // A single choice has no Continue: a pick moves on. A typed answer
+  // ("Something else") comes from the composer itself.
   await expect(form.getByRole("button", { name: "Continue" })).toBeHidden();
-  const other = form.getByRole("textbox", { name: "Something else" });
-  await other.press("Enter");
-  await expect(form).toContainText("Choose an answer or skip this question.");
-  // Typing in "Something else" picks it; Enter moves on.
-  await other.fill("Product managers");
-  await expect(
-    form.locator('input[type="radio"][value="other:"]'),
-  ).toBeChecked();
-  await other.press("Enter");
+  const composer = page.getByRole("textbox", { name: "Message" });
+  await expect(composer).toHaveAttribute("placeholder", "Something else");
+  await composer.fill("Product managers");
+  await composer.press("Enter");
   await expect(form).toContainText("When do you need it?");
-  // The last question is skipped, which sends the answers.
-  await form.getByRole("button", { name: "Skip" }).click();
+  await expect(composer).toHaveAttribute("placeholder", "Type your answer");
+  await expect(composer).toBeFocused();
+  // The form's own button takes the composer's text too.
+  await composer.fill("Next week");
+  await form.getByRole("button", { name: "Send answers" }).click();
+  await expect(composer).toHaveValue("");
 
   const last = assistant(page).last();
   await expect(last).toContainText("Who is the page for? Product managers", {
     timeout: 30_000,
   });
-  await expect(last).toContainText("When do you need it? (skipped)");
+  await expect(last).toContainText("When do you need it? Next week");
   await expect(form).toHaveCount(0);
-  const answers = last.getByRole("definition");
-  await expect(answers).toHaveText(["Product managers", "Skipped"]);
+  const row = last.locator('[data-slot="tool-row"][data-tool="askUser"]');
+  await expect(row.getByRole("button")).toHaveText("Asked you 2 questions");
+  await row.getByRole("button").click();
+  await expect(row.getByRole("definition")).toHaveText([
+    "Product managers",
+    "Next week",
+  ]);
   await answered(page);
   expect(problems).toEqual([]);
 });

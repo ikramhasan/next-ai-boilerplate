@@ -1,5 +1,6 @@
 "use client";
 
+import { useTranslations } from "next-intl";
 import { useEffect, useSyncExternalStore } from "react";
 import { useChatApp } from "@/components/chat/chat-app-provider";
 import {
@@ -9,6 +10,7 @@ import {
   CreditMeterSkeleton,
 } from "@/components/ui/credit-meter";
 import { useSidebar } from "@/components/ui/sidebar";
+import { Link } from "@/i18n/navigation";
 import type { CreditMeterBalance } from "@/lib/credits/meter-state";
 
 /*
@@ -38,14 +40,29 @@ export function CreditMeterContainer({
   plan,
   initial,
   unlimited,
+  plans,
+  upgrade,
 }: {
   plan: string;
   initial: CreditMeterBalance;
   unlimited: boolean;
+  /** This deployment sells plans (decided on the server, per request). */
+  plans: boolean;
+  /** Offer them here: the user is on the Free plan. */
+  upgrade: boolean;
 }) {
   const balance = useCreditBalance(initial);
+  const { credits } = useChatApp();
+  useEffect(() => {
+    credits.seedPlans(plans);
+  }, [credits, plans]);
   return (
-    <SidebarCreditMeter plan={plan} balance={balance} unlimited={unlimited} />
+    <SidebarCreditMeter
+      plan={plan}
+      balance={balance}
+      unlimited={unlimited}
+      upgrade={upgrade}
+    />
   );
 }
 
@@ -58,18 +75,34 @@ export function SidebarCreditMeter({
   plan,
   balance,
   unlimited = false,
+  upgrade = false,
 }: {
   plan: string;
   balance: CreditMeterBalance;
   unlimited?: boolean;
+  /** Show the link to the plans (the Free plan, where plans are sold). */
+  upgrade?: boolean;
 }) {
   const { setOpen } = useSidebar();
+  const t = useTranslations("shell.creditMeter");
   return (
     <>
       <CreditMeter
         plan={plan}
         unlimited={unlimited}
         {...balance}
+        action={
+          upgrade ? (
+            <Link
+              href="/settings/billing"
+              data-slot="credit-meter-upgrade"
+              // A 16px line of text: the hit area reaches past it.
+              className="relative rounded-sm font-medium text-link outline-none after:absolute after:-inset-x-2 after:-inset-y-3 hover:underline focus-visible:focus-ring"
+            >
+              {t("upgrade")}
+            </Link>
+          ) : null
+        }
         className="group-data-[collapsible=icon]:hidden"
       />
       <CreditMeterCompact

@@ -1,16 +1,18 @@
-import { useState } from "react";
 import { AssistantMessage } from "@/components/chat/chat-message";
+import { ChatTrayProvider } from "@/components/chat/chat-tray";
 import { ReasoningTimesProvider } from "@/components/chat/message-parts";
 import type { StoryFile } from "@/components/storyboard/types";
 import type { ChatUIMessage } from "@/lib/ai/chat/types";
+import { StoryComposer, useStoryTray } from "@/stories/fixtures/tray-story";
 
 /*
- * Approvals in a message, with real shapes: actions in connected apps
- * (`COMPOSIO_MULTI_EXECUTE_TOOL` with a write, in the `ask` mode) say what
- * would run in words — the app, the action and its main arguments, never
- * JSON; secrets are masked. And the same tools in the `bypass` mode: they
- * ran without asking, so they are an ordinary card (or, for app actions, a
- * line in the thinking block), never an answered approval.
+ * Approvals with real shapes: actions in connected apps
+ * (`COMPOSIO_MULTI_EXECUTE_TOOL` with a write, in the `ask` mode) wait in
+ * the message as one line, and the request sits on the composer, saying
+ * what would run in words: the app, the action and its main arguments,
+ * never JSON; secrets are masked. And the same tools in the `bypass` mode:
+ * they ran without asking, so they are ordinary rows, never an answered
+ * approval.
  */
 
 const TIMES = { times: new Map(), measuring: () => false };
@@ -194,45 +196,26 @@ const BYPASS = message(
   "completed",
 );
 
-function Thread({ messages }: { messages: ChatUIMessage[] }) {
-  const [answers, setAnswers] = useState<Record<string, boolean>>({});
+function Thread({ messages: initial }: { messages: ChatUIMessage[] }) {
+  const { messages, tray } = useStoryTray(initial, {});
+  const asks = initial.at(-1)?.metadata?.status === "awaiting-approval";
   return (
-    <ReasoningTimesProvider times={TIMES}>
-      <div className="mx-auto flex w-full max-w-3xl flex-col gap-10">
-        {messages.map((item) => (
-          <AssistantMessage
-            key={item.id}
-            message={answered(item, answers[item.id])}
-            streaming={false}
-            isLast
-            onApproval={(_id, approved) =>
-              setAnswers((current) => ({ ...current, [item.id]: approved }))
-            }
-          />
-        ))}
-      </div>
-    </ReasoningTimesProvider>
+    <ChatTrayProvider value={tray.value}>
+      <ReasoningTimesProvider times={TIMES}>
+        <div className="mx-auto flex w-full max-w-3xl flex-col gap-6">
+          {messages.map((item, position) => (
+            <AssistantMessage
+              key={item.id}
+              message={item}
+              streaming={false}
+              isLast={position === messages.length - 1}
+            />
+          ))}
+          {asks ? <StoryComposer tray={tray.tray} /> : null}
+        </div>
+      </ReasoningTimesProvider>
+    </ChatTrayProvider>
   );
-}
-
-/** The card settles into the answer card once Run or Decline is pressed. */
-function answered(item: ChatUIMessage, approved: boolean | undefined) {
-  if (approved === undefined) {
-    return item;
-  }
-  return {
-    ...item,
-    parts: item.parts.map((part) =>
-      part.type === "tool-COMPOSIO_MULTI_EXECUTE_TOOL" &&
-      part.state === "approval-requested"
-        ? {
-            ...part,
-            state: "approval-responded",
-            approval: { id: part.approval.id, approved },
-          }
-        : part,
-    ),
-  } as ChatUIMessage;
 }
 
 export const stories: StoryFile = {
@@ -267,7 +250,7 @@ export const stories: StoryFile = {
     {
       name: "Acted without asking",
       description:
-        "The bypass mode: the note and the go-ahead are ordinary cards saying what happened; the app action is a line in the thinking block.",
+        "The bypass mode: the note, the go-ahead and the app action are rows saying what happened.",
       render: () => <Thread messages={[BYPASS]} />,
     },
   ],

@@ -26,6 +26,7 @@ import {
   type ToolPermissionMode,
 } from "@/lib/connections/types";
 import { CreditBalanceStore } from "@/lib/credits/balance-store";
+import { PlansAvailableContext } from "./plans-available";
 
 /*
  * The signed-in app's client state, shared by the sidebar and the chat:
@@ -170,6 +171,12 @@ export function ChatAppProvider({
     list.getSnapshot,
   );
   const anyRunning = snapshot.items.some((item) => item.running);
+  // Said by the credit meter's server render (`seedPlans`).
+  const plansAvailable = useSyncExternalStore(
+    credits.subscribe,
+    credits.plansAvailable,
+    () => false,
+  );
 
   async function refreshList() {
     // Nothing to refresh before the server's first page (and nothing at
@@ -384,7 +391,9 @@ export function ChatAppProvider({
 
   return (
     <ChatAppContext value={value}>
-      {children}
+      <PlansAvailableContext value={plansAvailable}>
+        {children}
+      </PlansAvailableContext>
       <div aria-live="polite" aria-atomic="true" className="sr-only">
         {announcement}
       </div>
