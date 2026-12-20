@@ -9,6 +9,8 @@ import { MOCK_WEB_RESULTS } from "./web-fixtures";
  *
  *   mock:long            a long multi-paragraph answer
  *   mock:markdown        headings, a list, a code block and a table
+ *   mock:math            inline and display math (KaTeX) and a Mermaid
+ *                        diagram
  *   mock:tool            calls getCurrentTime, then answers with the result
  *   mock:approval        asks to run sendNoteToSelf (needs approval), then
  *                        confirms or acknowledges the denial
@@ -75,6 +77,7 @@ import type { ChatToolName } from "@/lib/ai/tools/schemas";
 export const MOCK_SCENARIOS = [
   "long",
   "markdown",
+  "math",
   "tool",
   "approval",
   "permission",
@@ -233,6 +236,30 @@ await db.insert(message).values({
 
 > Postgres is usually the right default: it is already there.
 `;
+
+// Every math form the renderer accepts, a price that must stay text, and a
+// diagram.
+const MATH_ANSWER =
+  String.raw`## Compound interest
+
+Starting with $100 and a 5% rate, the balance after \(n\) years is \(A = P(1 + r)^n\).
+
+The general formula, compounding \(k\) times a year:
+
+$$
+A = P\left(1 + \frac{r}{k}\right)^{kt}
+$$
+
+And continuously:
+
+\[
+A = P e^{rt}
+\]
+
+The flow:
+
+` +
+  "```mermaid\nflowchart LR\n  P[Principal] --> R{Rate}\n  R -->|yearly| Y[Balance]\n  R -->|continuous| C[Balance]\n```\n";
 
 function base(overrides: Partial<MockScript>): MockScript {
   return {
@@ -691,6 +718,8 @@ export function scriptFor(prompt: MockPrompt): MockScript {
       return base({ chunks: chunkText(LONG_PARAGRAPHS.join("\n\n")) });
     case "markdown":
       return base({ chunks: chunkText(MARKDOWN_ANSWER, 2) });
+    case "math":
+      return base({ chunks: chunkText(MATH_ANSWER, 2) });
     case "tool":
       return base({
         reasoning: "The user wants the time; I should call the tool.",

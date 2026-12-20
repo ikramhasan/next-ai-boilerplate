@@ -1,7 +1,9 @@
 "use client";
 
+import "katex/dist/katex.min.css";
 import "streamdown/styles.css";
 
+import { createMathPlugin, type MathPlugin } from "@streamdown/math";
 import { cn } from "cn";
 import { useTranslations } from "next-intl";
 import type * as React from "react";
@@ -13,7 +15,9 @@ import {
   type ExtraProps,
   Streamdown,
   type StreamdownProps,
+  useIsCodeFenceIncomplete,
 } from "streamdown";
+import type { Plugin } from "unified";
 import {
   CodeBlock,
   CodeBlockActions,
@@ -23,7 +27,9 @@ import {
   CodeBlockLine,
   CodeBlockTitle,
 } from "@/components/ui/code-block";
+import { MermaidDiagram } from "@/components/ui/mermaid-diagram";
 import { useHighlightedCode } from "@/hooks/use-highlighted-code";
+import { normalizeMathBlocks } from "@/lib/markdown-math";
 
 // HeroUI Pro Markdown on Streamdown: 14px relaxed (22.75px) foreground text.
 // Headings are semibold with 24px (h1 20/28, h2 18/28) or 20px (h3-h6
@@ -46,6 +52,23 @@ import { useHighlightedCode } from "@/hooks/use-highlighted-code";
 // drop their outer margin (the `markdown.tsx` block in `globals.css`).
 // `animated` fades new words in (`streamdown/styles.css`); `caret`
 // shows a caret after the last block while `isAnimating`.
+//
+// Math is KaTeX: `$$…$$` (a block on lines of its own, inline otherwise),
+// and LaTeX's `\(…\)` and `\[…\]`, which `normalizeMathBlocks`
+// rewrites first. A single `$` is never math (`$5`). A ```mermaid fence
+// becomes a diagram once its fence closes; until then, and if it is not a
+// valid diagram, it is an ordinary code block.
+
+// KaTeX's error colour: an expression it cannot read stays as its source.
+const katex = createMathPlugin({ errorColor: "var(--muted-foreground)" });
+// Its rehype step is `[plugin, options]`, and the options go to KaTeX as
+// they are: cap user sizes (`\rule{500em}{500em}`), so an answer, shared
+// ones included, cannot draw a box over the page.
+const [rehypeKatex, katexOptions] = katex.rehypePlugin as [Plugin, object];
+const math: MathPlugin = {
+  ...katex,
+  rehypePlugin: [rehypeKatex, { ...katexOptions, maxSize: 20 }],
+};
 
 function MarkdownCodeBlock({
   code,
@@ -91,12 +114,32 @@ function MarkdownPre({
   ) {
     const language =
       /(?:^|\s)language-(\S+)/.exec(child.props.className ?? "")?.[1] ?? "";
-    return (
+    const block = (
       <MarkdownCodeBlock code={child.props.children} language={language} />
     );
+    if (language === "mermaid") {
+      return <MarkdownMermaid code={child.props.children} fallback={block} />;
+    }
+    return block;
   }
 
   return <pre {...props}>{children}</pre>;
+}
+
+// A diagram is drawn only once its fence has closed: a half-streamed one is
+// rarely valid, and drawing it on every token would be wasted work.
+function MarkdownMermaid({
+  code,
+  fallback,
+}: {
+  code: string;
+  fallback: React.ReactElement;
+}) {
+  const incomplete = useIsCodeFenceIncomplete();
+  if (incomplete) {
+    return fallback;
+  }
+  return <MermaidDiagram code={code} fallback={fallback} />;
 }
 
 // Fenced code never reaches this (MarkdownPre replaces it), so every `code`
@@ -229,6 +272,8 @@ function Markdown({
   | "linkSafety"
   | "mermaid"
   | "mode"
+  | "parseMarkdownIntoBlocksFn"
+  | "plugins"
   | "portal"
   | "prefix"
   | "shikiTheme"
@@ -251,6 +296,8 @@ function Markdown({
       components={{ ...defaultComponents, ...components }}
       BlockComponent={MarkdownBlock}
       isAnimating={isAnimating}
+      plugins={{ math }}
+      parseMarkdownIntoBlocksFn={normalizeMathBlocks}
       {...props}
     >
       {children}

@@ -84,6 +84,104 @@ Streamdown repairs incomplete markdown while a response streams, so partially ty
 \`\`\`
 `;
 
+const MATH = String.raw`## The quadratic formula
+
+A quadratic \(ax^2 + bx + c = 0\) with \(a \neq 0\) has the roots
+
+$$
+x = \frac{-b \pm \sqrt{b^2 - 4ac}}{2a}
+$$
+
+Its discriminant \(\Delta = b^2 - 4ac\) tells you how many real roots there are. Prices stay text: the course costs $40, or $35 early.
+
+\[
+\sum_{k=1}^{n} k = \frac{n(n+1)}{2}
+\]
+
+| Case | Roots |
+| --- | --- |
+| \(\Delta > 0\) | Two real |
+| \(\Delta = 0\) | One real |
+| \(\Delta < 0\) | Two complex |
+`;
+
+const FENCE = "```";
+
+const DIAGRAM = `Here is how a chat turn flows:
+
+${FENCE}mermaid
+sequenceDiagram
+  participant U as User
+  participant S as Server
+  participant C as Claude
+  U->>S: Send message
+  S->>C: Stream request
+  C-->>S: Tokens
+  S-->>U: Tokens (durable)
+  S->>S: Save message
+${FENCE}
+
+And the states of a run:
+
+${FENCE}mermaid
+stateDiagram-v2
+  [*] --> streaming
+  streaming --> completed
+  streaming --> stopped
+  streaming --> failed
+  streaming --> awaiting_input
+  awaiting_input --> streaming
+  completed --> [*]
+${FENCE}
+`;
+
+const STREAMED_RICH = String.raw`The area of a circle is \(A = \pi r^2\), so doubling the radius gives
+
+$$
+A' = \pi (2r)^2 = 4 \pi r^2
+$$
+
+${FENCE}mermaid
+flowchart LR
+  r[Radius r] -->|x2| r2[Radius 2r]
+  r2 --> A[Area x4]
+${FENCE}
+`;
+
+const WORST = String.raw`Inline math that runs very long inside a sentence: \(\int_{-\infty}^{\infty} e^{-x^2}\,dx = \sqrt{\pi} \quad\text{and}\quad \sum_{n=1}^{\infty} \frac{1}{n^2} = \frac{\pi^2}{6} \quad\text{and}\quad \prod_{p\ \text{prime}} \frac{1}{1-p^{-s}} = \zeta(s)\) and then more text.
+
+$$
+\begin{pmatrix} a_{11} & a_{12} & a_{13} & a_{14} & a_{15} & a_{16} & a_{17} & a_{18} \\ a_{21} & a_{22} & a_{23} & a_{24} & a_{25} & a_{26} & a_{27} & a_{28} \end{pmatrix} \begin{pmatrix} x_1 \\ x_2 \\ x_3 \\ x_4 \\ x_5 \\ x_6 \\ x_7 \\ x_8 \end{pmatrix} = \mathbf{b}
+$$
+
+KaTeX cannot read this one, so it stays as its source: \(\frac{1}{\notamacro}\)
+
+Code is never math: ${"`"}\(x\)${"`"} and ${"`"}$$y$$${"`"}.
+
+Neither are these: a citation \[1\], arr\[0\], find . \( -name a \) and [Mercury](https://en.wikipedia.org/wiki/Mercury_\(planet\)).
+
+> A quoted block:
+> \[
+> e^{i\pi} + 1 = 0
+> \]
+
+বাংলায় গণিত: বৃত্তের ক্ষেত্রফল \(A = \pi r^2\)।
+
+${FENCE}mermaid
+flowchart LR
+  A[A very long node label that keeps going and going] --> B[Another very long node label]
+  B --> C[Third step with a long name] --> D[Fourth step with a long name] --> E[Fifth step with a long name] --> F[Done]
+${FENCE}
+
+An invalid diagram stays as code:
+
+${FENCE}mermaid
+flowchart LR
+  A -->
+  this is not mermaid
+${FENCE}
+`;
+
 // Like HeroUI's demos: 8 more characters every 120ms, once, then stop.
 function useStreamedText(text: string) {
   const [length, setLength] = useState(0);
@@ -105,6 +203,16 @@ function useStreamedText(text: string) {
 
 function StreamingStory() {
   const { text, done } = useStreamedText(STREAM);
+
+  return (
+    <div className="w-160 max-w-full">
+      <Markdown isAnimating={!done}>{text}</Markdown>
+    </div>
+  );
+}
+
+function StreamingRichStory() {
+  const { text, done } = useStreamedText(STREAMED_RICH);
 
   return (
     <div className="w-160 max-w-full">
@@ -156,6 +264,42 @@ export const stories: StoryFile = {
       render: () => (
         <div className="w-160 max-w-full">
           <Markdown>{ELEMENTS}</Markdown>
+        </div>
+      ),
+    },
+    {
+      name: "Math",
+      description:
+        "KaTeX: `$$` blocks, and LaTeX's `\\(…\\)` and `\\[…\\]` as Claude writes them. A single `$` stays text.",
+      render: () => (
+        <div className="w-160 max-w-full">
+          <Markdown>{MATH}</Markdown>
+        </div>
+      ),
+    },
+    {
+      name: "Diagrams",
+      description:
+        "A mermaid fence becomes a diagram (Pele loads on first use) in the page's theme. Copy, on hover, copies the source.",
+      render: () => (
+        <div className="w-160 max-w-full">
+          <Markdown>{DIAGRAM}</Markdown>
+        </div>
+      ),
+    },
+    {
+      name: "Streaming math and a diagram",
+      description:
+        "The diagram shows as code while its fence is open and is drawn once it closes.",
+      render: StreamingRichStory,
+    },
+    {
+      name: "Worst case",
+      description:
+        "Long inline math, a wide matrix, an expression KaTeX cannot read, math in code, Bengali, a wide diagram and an invalid one.",
+      render: () => (
+        <div className="w-160 max-w-full">
+          <Markdown>{WORST}</Markdown>
         </div>
       ),
     },

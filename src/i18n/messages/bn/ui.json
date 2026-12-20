@@ -134,7 +134,8 @@
     "loading": "লোড হচ্ছে"
   },
   "markdown": {
-    "table": "টেবিল"
+    "table": "টেবিল",
+    "diagram": "ডায়াগ্রাম"
   },
   "messageAttachment": {
     "expired": "মেয়াদ শেষ",
