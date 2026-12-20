@@ -154,6 +154,13 @@ export interface ChatMessageMetadata {
   reasoningMs?: (number | null)[];
   /** Present when status is "failed" or "refused". */
   error?: ChatErrorInfo;
+  /**
+   * The conversation before this answer's user message was summarized for
+   * the model (`src/lib/ai/chat/compaction.ts`): `running` while the
+   * summary is written, `done` once the answer starts from it, `skipped`
+   * when none came back (the answer read the whole history).
+   */
+  compaction?: "running" | "done" | "skipped";
 }
 
 /**

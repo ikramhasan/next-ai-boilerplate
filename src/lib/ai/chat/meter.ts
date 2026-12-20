@@ -67,6 +67,8 @@ export async function meterInterruption(input: {
   requestId: string | undefined;
   timing: CallTiming;
   output: StoppedOutput;
+  /** A summary call's estimated input (its input is reported only at the end). */
+  estimatedInputTokens?: number;
 }): Promise<void> {
   "use step";
   const { interruptModelCall } = await import("./usage-store");

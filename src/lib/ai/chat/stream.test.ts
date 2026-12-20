@@ -164,6 +164,26 @@ describe("toUIChunkStream", () => {
     expect(final?.usage).toMatchObject({ modelCalls: 2, toolCalls: 1 });
   });
 
+  it("turns the compaction states into metadata, each once", async () => {
+    const state = (value: string) => ({
+      type: "custom",
+      kind: "app.compaction",
+      writeId: `wrun_test:compaction:${value}`,
+      providerMetadata: { app: { state: value } },
+    });
+    // A re-run step writes "running" again; readers see it once.
+    const parts = [state("running"), state("running"), state("done"), ...raw];
+    const chunks = await collect(parts);
+    expect(
+      metadataChunks(chunks)
+        .filter((entry) => entry?.compaction !== undefined)
+        .map((entry) => entry?.compaction),
+    ).toEqual(["running", "done"]);
+    const message = await assembleMessage(source(parts), decoration);
+    expect(message?.metadata?.compaction).toBe("done");
+    expect(message?.metadata?.status).toBe("completed");
+  });
+
   it("sizes the context by the latest call, not the turn's sum", async () => {
     const metadata = metadataChunks(await collect(raw));
     // Call one: 12 + 1610 + 180 in, 49 out of which 12 thinking.

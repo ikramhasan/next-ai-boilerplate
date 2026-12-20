@@ -224,6 +224,34 @@ describe("conversation content in src/lib/admin/", () => {
     expect(offenders).toEqual([]);
   });
 
+  it("never reads a conversation's summaries, chats.ts included", () => {
+    const every = readdirSync(DIR)
+      .filter((name) => /\.tsx?$/.test(name) && !/\.test\.tsx?$/.test(name))
+      .map((name) => ({
+        name,
+        text: readFileSync(path.join(DIR, name), "utf8"),
+      }));
+    const offenders = every.flatMap((entry) => [
+      // The store, the call, or the table from the schema.
+      ...[
+        ...entry.text.matchAll(
+          /["']([^"'\n]*ai\/chat\/compaction-(?:store|run)(?:\.ts)?)["']/g,
+        ),
+      ].map((hit) => `${entry.name}: imports ${hit[1]}`),
+      ...(/\bchatCompaction\b/.test(entry.text)
+        ? [`${entry.name}: names chatCompaction`]
+        : []),
+      ...sqlTexts(entry.text)
+        .filter((query) =>
+          /\b(from|join|update|into|table)\s+"?chat_compaction"?\b/i.test(
+            query,
+          ),
+        )
+        .map((query) => `${entry.name}: ${query.trim().slice(0, 80)}`),
+    ]);
+    expect(offenders).toEqual([]);
+  });
+
   it("never reads saved memories, chats.ts included", () => {
     const every = readdirSync(DIR)
       .filter((name) => /\.tsx?$/.test(name) && !/\.test\.tsx?$/.test(name))

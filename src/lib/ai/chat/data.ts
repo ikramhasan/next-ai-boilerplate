@@ -527,9 +527,9 @@ function modelStep(call: ModelCallRow, origin: number): RunModelStep {
     type: "model",
     id: call.id,
     model:
-      call.purpose === "title"
-        ? `${call.servedModelId} (title)`
-        : call.servedModelId,
+      call.purpose === "chat"
+        ? call.servedModelId
+        : `${call.servedModelId} (${call.purpose})`,
     status,
     attempt: call.attempt,
     offsetMs: Math.max(0, call.startedAt.getTime() - origin),

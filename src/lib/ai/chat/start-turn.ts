@@ -8,7 +8,11 @@ import { db } from "@/db/client";
 import { chat, message, run, toolCall, turnStart } from "@/db/schema/chat";
 import { env } from "@/env";
 import { isUserBanned, readAppSettings } from "@/lib/admin/enforcement";
-import { MAX_REQUEST_BODY_BYTES, TURN_RATE_LIMIT } from "@/lib/ai/limits";
+import {
+  MAX_REQUEST_BODY_BYTES,
+  PROMPT_CACHE_WARM_MS,
+  TURN_RATE_LIMIT,
+} from "@/lib/ai/limits";
 import {
   DEFAULT_MODEL_ID,
   type Effort,
@@ -51,6 +55,13 @@ import {
   releaseTurnStart,
   toUIMessage,
 } from "./chat-store";
+import {
+  afterCompaction,
+  type CompactionBlock,
+  compactionDue,
+  type TurnCompaction,
+} from "./compaction";
+import { lastAnswerCallAt, latestCompaction } from "./compaction-store";
 import { type ChatControl, chatHookToken } from "./control";
 import { toModelHistory } from "./history";
 import {
@@ -110,7 +121,17 @@ interface TurnPlan {
   continueFrom: ChatUIMessage | null;
   base: UsageSums | null;
   titleFrom: string | null;
+  /**
+   * The branch's latest summary (`compaction.ts`): the model reads it and
+   * the history from its user message on. Null when it has none.
+   */
+  compaction: CompactionBlock | null;
+  /** What this turn does about compaction (`withCompaction`). */
+  compact: TurnCompaction | null;
 }
+
+/** A plan before `withCompaction` has looked at the branch. */
+type PlannedTurn = Omit<TurnPlan, "compaction" | "compact">;
 
 class PlanError extends Error {
   constructor(readonly response: Response) {
@@ -133,7 +154,7 @@ async function planSubmit(
   user: SessionUser,
   existing: Chat | null,
   raw: unknown,
-): Promise<TurnPlan> {
+): Promise<PlannedTurn> {
   const parsed = userMessageSchema.safeParse(raw);
   if (!parsed.success) {
     // The schema's own refusals name their sentence (`request.ts`); zod's
@@ -198,7 +219,10 @@ const AWAITING = new Set(["awaiting-approval", "awaiting-input"]);
  * answers to its questions, or both. Every request of the message must be
  * answered; only the answers are taken from the client.
  */
-async function planContinue(existing: Chat, raw: unknown): Promise<TurnPlan> {
+async function planContinue(
+  existing: Chat,
+  raw: unknown,
+): Promise<PlannedTurn> {
   const parsed = approvalMessageSchema.safeParse(raw);
   if (!parsed.success) {
     refuse("invalid-request", "invalidAnswer");
@@ -246,7 +270,7 @@ async function planContinue(existing: Chat, raw: unknown): Promise<TurnPlan> {
 async function planRegenerate(
   existing: Chat,
   messageId: string | undefined,
-): Promise<TurnPlan> {
+): Promise<PlannedTurn> {
   const target = messageId ? await findMessage(existing.id, messageId) : null;
   if (!target) {
     refuse("not-found", "messageMissing");
@@ -271,7 +295,7 @@ async function plan(
   user: SessionUser,
   body: ChatRequest,
   existing: Chat | null,
-): Promise<TurnPlan> {
+): Promise<PlannedTurn> {
   if (body.trigger === "regenerate-message") {
     if (!existing) {
       refuse("not-found", "chatNotFound");
@@ -288,6 +312,84 @@ async function plan(
     return planContinue(existing, body.message);
   }
   return planSubmit(user, existing, body.message);
+}
+
+/** Under the mock, `mock:compact` in the message compacts like a threshold. */
+async function mockCompactionRequested(
+  message: ChatUIMessage,
+): Promise<boolean> {
+  if (!env.AI_MOCK) {
+    return false;
+  }
+  const { detectScenario, withoutSnapshotBlocks } = await import(
+    "@/lib/ai/mock/scenarios"
+  );
+  const text = message.parts
+    .map((part) => (part.type === "text" ? part.text : ""))
+    .join(" ");
+  return detectScenario(withoutSnapshotBlocks(text)) === "compact";
+}
+
+/**
+ * Whether the conversation's prompt cache is probably still alive: the
+ * latest model call of its last answer started within
+ * `PROMPT_CACHE_WARM_MS`.
+ */
+async function cacheIsWarm(history: readonly ChatUIMessage[]) {
+  const answer = history.findLast((message) => message.role === "assistant");
+  const startedAt = answer ? await lastAnswerCallAt(answer.id) : null;
+  return (
+    startedAt !== null &&
+    Date.now() - startedAt.getTime() < PROMPT_CACHE_WARM_MS
+  );
+}
+
+/**
+ * The branch's latest summary, and whether this turn compacts.
+ *
+ * - A new user message compacts (`new`) when the history since the latest
+ *   summary has reached the model's threshold (`compactionDue`). Its
+ *   memory snapshot is attached again (`withMemorySnapshot`).
+ * - A regeneration of a message that has a summary starts from it
+ *   (`kept`); one without reads its history as it is (it has no new
+ *   message to carry the memory snapshot the summary would replace).
+ * - Approvals and answers continue a message mid-turn, from the summary
+ *   its turn started from.
+ *
+ * Decided here, once per turn, never in the workflow.
+ */
+async function withCompaction(
+  chatId: string,
+  planned: PlannedTurn,
+  modelId: ModelId,
+): Promise<TurnPlan> {
+  const compaction = await latestCompaction(chatId, planned.history);
+  const last = planned.history.at(-1);
+  const plain: TurnPlan = { ...planned, compaction, compact: null };
+  if (last?.role !== "user") {
+    return plain;
+  }
+  if (planned.trigger === "regenerate") {
+    return compaction?.messageId === last.id
+      ? { ...plain, compact: { mode: "kept", messageId: last.id } }
+      : plain;
+  }
+  const kept = afterCompaction(planned.history, compaction);
+  const due =
+    planned.trigger === "submit" &&
+    kept.length > 1 &&
+    (compactionDue(kept, modelId) || (await mockCompactionRequested(last)));
+  if (!due) {
+    return plain;
+  }
+  return {
+    ...plain,
+    compact: {
+      mode: "new",
+      messageId: last.id,
+      warmCache: await cacheIsWarm(kept),
+    },
+  };
 }
 
 /**
@@ -308,10 +410,25 @@ async function withMemorySnapshot(
   if (!(userMessage && last?.id === userMessage.id)) {
     return turn;
   }
-  const part = memoryPartToAttach({
-    previous: lastMemorySnapshot(turn.history.slice(0, -1)),
-    entries: await listMemories(user.id),
-  });
+  const entries = await listMemories(user.id);
+  const earlier = afterCompaction(turn.history, turn.compaction).slice(0, -1);
+  // A turn that compacts attaches the snapshot again: the summary replaces
+  // the earlier ones (an empty memory too, so `(none)` replaces facts the
+  // summary may still carry). Otherwise it is due when it changed since the
+  // last one the model still reads.
+  const part =
+    turn.compact?.mode === "new"
+      ? memoryPartToAttach({
+          previous:
+            entries.length > 0 || lastMemorySnapshot(turn.history) !== null
+              ? ""
+              : null,
+          entries,
+        })
+      : memoryPartToAttach({
+          previous: lastMemorySnapshot(earlier),
+          entries,
+        });
   if (!part) {
     return turn;
   }
@@ -337,7 +454,10 @@ async function withMemorySnapshot(
  */
 async function checkAttachmentBudget(user: SessionUser, turn: TurnPlan) {
   const totals = await conversationAttachmentTotals({
-    attachmentIds: attachmentIdsInHistory(turn.history),
+    // Files before the branch's latest summary are no longer sent.
+    attachmentIds: attachmentIdsInHistory(
+      afterCompaction(turn.history, turn.compaction),
+    ),
     userId: user.id,
   });
   if (
@@ -703,10 +823,15 @@ async function planTurn(
   user: SessionUser,
   body: ChatRequest,
   found: Chat | null,
+  modelId: ModelId,
 ): Promise<{ turn: TurnPlan; memory: boolean }> {
   const existing = found && (await afterPreviousRun(user.id, found));
   const memory = await isMemoryEnabled(user.id);
-  const planned = await plan(user, body, existing);
+  const planned = await withCompaction(
+    body.id,
+    await plan(user, body, existing),
+    modelId,
+  );
   await checkAttachmentBudget(user, planned);
   const turn = memory ? await withMemorySnapshot(user, planned) : planned;
   return { turn, memory };
@@ -735,7 +860,7 @@ async function startChatTurnOrRefuse(
   if (limited) {
     return limited;
   }
-  const { turn, memory } = await planTurn(user, body, found);
+  const { turn, memory } = await planTurn(user, body, found, selection.modelId);
   const assistantMessageId = turn.continueFrom
     ? turn.continueFrom.id
     : crypto.randomUUID();
@@ -808,7 +933,9 @@ async function turnInput(
     assistantMessageId,
     messages: await toModelHistory(turn.history, {
       continuing: turn.continueFrom !== null,
+      compaction: turn.compaction,
     }),
+    ...(turn.compact ? { compaction: turn.compact } : {}),
     model: modelSpec(user.id, selection.modelId, "chat"),
     effort: selection.effort,
     base: turn.base,

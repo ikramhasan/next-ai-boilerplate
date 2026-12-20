@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, eq, lt, ne, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, lt, ne, sql } from "drizzle-orm";
 import { FatalError } from "workflow";
 import { db } from "@/db/client";
 import { modelCall, run, toolCharge } from "@/db/schema/chat";
@@ -22,6 +22,7 @@ import {
 import { portableErrorMessage } from "./errors";
 import type { ChatModelSpec } from "./model";
 import type { ModelFinishPart } from "./model-types";
+import { withCompactionCache } from "./usage-iterations";
 
 /*
  * Usage bookkeeping. `model_call` holds one row per provider call (see its
@@ -337,11 +338,12 @@ export async function startModelCall(input: {
   const callKey = callKeyOf(identity);
   const startedAt = new Date(input.startedAt);
   // The model is called only for a recorded run of the spec's user, while
-  // that account is not suspended and (for an answer) has credits left.
+  // that account is not suspended and (for an answer, and the summary it
+  // starts from) has credits left.
   await waitForActiveRun(
     identity.runId,
     { userId: spec.userId },
-    { needsCredits: spec.purpose === "chat" },
+    { needsCredits: spec.purpose !== "title" },
   );
   // The markup in force now is frozen on the row: a later change of the
   // setting never reprices this call.
@@ -452,7 +454,9 @@ export async function completeModelCall(input: {
   }
   const { columns, costNanoUsd, creditMicros } = await priceColumns(
     input.servedModelId,
-    toUsageInput(input.finish.usage),
+    // A summary's cache reads and writes are billed too (the SDK leaves
+    // them out of its sums).
+    toUsageInput(withCompactionCache(input.finish.usage)),
     facts,
   );
   const values = {
@@ -493,11 +497,13 @@ async function interruptedEstimate(
     price: Record<string, unknown> | null;
   },
   outputTokens: number,
+  /** Input to add as uncached (a summary call's, never reported). */
+  extraInputTokens = 0,
 ): Promise<number | null> {
   const applied = row.price as Partial<AppliedPrice> | null;
   const usage: UsageInput = {
     inputTokenDetails: {
-      noCacheTokens: row.inputNoCacheTokens,
+      noCacheTokens: row.inputNoCacheTokens + extraInputTokens,
       cacheReadTokens: row.cacheReadTokens,
       cacheWriteTokens: row.cacheWriteTokens,
     },
@@ -512,16 +518,20 @@ async function interruptedEstimate(
     },
   };
   if (row.costNanoUsd !== null) {
+    // The known input is in `costNanoUsd` already; the estimate adds the
+    // output, and the extra input when there is one (no other input then).
     const served = await costAt(row.servedModelId, usage);
+    const extra = (cost: CostBreakdown) =>
+      cost.output + (extraInputTokens > 0 ? cost.inputNoCache : 0);
     if (served) {
-      return served.output;
+      return extra(served);
     }
     const fallback = await fallbackCost(
       row.requestedModelId,
       row.servedModelId,
       usage,
     );
-    return fallback?.output ?? null;
+    return fallback ? extra(fallback) : null;
   }
   const fallback = await fallbackCost(
     row.requestedModelId,
@@ -549,6 +559,11 @@ export async function interruptModelCall(input: {
   requestId: string | undefined;
   timing: CallTiming;
   output: StoppedOutput;
+  /**
+   * A summary call's estimated input: charged (as estimated, uncached) only
+   * when the provider reported none before the cut.
+   */
+  estimatedInputTokens?: number;
 }): Promise<void> {
   const [row] = await db
     .select({
@@ -570,9 +585,12 @@ export async function interruptModelCall(input: {
     return;
   }
   const estimatedOutputTokens = estimateStoppedOutputTokens(input.output);
+  const knownInput =
+    row.inputNoCacheTokens + row.cacheReadTokens + row.cacheWriteTokens;
   const estimatedCostNanoUsd = await interruptedEstimate(
     row,
     estimatedOutputTokens,
+    knownInput === 0 ? (input.estimatedInputTokens ?? 0) : 0,
   );
   await db
     .update(modelCall)
@@ -605,8 +623,8 @@ export async function abandonModelCall(callKey: string): Promise<void> {
 }
 
 /**
- * When a run ends nothing of it is still calling the model, so a chat call
- * still `started` lost its process (and was not re-run): `interrupted`.
+ * When a run ends nothing of it is still calling the model, so an answer's
+ * call (or its summary's) still `started` lost its process (and was not re-run): `interrupted`.
  * Such a call (like one `startModelCall` marks for a re-run) died with the
  * meter that counted its output, so it keeps only what
  * `recordResponseStart` charged: its streamed output goes uncharged.
@@ -618,7 +636,7 @@ export async function interruptLeftoverCalls(runId: string): Promise<void> {
     .where(
       and(
         eq(modelCall.runId, runId),
-        eq(modelCall.purpose, "chat"),
+        inArray(modelCall.purpose, ["chat", "compaction"]),
         eq(modelCall.status, "started"),
       ),
     );
@@ -673,10 +691,16 @@ export interface RunTotals {
 }
 
 /**
+ * Which of a run's calls to sum: the answer's (its model calls, the summary
+ * it started from, its tools' requests), the title's, or all of them.
+ */
+export type RunCallScope = "answer" | "title";
+
+/**
  * A run's tool requests: what they cost and were charged (nothing for a sum
  * of titles alone: tools belong to the answer).
  */
-async function sumRunToolCharges(runId: string, purpose?: "chat" | "title") {
+async function sumRunToolCharges(runId: string, purpose?: RunCallScope) {
   if (purpose === "title") {
     return { costNanoUsd: 0, creditMicros: 0 };
   }
@@ -693,19 +717,30 @@ async function sumRunToolCharges(runId: string, purpose?: "chat" | "title") {
   };
 }
 
+/** The run's `model_call` rows in `scope` (all of them without one). */
+function runCallsIn(runId: string, scope?: RunCallScope) {
+  if (scope === undefined) {
+    return eq(modelCall.runId, runId);
+  }
+  return and(
+    eq(modelCall.runId, runId),
+    scope === "title"
+      ? eq(modelCall.purpose, "title")
+      : ne(modelCall.purpose, "title"),
+  );
+}
+
 /**
- * Sum the run's calls (of one purpose, or all). Every call counts, with
- * what is known of it: an interrupted call adds its input side. The money
- * includes the run's tool requests (they belong to the answer), except for
- * a sum of titles alone.
+ * Sum the run's calls (the answer's, the title's, or all). Every call
+ * counts, with what is known of it: an interrupted call adds its input
+ * side. The money includes the run's tool requests (they belong to the
+ * answer), except for a sum of titles alone.
  */
 export async function sumRunCalls(
   runId: string,
-  purpose?: "chat" | "title",
+  scope?: RunCallScope,
 ): Promise<RunTotals> {
-  const where = purpose
-    ? and(eq(modelCall.runId, runId), eq(modelCall.purpose, purpose))
-    : eq(modelCall.runId, runId);
+  const where = runCallsIn(runId, scope);
   const [totals] = await db
     .select({
       inputTokens: sql<string>`coalesce(sum(${modelCall.inputTokens}), 0)`,
@@ -720,13 +755,14 @@ export async function sumRunCalls(
       modelCalls: sql<string>`count(*)`,
       unpricedCalls: sql<string>`count(*) filter (where ${modelCall.costNanoUsd} is null)`,
       interruptedCalls: sql<string>`count(*) filter (where ${modelCall.status} = 'interrupted')`,
+      // A summary's block arrives at its end: not the answer's first token.
       firstTokenAt: sql<
         string | null
-      >`min(extract(epoch from ${modelCall.startedAt}) * 1000 + ${modelCall.timeToFirstTokenMs})`,
+      >`min(extract(epoch from ${modelCall.startedAt}) * 1000 + ${modelCall.timeToFirstTokenMs}) filter (where ${modelCall.purpose} <> 'compaction')`,
     })
     .from(modelCall)
     .where(where);
-  const tools = await sumRunToolCharges(runId, purpose);
+  const tools = await sumRunToolCharges(runId, scope);
   const [last] = await db
     .select({ servedModelId: modelCall.servedModelId })
     .from(modelCall)

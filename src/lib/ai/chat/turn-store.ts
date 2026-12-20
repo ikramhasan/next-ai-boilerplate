@@ -53,8 +53,9 @@ export async function buildRunEnd(
   await waitForRun(runId);
   await interruptLeftoverCalls(runId);
   await refreshRunTotals(runId);
-  // The message shows the answer's calls; the title's are billed to the run.
-  const totals = await sumRunCalls(runId, "chat");
+  // The message shows the answer's calls (its summary's included); the
+  // title's are billed to the run.
+  const totals = await sumRunCalls(runId, "answer");
   const facts = await messageCallFacts(runId, outcome.status === "stopped");
   const [row] = await db
     .select({ startedAt: run.startedAt, finishedAt: run.finishedAt })

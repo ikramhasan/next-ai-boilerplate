@@ -145,6 +145,66 @@ A question that takes a typed answer takes it from the composer.
   starts. A graceful stop (SIGTERM, a deploy) hands the job back at once
   instead of waiting for the stale window.
 
+## Compaction
+
+A conversation that grows past `COMPACTION_THRESHOLD_TOKENS` (400K, at
+most 90% of the model's window: `src/lib/ai/limits.ts`) is summarized by
+Claude before the next answer, with Anthropic's on-demand compaction (beta
+`compact-2026-09-04`; `src/lib/ai/chat/compaction.ts`). Well before the 1M
+window: answers get worse as context grows, and every turn re-reads all of
+it.
+
+- **Decided once per turn** by `startChatTurn` (`withCompaction`): only a
+  new user message compacts, when the context the latest answer left
+  (`usage.contextTokens`) plus the new message reaches the threshold. A
+  regeneration starts from its message's summary if it has one (`kept`)
+  and otherwise reads its history as it is (it has no new message to carry
+  the memory snapshot); approvals and answers continue mid-turn from the
+  summary their turn started from. After an attempt that came back without
+  a summary, the next waits until the context has grown
+  `COMPACTION_RETRY_GROWTH_TOKENS` more. Fixed in `ChatTurnInput.compaction`.
+- **The call** is a step before the answer (`compactConversation`,
+  `compaction-run.ts`): the conversation before the user message, with the
+  answer's model, system prompt, tools and thinking settings and
+  `compaction: { type: "summarize" }`. It returns one signed `compaction`
+  block and no reply, all at once at the end, so it has one deadline
+  (`COMPACTION_TIMEOUT_MS`) and no first-chunk one. It reads the
+  conversation's cached prefix when that is probably alive (its last call
+  started within `PROMPT_CACHE_WARM_MS`); otherwise it caches only the
+  system prompt and tools, since the summary replaces the conversation and
+  a cache write of it would never be read. Metered
+  as a `model_call` of purpose `compaction` and charged into the answer's
+  credits; `@ai-sdk/anthropic` leaves the summary iteration's cache tokens
+  out of its sums, so `usage-iterations.ts` adds them back before pricing.
+  Anthropic reports a summary's input only at its end, so one cut off is
+  charged an input estimated from the prompt's text (`estimated_*`, credits
+  only). No summary (a refusal, a tool call, no credits): the turn reads
+  the whole history.
+- **Stop** while the summary is written ends the turn at once (`stopped`,
+  no answer) and releases the chat's hook, so the next message can start;
+  the summary finishes in the background and is kept for that message.
+- **Stored** in `chat_compaction`, keyed to the user message: summary and
+  signature exactly as returned. Stored messages never change, and the
+  chat still shows every message. `toModelHistory` sends, from the
+  branch's latest summary on, the block first (an assistant message of its
+  own) and the messages from its user message on; everything before is
+  left out, as the API expects. Thinking made after the block stays valid;
+  a second compaction summarizes the old block with the rest.
+- **What else follows the summary**: the memory snapshot is attached again
+  to the compacting message (the summary replaced the earlier ones; an
+  empty memory as `(none)` when the branch had one), and
+  the attachment budget counts only files after the latest summary (the
+  ones before it are no longer sent).
+- **On screen**: the answer waits on "Summarizing earlier messages", then
+  starts under a divider, "Earlier messages summarized" (message metadata
+  `compaction`, from an `app.compaction` stream part). A shared chat's
+  viewers get neither. The summary itself is conversation content: no
+  screen shows it, and nothing in `src/lib/admin/` reads it
+  (`admin-content.test.ts`).
+- **Testing**: `mock:compact` under `AI_MOCK` compacts like a real
+  threshold, and the mock answers with the summary it read
+  (`e2e/compaction.spec.ts`).
+
 ## Admin
 
 Admin power (CLI grant + verified email + no ban + two-factor) is
@@ -1537,6 +1597,16 @@ of unknown usage, because its cost is known.
 - A permission change on another device reaches an open tab on its next
   page load (other tabs of the same browser hear it at once).
 
+- Compaction: a summary call whose process died is charged nothing
+  (`message_start` reports no input for it, and the meter that would
+  estimate it died too). One cut off by an error or timeout is charged an
+  estimate.
+- Compaction: the time a real summary of ~400K tokens takes, and whether
+  a prompt fingerprint mismatch between the summary call and the answer
+  ever happens, have not been measured on real Claude.
+- Compaction: there is no "compact now" and no user setting for the
+  threshold yet.
+
 ## Never run against real Claude
 
 There is no Anthropic key on the development machine: everything above has
@@ -1575,6 +1645,16 @@ add a key. "Inferred" means nothing in the code says so; it follows from it.
   what a truncated answer looks like.
 - _Inferred:_ the title call (`title.ts`, effort low, 400 tokens) is not
   emptied by thinking.
+
+- Compaction (checked 2026-12-20 on Haiku 5.5 and Opus 5.5 with a short
+  chat, outside the app, through `@ai-sdk/anthropic` with the same
+  options): the summary comes back as one text part marked
+  `anthropic.type: "compaction"` with a signature, finish reason `other`;
+  the next request starting with the block is accepted and the model
+  answers from it; the turn after reads the new prefix from the cache. The
+  summary iteration read 839 tokens from the conversation's cache, which
+  the SDK's usage left out (now added: `usage-iterations.ts`). Not yet
+  checked in the app itself against real Claude, nor near 400K.
 
 **Usage and cost**
 

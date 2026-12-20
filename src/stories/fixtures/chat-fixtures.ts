@@ -794,6 +794,27 @@ export const THINKING_THREAD: ChatUIMessage[] = [
   assistant([], { runId: "run-7", status: "streaming" }),
 ];
 
+/** A long chat whose next turn summarizes the earlier messages first. */
+export const COMPACTING_THREAD: ChatUIMessage[] = [
+  user("Now draft the itinerary for day three."),
+  assistant([], { runId: "run-8", status: "streaming", compaction: "running" }),
+];
+
+/** An answer that started from a summary of the messages before it. */
+export const COMPACTED_THREAD: ChatUIMessage[] = [
+  user("Now draft the itinerary for day three."),
+  assistant(
+    [
+      {
+        type: "text",
+        text: "Day three: Sintra. Leave early for Pena Palace, then walk down to Quinta da Regaleira and take the train back for dinner in Alfama.",
+        state: "done",
+      },
+    ],
+    { status: "completed", runId: "run-8", usage: USAGE, compaction: "done" },
+  ),
+];
+
 /** The sidebar credit meter's balance in the app frame: a typical month. */
 export const CREDIT_BALANCE = {
   grantedMicros: creditsToMicros(500),

@@ -197,6 +197,43 @@ export const DICTATION_MODEL = "stt-rt-v6";
  */
 export const DICTATION_MODEL_ID = `soniox/${DICTATION_MODEL}`;
 
+/*
+ * Compaction (`src/lib/ai/chat/compaction.ts`): when a conversation grows
+ * past the threshold, the turn first has Claude summarize everything before
+ * the new message, and the model reads the summary in its place from then
+ * on. Well before the 1M window: answers get worse and every turn re-reads
+ * the whole context (Claude Code compacts near 400K on 1M models too).
+ */
+
+/** Tokens of context at which a new turn compacts first. */
+export const COMPACTION_THRESHOLD_TOKENS = 400_000;
+
+/**
+ * The share of the model's context window the threshold never exceeds: the
+ * summary call itself must still fit.
+ */
+export const COMPACTION_MAX_WINDOW_SHARE = 0.9;
+
+/**
+ * How long a summary call may take (milliseconds). It reads the whole
+ * conversation and sends the summary in one piece at the end.
+ */
+export const COMPACTION_TIMEOUT_MS = 10 * 60 * 1000;
+
+/**
+ * After a summary that came back empty (a refusal, a tool call instead),
+ * the next attempt waits until the context has grown this much more, so a
+ * chat does not pay for a failing summary on every turn.
+ */
+export const COMPACTION_RETRY_GROWTH_TOKENS = 50_000;
+
+/**
+ * A conversation's prompt cache counts as alive this long after its last
+ * answer was saved (Anthropic's default lifetime is 5 minutes from a
+ * request's start). Only then does a summary call read and extend it.
+ */
+export const PROMPT_CACHE_WARM_MS = 4 * 60 * 1000;
+
 /** Title generation (one cheap call after the first exchange). */
 export const TITLE_MAX_OUTPUT_TOKENS = 400;
 export const TITLE_MAX_CHARS = 80;
