@@ -260,6 +260,20 @@ function StatusNotices({
   );
 }
 
+/**
+ * The line above an answer that started from a summary of the messages
+ * before it (`src/lib/ai/chat/compaction.ts`). The messages stay on screen;
+ * only the model reads the summary in their place.
+ */
+function CompactedNotice() {
+  const t = useTranslations("chat.message");
+  return (
+    <ChatNotice align="center" data-notice="compacted">
+      <ChatNoticeText>{t("compacted")}</ChatNoticeText>
+    </ChatNotice>
+  );
+}
+
 function RunDetails({
   loadTrace,
 }: {
@@ -394,9 +408,15 @@ export function AssistantMessage(props: AssistantMessageProps) {
   const status = message.metadata?.status;
   const error = message.metadata?.error;
   const failed = (status === "failed" || status === "refused") && error;
+  const compaction = message.metadata?.compaction;
   return (
     <Message data-role="assistant" data-status={status ?? "streaming"}>
       <MessageContent>
+        {/* Only over an answer that started: a stop during the summary
+            leaves none, even if the summary then finished. */}
+        {compaction === "done" && hasVisibleContent(message) ? (
+          <CompactedNotice />
+        ) : null}
         <AssistantParts
           message={message}
           streaming={streaming}
@@ -404,7 +424,7 @@ export function AssistantMessage(props: AssistantMessageProps) {
           readOnly={props.readOnly}
         />
         {streaming && !hasVisibleContent(message) ? (
-          <ThinkingIndicator />
+          <ThinkingIndicator compacting={compaction === "running"} />
         ) : null}
         <StatusNotices message={message} readOnly={props.readOnly} />
         {failed ? (

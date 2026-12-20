@@ -9,12 +9,17 @@ import {
   detectScenario,
   failureOf,
   lastSnapshotBlock,
+  MOCK_MESSAGE_TOKENS,
+  MOCK_PREFIX_TOKENS,
+  MOCK_UNCACHED_TOKENS,
   type MockFailure,
   type MockPrompt,
   type MockScript,
   type MockUsage,
+  mockSummary,
   mockTitle,
   mockTitleUsage,
+  mockTokens,
   mockUsage,
   scriptFor,
   withoutSnapshotBlocks,
@@ -113,6 +118,23 @@ function memoryBlockOf(messages: PromptMessage[]): string | undefined {
   return undefined;
 }
 
+/** The summary a compacted prompt starts with (`compaction.ts`). */
+function summaryOf(messages: PromptMessage[]): string | undefined {
+  const first = messages[0];
+  if (first?.role !== "assistant") {
+    return undefined;
+  }
+  for (const part of first.content) {
+    if (
+      part.type === "text" &&
+      part.providerOptions?.anthropic?.type === "compaction"
+    ) {
+      return part.text;
+    }
+  }
+  return undefined;
+}
+
 export function readMockPrompt(
   prompt: ModelCallOptions["prompt"],
   tools?: ModelCallOptions["tools"],
@@ -122,6 +144,7 @@ export function readMockPrompt(
   const last = messages.at(-1);
   const toolResult = toolResultOf(last);
   const memoryBlock = memoryBlockOf(messages);
+  const summary = summaryOf(messages);
   return {
     // The app's snapshot is not the user's words: never a trigger.
     scenario: detectScenario(withoutSnapshotBlocks(textOf(lastUser))),
@@ -133,6 +156,7 @@ export function readMockPrompt(
     ...(toolResult.toolName ? { toolName: toolResult.toolName } : {}),
     toolResults: toolResultsSinceUser(messages),
     ...(memoryBlock ? { memoryBlock } : {}),
+    ...(summary ? { summary } : {}),
     // Missing when the caller does not say (tests): offered.
     ...(tools
       ? {
@@ -369,6 +393,101 @@ function titleParts(userText: string, modelId: string): ModelStreamPart[] {
   ];
 }
 
+/**
+ * A compaction call (`compaction: { type: "summarize" }`): one signed
+ * compaction block, as `@ai-sdk/anthropic` streams it (a text part marked
+ * `type: "compaction"`), and no reply. The usage has Anthropic's shape:
+ * `message_start` and the top-level fields say 0, the summary is a
+ * `compaction` entry of `usage.iterations` (reading the conversation's
+ * cached prefix, writing its last message), and the SDK's sums take the
+ * iteration's input and output but not its cache tokens
+ * (`usage-iterations.ts` adds those back).
+ */
+function compactionParts(
+  prompt: ModelCallOptions["prompt"],
+  modelId: string,
+): ModelStreamPart[] {
+  const messages = prompt.filter((message) => message.role !== "system");
+  const lastUser = messages.findLast((message) => message.role === "user");
+  const summary = mockSummary(
+    messages.length,
+    withoutSnapshotBlocks(textOf(lastUser)),
+  );
+  const id = random();
+  const noCache = MOCK_UNCACHED_TOKENS;
+  const cacheWrite = MOCK_MESSAGE_TOKENS;
+  const cacheRead =
+    MOCK_PREFIX_TOKENS + (messages.length - 1) * MOCK_MESSAGE_TOKENS;
+  const output = mockTokens(summary);
+  const none: MockUsage = {
+    noCache: 0,
+    cacheRead: 0,
+    cacheWrite: 0,
+    input: 0,
+    text: 0,
+    reasoning: 0,
+    output: 0,
+  };
+  return [
+    { type: "stream-start", warnings: [] },
+    {
+      type: "response-metadata",
+      id: `msg_mock_${id}`,
+      modelId,
+      timestamp: new Date(),
+    },
+    messageStartPart(`msg_mock_${id}`, modelId, none),
+    {
+      type: "text-start",
+      id: "c0",
+      providerMetadata: {
+        anthropic: {
+          type: "compaction",
+          signature: `mock-compaction-signature-${id}`,
+        },
+      },
+    },
+    { type: "text-delta", id: "c0", delta: summary },
+    { type: "text-end", id: "c0" },
+    {
+      type: "finish",
+      finishReason: { unified: "other", raw: "compaction" },
+      usage: {
+        inputTokens: { total: noCache, noCache, cacheRead: 0, cacheWrite: 0 },
+        outputTokens: { total: output, text: undefined, reasoning: undefined },
+        raw: {
+          input_tokens: 0,
+          cache_read_input_tokens: 0,
+          cache_creation_input_tokens: 0,
+          cache_creation: {
+            ephemeral_5m_input_tokens: 0,
+            ephemeral_1h_input_tokens: 0,
+          },
+          output_tokens: 0,
+          service_tier: "standard",
+          iterations: [
+            {
+              type: "compaction",
+              input_tokens: noCache,
+              output_tokens: output,
+              cache_read_input_tokens: cacheRead,
+              cache_creation_input_tokens: cacheWrite,
+              cache_creation: {
+                ephemeral_5m_input_tokens: cacheWrite,
+                ephemeral_1h_input_tokens: 0,
+              },
+            },
+          ],
+        },
+      },
+      providerMetadata: { anthropic: { stopSequence: null, mock: true } },
+    } as ModelStreamPart,
+  ];
+}
+
+/** How long the mock takes to write a summary: long enough to be seen. */
+const MOCK_COMPACTION_MS = 1_500;
+
 function isDelta(part: ModelStreamPart | undefined): boolean {
   return part?.type === "text-delta" || part?.type === "reasoning-delta";
 }
@@ -427,9 +546,23 @@ function streamParts(
 /** `doStream` of the mock: the scripted answer for this prompt. */
 export async function mockDoStream(
   options: ModelCallOptions,
-  { modelId, purpose }: { modelId: string; purpose: "chat" | "title" },
+  {
+    modelId,
+    purpose,
+  }: { modelId: string; purpose: "chat" | "compaction" | "title" },
 ): Promise<ModelStreamResult> {
   options.abortSignal?.throwIfAborted();
+  if (purpose === "compaction") {
+    await new Promise((resolve) => setTimeout(resolve, MOCK_COMPACTION_MS));
+    return {
+      stream: streamParts(
+        compactionParts(options.prompt, modelId),
+        0,
+        options.abortSignal,
+      ),
+      response: { headers: { "request-id": `req_mock_${random()}` } },
+    };
+  }
   const prompt = readMockPrompt(options.prompt, options.tools ?? []);
   if (purpose === "title") {
     const messages = options.prompt.filter((m) => m.role === "user");

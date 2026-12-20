@@ -16,6 +16,8 @@ import {
   ANSWERED_QUESTION_THREAD,
   APPROVAL_THREAD,
   ATTACHMENT_THREAD,
+  COMPACTED_THREAD,
+  COMPACTING_THREAD,
   DECLINED_THREAD,
   errorThread,
   FALLBACK_THREAD,
@@ -339,6 +341,18 @@ export const stories: StoryFile = {
     {
       name: "Fallback model",
       render: () => <Thread messages={FALLBACK_THREAD} />,
+    },
+    {
+      name: "Compacting",
+      description:
+        "A long chat: the turn summarizes the earlier messages before it answers.",
+      render: () => <Thread messages={COMPACTING_THREAD} streaming />,
+    },
+    {
+      name: "Compacted",
+      description:
+        "The answer started from a summary of the messages before it.",
+      render: () => <Thread messages={COMPACTED_THREAD} />,
     },
     {
       name: "Errors",

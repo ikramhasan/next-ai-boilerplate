@@ -95,15 +95,24 @@ function filesOf(message: RenderableMessage): FilePartData[] {
 }
 
 /** Before the first token: the same row the reasoning trigger will use. */
-export function ThinkingIndicator() {
+/**
+ * The wait before an answer shows anything: "Thinking", or "Summarizing
+ * earlier messages" while the turn compacts the conversation first.
+ */
+export function ThinkingIndicator({
+  compacting = false,
+}: {
+  compacting?: boolean;
+}) {
   const t = useTranslations("chat.message");
   return (
     <div
       data-slot="thinking-indicator"
+      data-compacting={compacting || undefined}
       className="flex h-8 items-center gap-2 text-sm font-medium text-muted-foreground"
     >
       <Loader variant="grid" size="sm" aria-hidden="true" />
-      <TextShimmer>{t("thinking")}</TextShimmer>
+      <TextShimmer>{compacting ? t("compacting") : t("thinking")}</TextShimmer>
     </div>
   );
 }

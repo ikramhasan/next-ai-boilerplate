@@ -31,6 +31,10 @@ import { MOCK_WEB_RESULTS } from "./web-fixtures";
  *   mock:network         fails as if the connection dropped
  *   mock:stream-error    streams some text, then an overloaded error event
  *   mock:fallback        answered by claude-sonnet-5-5 (a served-model swap)
+ *   mock:compact         compacts the conversation before answering (the
+ *                        server decides it like a real threshold), then
+ *                        answers with the start of the summary it read, or
+ *                        says it read none
  *
  * Connections (need COMPOSIO_MOCK=true, or a Composio key, for the tools to
  * be offered; one tool call per model call, by the number of tool results
@@ -100,6 +104,7 @@ export const MOCK_SCENARIOS = [
   "forget",
   "recall",
   "remember-web",
+  "compact",
 ] as const;
 
 export type MockScenario = (typeof MOCK_SCENARIOS)[number] | "default";
@@ -162,6 +167,8 @@ export interface MockPrompt {
    * offered.
    */
   memoryTools?: boolean;
+  /** The summary the prompt starts with, after a compaction. */
+  summary?: string;
 }
 
 interface MockToolCall {
@@ -801,9 +808,33 @@ export function scriptFor(prompt: MockPrompt): MockScript {
         chunks: chunkText(defaultAnswer(prompt)),
         servedModelId: "claude-sonnet-5-5",
       });
+    case "compact":
+      return base({
+        reasoning: null,
+        chunks: chunkText(compactAnswer(prompt)),
+      });
     default:
       return base({ chunks: chunkText(defaultAnswer(prompt)) });
   }
+}
+
+/** What `mock:compact` answers: proves the summary reached the model. */
+function compactAnswer(prompt: Pick<MockPrompt, "summary">): string {
+  return prompt.summary
+    ? `I'm working from a summary of our earlier conversation:\n\n> ${prompt.summary}`
+    : "This conversation has not been compacted.";
+}
+
+/**
+ * The summary the mock writes when asked to compact (`compaction` calls):
+ * how many messages it covered and the last thing the user said.
+ */
+export function mockSummary(
+  messageCount: number,
+  lastUserText: string,
+): string {
+  const said = lastUserText.replace(/\s+/g, " ").trim().slice(0, 120);
+  return `Summary of the conversation: ${messageCount} earlier messages. The user last said: "${said}".`;
 }
 
 /** The title the mock writes: the first words of the user's message. */

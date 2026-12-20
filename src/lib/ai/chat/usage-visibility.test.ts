@@ -17,6 +17,7 @@ const full: ChatMessageMetadata = {
   status: "completed",
   finishReason: "stop",
   reasoningMs: [1200, null],
+  compaction: "done",
   error: {
     kind: "overloaded",
     message: "Busy.",
@@ -90,6 +91,7 @@ describe("redactMetadata", () => {
       finishReason: "stop",
       reasoningMs: [1200, null],
       error: { kind: "overloaded", message: "Busy.", retryAfter: 5 },
+      compaction: "done",
       usage: {
         creditMicros: 1_750_000,
         contextPercent: 42,

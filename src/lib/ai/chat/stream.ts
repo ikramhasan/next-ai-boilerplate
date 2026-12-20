@@ -33,6 +33,7 @@ import type {
  *     -> decorate         UI -> UI, exactly one chunk out per chunk in:
  *                         message id and metadata on `start`, usage
  *                         `custom` -> `message-metadata`, run end ->
+ *                         `message-metadata`, compaction state ->
  *                         `message-metadata`, `error` -> `message-metadata`
  *     -> skip(startIndex) the client's resume cursor, applied last so the
  *                         indexes are the ones the client counted
@@ -48,6 +49,16 @@ import type {
 
 const CALL_USAGE_KIND = "app.call-usage";
 export const RUN_END_KIND = "app.run-end";
+/** How the turn's compaction goes (`compactConversation`). */
+export const COMPACTION_KIND = "app.compaction";
+
+export type CompactionState = NonNullable<ChatMessageMetadata["compaction"]>;
+
+const COMPACTION_STATES: ReadonlySet<string> = new Set<CompactionState>([
+  "running",
+  "done",
+  "skipped",
+]);
 
 /** The per-message facts the pipeline stamps on the stream. */
 export interface StreamDecoration {
@@ -225,6 +236,18 @@ function decorate(
         controller.enqueue({
           type: "message-metadata",
           messageMetadata: live(),
+        });
+        return;
+      }
+      if (custom?.kind === COMPACTION_KIND) {
+        const state = (custom.providerMetadata?.app as { state?: unknown })
+          ?.state;
+        controller.enqueue({
+          type: "message-metadata",
+          messageMetadata: (typeof state === "string" &&
+          COMPACTION_STATES.has(state)
+            ? { compaction: state as CompactionState }
+            : {}) satisfies ChatMessageMetadata,
         });
         return;
       }

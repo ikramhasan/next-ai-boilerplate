@@ -2,6 +2,11 @@ import { convertToModelMessages, type ModelMessage, type TextPart } from "ai";
 import { attachmentIdFromUrl } from "@/lib/attachments/url";
 import { isMemoryPart } from "@/lib/memory/snapshot";
 import { attachmentRef } from "./attachment-ref";
+import {
+  afterCompaction,
+  type CompactionBlock,
+  compactionMessage,
+} from "./compaction";
 import { DISMISSED_OUTPUT, isPendingQuestion } from "./questions";
 import type { ChatUIMessage, ChatUIMessagePart } from "./types";
 
@@ -30,6 +35,10 @@ import type { ChatUIMessage, ChatUIMessagePart } from "./types";
  *
  * The message being continued by an approval run keeps its approval answers
  * untouched: the agent needs them to run (or skip) the tool.
+ *
+ * After a compaction (`compaction.ts`) the model reads the summary first,
+ * then the branch from the summary's user message on: the messages before
+ * it are left out, exactly as the API expects.
  */
 
 type LoosePart = Record<string, unknown> & { type: string };
@@ -156,13 +165,24 @@ function convertDataPart(part: {
     : undefined;
 }
 
-/** Stored messages -> the `ModelMessage[]` a chat turn starts from. */
+/**
+ * Stored messages -> the `ModelMessage[]` a chat turn starts from: after
+ * `compaction` (the branch's latest summary), its block and the messages
+ * from its user message on.
+ */
 export async function toModelHistory(
   messages: readonly ChatUIMessage[],
-  options: { continuing?: boolean } = {},
+  {
+    continuing = false,
+    compaction = null,
+  }: { continuing?: boolean; compaction?: CompactionBlock | null } = {},
 ): Promise<ModelMessage[]> {
-  return convertToModelMessages(cleanHistory(messages, options), {
-    ignoreIncompleteToolCalls: true,
-    convertDataPart,
-  });
+  const kept = afterCompaction(messages, compaction);
+  const converted = await convertToModelMessages(
+    cleanHistory(kept, { continuing }),
+    { ignoreIncompleteToolCalls: true, convertDataPart },
+  );
+  return compaction && kept.length < messages.length
+    ? [compactionMessage(compaction), ...converted]
+    : converted;
 }

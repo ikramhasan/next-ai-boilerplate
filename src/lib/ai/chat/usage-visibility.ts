@@ -122,6 +122,14 @@ export function redactMetadata(
   if (metadata.error) {
     visible.error = visibleError(metadata.error);
   }
+  // "Compacting conversation", then the divider: part of the chat as shown.
+  if (
+    metadata.compaction === "running" ||
+    metadata.compaction === "done" ||
+    metadata.compaction === "skipped"
+  ) {
+    visible.compaction = metadata.compaction;
+  }
   const usage = visibleUsage(metadata);
   if (usage) {
     visible.usage = usage;

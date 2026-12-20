@@ -36,6 +36,8 @@
   },
   "message": {
     "thinking": "Thinking",
+    "compacting": "Summarizing earlier messages",
+    "compacted": "Earlier messages summarized",
     "startNewChat": "Start a new chat",
     "upgrade": "Upgrade",
     "buyCredits": "Buy credits",

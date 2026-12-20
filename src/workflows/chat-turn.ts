@@ -6,6 +6,11 @@ import {
 } from "@ai-sdk/workflow";
 import { isStepCount, type ModelMessage } from "ai";
 import { createHook, getWorkflowMetadata, getWritable } from "workflow";
+import {
+  type CompactionBlock,
+  compactionMessage,
+  type TurnCompaction,
+} from "@/lib/ai/chat/compaction";
 import { type ChatControl, chatHookToken } from "@/lib/ai/chat/control";
 import {
   isAbortError,
@@ -18,6 +23,7 @@ import type { ChatModelSpec } from "@/lib/ai/chat/model";
 import { chatModel } from "@/lib/ai/chat/model-factory";
 import { systemInstructions } from "@/lib/ai/chat/system-prompt";
 import {
+  compactConversation,
   finalizeTurn,
   generateChatTitle,
   recordStepEnd,
@@ -57,7 +63,10 @@ export interface ChatTurnInput {
   chatId: string;
   /** The message this run writes (new, or continued after an approval). */
   assistantMessageId: string;
-  /** The history up to and including the new user message (or approvals). */
+  /**
+   * The history up to and including the new user message (or approvals),
+   * from the branch's latest summary on (`compaction.ts`).
+   */
   messages: ModelMessage[];
   model: ChatModelSpec;
   effort: Effort;
@@ -87,6 +96,13 @@ export interface ChatTurnInput {
    * `ask`.
    */
   permissionMode?: ToolPermissionMode;
+  /**
+   * Compaction, decided by the server when the turn started: `new`
+   * summarizes every message before the last one (the turn's user message)
+   * before answering, `kept` marks an answer whose history already starts
+   * from that message's summary. Absent: neither (older runs too).
+   */
+  compaction?: TurnCompaction;
 }
 
 type Settled =
@@ -194,9 +210,74 @@ export async function chatTurn(input: ChatTurnInput) {
     cacheControl: { type: "ephemeral" },
   } satisfies AnthropicProviderOptions;
 
+  // Save the message and end the run's stream (`finalizeTurn`).
+  const finish = (outcome: TurnOutcome) =>
+    finalizeTurn({
+      chatId: input.chatId,
+      assistantMessageId: input.assistantMessageId,
+      outcome,
+      decoration: {
+        runId: workflowRunId,
+        messageId: input.assistantMessageId,
+        requestedModel: input.model.modelId,
+        effort: input.effort,
+        base: input.base,
+      },
+      ...(input.continueFrom ? { continueFrom: input.continueFrom } : {}),
+    });
+
+  // The first control message: a stop for this run, or something else.
+  const stopRequested = control.then((message) =>
+    message.type === "stop" && message.runId === workflowRunId
+      ? ("stop" as const)
+      : ("ignored" as const),
+  );
+
+  // A turn past the threshold first replaces everything before its user
+  // message with Claude's summary. Without one it reads the whole history.
+  // A stop while the summary is written ends the turn at once: the chat is
+  // released, and the summary finishes in the background (it is stored for
+  // that message, so a regeneration starts from it).
+  let messages = input.messages;
+  let summarizing: Promise<unknown> = Promise.resolve();
+  const last = messages.at(-1);
+  if (input.compaction && last?.role === "user") {
+    const summary = compactConversation({
+      chatId: input.chatId,
+      compaction: input.compaction,
+      messages: input.compaction.mode === "new" ? messages.slice(0, -1) : [],
+      spec: { ...input.model, purpose: "compaction" },
+      features,
+      effort: input.effort,
+    });
+    summarizing = summary.then(
+      () => undefined,
+      () => undefined,
+    );
+    type Raced =
+      | { stop: true }
+      | { stop: false; block: CompactionBlock | null };
+    const summarized = summary.then((block): Raced => ({ stop: false, block }));
+    const raced = await Promise.race([
+      summarized,
+      stopRequested.then((message): Raced | Promise<Raced> =>
+        message === "stop" ? { stop: true } : summarized,
+      ),
+    ]);
+    if (raced.stop) {
+      control.dispose();
+      const { status } = await finish({ status: "stopped" });
+      await Promise.all([summarizing, titling]);
+      return { status };
+    }
+    if (raced.block) {
+      messages = [compactionMessage(raced.block), last];
+    }
+  }
+
   const streaming: Promise<Settled> = agent
     .stream({
-      messages: input.messages,
+      messages,
       writable: getWritable<ModelCallStreamPart>(),
       abortSignal: abort.signal,
       stopWhen: isStepCount(MAX_STEPS_PER_RUN),
@@ -232,11 +313,7 @@ export async function chatTurn(input: ChatTurnInput) {
 
   const first = await Promise.race([
     streaming.then(() => "done" as const),
-    control.then((message) =>
-      message.type === "stop" && message.runId === workflowRunId
-        ? ("stop" as const)
-        : ("ignored" as const),
-    ),
+    stopRequested,
   ]);
   const stopped = first === "stop";
   if (stopped) {
@@ -244,20 +321,8 @@ export async function chatTurn(input: ChatTurnInput) {
   }
   const outcome = outcomeOf(await streaming, stopped);
 
-  const { status } = await finalizeTurn({
-    chatId: input.chatId,
-    assistantMessageId: input.assistantMessageId,
-    outcome,
-    decoration: {
-      runId: workflowRunId,
-      messageId: input.assistantMessageId,
-      requestedModel: input.model.modelId,
-      effort: input.effort,
-      base: input.base,
-    },
-    ...(input.continueFrom ? { continueFrom: input.continueFrom } : {}),
-  });
+  const { status } = await finish(outcome);
 
-  await titling;
+  await Promise.all([summarizing, titling]);
   return { status };
 }

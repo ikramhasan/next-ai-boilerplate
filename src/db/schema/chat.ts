@@ -24,6 +24,8 @@ import { user } from "./auth";
  * The durable chat (`src/lib/ai/chat/`, `src/workflows/chat-turn.ts`).
  *
  *   chat ─┬─ message (a tree: parent_id; branches are siblings)
+ *         ├─ chat_compaction (a summary that replaces everything before
+ *         │                   a user message, for the model only)
  *         └─ run (one per workflow run = one assistant turn or continuation)
  *               ├─ model_call  (every provider call that completed, billed)
  *               ├─ tool_charge (every paid request a tool made, billed)
@@ -77,7 +79,12 @@ export const MODEL_CALL_STATUSES = [
   "completed",
   "interrupted",
 ] as const;
-const MODEL_CALL_PURPOSES = ["chat", "title", "dictation"] as const;
+const MODEL_CALL_PURPOSES = [
+  "chat",
+  "compaction",
+  "title",
+  "dictation",
+] as const;
 export const RUN_TRIGGERS = [
   "submit",
   "regenerate",
@@ -202,6 +209,41 @@ export const message = pgTable(
       "message_status_check",
       sql`${table.status} in (${inList(MESSAGE_STATUSES)})`,
     ),
+  ],
+);
+
+/**
+ * A summary of a conversation, written by Claude (on-demand compaction,
+ * `src/lib/ai/chat/compaction.ts`), that takes the place of every message
+ * before `message_id` (a user message) in what the model reads from then
+ * on. The messages themselves stay as they are, and the chat shows them
+ * all: only the model's history starts here. `signature` is Anthropic's;
+ * the block goes back to the API exactly as it came. One per user message,
+ * so a re-run step finds the summary it already made. Conversation content
+ * (like `message`): admins read it only through the audited chat view.
+ */
+export const chatCompaction = pgTable(
+  "chat_compaction",
+  {
+    id: primaryId(),
+    chatId: uuid()
+      .notNull()
+      .references(() => chat.id, { onDelete: "cascade" }),
+    /** The user message whose turn made it. Everything before it is summarized. */
+    messageId: uuid()
+      .notNull()
+      .references(() => message.id, { onDelete: "cascade" }),
+    /** The run that made it. */
+    runId: text().notNull(),
+    /** The model that wrote it. */
+    modelId: text().notNull(),
+    summary: text().notNull(),
+    signature: text().notNull(),
+    createdAt: timestamptz().notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("chat_compaction_message_id_key").on(table.messageId),
+    index("chat_compaction_chat_id_idx").on(table.chatId),
   ],
 );
 
@@ -392,7 +434,8 @@ export const modelCall = pgTable(
     stepId: text().notNull(),
     attempt: integer().notNull(),
     /**
-     * `chat` (the answer), `title` (naming the chat) or `dictation` (one
+     * `chat` (the answer), `compaction` (summarizing the conversation before
+     * the answer, part of it), `title` (naming the chat) or `dictation` (one
      * voice dictation session, no run).
      */
     purpose: text({ enum: MODEL_CALL_PURPOSES }).notNull().default("chat"),
@@ -573,8 +616,8 @@ export const toolCharge = pgTable(
 export const charge = pgView("charge", {
   source: text({ enum: ["model", "tool"] }).notNull(),
   /**
-   * What the credits paid for: a model call's purpose (`chat`, `title`,
-   * `dictation`), `chat` for a tool request (part of an answer). Tells a
+   * What the credits paid for: a model call's purpose (`chat`,
+   * `compaction`, `title`, `dictation`), `chat` for a tool request (part of an answer). Tells a
    * dictation session from a deleted chat's call, which both have no run.
    */
   purpose: text({ enum: MODEL_CALL_PURPOSES }).notNull(),

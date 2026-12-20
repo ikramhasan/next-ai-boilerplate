@@ -16,6 +16,7 @@ import {
   tagThinking,
   withoutStaleThinking,
 } from "./thinking-binding";
+import { estimatePromptTokens } from "./usage-iterations";
 import { withRetries } from "./write-retry";
 
 /*
@@ -62,7 +63,11 @@ export interface ChatModelSpec {
   modelId: string;
   /** Owner of the attachments this call may load. */
   userId: string;
-  purpose: "chat" | "title";
+  /**
+   * `chat` (the answer), `compaction` (summarizing the conversation before
+   * it, part of the answer) or `title`.
+   */
+  purpose: "chat" | "compaction" | "title";
 }
 
 // The Workflow SDK's custom-class serialisation symbols (`@workflow/serde`
@@ -126,6 +131,10 @@ class ChatLanguageModel implements CompatibleLanguageModel {
       );
     }
     const call = { ...options, prompt };
+    // A summary's input is reported only when it finishes: estimated now,
+    // charged if it is cut off (`interruptModelCall`).
+    const estimatedInputTokens =
+      this.spec.purpose === "compaction" ? estimatePromptTokens(prompt) : 0;
     const meter = await import("./meter");
     const callKey = await meter.beginModelCall({ spec: this.spec, startedAt });
     let result: ModelStreamResult;
@@ -147,6 +156,7 @@ class ChatLanguageModel implements CompatibleLanguageModel {
             timing,
             // No response started: no output to estimate.
             output: { ascii: 0, other: 0, streamedMs: 0, maxOutputTokens },
+            estimatedInputTokens,
           })
         : meter.meterRefusal(callKey)
       ).catch((meterError: unknown) => {
@@ -166,6 +176,7 @@ class ChatLanguageModel implements CompatibleLanguageModel {
         requestId,
         maxOutputTokens,
         fingerprint,
+        estimatedInputTokens,
       }),
     };
   }
@@ -194,6 +205,8 @@ interface MeterContext {
   maxOutputTokens: number;
   /** The call's system prompt and tools (`thinking-binding.ts`). */
   fingerprint: string;
+  /** A summary call's input, estimated (charged if it is cut off). */
+  estimatedInputTokens: number;
 }
 
 function logMeterError(error: unknown) {
@@ -397,6 +410,7 @@ class CallMeter {
         streamedMs: streamStart === undefined ? 0 : cutAt - streamStart,
         maxOutputTokens: this.context.maxOutputTokens,
       },
+      estimatedInputTokens: this.context.estimatedInputTokens,
     }).catch(logMeterError);
   }
 }

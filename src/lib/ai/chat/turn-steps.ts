@@ -1,10 +1,14 @@
 import type { ModelCallStreamPart } from "@ai-sdk/workflow";
+import type { ModelMessage } from "ai";
 import { getWorkflowMetadata, getWritable } from "workflow";
 import { getRun } from "workflow/api";
+import type { Effort } from "@/lib/ai/models";
+import type { ChatToolFeatures } from "@/lib/ai/tools/schemas";
+import type { CompactionBlock, TurnCompaction } from "./compaction";
 import type { MappedChatError } from "./errors";
 import { emptyUsage, type RunEnd } from "./metadata";
 import type { ChatModelSpec } from "./model";
-import type { StreamDecoration } from "./stream";
+import type { CompactionState, StreamDecoration } from "./stream";
 import type { ChatUIMessage } from "./types";
 
 /*
@@ -135,4 +139,68 @@ export async function generateChatTitle(input: {
   const { workflowRunId } = getWorkflowMetadata();
   const { writeChatTitle } = await import("./title");
   await writeChatTitle({ ...input, runId: workflowRunId });
+}
+
+/**
+ * Tell the run's readers how compaction goes (`app.compaction`, which the
+ * stream pipeline turns into the message's `compaction` metadata). Each
+ * state is written once, however often the step runs.
+ */
+async function writeCompactionState(state: CompactionState): Promise<void> {
+  const { workflowRunId } = getWorkflowMetadata();
+  const { COMPACTION_KIND } = await import("./stream");
+  try {
+    const writer = getWritable<ModelCallStreamPart>().getWriter();
+    try {
+      await writer.write({
+        type: "custom",
+        kind: COMPACTION_KIND,
+        writeId: `${workflowRunId}:compaction:${state}`,
+        providerMetadata: { app: { state } },
+      } as unknown as ModelCallStreamPart);
+    } finally {
+      writer.releaseLock();
+    }
+  } catch (error) {
+    // Stopped while the summary was written: the turn ended and closed its
+    // stream already.
+    console.info("[chat] run stream already closed", workflowRunId, error);
+  }
+}
+
+/**
+ * Before the answer of a turn that compacts (`ChatTurnInput.compaction`):
+ * `new` summarizes `messages` (everything before the turn's user message)
+ * and returns the block, or null when no summary came back; `kept` only
+ * says the history already starts from one (a regeneration) and returns
+ * null.
+ */
+export async function compactConversation(input: {
+  chatId: string;
+  compaction: TurnCompaction;
+  messages: ModelMessage[];
+  spec: ChatModelSpec;
+  features: ChatToolFeatures;
+  effort: Effort;
+}): Promise<CompactionBlock | null> {
+  "use step";
+  if (input.compaction.mode === "kept") {
+    await writeCompactionState("done");
+    return null;
+  }
+  const { workflowRunId } = getWorkflowMetadata();
+  await writeCompactionState("running");
+  const { runCompaction } = await import("./compaction-run");
+  const block = await runCompaction({
+    runId: workflowRunId,
+    chatId: input.chatId,
+    messageId: input.compaction.messageId,
+    messages: input.messages,
+    spec: input.spec,
+    features: input.features,
+    effort: input.effort,
+    warmCache: input.compaction.warmCache === true,
+  });
+  await writeCompactionState(block ? "done" : "skipped");
+  return block;
 }

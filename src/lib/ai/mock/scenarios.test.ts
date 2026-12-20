@@ -371,6 +371,31 @@ describe("mock scenarios", () => {
     );
   });
 
+  it("reads the summary a compacted prompt starts with", () => {
+    const summary = "Summary of the conversation: 4 earlier messages.";
+    const read = readMockPrompt([
+      {
+        role: "assistant",
+        content: [
+          {
+            type: "text",
+            text: summary,
+            providerOptions: {
+              anthropic: { type: "compaction", signature: "sig" },
+            },
+          },
+        ],
+      },
+      { role: "user", content: [{ type: "text", text: "mock:compact" }] },
+    ]);
+    expect(read.scenario).toBe("compact");
+    expect(read.summary).toBe(summary);
+    expect(scriptFor(read).chunks.join("")).toContain(summary);
+    expect(
+      scriptFor(prompt({ scenario: "compact" })).chunks.join(""),
+    ).toContain("has not been compacted");
+  });
+
   it("mock:memory saves, then answers", () => {
     const first = scriptFor(prompt({ scenario: "memory" }));
     expect(first.toolCall?.toolName).toBe("saveMemory");
