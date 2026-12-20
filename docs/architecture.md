@@ -823,8 +823,8 @@ off):
    when longer.
 
 **Permission mode.** Each user has one (`user_setting`): `ask` (default)
-or `bypass`, chosen in the composer's picker or under Settings →
-Permissions. `startChatTurn` reads it from Postgres and fixes it for the
+or `bypass`, chosen in the composer's model picker (under Effort) or
+under Settings → Permissions. `startChatTurn` reads it from Postgres and fixes it for the
 run. The agent's `toolApproval` (`chatToolApproval`, in workflow context)
 decides per call: in `ask`, `sendNoteToSelf` and `requestApproval` always
 ask, and a multi-execute asks when its batch holds a tool Composio does not

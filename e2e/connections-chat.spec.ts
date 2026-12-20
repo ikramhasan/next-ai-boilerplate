@@ -76,8 +76,17 @@ const connectCard = (page: Page) =>
   tray(page).locator('[data-slot="connect-card"]').filter({ visible: true });
 const approvalCard = (page: Page) =>
   page.locator('[data-slot="approval-request"]').filter({ visible: true });
+/** The model picker's trigger, which carries the permission mode. */
 const picker = (page: Page) =>
-  page.getByRole("button", { name: /^Permissions: / });
+  page
+    .locator('[data-slot="model-selector-trigger"]')
+    .filter({ visible: true });
+
+/** A segment of the permission choice inside the open model picker. */
+const modeOption = (page: Page, mode: "ask" | "bypass") =>
+  page
+    .locator('[data-slot="permission-choice"]')
+    .getByRole("radio", { name: mode === "ask" ? "Ask" : "Bypass" });
 
 /** Wait for the latest answer to end (any status but streaming). */
 async function answered(page: Page, timeout = 60_000) {
@@ -98,11 +107,7 @@ async function startChat(page: Page, text: string) {
 /** Switch the composer's picker; bypass asks for confirmation first. */
 async function choose(page: Page, mode: "ask" | "bypass") {
   await picker(page).click();
-  await page
-    .getByRole("menuitemradio", {
-      name: mode === "ask" ? /^Ask first/ : /^Bypass/,
-    })
-    .click();
+  await modeOption(page, mode).click();
   if (mode === "bypass") {
     const dialog = page.getByRole("alertdialog");
     await expect(dialog).toContainText(
@@ -110,8 +115,11 @@ async function choose(page: Page, mode: "ask" | "bypass") {
     );
     await dialog.getByRole("button", { name: "Bypass", exact: true }).click();
   }
-  await expect(picker(page)).toHaveAttribute("data-mode", mode);
+  await expect(picker(page)).toHaveAttribute("data-permission-mode", mode);
   await expect(picker(page)).not.toHaveAttribute("aria-busy", "true");
+  // Ask leaves the popover open (like the effort slider); close it.
+  await page.keyboard.press("Escape");
+  await expect(modeOption(page, "ask")).toHaveCount(0);
 }
 
 /**
@@ -366,24 +374,27 @@ test("the picker's choice is saved: reload, a new chat, the settings page, other
   const problems = watchConsole(page);
   await signedIn(page, baseURL, "chat-permission-picker");
   await page.goto("/", { waitUntil: "networkidle" });
-  await expect(picker(page)).toHaveAttribute("data-mode", "ask");
+  await expect(picker(page)).toHaveAttribute("data-permission-mode", "ask");
 
   // Cancelling the confirmation changes nothing.
   await picker(page).click();
-  await page.getByRole("menuitemradio", { name: /^Bypass/ }).click();
+  await modeOption(page, "bypass").click();
   await page
     .getByRole("alertdialog")
     .getByRole("button", { name: "Cancel" })
     .click();
-  await expect(picker(page)).toHaveAttribute("data-mode", "ask");
+  // Focus returns to the trigger; the popover stays closed.
+  await expect(picker(page)).toBeFocused();
+  await expect(modeOption(page, "bypass")).toHaveCount(0);
+  await expect(picker(page)).toHaveAttribute("data-permission-mode", "ask");
 
   await choose(page, "bypass");
   await page.reload({ waitUntil: "networkidle" });
-  await expect(picker(page)).toHaveAttribute("data-mode", "bypass");
+  await expect(picker(page)).toHaveAttribute("data-permission-mode", "bypass");
 
   // A chat started now uses it, and so does the settings page.
   await startChat(page, "Hello");
-  await expect(picker(page)).toHaveAttribute("data-mode", "bypass");
+  await expect(picker(page)).toHaveAttribute("data-permission-mode", "bypass");
   await page.goto("/settings/permissions", { waitUntil: "networkidle" });
   await expect(
     page.getByRole("radio", { name: "Bypass", exact: true }),
@@ -392,20 +403,16 @@ test("the picker's choice is saved: reload, a new chat, the settings page, other
   // A change in one tab reaches another without a reload.
   const other = await page.context().newPage();
   await other.goto("/", { waitUntil: "networkidle" });
-  await expect(picker(other)).toHaveAttribute("data-mode", "bypass");
+  await expect(picker(other)).toHaveAttribute("data-permission-mode", "bypass");
   // The server's HTML already says so: open and close the menu to know the
   // tab is live (hydrated, so listening for other tabs) before changing.
   await picker(other).click();
-  await expect(
-    other.getByRole("menuitemradio", { name: /^Ask first/ }),
-  ).toBeVisible();
+  await expect(modeOption(other, "ask")).toBeVisible();
   await other.keyboard.press("Escape");
-  await expect(
-    other.getByRole("menuitemradio", { name: /^Ask first/ }),
-  ).toHaveCount(0);
+  await expect(modeOption(other, "ask")).toHaveCount(0);
   await page.getByRole("radio", { name: "Ask first", exact: true }).click();
   await expect(page.getByText("Saving")).toHaveCount(0);
-  await expect(picker(other)).toHaveAttribute("data-mode", "ask");
+  await expect(picker(other)).toHaveAttribute("data-permission-mode", "ask");
   await other.close();
   expect(problems).toEqual([]);
 });
@@ -429,7 +436,8 @@ test("switching back to ask, then sending at once, never runs in bypass", async 
     await route.continue();
   });
   await picker(page).click();
-  await page.getByRole("menuitemradio", { name: /^Ask first/ }).click();
+  await modeOption(page, "ask").click();
+  await page.keyboard.press("Escape");
   await composer(page).fill("Make meeting notes mock:integration");
   await composer(page).press("Enter");
   await expect(approvalCard(page)).toBeVisible({ timeout: 60_000 });
@@ -472,10 +480,13 @@ test("in Bengali: the Connect card, the picker and the approval card", async ({
     /Looking for tools|Found tools|Checking the connection/,
   );
 
-  // The picker names the mode in Bengali.
+  // The model picker names the modes in Bengali.
+  await expect(picker(page)).toHaveAttribute("data-permission-mode", "ask");
+  await picker(page).click();
   await expect(
-    page.getByRole("button", { name: "অনুমতি: আগে জিজ্ঞেস করুন" }),
-  ).toHaveAttribute("data-mode", "ask");
+    page.getByRole("radiogroup", { name: "অনুমতি" }).getByRole("radio"),
+  ).toHaveText(["জিজ্ঞেস", "সরাসরি"]);
+  await page.keyboard.press("Escape");
 
   await send("মিটিংয়ের নোট বানান mock:integration");
   const approval = approvalCard(page);

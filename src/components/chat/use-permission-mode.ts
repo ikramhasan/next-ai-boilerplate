@@ -15,7 +15,7 @@ import { useChatApp } from "./chat-app-provider";
 
 /*
  * The permission mode for a surface that shows or changes it (the
- * composer's picker, the settings page): one store per app
+ * composer's model picker, the settings page): one store per app
  * (`ChatAppProvider.permissions`), seeded by the server's render of the
  * page, changed optimistically and saved to the account. A failed save
  * puts the previous mode back and says so in a toast.
