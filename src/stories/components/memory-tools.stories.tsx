@@ -1,17 +1,19 @@
-import { useState } from "react";
 import { AssistantMessage } from "@/components/chat/chat-message";
+import { ChatTrayProvider } from "@/components/chat/chat-tray";
 import { MemoryLookupProvider } from "@/components/chat/memory-entry-preview";
 import { ReasoningTimesProvider } from "@/components/chat/message-parts";
 import type { StoryFile } from "@/components/storyboard/types";
 import type { ChatUIMessage } from "@/lib/ai/chat/types";
+import { StoryComposer, useStoryTray } from "@/stories/fixtures/tray-story";
 
 /*
  * The memory tools in a message: `saveMemory` and `deleteMemory` running,
  * done (one line; opened, the entry and "Manage"), failed, and asking
- * first (the `ask` mode with outside content in the chat). The remove
- * request shows the entry's text as the server has it for the viewer (a
- * fake lookup here), never the model's words for it. Worst cases: a
- * 500-character entry with no spaces, Bengali and emoji.
+ * first (the `ask` mode with outside content in the chat): a waiting line
+ * in the message, the request on the composer. The remove request shows
+ * the entry's text as the server has it for the viewer (a fake lookup
+ * here), never the model's words for it. Worst cases: a 500-character
+ * entry with no spaces, Bengali and emoji.
  */
 
 const TIMES = { times: new Map(), measuring: () => false };
@@ -118,55 +120,38 @@ function lookup(ref: string): Promise<string | null> {
 const never = () => new Promise<string | null>(() => undefined);
 
 function Thread({
-  messages,
+  messages: initial,
   readOnly = false,
   slowLookup = false,
 }: {
   messages: ChatUIMessage[];
   readOnly?: boolean;
-  /** The lookup never answers: the card's loading state. */
+  /** The lookup never answers: the request's loading state. */
   slowLookup?: boolean;
 }) {
-  const [answers, setAnswers] = useState<Record<string, boolean>>({});
+  const { messages, tray } = useStoryTray(initial, { readOnly });
+  const asks =
+    !readOnly && initial.at(-1)?.metadata?.status === "awaiting-approval";
   return (
     <MemoryLookupProvider lookup={slowLookup ? never : lookup}>
-      <ReasoningTimesProvider times={TIMES}>
-        <div className="mx-auto flex w-full max-w-3xl flex-col gap-10">
-          {messages.map((item) => (
-            <AssistantMessage
-              key={item.id}
-              message={answered(item, answers[item.id])}
-              streaming={item.metadata?.status === "streaming"}
-              isLast
-              readOnly={readOnly}
-              onApproval={(_id, ok) =>
-                setAnswers((current) => ({ ...current, [item.id]: ok }))
-              }
-            />
-          ))}
-        </div>
-      </ReasoningTimesProvider>
+      <ChatTrayProvider value={tray.value}>
+        <ReasoningTimesProvider times={TIMES}>
+          <div className="mx-auto flex w-full max-w-3xl flex-col gap-6">
+            {messages.map((item) => (
+              <AssistantMessage
+                key={item.id}
+                message={item}
+                streaming={item.metadata?.status === "streaming"}
+                isLast
+                readOnly={readOnly}
+              />
+            ))}
+            {asks ? <StoryComposer tray={tray.tray} /> : null}
+          </div>
+        </ReasoningTimesProvider>
+      </ChatTrayProvider>
     </MemoryLookupProvider>
   );
-}
-
-/** The request settles into the answer card once a button is pressed. */
-function answered(item: ChatUIMessage, ok: boolean | undefined) {
-  if (ok === undefined) {
-    return item;
-  }
-  return {
-    ...item,
-    parts: item.parts.map((part) =>
-      "approval" in part && part.state === "approval-requested"
-        ? {
-            ...part,
-            state: "approval-responded",
-            approval: { id: part.approval.id, approved: ok },
-          }
-        : part,
-    ),
-  } as ChatUIMessage;
 }
 
 const DONE = [
@@ -236,10 +221,20 @@ const ANSWERED = [
 
 const WORST = [
   message("worst-save", [save("o", UNBROKEN), text("Saved.")]),
-  message("worst-ask", [asking(save("p", BENGALI))], "awaiting-approval"),
-  message("worst-forget", [asking(forget("q", "u9u9u9"))], "awaiting-approval"),
   message("worst-forgot", [approved(forget("r", "b7x2m1")), text("Done.")]),
 ];
+
+const WORST_ASK = message(
+  "worst-ask",
+  [asking(save("p", BENGALI))],
+  "awaiting-approval",
+);
+
+const WORST_FORGET = message(
+  "worst-forget",
+  [asking(forget("q", "u9u9u9"))],
+  "awaiting-approval",
+);
 
 export const stories: StoryFile = {
   description: "Saving and removing memories in a message.",
@@ -285,7 +280,13 @@ export const stories: StoryFile = {
     },
     {
       name: "Worst case",
-      render: () => <Thread messages={WORST} />,
+      render: () => (
+        <div className="flex flex-col gap-10">
+          <Thread messages={WORST} />
+          <Thread messages={[WORST_ASK]} />
+          <Thread messages={[WORST_FORGET]} />
+        </div>
+      ),
     },
   ],
 };

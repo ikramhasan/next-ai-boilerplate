@@ -31,6 +31,7 @@ import type { UploadedAttachment } from "@/lib/chat-ui/uploads";
 import { dictationClient } from "@/lib/dictation/client";
 import type { ChatFeedback } from "@/lib/feedback/types";
 import { newListItem, useChatApp } from "./chat-app-provider";
+import { ChatTrayProvider, useChatTrayState } from "./chat-tray";
 import {
   Composer,
   type ComposerContext,
@@ -613,6 +614,52 @@ export function ChatScreen(props: ChatScreenProps) {
     session.stop();
   }
 
+  // What the latest answer waits for sits on the composer (`chat-tray.tsx`).
+  const tray = useChatTrayState({
+    last,
+    busy,
+    onApproval: (id, approved) => {
+      afterModeSaved(() => {
+        Promise.resolve(
+          session?.chat.addToolApprovalResponse({ id, approved }),
+        ).catch(() => undefined);
+      });
+    },
+    onAnswer: (toolCallId, output) => {
+      afterModeSaved(() => {
+        Promise.resolve(
+          session?.chat.addToolOutput({
+            tool: ASK_USER_TOOL,
+            toolCallId,
+            output,
+          }),
+        ).catch(() => undefined);
+      });
+    },
+    onContinue: (text) => send(text),
+    takeDraft,
+  });
+
+  /** The composer's text as an answer (taken), when it can be one. */
+  function takeDraft(): string | null {
+    const text = draft.value.trim();
+    if (!text || attachments.items.length > 0) {
+      return null;
+    }
+    draft.clear();
+    return text;
+  }
+
+  /** Send, or answer the tray's question with the typed text. */
+  function submit() {
+    const text = tray.typed ? takeDraft() : null;
+    if (tray.typed && text) {
+      tray.typed.answer(text);
+      return;
+    }
+    send();
+  }
+
   useChatShortcuts({ onStop: busy ? stop : undefined, focusComposer });
 
   const requestError = useRequestErrorRecovery(
@@ -626,128 +673,115 @@ export function ChatScreen(props: ChatScreenProps) {
   const dictation = useDictationOption(props.dictation);
 
   return (
-    <ReasoningTimesProvider times={reasoningTimes}>
-      <FileDropArea
-        onFiles={attachments.add}
-        className="flex h-dvh min-h-0 flex-col"
-      >
-        <AppHeader
-          title={
-            chatId ? (
-              <span
-                data-slot="chat-title"
-                className="transition-opacity duration-200"
-              >
-                {title ?? t("untitled")}
-              </span>
-            ) : null
-          }
-          onNewChat={app.startNewChat}
-        />
-        {app.mock ? <MockBanner /> : null}
-        {messages.length === 0 && !busy ? (
-          <NewChatWelcome
-            name={props.userName}
-            onSuggestion={(prompt) => {
-              draft.setValue(prompt);
-              focusComposer();
-            }}
-          />
-        ) : (
-          <MessageList
-            messages={messages}
-            streamingId={streamingId}
-            submitted={status === "submitted"}
-            busy={busy}
-            branches={branches}
-            onBranchChange={changeBranch}
-            onRegenerate={(messageId) => {
-              if (session) {
-                session.live = true;
-                afterModeSaved(() => {
-                  session.chat.regenerate({ messageId }).catch(() => undefined);
-                });
-              }
-            }}
-            onApproval={(id, approved) => {
-              afterModeSaved(() => {
-                Promise.resolve(
-                  session?.chat.addToolApprovalResponse({ id, approved }),
-                ).catch(() => undefined);
-              });
-            }}
-            onAnswer={(toolCallId, output) => {
-              afterModeSaved(() => {
-                Promise.resolve(
-                  session?.chat.addToolOutput({
-                    tool: ASK_USER_TOOL,
-                    toolCallId,
-                    output,
-                  }),
-                ).catch(() => undefined);
-              });
-            }}
-            onSend={(text) => send(text)}
-            loadTrace={traceLoaderFor(props.showUsage)}
-            feedback={feedback.feedback}
-            onRate={feedback.onRate}
-            requestError={requestError}
-            onRetryRequest={() => afterModeSaved(() => retryUnsent(session))}
-            focusMessageId={focusMessageId}
-            onFocusHandled={dropFocusParam}
-          />
-        )}
-        <div
-          className={`${CONTENT_WIDTH} shrink-0 pb-[max(env(safe-area-inset-bottom),0.75rem)]`}
+    <ChatTrayProvider value={tray.value}>
+      <ReasoningTimesProvider times={reasoningTimes}>
+        <FileDropArea
+          onFiles={attachments.add}
+          className="flex h-dvh min-h-0 flex-col"
         >
-          <Composer
-            rootRef={rootRef}
-            value={draft.value}
-            onValueChange={draft.setValue}
-            onSubmit={() => send()}
-            onStop={stop}
-            status={status}
-            stopping={stopping}
-            attachments={attachments.items}
-            onAddFiles={attachments.add}
-            onRemoveAttachment={attachments.remove}
-            onRetryAttachment={attachments.retry}
-            queue={queueOf(queued)}
-            onRemoveQueued={(id) => chat.experimental_removeQueuedMessage(id)}
-            onEditQueued={(id) => {
-              const item = queued.find((message) => message.id === id);
-              chat.experimental_removeQueuedMessage(id);
-              if (item) {
-                draft.setValue(textOfMessage(item));
-                focusComposer();
-              }
-            }}
-            model={selection.model}
-            effort={selection.effort}
-            onModelChange={(next) => {
-              setSelection(next);
-              rememberModelChoice(next);
-              if (session) {
-                session.model = next.model;
-                session.effort = next.effort;
-              }
-            }}
-            permission={{
-              mode: permission.mode,
-              saving: permission.saving,
-              onChange: permission.change,
-            }}
-            context={contextOf(messages, selection.model)}
-            connection={connection}
-            onReconnect={() => {
-              reload();
-            }}
-            footer={t("disclaimer")}
-            dictation={dictation}
+          <AppHeader
+            title={
+              chatId ? (
+                <span
+                  data-slot="chat-title"
+                  className="transition-opacity duration-200"
+                >
+                  {title ?? t("untitled")}
+                </span>
+              ) : null
+            }
+            onNewChat={app.startNewChat}
           />
-        </div>
-        <FeedbackDialog {...feedback.dialog} />
-      </FileDropArea>
-    </ReasoningTimesProvider>
+          {app.mock ? <MockBanner /> : null}
+          {messages.length === 0 && !busy ? (
+            <NewChatWelcome
+              name={props.userName}
+              onSuggestion={(prompt) => {
+                draft.setValue(prompt);
+                focusComposer();
+              }}
+            />
+          ) : (
+            <MessageList
+              messages={messages}
+              streamingId={streamingId}
+              submitted={status === "submitted"}
+              busy={busy}
+              branches={branches}
+              onBranchChange={changeBranch}
+              onRegenerate={(messageId) => {
+                if (session) {
+                  session.live = true;
+                  afterModeSaved(() => {
+                    session.chat
+                      .regenerate({ messageId })
+                      .catch(() => undefined);
+                  });
+                }
+              }}
+              loadTrace={traceLoaderFor(props.showUsage)}
+              feedback={feedback.feedback}
+              onRate={feedback.onRate}
+              requestError={requestError}
+              onRetryRequest={() => afterModeSaved(() => retryUnsent(session))}
+              focusMessageId={focusMessageId}
+              onFocusHandled={dropFocusParam}
+            />
+          )}
+          <div
+            className={`${CONTENT_WIDTH} shrink-0 pb-[max(env(safe-area-inset-bottom),0.75rem)]`}
+          >
+            <Composer
+              rootRef={rootRef}
+              value={draft.value}
+              onValueChange={draft.setValue}
+              onSubmit={submit}
+              tray={tray.tray}
+              placeholder={tray.typed?.placeholder}
+              onStop={stop}
+              status={status}
+              stopping={stopping}
+              attachments={attachments.items}
+              onAddFiles={attachments.add}
+              onRemoveAttachment={attachments.remove}
+              onRetryAttachment={attachments.retry}
+              queue={queueOf(queued)}
+              onRemoveQueued={(id) => chat.experimental_removeQueuedMessage(id)}
+              onEditQueued={(id) => {
+                const item = queued.find((message) => message.id === id);
+                chat.experimental_removeQueuedMessage(id);
+                if (item) {
+                  draft.setValue(textOfMessage(item));
+                  focusComposer();
+                }
+              }}
+              model={selection.model}
+              effort={selection.effort}
+              onModelChange={(next) => {
+                setSelection(next);
+                rememberModelChoice(next);
+                if (session) {
+                  session.model = next.model;
+                  session.effort = next.effort;
+                }
+              }}
+              permission={{
+                mode: permission.mode,
+                saving: permission.saving,
+                onChange: permission.change,
+              }}
+              context={contextOf(messages, selection.model)}
+              connection={connection}
+              onReconnect={() => {
+                reload();
+              }}
+              footer={t("disclaimer")}
+              dictation={dictation}
+            />
+          </div>
+          <FeedbackDialog {...feedback.dialog} />
+        </FileDropArea>
+      </ReasoningTimesProvider>
+    </ChatTrayProvider>
   );
 }

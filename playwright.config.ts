@@ -70,6 +70,8 @@ export default defineConfig({
       // Connections use the in-process mock provider, never Composio (a
       // real key in `.env.local` is ignored while this is on).
       COMPOSIO_MOCK: "true",
+      // Billing uses the in-process mock provider too, never Creem.
+      CREEM_MOCK: "true",
       // Auth links, origin checks and passkeys are bound to this origin.
       BETTER_AUTH_URL: `http://localhost:${PORT}`,
       NEXT_PUBLIC_APP_URL: `http://localhost:${PORT}`,

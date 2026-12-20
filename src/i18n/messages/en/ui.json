@@ -134,7 +134,8 @@
     "loading": "Loading"
   },
   "markdown": {
-    "table": "Table"
+    "table": "Table",
+    "diagram": "Diagram"
   },
   "messageAttachment": {
     "expired": "Expired",

@@ -42,6 +42,7 @@ import { stories as collapsibleStories } from "@/stories/components/collapsible.
 import { stories as comboboxStories } from "@/stories/components/combobox.stories";
 import { stories as commandStories } from "@/stories/components/command.stories";
 import { stories as composerDictationStories } from "@/stories/components/composer-dictation.stories";
+import { stories as composerTrayStories } from "@/stories/components/composer-tray.stories";
 import { stories as connectCardStories } from "@/stories/components/connect-card.stories";
 import { stories as connectionCardStories } from "@/stories/components/connection-card.stories";
 import { stories as connectionStatusStories } from "@/stories/components/connection-status.stories";
@@ -110,6 +111,7 @@ import { stories as toastStories } from "@/stories/components/toast.stories";
 import { stories as toggleStories } from "@/stories/components/toggle.stories";
 import { stories as toggleGroupStories } from "@/stories/components/toggle-group.stories";
 import { stories as toolApprovalStories } from "@/stories/components/tool-approval.stories";
+import { stories as toolRowStories } from "@/stories/components/tool-row.stories";
 import { stories as tooltipStories } from "@/stories/components/tooltip.stories";
 import { stories as traceStories } from "@/stories/components/trace.stories";
 import { stories as usageDashboardStories } from "@/stories/components/usage-dashboard.stories";
@@ -124,11 +126,13 @@ import { stories as checkEmailStories } from "@/stories/pages/check-email.storie
 import { stories as connectionsStories } from "@/stories/pages/connections.stories";
 import { stories as forgotPasswordStories } from "@/stories/pages/forgot-password.stories";
 import { stories as resetPasswordStories } from "@/stories/pages/reset-password.stories";
+import { stories as settingsBillingStories } from "@/stories/pages/settings-billing.stories";
 import { stories as settingsDictationStories } from "@/stories/pages/settings-dictation.stories";
 import { stories as settingsMemoryStories } from "@/stories/pages/settings-memory.stories";
 import { stories as settingsPermissionsStories } from "@/stories/pages/settings-permissions.stories";
 import { stories as settingsProfileStories } from "@/stories/pages/settings-profile.stories";
 import { stories as settingsSecurityStories } from "@/stories/pages/settings-security.stories";
+import { stories as settingsUsageStories } from "@/stories/pages/settings-usage.stories";
 import { stories as sharedChatStories } from "@/stories/pages/shared-chat.stories";
 import { stories as signInStories } from "@/stories/pages/sign-in.stories";
 import { stories as signUpStories } from "@/stories/pages/sign-up.stories";
@@ -240,6 +244,8 @@ export const storyFiles: Record<StorySlug, StoryFile> = {
   "connect-card": connectCardStories,
   "permission-picker": permissionPickerStories,
   "tool-approval": toolApprovalStories,
+  "tool-row": toolRowStories,
+  "composer-tray": composerTrayStories,
   "memory-tools": memoryToolsStories,
   "credit-meter": creditMeterStories,
   "message-credits": messageCreditsStories,
@@ -269,6 +275,8 @@ export const storyFiles: Record<StorySlug, StoryFile> = {
   "settings-dictation": settingsDictationStories,
   "settings-permissions": settingsPermissionsStories,
   "settings-memory": settingsMemoryStories,
+  "settings-usage": settingsUsageStories,
+  "settings-billing": settingsBillingStories,
   connections: connectionsStories,
   chat: chatStories,
   "shared-chat": sharedChatStories,

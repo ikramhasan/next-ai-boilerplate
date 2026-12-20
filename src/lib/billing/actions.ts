@@ -1,0 +1,193 @@
+"use server";
+
+import { z } from "zod";
+import { ActionError, type ActionResult, runAction } from "@/lib/auth/action";
+import { billingEnabled, billingMocked } from "./config";
+import {
+  BillingCatalogueError,
+  BillingRefusal,
+  BillingUpstreamError,
+} from "./errors";
+import {
+  BILLING_CHANGE_RATE_LIMIT,
+  BILLING_READ_RATE_LIMIT,
+  CHECKOUT_RATE_LIMIT,
+} from "./limits";
+import {
+  cancelPlan,
+  changePlan,
+  confirmCheckout,
+  keepCurrentPlan,
+  portalUrl,
+  resumePlan,
+  startCheckout,
+} from "./manage";
+import { payMockCheckout } from "./mock-controls";
+import { BILLING_INTERVALS, PLAN_IDS } from "./plans";
+
+/*
+ * Server actions of the billing page. Each one re-checks the session and
+ * the origin (`runAction`), validates its input with zod and acts only for
+ * the session's user. The client names a plan, never a subscription, a
+ * customer or a product; where the browser goes next (the checkout, the
+ * portal) is a link the server made and checked.
+ */
+
+/**
+ * Run `work`, turning the billing library's failures into the words a
+ * user gets: a refusal says what is in the way, a provider failure only
+ * that it did not work (the details are in the server log).
+ */
+async function answer<T>(work: () => Promise<T>): Promise<T> {
+  if (!billingEnabled()) {
+    throw new ActionError(404, "settings.billing.errors.unavailable");
+  }
+  try {
+    return await work();
+  } catch (error) {
+    if (error instanceof BillingRefusal) {
+      throw new ActionError(400, `settings.billing.errors.${error.code}`);
+    }
+    if (
+      error instanceof BillingUpstreamError ||
+      error instanceof BillingCatalogueError
+    ) {
+      console.error("[billing] the provider call failed", error);
+      throw new ActionError(400, "settings.billing.errors.provider");
+    }
+    throw error;
+  }
+}
+
+const choiceSchema = z.object({
+  // Not values anyone can type: an invalid one gets the generic form error.
+  plan: z.enum(PLAN_IDS),
+  interval: z.enum(BILLING_INTERVALS),
+});
+
+/** A checkout for the plan; the browser goes to `url`. */
+export async function startCheckoutAction(
+  input: unknown,
+): Promise<ActionResult<{ url: string }>> {
+  return runAction(
+    choiceSchema,
+    input,
+    (choice, user) =>
+      answer(async () => ({
+        url: await startCheckout({ id: user.id, email: user.email }, choice),
+      })),
+    { rateLimit: { name: "billing-checkout", ...CHECKOUT_RATE_LIMIT } },
+  );
+}
+
+const confirmSchema = z.object({ checkoutId: z.string().min(1).max(200) });
+
+/**
+ * Back from the checkout: `active` once the subscription is written,
+ * `pending` while the payment is not through yet (or the checkout is not
+ * this user's, which looks the same).
+ */
+export async function confirmCheckoutAction(
+  input: unknown,
+): Promise<ActionResult<{ state: "active" | "pending" }>> {
+  return runAction(
+    confirmSchema,
+    input,
+    ({ checkoutId }, user) =>
+      answer(async () => ({
+        state: await confirmCheckout(user.id, checkoutId),
+      })),
+    { rateLimit: { name: "billing-confirm", ...BILLING_READ_RATE_LIMIT } },
+  );
+}
+
+/**
+ * Move to another plan: `changed` (an upgrade, charged now), `scheduled`
+ * (takes effect when the paid period ends) or `unchanged`.
+ */
+export async function changePlanAction(
+  input: unknown,
+): Promise<ActionResult<{ result: "changed" | "scheduled" | "unchanged" }>> {
+  return runAction(
+    choiceSchema,
+    input,
+    (choice, user) =>
+      answer(async () => ({ result: await changePlan(user.id, choice) })),
+    { rateLimit: { name: "billing-change", ...BILLING_CHANGE_RATE_LIMIT } },
+  );
+}
+
+const nothing = z.undefined();
+
+/** Drop a change that was waiting for the period's end. */
+export async function keepCurrentPlanAction(): Promise<ActionResult> {
+  return runAction(
+    nothing,
+    undefined,
+    (_, user) =>
+      answer(async () => {
+        await keepCurrentPlan(user.id);
+        return null;
+      }),
+    { rateLimit: { name: "billing-change", ...BILLING_CHANGE_RATE_LIMIT } },
+  );
+}
+
+/** End the plan when its paid period ends. */
+export async function cancelPlanAction(): Promise<ActionResult> {
+  return runAction(
+    nothing,
+    undefined,
+    (_, user) =>
+      answer(async () => {
+        await cancelPlan(user.id);
+        return null;
+      }),
+    { rateLimit: { name: "billing-change", ...BILLING_CHANGE_RATE_LIMIT } },
+  );
+}
+
+/** Take back a cancellation that has not taken effect yet. */
+export async function resumePlanAction(): Promise<ActionResult> {
+  return runAction(
+    nothing,
+    undefined,
+    (_, user) =>
+      answer(async () => {
+        await resumePlan(user.id);
+        return null;
+      }),
+    { rateLimit: { name: "billing-change", ...BILLING_CHANGE_RATE_LIMIT } },
+  );
+}
+
+/** A link to the provider's portal (card, invoices), made for this click. */
+export async function openPortalAction(): Promise<
+  ActionResult<{ url: string }>
+> {
+  return runAction(
+    nothing,
+    undefined,
+    (_, user) => answer(async () => ({ url: await portalUrl(user.id) })),
+    { rateLimit: { name: "billing-portal", ...BILLING_READ_RATE_LIMIT } },
+  );
+}
+
+/**
+ * Test scaffolding: pay a checkout of the mock provider. Does not exist
+ * unless CREEM_MOCK=true.
+ */
+export async function payMockCheckoutAction(
+  input: unknown,
+): Promise<ActionResult<{ url: string }>> {
+  return runAction(confirmSchema, input, async ({ checkoutId }, user) => {
+    if (!billingMocked()) {
+      throw new ActionError(404, "settings.billing.errors.unavailable");
+    }
+    const url = await payMockCheckout(user.id, checkoutId);
+    if (!url) {
+      throw new ActionError(404, "settings.billing.errors.unavailable");
+    }
+    return { url };
+  });
+}

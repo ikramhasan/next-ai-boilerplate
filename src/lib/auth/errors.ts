@@ -40,6 +40,7 @@ const MESSAGE_KEYS: Record<string, AuthErrorKey> = {
   PASSKEY_NOT_FOUND: "passkeyNotFound",
   ACCOUNT_SUSPENDED: "accountSuspended",
   SIGNUPS_CLOSED: "signupsClosed",
+  SUBSCRIPTION_NOT_ENDED: "subscriptionNotEnded",
 };
 
 const CAPTCHA_CODES = new Set(["VERIFICATION_FAILED", "MISSING_RESPONSE"]);

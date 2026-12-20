@@ -6,7 +6,9 @@
     "security": "নিরাপত্তা",
     "permissions": "অনুমতি",
     "dictation": "বলে লেখা",
-    "memory": "মেমরি"
+    "memory": "মেমরি",
+    "creditUsage": "ব্যবহার",
+    "billing": "বিলিং"
   },
   "profile": {
     "title": "প্রোফাইল",
@@ -153,6 +155,73 @@
       "tooLong": "অনেক লম্বা। {max, number} অক্ষরের মধ্যে রাখুন।",
       "full": "মেমরি ভরে গেছে।",
       "notFound": "এই মেমরিটি আর নেই।"
+    }
+  },
+  "creditUsage": {
+    "title": "ব্যবহার",
+    "lastDays": "শেষ {days, plural, other {# দিন}}",
+    "credits": "{amount} ক্রেডিট",
+    "chartLabel": "প্রতিদিন ব্যবহৃত ক্রেডিট",
+    "byChat": "চ্যাট অনুযায়ী",
+    "empty": "এখনও কোনো ক্রেডিট ব্যবহার হয়নি।",
+    "dictation": "বলে লেখা",
+    "deleted": "মুছে ফেলা চ্যাট",
+    "more": "{count, plural, other {আরও #টি চ্যাট}}",
+    "untitled": "নতুন চ্যাট"
+  },
+  "billing": {
+    "pageTitle": "বিলিং",
+    "title": "প্ল্যান",
+    "intervalLabel": "বিলিংয়ের মেয়াদ",
+    "monthly": "মাসিক",
+    "yearly": "বার্ষিক",
+    "yearlyBadge": "২ মাস ফ্রি",
+    "perMonth": "{price} / মাস",
+    "perYear": "{price} / বছর",
+    "monthSuffix": "/ মাস",
+    "yearSuffix": "/ বছর",
+    "credits": "মাসে {credits} ক্রেডিট",
+    "free": "ফ্রি",
+    "upgrade": "আপগ্রেড",
+    "choose": "{plan} বেছে নিন",
+    "current": "বর্তমান প্ল্যান",
+    "switch": "বদলান",
+    "changePlan": "প্ল্যান বদলান",
+    "managePayment": "পেমেন্ট ও ইনভয়েস",
+    "cancel": "প্ল্যান বাতিল করুন",
+    "resume": "চালু রাখুন",
+    "renews": "{date} তারিখে নবায়ন হবে",
+    "ends": "{date} তারিখে শেষ হবে",
+    "paymentFailed": "পেমেন্ট হয়নি",
+    "updateCard": "কার্ড আপডেট করুন",
+    "paused": "স্থগিত",
+    "pendingChange": "{date} তারিখে {plan} প্ল্যানে বদলাবে",
+    "keepPlan": "{plan} রাখুন",
+    "upgradeTitle": "{plan} প্ল্যানে আপগ্রেড করবেন?",
+    "upgradeBody": "এই মেয়াদের বাকি সময়ের জন্য বাড়তি টাকা এখনই কাটা হবে।",
+    "laterTitle": "{plan} প্ল্যানে বদলাবেন?",
+    "laterBody": "{date} তারিখে আপনার প্ল্যান বদলাবে।",
+    "cancelTitle": "{plan} প্ল্যান বাতিল করবেন?",
+    "cancelBody": "{date} তারিখে আপনার প্ল্যান শেষ হবে। অব্যবহৃত ক্রেডিট পরে আর থাকবে না।",
+    "cancelNowBody": "আপনার প্ল্যান এখনই শেষ হবে।",
+    "keep": "প্ল্যান রাখুন",
+    "confirming": "শেষ করা হচ্ছে",
+    "stillProcessing": "আপনার পেমেন্ট এখনও প্রক্রিয়াধীন।",
+    "more": "আরও",
+    "errors": {
+      "unavailable": "বিলিং পাওয়া যাচ্ছে না।",
+      "provider": "এটি করা যায়নি। একটু পরে আবার চেষ্টা করুন।",
+      "alreadySubscribed": "আপনার আগে থেকেই একটি প্ল্যান আছে।",
+      "noSubscription": "আপনার কোনো প্ল্যান নেই।",
+      "ending": "প্ল্যান বদলানোর আগে সেটি চালু রাখুন।",
+      "paymentFailed": "আগে আপনার কার্ড আপডেট করুন।",
+      "notEnding": "আপনার প্ল্যান শেষ হচ্ছে না।"
+    },
+    "mock": {
+      "pageTitle": "পরীক্ষামূলক চেকআউট",
+      "title": "পরীক্ষামূলক চেকআউট",
+      "pay": "{price} পরিশোধ করুন",
+      "missing": "এই চেকআউট পাওয়া যাচ্ছে না।"
     }
   }
 }

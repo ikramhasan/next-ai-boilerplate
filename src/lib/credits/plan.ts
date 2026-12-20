@@ -1,20 +1,13 @@
 /*
- * The plan a user is on, as the credit meter shows it. There is one plan
- * today, so this is a constant; a real lookup (a subscription row, a
- * billing provider) replaces `getUserPlan` and keeps its signature.
- * Client-safe: only the plan's display data, no prices.
+ * The plan a user is on, as the credit meter shows it. Client-safe: only
+ * the plan's display data, no prices. The lookup is `user-plan.ts`.
  */
 
 export interface CreditPlan {
-  /** Stable id, for a future plan table or billing provider. */
+  /** `free`, or a paid plan's id (`src/lib/billing/plans.ts`). */
   id: string;
-  /** Display name: "Free". The meter adds the word "plan". */
+  /** Display name: "Free", "Pro". The meter adds the word "plan". */
   name: string;
 }
 
 export const FREE_PLAN: CreditPlan = { id: "free", name: "Free" };
-
-/** The plan `userId` is on. Async, so a real lookup can replace it. */
-export async function getUserPlan(_userId: string): Promise<CreditPlan> {
-  return FREE_PLAN;
-}

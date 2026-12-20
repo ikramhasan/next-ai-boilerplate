@@ -53,7 +53,7 @@ type IconState = "loading" | "loaded" | "failed";
  * pale one visible). The favicon is hidden until it has loaded, so a
  * broken image never shows.
  */
-function SiteIcon({
+export function SiteIcon({
   source,
   className,
 }: {

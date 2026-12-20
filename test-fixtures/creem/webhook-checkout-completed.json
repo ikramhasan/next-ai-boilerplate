@@ -1,0 +1,95 @@
+{
+  "eventType": "checkout.completed",
+  "object": {
+    "id": "ch_fixture001",
+    "object": "checkout",
+    "request_id": "req-explore-1",
+    "order": {
+      "object": "order",
+      "id": "ord_fixture001",
+      "customer": "cust_fixture001",
+      "product": "prod_fixture001",
+      "amount": 2000,
+      "currency": "USD",
+      "sub_total": 2000,
+      "tax_amount": 0,
+      "amount_due": 2000,
+      "amount_paid": 2000,
+      "status": "paid",
+      "type": "recurring",
+      "transaction": "tran_fixture001",
+      "created_at": "2026-12-15T23:56:52.076Z",
+      "updated_at": "2026-12-15T23:58:00.860Z",
+      "mode": "test"
+    },
+    "product": {
+      "id": "prod_fixture001",
+      "object": "product",
+      "name": "Plus (monthly)",
+      "description": "2,000 credits a month.",
+      "price": 2000,
+      "currency": "USD",
+      "billing_type": "recurring",
+      "billing_period": "every-month",
+      "recurring_interval": "month",
+      "recurring_interval_count": 1,
+      "trial_period_days": null,
+      "trial_price": null,
+      "pay_what_you_want": false,
+      "suggested_price": null,
+      "status": "active",
+      "tax_mode": "exclusive",
+      "business_net_pricing": false,
+      "tax_category": "saas",
+      "default_success_url": null,
+      "external_id": "plus-monthly",
+      "metadata": null,
+      "created_at": "2026-12-15T23:55:30.023Z",
+      "updated_at": "2026-12-15T23:55:30.023Z",
+      "mode": "test"
+    },
+    "units": 1,
+    "success_url": "http://localhost:3000/settings/billing",
+    "customer": {
+      "id": "cust_fixture001",
+      "object": "customer",
+      "email": "buyer-one@example.com",
+      "name": "Test Buyer",
+      "metadata": {
+        "plan": "plus",
+        "userId": "00000000-0000-7000-8000-000000000001"
+      },
+      "country": "BD",
+      "external_id": null,
+      "created_at": "2026-12-15T23:57:56.108Z",
+      "updated_at": "2026-12-15T23:57:56.108Z",
+      "mode": "test"
+    },
+    "subscription": {
+      "id": "sub_fixture001",
+      "object": "subscription",
+      "product": "prod_fixture001",
+      "customer": "cust_fixture001",
+      "collection_method": "charge_automatically",
+      "status": "active",
+      "current_period_start_date": "2026-12-15T23:57:58.689Z",
+      "current_period_end_date": "2027-01-15T23:57:58.689Z",
+      "canceled_at": null,
+      "created_at": "2026-12-15T23:58:00.495Z",
+      "updated_at": "2026-12-15T23:58:00.645Z",
+      "metadata": {
+        "plan": "plus",
+        "userId": "00000000-0000-7000-8000-000000000001"
+      },
+      "mode": "test"
+    },
+    "status": "completed",
+    "metadata": {
+      "plan": "plus",
+      "userId": "00000000-0000-7000-8000-000000000001"
+    },
+    "mode": "test"
+  },
+  "id": "evt_fixture002",
+  "created_at": 1797379081760
+}
