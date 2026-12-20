@@ -13,7 +13,6 @@ import {
 } from "react";
 import { AppHeader } from "@/components/app-shell/app-header";
 import type { RunData } from "@/components/ui/run-inspector";
-import { selectBranchAction } from "@/lib/ai/chat/actions";
 import { type ChatUIMessage, isFullUsage } from "@/lib/ai/chat/types";
 import { type Effort, MODELS, type ModelId } from "@/lib/ai/models";
 import { ASK_USER_TOOL } from "@/lib/ai/tools/schemas";
@@ -30,6 +29,7 @@ import { rememberModelChoice } from "@/lib/chat-ui/preferences";
 import type { UploadedAttachment } from "@/lib/chat-ui/uploads";
 import { dictationClient } from "@/lib/dictation/client";
 import type { ChatFeedback } from "@/lib/feedback/types";
+import type { SyncMutation } from "@/lib/sync/protocol";
 import { newListItem, useChatApp } from "./chat-app-provider";
 import { ChatTrayProvider, useChatTrayState } from "./chat-tray";
 import {
@@ -54,8 +54,8 @@ import { useMessageFeedback } from "./use-message-feedback";
 import { usePermissionMode } from "./use-permission-mode";
 
 /*
- * A conversation wired to the durable backend. The page hands it what the
- * server loaded; from there:
+ * A conversation wired to the durable backend. The chat area hands it the
+ * chat's content from the local replica (`ChatArea`); from there:
  *
  * - The chat's session (AI SDK `Chat` + run id + connection) comes from the
  *   tab's registry, so it outlives this component: leave a chat mid-answer
@@ -65,9 +65,14 @@ import { usePermissionMode } from "./use-permission-mode";
  *   the server has saved the chat, which it does just after starting the
  *   run: its answer streaming is the signal. A reload before that lands on
  *   a new chat, not on "chat not found".
- * - On load, and whenever the server's copy changes (refresh, branch
- *   switch, another tab started a run), the newer copy is adopted and an
- *   active run is resumed. A run that finished while away just shows.
+ * - On load, and whenever a newer copy arrives (the chat area refetches
+ *   it when the replica says the content changed: a branch switch, a run
+ *   started in another tab or device), it is adopted and an active run is
+ *   resumed. A run that finished while away just shows.
+ * - Once the server has a message this tab sent, the replica keeps a copy
+ *   with it, so a reload mid-answer shows the question at once.
+ * - Offline (the replica cannot reach the server) and not answering, the
+ *   composer keeps the text but cannot send.
  * - Stop calls the stop route; the partial answer arrives as "stopped".
  */
 
@@ -97,12 +102,17 @@ export interface ChatScreenProps {
    * the picker waits for the shared store).
    */
   permissionMode: PermissionModeSeed | null;
+  /** A new chat got its id (its first message is being sent). */
+  onStarted?: (chatId: string) => void;
 }
 
 const PLACEHOLDER_ID = "00000000-0000-4000-8000-000000000000";
+/** A sent message's spinner, until the server's row agrees (at most). */
+const RUN_OVERLAY_MS = 20_000;
 /** A dictation is charged as it ends; look again once it has settled. */
 const DICTATION_CREDITS_SETTLE_MS = 3000;
 const CONNECTED: ConnectionState = { status: "connected" };
+const OFFLINE: ConnectionState = { status: "offline" };
 const noSubscribe = () => () => undefined;
 
 function useSession(props: ChatScreenProps) {
@@ -125,12 +135,12 @@ function useSession(props: ChatScreenProps) {
 }
 
 /**
- * The server's copy of the chat: what the page rendered, then whatever the
- * chat route returns on `reload()` (after a turn, a branch switch, a run
- * started elsewhere). Fetching it keeps the page mounted: no route refresh,
- * no skeleton flash.
+ * The server's copy of the chat: what the chat area handed in, then
+ * whatever `reload()` fetches (after a turn, a refusal). Fetching it keeps
+ * the screen mounted: no route refresh, no skeleton flash.
  */
 function useServerCopy(props: ChatScreenProps, chatId: string | null) {
+  const app = useChatApp();
   const [copy, setCopy] = useState<ChatSnapshot>(() => ({
     messages: props.initialMessages,
     activeRunId: props.activeRunId,
@@ -152,11 +162,15 @@ function useServerCopy(props: ChatScreenProps, chatId: string | null) {
       return;
     }
     try {
-      const response = await fetch(`/api/chats/${encodeURIComponent(chatId)}`, {
-        cache: "no-store",
-      });
-      if (response.ok) {
-        setCopy((await response.json()) as ChatSnapshot);
+      // From the network; the replica keeps what it fetched.
+      const body = await app.sync.loadBody(chatId, { refresh: true });
+      if (body) {
+        setCopy({
+          messages: body.messages,
+          activeRunId: body.activeRunId,
+          branches: body.branches,
+          title: body.chat.title,
+        });
       }
     } catch {
       // Offline: the next reload catches up.
@@ -206,33 +220,41 @@ function useViewedChat(chatId: string | null, unread: boolean) {
 }
 
 /**
- * A run started somewhere else (another tab or device): load it. The other
- * tab says so before the server has recorded the turn, so this keeps
- * re-reading (every 1.5 s) until it has attached or the run is over.
+ * The replica says the chat's content changed (a newer version: a branch
+ * switch, a run started in another tab or device, a final save), or the
+ * copy on screen is older than the replica's row: load it again. Never
+ * while this tab is writing the answer (its stream is newer than any copy).
  */
-function useFollowRemoteRun(
+function useReplicaFreshness(
+  chatId: string | null,
   session: ChatSession | null,
-  running: boolean,
   reload: () => Promise<void>,
 ) {
-  const follow = useEffectEvent(() => {
-    if (
-      session &&
-      !session.busy &&
-      !session.stopping &&
-      Date.now() - session.endedAt > 8000
-    ) {
+  const app = useChatApp();
+  const synced = useSyncExternalStore(
+    app.sync.subscribe,
+    () => app.sync.getSnapshot().synced,
+    () => false,
+  );
+  const changed = useEffectEvent((id: string) => {
+    if (id === chatId && !session?.busy) {
       reload();
     }
   });
-  useEffect(() => {
-    if (!running) {
-      return;
+  useEffect(
+    () => app.sync.on("content-changed", (id) => changed(id)),
+    [app.sync],
+  );
+  const checkStale = useEffectEvent(() => {
+    if (chatId && app.sync.isBodyStale(chatId)) {
+      changed(chatId);
     }
-    follow();
-    const timer = setInterval(follow, 1500);
-    return () => clearInterval(timer);
-  }, [running]);
+  });
+  useEffect(() => {
+    if (synced) {
+      checkStale();
+    }
+  }, [synced]);
 }
 
 /** The browser going offline mid-answer shows at once, not at the next fetch. */
@@ -283,9 +305,8 @@ function useTurnEnd(
         app.announce(t("answerComplete"));
       }
       if (saved) {
-        // Now, and once more after the run's last save and the title.
+        // The run's last save and the title follow through the replica.
         reload();
-        setTimeout(reload, 2500);
       }
     }
   });
@@ -356,13 +377,33 @@ function traceLoaderFor(showUsage: boolean) {
   return showUsage ? loadTrace : undefined;
 }
 
-/** Versions of replies, switched on the server, then shown after a refresh. */
+/**
+ * Versions of replies, switched through the replica's queue; the chat area
+ * brings the new branch when the replica says the content changed. A
+ * refused switch loads the chat again.
+ */
 function useBranches(
   chatId: string | null,
   source: ChatSnapshot["branches"],
   reload: () => Promise<void>,
 ) {
+  const app = useChatApp();
   const [pending, setPending] = useState<string | null>(null);
+  const [shown, setShown] = useState(source);
+  if (shown !== source) {
+    setShown(source);
+    setPending(null);
+  }
+  const refused = useEffectEvent((mutation: SyncMutation) => {
+    if (mutation.name === "chat.branch" && mutation.args.chatId === chatId) {
+      setPending(null);
+      reload();
+    }
+  });
+  useEffect(
+    () => app.sync.on("refused", (mutation) => refused(mutation)),
+    [app.sync],
+  );
   const branches = Object.fromEntries(
     Object.entries(source).map(([id, info]) => [
       id,
@@ -375,10 +416,10 @@ function useBranches(
       return;
     }
     setPending(messageId);
-    selectBranchAction({ chatId, messageId: target })
-      .then((result) => (result.ok ? reload() : undefined))
-      .catch(() => undefined)
-      .finally(() => setPending(null));
+    app.sync.mutate({
+      name: "chat.branch",
+      args: { chatId, messageId: target },
+    });
   }
   return { branches, changeBranch };
 }
@@ -459,13 +500,78 @@ function dropFocusParam() {
  * Point the address bar at the chat once the server has it (`saved`), so
  * a reload or a shared link never asks for a chat that does not exist yet.
  */
-function useChatUrl(chatId: string | null, saved: boolean) {
+function useChatUrl(chatId: string | null, saved: boolean, isNew: boolean) {
   useEffect(() => {
     const path = `/chat/${chatId}`;
-    if (chatId && saved && window.location.pathname !== path) {
+    if (isNew && chatId && saved && window.location.pathname === "/") {
       window.history.replaceState(null, "", path);
     }
-  }, [chatId, saved]);
+  }, [chatId, saved, isNew]);
+}
+
+/**
+ * Once the server has the message this tab sent (`saved`, while it
+ * answers), the replica keeps a copy of the chat with it, marked older than
+ * the server's row: a reload mid-answer shows the question at once and then
+ * fetches the rest.
+ */
+function useSentCheckpoint(
+  session: ChatSession | null,
+  messages: readonly ChatUIMessage[],
+  busy: boolean,
+  saved: boolean,
+  branches: ChatSnapshot["branches"],
+) {
+  const app = useChatApp();
+  const lastUser = messages.findLast((message) => message.role === "user");
+  const kept = useRef<string | null>(null);
+  const keep = useEffectEvent((messageId: string) => {
+    if (!session || kept.current === messageId) {
+      return;
+    }
+    const row = app.findChat(session.id);
+    const index = messages.findLastIndex((message) => message.id === messageId);
+    if (!row || index < 0) {
+      return;
+    }
+    kept.current = messageId;
+    const base = app.sync.peekBody(session.id);
+    app.sync.putBody({
+      chat: { ...row, contentVersion: base?.chat.contentVersion ?? 0 },
+      messages: messages.slice(0, index + 1),
+      activeRunId: session.runId,
+      branches,
+      feedback: base?.feedback ?? {},
+    });
+  });
+  const lastUserId = lastUser?.id;
+  useEffect(() => {
+    if (busy && saved && lastUserId) {
+      keep(lastUserId);
+    }
+  }, [busy, saved, lastUserId]);
+}
+
+/**
+ * Offline (the replica cannot reach the server) with no answer coming:
+ * nothing can be sent, and the composer's connection pill says so.
+ */
+function useOfflineComposer(
+  busy: boolean,
+  connection: ConnectionState,
+): { sendBlocked: boolean; connection: ConnectionState } {
+  const app = useChatApp();
+  const offline = useSyncExternalStore(
+    app.sync.subscribe,
+    () => app.sync.getSnapshot().offline,
+    () => false,
+  );
+  const sendBlocked = offline && !busy;
+  return {
+    sendBlocked,
+    connection:
+      sendBlocked && connection.status === "connected" ? OFFLINE : connection,
+  };
 }
 
 /** Dictation for the composer when the server offers it. */
@@ -521,21 +627,25 @@ export function ChatScreen(props: ChatScreenProps) {
     () => CONNECTED,
   );
   const listItem = useSyncExternalStore(
-    app.list.subscribe,
-    () => (chatId ? app.list.find(chatId) : undefined),
+    app.sync.subscribe,
+    () => (chatId ? app.findChat(chatId) : undefined),
     () => undefined,
   );
   const busy = status === "submitted" || status === "streaming";
+  const offline = useOfflineComposer(busy, connection);
   const last = messages.at(-1);
   const streamingId = busy && last?.role === "assistant" ? last.id : null;
 
   const saved = savedOnServer(status, messages);
-  useChatUrl(chatId, saved);
+  // Only a new chat's screen, and only while the URL is still the new
+  // chat's: a screen being left must not take the address back.
+  useChatUrl(chatId, saved, props.chatId === null);
   const { copy, reload } = useServerCopy(props, chatId);
   useServerSync(session, copy.messages, copy.activeRunId);
   useViewedChat(chatId, props.unread);
-  useFollowRemoteRun(session, listItem?.running ?? false, reload);
   useOnlineStatus(session);
+  useReplicaFreshness(chatId, session, reload);
+  useSentCheckpoint(session, messages, busy, saved, copy.branches);
   useTurnEnd(status, saved, reload, () => setStopping(false));
 
   const { branches, changeBranch } = useBranches(chatId, copy.branches, reload);
@@ -572,16 +682,21 @@ export function ChatScreen(props: ChatScreenProps) {
       effort: selection.effort,
     }));
     setSession(created);
-    app.list.addLocal(
+    app.sync.addLocalChat(
       newListItem(id, { modelId: selection.model, effort: selection.effort }),
     );
+    props.onStarted?.(id);
     clearDraft("new");
     return created;
   }
 
   function send(textOverride?: string) {
     const text = (textOverride ?? draft.value).trim();
-    if (attachments.uploading || (!text && attachments.ready === 0)) {
+    if (
+      offline.sendBlocked ||
+      attachments.uploading ||
+      (!text && attachments.ready === 0)
+    ) {
       return;
     }
     const target = startSession();
@@ -598,11 +713,13 @@ export function ChatScreen(props: ChatScreenProps) {
     });
     draft.clear();
     rememberModelChoice(selection);
-    app.list.override(target.id, {
-      running: true,
-      lastMessageAt: new Date().toISOString(),
-    });
-    app.broadcast({ type: "run-started", chatId: target.id });
+    // The spinner until the server's row says it runs.
+    app.sync.overlay(
+      target.id,
+      { running: true, lastMessageAt: new Date().toISOString() },
+      "running",
+      RUN_OVERLAY_MS,
+    );
     focusComposer();
   }
 
@@ -771,9 +888,14 @@ export function ChatScreen(props: ChatScreenProps) {
                 onChange: permission.change,
               }}
               context={contextOf(messages, selection.model)}
-              connection={connection}
+              connection={offline.connection}
+              sendBlocked={offline.sendBlocked}
               onReconnect={() => {
-                reload();
+                if (offline.sendBlocked) {
+                  void app.sync.requestPull("reconnect");
+                } else {
+                  reload();
+                }
               }}
               footer={t("disclaimer")}
               dictation={dictation}

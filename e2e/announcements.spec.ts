@@ -152,6 +152,12 @@ test("an admin publishes, users see it in their language and close it, the admin
 
   // Another user reading in Bengali gets the Bengali line.
   const reader = await signIn(db, baseURL ?? "", "announce-bn");
+  // The account's saved language wins over the browser's (`LocaleSync`
+  // reloads into it): sign-up saved English, so save Bengali, or the page
+  // turns English under the assertion.
+  await db.query(`update "user" set locale = 'bn' where id = $1`, [
+    reader.userId,
+  ]);
   const readerContext = await browser.newContext();
   await addCookies(readerContext, reader);
   await readerContext.addCookies([

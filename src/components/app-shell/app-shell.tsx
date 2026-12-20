@@ -9,8 +9,8 @@ import {
 import { useChatApp } from "@/components/chat/chat-app-provider";
 import { ShareDialog } from "@/components/share/share-dialog";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
-import { useAppRouter } from "@/i18n/use-app-router";
-import { chatHref } from "@/lib/chat-ui/focus-message";
+import { EMPTY_LIST } from "@/lib/chat-ui/chat-list";
+import { FOCUS_MESSAGE_PARAM } from "@/lib/chat-ui/focus-message";
 import { AnnouncementSlot } from "./announcement-banner";
 import { AppSidebar } from "./app-sidebar";
 import { ArchivedDialog } from "./archived-dialog";
@@ -51,17 +51,16 @@ function ShellDialogs({
   setShare: (share: { chatId: string | null; open: boolean }) => void;
 }) {
   const app = useChatApp();
-  const router = useAppRouter();
   const recent = useSyncExternalStore(
     app.list.subscribe,
     app.list.getSnapshot,
-    app.list.getSnapshot,
+    () => EMPTY_LIST,
   ).items;
   const actions = useConversationActions();
   const deleting = useSyncExternalStore(
     app.archived.subscribe,
     app.archived.getSnapshot,
-    app.archived.getSnapshot,
+    () => EMPTY_LIST,
   ).items.find((item) => item.id === actions.deleting);
   return (
     <>
@@ -69,12 +68,23 @@ function ShellDialogs({
         open={search}
         onOpenChange={setSearch}
         recent={recent}
-        onSelect={(id, messageId) => router.push(chatHref(id, messageId))}
+        onSelect={(id, messageId) =>
+          app.openChat(
+            id,
+            messageId
+              ? `?${new URLSearchParams({ [FOCUS_MESSAGE_PARAM]: messageId })}`
+              : "",
+          )
+        }
         onNewChat={app.startNewChat}
       />
       <ArchivedDialog
         open={archived}
         onOpenChange={setArchived}
+        onOpen={(id) => {
+          setArchived(false);
+          actions.onOpen?.(id);
+        }}
         onUnarchive={(id) => actions.onArchive(id, false)}
         onDelete={actions.onDelete}
       />

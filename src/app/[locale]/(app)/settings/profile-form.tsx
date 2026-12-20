@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
+import { useChatApp } from "@/components/chat/chat-app-provider";
 import { ProfileView } from "@/components/settings/profile-view";
 import { removeAvatar } from "@/lib/auth/actions";
 import { authClient } from "@/lib/auth/client";
@@ -15,6 +16,7 @@ export function ProfileForm({
   const t = useTranslations("settings.profile");
   const tAuth = useTranslations("auth.errors");
   const router = useRouter();
+  const { sync } = useChatApp();
 
   return (
     <ProfileView
@@ -59,6 +61,8 @@ export function ProfileForm({
         if (error) {
           return { ok: false, ...describeAuthError(error, tAuth) };
         }
+        // Nothing of the account stays on the device.
+        await sync.wipe();
         window.location.assign("/sign-up");
         return { ok: true };
       }}

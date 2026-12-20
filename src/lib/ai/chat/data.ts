@@ -381,7 +381,7 @@ async function updateOwned(
   return rows.length > 0;
 }
 
-export const MAX_TITLE_CHARS = 120;
+const MAX_TITLE_CHARS = 120;
 
 export function renameChat(
   userId: string,

@@ -158,6 +158,8 @@ export interface ComposerProps {
   rootRef?: RefObject<HTMLDivElement | null>;
   placeholder?: string;
   disabled?: boolean;
+  /** Typing works but nothing can be sent (offline). */
+  sendBlocked?: boolean;
   /**
    * What the chat's latest answer waits for (`chat-tray.tsx`), on the
    * composer: the decision sits where the user types.
@@ -594,7 +596,7 @@ function ComposerBody(
   const uploading = attachments.some(isInFlight);
   const ready = attachments.some((item) => item.state === "done");
   const hasContent = value.trim().length > 0 || ready;
-  const canSubmit = hasContent && !uploading && !disabled;
+  const canSubmit = hasContent && !uploading && !disabled && !props.sendBlocked;
   const sendButton = sendState({
     dictating,
     running,

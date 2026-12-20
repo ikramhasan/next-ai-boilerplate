@@ -25,6 +25,7 @@ crashes, and where each piece lives. Rules for changing it are in AGENTS.md
 | Connections      | `src/lib/connections/`, `src/lib/ai/tools/composio-*.ts`, `/connections`                 | Outside apps through Composio: four static tools that forward to its meta tools for the run's owner, a synced catalogue, per-user connect and disconnect. See "Connections" below. |
 | Sharing          | `src/lib/sharing/`, `src/app/[locale]/share/[id]/`, `/api/share`                         | A read-only snapshot of a chat for invited email addresses or anyone with the link; one access predicate, one sanitiser. See "Sharing" below.                                      |
 | Memory           | `src/lib/memory/`, `src/lib/ai/tools/memory.ts`, `/settings/memory`                      | A user's saved facts: a snapshot stored in a new user message, two tools that save and delete under caps, a settings page. See "Memory" below.                                     |
+| Local replica    | `src/lib/sync/`, `/api/sync`                                                             | The browser's copy of the user's chats: versions stamped at commit, a pull, a hint stream, queued edits. See "Local replica" below.                                                |
 
 ## Data model
 
@@ -1262,6 +1263,164 @@ Opening sign-ups again lets everyone in; the list stays for later. What it
 deliberately leaves out: invitation expiry (a link is useless without the
 address), referral or position-in-line numbers, and any email to an
 address that has not been invited.
+
+## Local replica
+
+The signed-in app renders from a copy of the user's chats kept in the
+browser, so the sidebar and an opened chat do not wait for the network,
+switching chats makes no request, and small edits work offline. Postgres
+stays the only truth: the browser's copy is a cache with a cursor, never a
+second source. Rules are in AGENTS.md ("Local replica").
+
+| Piece       | File                                               | Role                                                                                                        |
+| ----------- | -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| Contract    | `src/lib/sync/protocol.ts`                         | The shapes both sides share: `SyncChat`, `PullResponse`, `ChatBody`, the queued edits.                      |
+| Versions    | `drizzle/0025_sync-triggers.sql`, `schema/sync.ts` | `sync_cursor` (a counter per user) and `sync_state` (a version per chat), written by deferred triggers.     |
+| Pull        | `src/lib/sync/server/feed.ts`, `/api/sync`         | Everything of the user's that changed after a version, from one snapshot.                                   |
+| Hint        | `listener.ts`, `/api/sync/events`                  | One `LISTEN user_sync` per process; a server-sent event that says "pull" and nothing else.                  |
+| Edits       | `mutations.ts`, `/api/sync/mutations`              | A browser's queued edits, applied in order, answered with a pull.                                           |
+| Content     | `/api/chats/[chatId]`                              | One chat's page (`ChatBody`), fetched when opened or prefetched, kept by its `contentVersion`.              |
+| Replica     | `src/lib/sync/client/replica.ts`                   | The pure rules: server rows, queued edits on top, what the list shows.                                      |
+| Engine      | `src/lib/sync/client/sync-engine.ts`               | Per tab: reads IndexedDB first, pulls, holds the hint stream (one tab), sends the queue, keeps chat bodies. |
+| Local store | `src/lib/sync/client/local-db.ts`                  | IndexedDB, one database per user (`replica-<userId>`): chats, bodies, the queue.                            |
+| Wipe        | `src/lib/sync/client/wipe.ts`                      | Everything the app keeps on the device, removed.                                                            |
+
+### Versions and why they are stamped at commit
+
+A browser asks for "everything after version N". That is only correct if
+no change can ever appear with a version at or below N after the browser
+has seen N. Timestamps and sequences both fail it: two transactions take
+their values in one order and commit in the other, and a reader in between
+skips a row for good.
+
+So each user has one counter (`sync_cursor.version`). `sync_touch` bumps it
+with an upsert, which takes the row's lock until commit: a second
+transaction of the same user waits, and gets the next number only after
+the first is visible. A pull reads the counter and the changed rows in one
+REPEATABLE READ snapshot, so its `cursor` is exactly the highest version it
+could see.
+
+The triggers are **deferred constraint triggers**: they run at commit,
+after the transaction has taken every other lock it will take. Run inline,
+the cursor lock would sit in the middle: a turn's final save updates a
+`message` (cursor taken) and then the `chat` row, while `markChatRead`
+holds that chat row and waits for the cursor, a deadlock on nearly every
+answer. Taken last, the holder of the cursor needs nothing anyone else
+holds. `integration/sync.test.ts` runs exactly that pair; forced inline it
+deadlocks most rounds.
+
+`sync_state` holds one row per chat, not a log: `version` (any change) and
+`content_version` (a change to what the chat's page shows: its messages,
+ratings, selected branch or active run). A rename or a pin moves only the
+first, so a cached conversation is not fetched again for it. A deleted
+chat's row stays as a tombstone (`deleted`), which is how another device
+learns of the deletion; `sync-prune` removes tombstones after 30 days and
+records the highest one removed in `sync_cursor.floor`. A browser whose
+cursor is below the floor, or above the counter (the database was restored
+from an older backup), is told to `reset`.
+
+Deleting an account cascades through its chats; at commit the user is
+gone, so `sync_touch` returns before writing anything.
+
+### A pull
+
+`GET /api/sync?since=N` answers with the user's id, the `epoch`, `chats`
+changed after N as they are now, `deleted` ids, the new `cursor`, and
+`more` when over 500 rows wait (the browser asks again from the returned
+cursor). The epoch is `<protocol>.<SYNC_EPOCH>.<a|u>`: a change of any part
+makes the browser drop its copy and start from 0. The last part is whether
+the viewer is an admin, because an admin's messages carry full usage and
+everyone else's are redacted (`usage-visibility.ts`); the copy on a device
+must not outlive that.
+
+### The hint
+
+`/api/sync/events` sends `event: poke` when the user's rows changed
+(`pg_notify('user_sync', <user id>)` from `sync_touch`, delivered at
+commit), a comment every 25 s to keep proxies from closing it, and ends
+itself after four to five minutes so the browser comes back through
+`withUser`. It carries no data: a banned or signed-out user can at most
+learn that something changed, and the pull that follows is a 401. A user
+may hold eight streams; the oldest is ended when another opens. After the
+listening connection reconnects every stream is poked, since
+notifications sent meanwhile are lost.
+
+In the browser one tab holds the stream (the Web Lock `sync-leader`) and
+passes pokes to the others over a `BroadcastChannel`. It opens three
+seconds after the page starts (the first pull has run by then), so a page
+load is not held open by it. Every tab also pulls
+when it becomes visible, when the browser comes online, and every 60 s
+while visible, so a lost hint costs a minute at most.
+
+### Queued edits
+
+Rename, pin, archive, delete, mark read and switching a reply's version
+are edits the browser applies at once and queues (`engine.mutate`). The
+queue lives in the user's IndexedDB database and is sent in order by one
+tab at a time (the Web Lock `sync-outbox`). The answer carries a pull from
+the browser's cursor, and an edit leaves the queue together with that
+pull, so the list never shows the old value in between. A refused edit
+(`not-found`, `invalid`) is dropped and the server's state shows again
+with one toast; an edit the server failed eight times is dropped the same
+way so it cannot block the ones behind it. Each edit sets a value, so one
+sent twice changes nothing more; when two devices edit the same chat the
+last to arrive wins, with no merge. The queue is never sent before a pull
+in this session has named its owner.
+
+Sending a message is not queued: it needs the server by nature and spends
+credits. It is retry-safe instead: a `submit-message` whose id is already
+the message the chat's active run is answering is answered as a reconnect
+to that run from chunk 0 (`retriedSubmit` in `start-turn.ts`), so the
+browser retries a POST whose answer was lost without starting a second
+turn.
+
+### In the browser
+
+On start the engine reads the database named by `localStorage`'s
+`replica-user` into memory before any request, which is what makes a warm
+start immediate; then it pulls. The first pull names the user: another
+user's copy is deleted. That is the last line of defence, not the first:
+signing out wipes the device (`wipeLocalData`), and so does opening the
+sign-in, sign-up or email-verification page (`ForgetDevice`), because a
+session that merely expired never signed out.
+
+The chat area is one client component for `/` and `/chat/<id>`; opening a
+chat changes the URL with `history.pushState` and shows that chat from the
+replica, so a switch makes no server request and works offline. A chat's
+body comes from memory, else IndexedDB, else `/api/chats/<id>`; one whose
+`contentVersion` is behind its list row is fetched again in the
+background by the screen showing it (`ChatScreen`, which also follows the
+engine's `content-changed` for a run started on another device). Bodies are prefetched on hover and for the most recent chats;
+at most 200 (about 100 MB) are kept, least recently opened first out.
+
+A hard load still runs on the server: each page checks the session
+(`requireUser`, with the return path), and seeds the replica through the
+HTML it streams (the first 30 chats, the opened chat's body, the session
+facts), so a new device waits for one response, as before.
+
+### What it does not do
+
+- **No offline start.** An open tab keeps working without a connection;
+  reloading or opening the app offline does not. That needs a service
+  worker serving a signed-in shell, which Next.js has no supported way to
+  build without caching per-user HTML (and replays a stale build's payload
+  after a deploy, vercel/next.js#99726).
+- **No encryption on the device.** A key the page can use, a script on the
+  page can use. The copy is as private as the browser profile; signing out
+  removes it.
+- **A revoked session's copy stays until that browser next reaches the
+  server** (the pull is a 401 and wipes it). A ban is enforced on the
+  server at once; what the banned browser already held is theirs to see
+  until then.
+- **An expired session loses queued edits and unsent text**, like a
+  sign-out.
+- **Safari deletes a site's storage after seven days without a visit**:
+  the next visit fetches everything again. Edits queued on a device that
+  stays offline that long are lost.
+- **Last edit to arrive wins.** An edit queued offline for a day overwrites
+  a newer one made elsewhere.
+- **Only chats.** Settings pages, memory, usage, billing, connections and
+  search ask the server as before.
 
 ## Search
 

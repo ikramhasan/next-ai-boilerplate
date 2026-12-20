@@ -109,6 +109,7 @@
     "@vitejs/plugin-react": "^6.3.1",
     "babel-plugin-react-compiler": "1.0.0",
     "drizzle-kit": "0.31.11",
+    "fake-indexeddb": "^6.2.9",
     "jsdom": "^31.2.0",
     "knip": "^6.55.0",
     "lefthook": "^2.3.2",

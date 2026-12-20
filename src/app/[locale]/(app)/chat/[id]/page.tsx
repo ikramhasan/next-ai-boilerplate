@@ -2,16 +2,13 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import { Suspense } from "react";
-import { AdminMessagesProvider } from "@/components/admin-messages-provider";
+import { ChatArea } from "@/components/chat/chat-area";
 import { ChatPageSkeleton } from "@/components/chat/chat-page-skeleton";
-import { ChatScreen } from "@/components/chat/chat-screen";
+import { chatPageTitles } from "@/components/chat/chat-page-titles";
+import { ChatBodySink } from "@/components/chat/sync-sinks";
 import { env } from "@/env";
-import { loadChat } from "@/lib/ai/chat/data";
 import { requireUser } from "@/lib/auth/session";
-import { branchesOf } from "@/lib/chat-ui/chat-snapshot";
-import { getToolPermissionMode } from "@/lib/connections/permission";
-import { isDictationEnabled } from "@/lib/dictation/config";
-import { getChatFeedback } from "@/lib/feedback/store";
+import { loadChatBody } from "@/lib/sync/server/body";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("metadata");
@@ -19,55 +16,37 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 /*
- * One conversation. The frame prerenders; the conversation (the session,
- * `params` and the database) streams into a skeleton of the same layout.
- * Someone else's chat is a not-found, exactly like a missing one.
+ * One conversation. The chat area is the static shell and renders from the
+ * browser's local replica (at once when the chat is on the device); the
+ * request-time part checks the session and seeds the replica with the chat
+ * as the server has it. Someone else's chat is a not-found, exactly like a
+ * missing one.
  */
-export default function ChatPage({ params }: PageProps<"/[locale]/chat/[id]">) {
+export default async function ChatPage({
+  params,
+}: PageProps<"/[locale]/chat/[id]">) {
   return (
-    <Suspense fallback={<ChatPageSkeleton mock={env.AI_MOCK} />}>
-      <Conversation params={params} />
-    </Suspense>
+    <>
+      <Suspense fallback={<ChatPageSkeleton mock={env.AI_MOCK} />}>
+        <ChatArea titles={await chatPageTitles()} />
+      </Suspense>
+      <Suspense fallback={null}>
+        <ChatSeed params={params} />
+      </Suspense>
+    </>
   );
 }
 
-async function Conversation({
+async function ChatSeed({
   params,
 }: {
   params: PageProps<"/[locale]/chat/[id]">["params"];
 }) {
   const { id } = await params;
   const user = await requireUser(`/chat/${id}`);
-  const [loaded, mode] = await Promise.all([
-    loadChat(user.id, id, { showUsage: user.isAdmin }),
-    getToolPermissionMode(user.id),
-  ]);
-  if (!loaded) {
+  const body = await loadChatBody(user, id);
+  if (!body) {
     notFound();
   }
-  const feedback = await getChatFeedback(user.id, loaded.chat.id);
-  const screen = (
-    <ChatScreen
-      key={loaded.chat.id}
-      chatId={loaded.chat.id}
-      initialMessages={loaded.uiMessages}
-      activeRunId={loaded.activeRunId}
-      model={loaded.chat.modelId}
-      effort={loaded.chat.effort}
-      title={loaded.chat.title}
-      unread={loaded.chat.unread}
-      branches={branchesOf(loaded.messages)}
-      showUsage={user.isAdmin}
-      // Read per request, after the session: never in the static shell.
-      dictation={isDictationEnabled()}
-      initialFeedback={feedback}
-      permissionMode={{ mode }}
-    />
-  );
-  // An admin sees usage figures: their labels are admin text.
-  return user.isAdmin ? (
-    <AdminMessagesProvider>{screen}</AdminMessagesProvider>
-  ) : (
-    screen
-  );
+  return <ChatBodySink body={body} />;
 }

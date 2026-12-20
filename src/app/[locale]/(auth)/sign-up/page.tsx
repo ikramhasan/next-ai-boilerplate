@@ -3,6 +3,7 @@ import { connection } from "next/server";
 import { getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 import { AuthCardSkeleton } from "@/components/auth/auth-card-skeleton";
+import { ForgetDevice } from "@/components/auth/forget-device";
 import { readAppSettings } from "@/lib/admin/enforcement";
 import { returnPathFrom, withReturnPath } from "@/lib/auth/return-path";
 import { readInvitation } from "@/lib/waitlist/store";
@@ -18,9 +19,12 @@ export default function SignUpPage({
   searchParams,
 }: PageProps<"/[locale]/sign-up">) {
   return (
-    <Suspense fallback={<AuthCardSkeleton rows={4} />}>
-      <SignUpGate searchParams={searchParams} />
-    </Suspense>
+    <>
+      <ForgetDevice />
+      <Suspense fallback={<AuthCardSkeleton rows={4} />}>
+        <SignUpGate searchParams={searchParams} />
+      </Suspense>
+    </>
   );
 }
 

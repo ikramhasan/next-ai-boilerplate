@@ -15,6 +15,7 @@ import {
 } from "@/lib/billing/reconcile";
 import { syncCatalogue } from "@/lib/connections/catalogue";
 import { connectionsEnabled } from "@/lib/connections/config";
+import { pruneSyncTombstones } from "@/lib/sync/server/prune";
 import type { ScheduledTaskDefinition } from "./scheduler";
 
 const MINUTE = 60_000;
@@ -88,6 +89,18 @@ export const TASKS: readonly ScheduledTaskDefinition[] = [
       const pruned = await pruneEvents();
       const packs = await sweepPackRefunds();
       return `${sweep.seen} seen, ${sweep.written} written, ${sweep.refetched} refetched, ${sweep.missing.length} missing, ${sweep.failed} failed, ${banned} ended for bans, ${pruned} old event(s) removed, ${packs} pack payment(s) read`;
+    },
+  },
+  {
+    // Tombstones of chats deleted more than 30 days ago, from the local
+    // replicas' change feed (src/lib/sync/server/prune.ts).
+    name: "sync-prune",
+    intervalMs: 24 * 60 * MINUTE,
+    leaseMs: 30 * MINUTE,
+    retryMs: 30 * MINUTE,
+    run: async () => {
+      const removed = await pruneSyncTombstones();
+      return `removed ${removed} tombstone(s)`;
     },
   },
 ];

@@ -1,13 +1,17 @@
 "use client";
 
 import type { ReactNode } from "react";
+import { useChatApp } from "@/components/chat/chat-app-provider";
 import { useSidebar } from "@/components/ui/sidebar";
 import { signOut } from "@/lib/auth/actions";
 import { SIGN_IN_PATH } from "@/lib/auth/config";
 import { useShell } from "./shell-context";
 import { UserMenu, type UserMenuUser } from "./user-menu";
 
-/** The account menu wired to sign-out and the shell's dialogs. */
+/**
+ * The account menu wired to sign-out (which first removes everything this
+ * account left on the device) and the shell's dialogs.
+ */
 export function UserMenuContainer({
   user,
   items,
@@ -21,6 +25,7 @@ export function UserMenuContainer({
   sharedWithMeNew: number;
 }) {
   const shell = useShell();
+  const { sync } = useChatApp();
   const { isMobile, setOpenMobile } = useSidebar();
   return (
     <UserMenu
@@ -37,6 +42,8 @@ export function UserMenuContainer({
       }}
       onSignOut={async () => {
         try {
+          // Nothing of this account stays on the device.
+          await sync.wipe();
           await signOut();
         } finally {
           // A full load: nothing of this account stays in the router cache.

@@ -41,18 +41,19 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { Link } from "@/i18n/navigation";
+import type { ChatListItem } from "@/lib/chat-ui/chat-list";
 import type { ChatExportFormat } from "@/lib/chat-ui/export-chat";
 import { groupChats } from "@/lib/chat-ui/group-chats";
-import type { ChatListItem } from "@/lib/chat-ui/list-store";
 
 /*
  * The conversation list in the sidebar, grouped by recency (pinned, today,
- * yesterday, previous 7 and 30 days, older). Each row links to its chat and
+ * yesterday, previous 7 and 30 days, older). Each row links to its chat (a
+ * plain click opens it in place, `onOpen`) and
  * shows a spinner while an answer is being written and a dot when one
  * finished unread, and a quiet icon when the chat is shared (anyone with the
  * link, or invited people); its menu renames inline, shares, pins, archives,
  * exports and deletes.
- * More pages load as the end scrolls into view. Presentational.
+ * More rows show as the end scrolls into view. Presentational.
  */
 
 export interface ConversationListActions {
@@ -63,7 +64,13 @@ export interface ConversationListActions {
   /** Opens the share dialog. */
   onShare: (id: string) => void;
   onExport: (id: string, format: ChatExportFormat) => void;
-  onNavigate?: () => void;
+  /**
+   * Opens the chat in place (a plain click; other clicks follow the link).
+   * Without it the link navigates.
+   */
+  onOpen?: (id: string) => void;
+  /** The pointer or focus is on a row: its chat may be opened next. */
+  onPrefetch?: (id: string) => void;
 }
 
 /** A chat's title, or "New chat" while it has none. */
@@ -296,7 +303,17 @@ function ConversationRow({
           <Link
             href={`/chat/${item.id}`}
             aria-current={active ? "page" : undefined}
-            onNavigate={actions.onNavigate}
+            // Opened from the local replica: nothing to fetch ahead.
+            prefetch={false}
+            onNavigate={(event) => {
+              const open = actions.onOpen;
+              if (open) {
+                event.preventDefault();
+                open(item.id);
+              }
+            }}
+            onPointerEnter={() => actions.onPrefetch?.(item.id)}
+            onFocus={() => actions.onPrefetch?.(item.id)}
           />
         }
         className="max-md:group-has-data-[slot=chat-status]/menu-item:pe-14"

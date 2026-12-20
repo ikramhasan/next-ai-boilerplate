@@ -4,12 +4,4 @@
  * highlights it briefly, and drops the parameter from the URL.
  */
 
-import type { AppHref } from "@/i18n/navigation";
-
 export const FOCUS_MESSAGE_PARAM = "m";
-
-export function chatHref(chatId: string, messageId?: string): AppHref {
-  return messageId
-    ? `/chat/${chatId}?${new URLSearchParams({ [FOCUS_MESSAGE_PARAM]: messageId })}`
-    : `/chat/${chatId}`;
-}

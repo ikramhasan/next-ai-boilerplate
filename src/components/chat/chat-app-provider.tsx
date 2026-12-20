@@ -1,5 +1,6 @@
 "use client";
 
+import { useTranslations } from "next-intl";
 import {
   createContext,
   type ReactNode,
@@ -9,55 +10,58 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import { toast } from "@/components/ui/toast";
+import type { AppHref } from "@/i18n/navigation";
 import { useAppRouter } from "@/i18n/use-app-router";
-import { markChatReadAction } from "@/lib/ai/chat/actions";
 import type { ChatUIMessage } from "@/lib/ai/chat/types";
-import { ChatRegistry, type ChatSession } from "@/lib/chat-ui/chat-session";
+import { SIGN_IN_PATH } from "@/lib/auth/config";
+import { returnPathFrom, withReturnPath } from "@/lib/auth/return-path";
 import {
   type ChatListItem,
-  type ChatListPage,
-  ChatListStore,
-  toListItem,
-} from "@/lib/chat-ui/list-store";
+  ChatListView,
+  chatIdFromPath,
+} from "@/lib/chat-ui/chat-list";
+import { ChatRegistry, type ChatSession } from "@/lib/chat-ui/chat-session";
 import { PermissionModeStore } from "@/lib/chat-ui/permission-mode-store";
 import { rememberTimeZone } from "@/lib/chat-ui/preferences";
+import { SessionFactsStore } from "@/lib/chat-ui/session-facts";
 import {
   TOOL_PERMISSION_MODES,
   type ToolPermissionMode,
 } from "@/lib/connections/types";
 import { CreditBalanceStore } from "@/lib/credits/balance-store";
+import {
+  createSyncEngine,
+  type RefusalCode,
+  type SyncEngine,
+} from "@/lib/sync/client/sync-engine";
+import type { ChatBody, SyncChat, SyncMutation } from "@/lib/sync/protocol";
 import { CreditOfferContext } from "./credit-offer";
 
 /*
  * The signed-in app's client state, shared by the sidebar and the chat:
- * the open conversations (each with its live stream) and the conversation
- * list, kept current without reloads:
  *
- * - optimistic changes from this tab (new chat, run started, rename, …);
- * - a refetch when a turn ends, then a few more until a new chat's title
- *   arrives;
- * - a refetch when the tab becomes visible or another tab says something
- *   changed (BroadcastChannel), and a poll while the tab is visible: every
- *   3 s while some chat is running (to see it finish), every 30 s otherwise
- *   (to see runs started on other devices).
- *
- * It also keeps the credit balance current (`credits`, shown by the
- * sidebar's credit meter): refetched when a turn ends here or in another
- * tab, once more a few seconds later (a new chat's title is charged just
- * after its answer), and when the tab becomes visible. Never polled.
- *
- * And the permission mode (`permissions`: whether the assistant asks
- * before acting), shared by the composer's picker and the settings page;
- * a change saved in one tab reaches the others over the same channel.
+ * - The local replica (`sync`, src/lib/sync/client/): the conversation
+ *   list and chats' content on this device, kept current by the server's
+ *   change feed (other tabs and devices within about a second). Edits go
+ *   through `sync.mutate`: shown at once, queued while offline. The list
+ *   views (`list`, `archived`) read it.
+ * - The open conversations (`registry`), each with its live stream.
+ * - Opening a chat (`openChat`): while the chat area is on screen, a
+ *   shallow URL change (`history.pushState`) and no server request.
+ * - The session facts (`facts`): name, admin, dictation, permission mode.
+ * - The credit balance (`credits`): refetched when a turn ends here or
+ *   anywhere (`run-ended`), and when the tab becomes visible. Never polled.
+ * - The permission mode (`permissions`), shared by the composer's picker
+ *   and the settings page; another tab's change arrives over a
+ *   BroadcastChannel, like a credit change.
  *
  * Created per mount (never module state), so a server render never shares
- * it between users.
+ * it between users. The engine starts in an effect, never on the server.
  */
 
 type Broadcast =
-  | { type: "list-changed" }
   | { type: "credits-changed" }
-  | { type: "run-started"; chatId: string }
   | { type: "permission-mode"; mode: ToolPermissionMode };
 
 function isMode(value: unknown): value is ToolPermissionMode {
@@ -66,19 +70,32 @@ function isMode(value: unknown): value is ToolPermissionMode {
 
 interface ChatAppValue {
   registry: ChatRegistry;
-  list: ChatListStore;
-  archived: ChatListStore;
+  sync: SyncEngine;
+  /** The sidebar's chats and the archived ones. */
+  list: ChatListView;
+  archived: ChatListView;
+  /** A chat as the list has it (archived included), if known. */
+  findChat(chatId: string): SyncChat | undefined;
+  facts: SessionFactsStore;
   mock: boolean;
   /** Changes whenever the user asks for a new chat (keys the new-chat view). */
   newChatKey: number;
   startNewChat(): void;
-  refreshList(): Promise<void>;
-  loadMore(): Promise<void>;
-  refreshArchived(): Promise<void>;
-  loadMoreArchived(): Promise<void>;
-  /** Tell other tabs (and this tab's list) that something changed. */
+  /** Opens a chat (null: a new chat); `search` like `?m=<messageId>`. */
+  openChat(chatId: string | null, search?: string): void;
+  /** The chat area is mounted until the returned function is called. */
+  registerChatArea(): () => void;
+  /** Resolves once local data is in memory (never in the storyboard). */
+  syncReady: Promise<void>;
+  /** The chat page's server render: its copy of the chat it loaded. */
+  receiveSeedBody(body: ChatBody): void;
+  /** The hard load opened this chat and its server copy has not come yet. */
+  seedPending(chatId: string): boolean;
+  /** Listens to server copies as they come; returns the unsubscribe. */
+  onSeedBody(listener: (body: ChatBody) => void): () => void;
+  /** Tell other tabs something changed (credits, permission mode). */
   broadcast(event: Broadcast): void;
-  /** The chat on screen (turn ends there are read, not unread). */
+  /** The chat on screen (its answers are read, not unread). */
   setViewedChat(chatId: string | null): void;
   markRead(chatId: string): void;
   /** Polite screen reader announcement. */
@@ -99,30 +116,73 @@ export function useChatApp(): ChatAppValue {
   return value;
 }
 
-const PAGE_SIZE = 30;
-const TITLE_RETRIES_MS = [1200, 3000, 6000, 10_000];
 /** The title call is charged just after the answer: refetch once more. */
 const CREDITS_SETTLE_MS = 3000;
+/** A spinner's end, shown until the server's row agrees. */
+const OVERLAY_MS = 20_000;
+/** Bodies fetched ahead after the first sync. */
+const PREFETCH_RECENT = 8;
+const REFRESH_STALE = 5;
+const UPGRADE_RETRY_MS = 5000;
+/**
+ * The hint stream opens this long after the engine starts: the page loads
+ * its own data first (a pull right away covers the meantime).
+ */
+const EVENTS_DELAY_MS = 3000;
 
-async function fetchPage(
-  params: Record<string, string>,
-): Promise<ChatListPage> {
-  const query = new URLSearchParams(params);
-  const response = await fetch(`/api/chats?${query}`, { cache: "no-store" });
-  if (!response.ok) {
-    throw new Error(`list ${response.status}`);
+function onIdle(run: () => void): () => void {
+  if (typeof window.requestIdleCallback === "function") {
+    const handle = window.requestIdleCallback(run, { timeout: 3000 });
+    return () => window.cancelIdleCallback(handle);
   }
-  const page = (await response.json()) as {
-    items: Parameters<typeof toListItem>[0][];
-    nextCursor: string | null;
-  };
-  return { items: page.items.map(toListItem), nextCursor: page.nextCursor };
+  const timer = setTimeout(run, 200);
+  return () => clearTimeout(timer);
+}
+
+function saveData(): boolean {
+  const connection = (
+    navigator as Navigator & { connection?: { saveData?: boolean } }
+  ).connection;
+  return connection?.saveData === true;
+}
+
+function browserStorage(): Storage | null {
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+}
+
+/** A message being written in some composer of this tab. */
+function composerHasText(): boolean {
+  return [...document.querySelectorAll("textarea")].some(
+    (field) => field.value.trim().length > 0,
+  );
+}
+
+/** The most recent unarchived chats, by their last message. */
+function recentChats(chats: readonly SyncChat[], count: number): SyncChat[] {
+  return chats
+    .filter((chat) => !chat.archived)
+    .sort((a, b) => (a.lastMessageAt < b.lastMessageAt ? 1 : -1))
+    .slice(0, count);
+}
+
+interface Watched {
+  /** The unread row last marked read (`<id>:<version>`). */
+  marked: string | null;
+  prefetched: boolean;
+  chats: readonly ChatListItem[] | null;
+  cancels: Set<() => void>;
 }
 
 interface Machinery {
   registry: ChatRegistry;
-  list: ChatListStore;
-  archived: ChatListStore;
+  sync: SyncEngine;
+  list: ChatListView;
+  archived: ChatListView;
+  facts: SessionFactsStore;
   viewed: { current: string | null };
   onTurnEnd: {
     current: (session: ChatSession, message: ChatUIMessage) => void;
@@ -131,17 +191,40 @@ interface Machinery {
   permissions: PermissionModeStore;
   /** Posts to the other tabs once the channel is open. */
   post: { current: (event: Broadcast) => void };
+  ready: Promise<void>;
+  resolveReady: () => void;
+  /** Mounted chat areas. */
+  areas: { count: number };
+  /** The chat the hard load opened, until its seed is taken. */
+  seed: { chatId: string | null; listeners: Set<(body: ChatBody) => void> };
+  /** A strict-mode remount cancels the unmount's stop. */
+  stopTimer: { current: ReturnType<typeof setTimeout> | null };
+  watched: Watched;
 }
 
 function createMachinery(): Machinery {
   const onTurnEnd: Machinery["onTurnEnd"] = { current: () => undefined };
   const post: Machinery["post"] = { current: () => undefined };
+  const browser = typeof window !== "undefined";
+  // On the server the engine is inert (no storage, channel or locks) and
+  // never started.
+  const sync = createSyncEngine(
+    browser
+      ? { eventsDelayMs: EVENTS_DELAY_MS }
+      : { storage: null, locks: null, createChannel: () => undefined },
+  );
+  let resolveReady: () => void = () => undefined;
+  const ready = new Promise<void>((resolve) => {
+    resolveReady = resolve;
+  });
   return {
     registry: new ChatRegistry({
       onTurnEnd: (session, message) => onTurnEnd.current(session, message),
     }),
-    list: new ChatListStore(false),
-    archived: new ChatListStore(true),
+    sync,
+    list: new ChatListView(sync, false),
+    archived: new ChatListView(sync, true),
+    facts: new SessionFactsStore(browser ? browserStorage() : null),
     viewed: { current: null },
     onTurnEnd,
     credits: new CreditBalanceStore(),
@@ -149,28 +232,111 @@ function createMachinery(): Machinery {
       onSaved: (mode) => post.current({ type: "permission-mode", mode }),
     }),
     post,
+    ready,
+    resolveReady,
+    areas: { count: 0 },
+    seed: {
+      chatId: browser ? chatIdFromPath(window.location.pathname) : null,
+      listeners: new Set(),
+    },
+    stopTimer: { current: null },
+    watched: {
+      marked: null,
+      prefetched: false,
+      chats: null,
+      cancels: new Set(),
+    },
   };
 }
 
+/** Runs `run` when the browser is idle (cancelled with the provider). */
+function later(watched: Watched, run: () => void) {
+  const cancel = onIdle(() => {
+    watched.cancels.delete(cancel);
+    run();
+  });
+  watched.cancels.add(cancel);
+}
+
+/** The chat on screen is read, even when its answer was saved after it was last marked. */
+function markViewedRead(
+  machinery: Machinery,
+  chats: readonly SyncChat[],
+  markRead: (chatId: string) => void,
+) {
+  const { viewed, watched } = machinery;
+  const current = viewed.current;
+  if (!current || document.visibilityState !== "visible") {
+    return;
+  }
+  const row = chats.find((chat) => chat.id === current);
+  const mark = `${current}:${row?.version}`;
+  if (row?.unread && !row.running && watched.marked !== mark) {
+    watched.marked = mark;
+    markRead(current);
+  }
+}
+
+/**
+ * After every change to the replica: the chat on screen is read; the
+ * recent chats' content is fetched ahead once, stale content after pulls,
+ * when the browser is idle.
+ */
+function watchReplica(
+  machinery: Machinery,
+  markRead: (chatId: string) => void,
+) {
+  const { sync, watched } = machinery;
+  const snapshot = sync.getSnapshot();
+  markViewedRead(machinery, snapshot.chats, markRead);
+  if (!snapshot.synced) {
+    return;
+  }
+  if (!watched.prefetched) {
+    watched.prefetched = true;
+    if (!saveData()) {
+      later(watched, () => {
+        for (const chat of recentChats(snapshot.chats, PREFETCH_RECENT)) {
+          sync.prefetchBody(chat.id);
+        }
+      });
+    }
+  }
+  if (watched.chats !== snapshot.chats) {
+    watched.chats = snapshot.chats;
+    later(watched, () => void sync.refreshStaleBodies(REFRESH_STALE));
+  }
+}
+
+const LIST_ACTION_FAILED: Partial<
+  Record<
+    SyncMutation["name"],
+    "renameFailed" | "pinFailed" | "archiveFailed" | "deleteFailed"
+  >
+> = {
+  "chat.rename": "renameFailed",
+  "chat.pin": "pinFailed",
+  "chat.archive": "archiveFailed",
+  "chat.delete": "deleteFailed",
+};
+
 export function ChatAppProvider({
   mock,
+  startSync = true,
   children,
 }: {
   mock: boolean;
+  /** False in the storyboard: nothing there talks to the server. */
+  startSync?: boolean;
   children: ReactNode;
 }) {
   const router = useAppRouter();
+  const t = useTranslations("shell.listActions");
   const [machinery] = useState(createMachinery);
-  const { registry, list, archived, viewed, credits, permissions } = machinery;
+  const { registry, sync, viewed, credits, permissions, watched } = machinery;
   const [newChatKey, setNewChatKey] = useState(0);
   const [announcement, setAnnouncement] = useState("");
   const [channel, setChannel] = useState<BroadcastChannel | null>(null);
-  const snapshot = useSyncExternalStore(
-    list.subscribe,
-    list.getSnapshot,
-    list.getSnapshot,
-  );
-  const anyRunning = snapshot.items.some((item) => item.running);
   // Said by the credit meter's server render (`seedOffer`).
   const creditOffer = useSyncExternalStore(
     credits.subscribe,
@@ -178,66 +344,14 @@ export function ChatAppProvider({
     () => null,
   );
 
-  async function refreshList() {
-    // Nothing to refresh before the server's first page (and nothing at
-    // all in the storyboard, which renders the list from fixtures).
-    if (!(list.isReady() && navigator.onLine)) {
-      return;
-    }
-    try {
-      const page = await fetchPage({
-        limit: String(Math.min(100, Math.max(PAGE_SIZE, list.loadedCount()))),
-      });
-      list.setFirstPage(page);
-      // The chat on screen is read, even if its answer was saved after
-      // the last time it was marked.
-      const current = viewed.current;
-      if (
-        current &&
-        document.visibilityState === "visible" &&
-        list.find(current)?.unread
-      ) {
-        markRead(current);
-      }
-    } catch {
-      // Offline or signed out: keep what is shown; the next poll retries.
-    }
-  }
-
-  async function loadMore() {
-    const cursor = list.getSnapshot().nextCursor;
-    if (!cursor) {
-      return;
-    }
-    list.appendPage(await fetchPage({ limit: String(PAGE_SIZE), cursor }));
-  }
-
-  async function refreshArchived() {
-    archived.setFirstPage(
-      await fetchPage({ limit: String(PAGE_SIZE), archived: "1" }),
-      { replaceAll: true },
-    );
-  }
-
-  async function loadMoreArchived() {
-    const cursor = archived.getSnapshot().nextCursor;
-    if (cursor) {
-      archived.appendPage(
-        await fetchPage({ limit: String(PAGE_SIZE), cursor, archived: "1" }),
-      );
-    }
+  function findChat(chatId: string): SyncChat | undefined {
+    return sync.getSnapshot().chats.find((chat) => chat.id === chatId);
   }
 
   function markRead(chatId: string) {
-    const item = list.find(chatId);
-    if (item && !item.unread) {
-      return;
+    if (findChat(chatId)?.unread) {
+      sync.mutate({ name: "chat.read", args: { chatId } });
     }
-    list.override(chatId, { unread: false });
-    markChatReadAction({ chatId })
-      .then((result) => (result.ok ? refreshList() : undefined))
-      .catch(() => undefined)
-      .finally(() => list.clearOverride(chatId, ["unread"]));
   }
 
   function broadcast(event: Broadcast) {
@@ -251,44 +365,42 @@ export function ChatAppProvider({
     setTimeout(() => credits.refresh(), CREDITS_SETTLE_MS);
   }
 
+  function openChat(chatId: string | null, search = "") {
+    if (chatId === null) {
+      setNewChatKey((key) => key + 1);
+    }
+    const url = chatId ? `/chat/${chatId}${search}` : "/";
+    if (machinery.areas.count > 0) {
+      // Shallow: the chat area renders it from the replica.
+      if (`${window.location.pathname}${window.location.search}` !== url) {
+        window.history.pushState(null, "", url);
+      }
+    } else {
+      // The page's server render brings this chat's copy: wait for it.
+      machinery.seed.chatId = chatId;
+      router.push(url as AppHref);
+    }
+  }
+
+  const watch = useEffectEvent(() =>
+    watchReplica(machinery, (chatId) => markRead(chatId)),
+  );
+
   const turnEnded = useEffectEvent(
     (session: ChatSession, _message: ChatUIMessage) => {
-      list.clearOverride(session.id, ["running"]);
-      list.override(session.id, { running: false });
-      const visible = document.visibilityState === "visible";
-      if (viewed.current === session.id) {
-        if (visible) {
-          markRead(session.id);
-        } else {
-          session.connection.set({ status: "completed-away" });
-        }
+      // The spinner goes now; the server's row follows with its last save.
+      sync.overlay(session.id, { running: false }, "not-running", OVERLAY_MS);
+      void sync.requestPull("turn-ended");
+      if (
+        viewed.current === session.id &&
+        document.visibilityState !== "visible"
+      ) {
+        session.connection.set({ status: "completed-away" });
       }
-      // Keep the spinner off until the server agrees the run is over (its
-      // last save lands a moment after the stream ends).
-      const settle = async (tries: number) => {
-        await refreshList();
-        if (list.serverItem(session.id)?.running && tries > 0) {
-          setTimeout(() => settle(tries - 1), 1000);
-        } else {
-          list.clearOverride(session.id, ["running", "lastMessageAt"]);
-        }
-      };
-      settle(10);
-      broadcast({ type: "list-changed" });
       // Every way a turn ends (completed, stopped, failed, out of credits)
       // has charged what it used.
       creditsChanged();
       broadcast({ type: "credits-changed" });
-      // A new chat's title is written just after its first answer.
-      if (list.find(session.id)?.title === null) {
-        for (const delay of TITLE_RETRIES_MS) {
-          setTimeout(() => {
-            if (list.find(session.id)?.title === null) {
-              refreshList();
-            }
-          }, delay);
-        }
-      }
     },
   );
 
@@ -305,12 +417,6 @@ export function ChatAppProvider({
     }
     if (event.type === "credits-changed") {
       creditsChanged();
-      return;
-    }
-    refreshList();
-    if (event.type === "run-started") {
-      list.override(event.chatId, { running: true });
-      setTimeout(() => list.clearOverride(event.chatId, ["running"]), 4000);
     }
   });
 
@@ -330,7 +436,6 @@ export function ChatAppProvider({
     if (document.visibilityState !== "visible") {
       return;
     }
-    refreshList();
     credits.refresh();
     const current = viewed.current;
     if (current) {
@@ -350,34 +455,110 @@ export function ChatAppProvider({
     };
   }, []);
 
-  const poll = useEffectEvent(() => {
-    if (document.visibilityState === "visible" && list.isReady()) {
-      refreshList();
-    }
+  const onUnauthorized = useEffectEvent(() => {
+    sync.stop();
+    const back = returnPathFrom(
+      `${window.location.pathname}${window.location.search}`,
+    );
+    window.location.replace(withReturnPath(SIGN_IN_PATH, back));
   });
 
+  const onUpgrade = useEffectEvent(() => {
+    // Reload for the new version, but never over an answer being written
+    // or a message being typed.
+    const attempt = () => {
+      if (registry.anyBusy() || composerHasText()) {
+        setTimeout(attempt, UPGRADE_RETRY_MS);
+      } else {
+        window.location.reload();
+      }
+    };
+    attempt();
+  });
+
+  const onRefused = useEffectEvent(
+    (mutation: SyncMutation, _code: RefusalCode) => {
+      const key = LIST_ACTION_FAILED[mutation.name];
+      if (key) {
+        toast.add({ title: t(key), type: "error" });
+      }
+    },
+  );
+
+  const onRunEnded = useEffectEvent(() => creditsChanged());
+
   useEffect(() => {
-    const timer = setInterval(poll, anyRunning ? 3000 : 30_000);
-    return () => clearInterval(timer);
-  }, [anyRunning]);
+    if (!startSync) {
+      return;
+    }
+    if (machinery.stopTimer.current) {
+      clearTimeout(machinery.stopTimer.current);
+      machinery.stopTimer.current = null;
+    }
+    void sync.start().then(machinery.resolveReady);
+    const offline = () => void sync.requestPull("offline");
+    window.addEventListener("offline", offline);
+    const cleanups = [
+      sync.on("unauthorized", () => onUnauthorized()),
+      sync.on("upgrade-required", () => onUpgrade()),
+      sync.on("refused", (mutation, code) => onRefused(mutation, code)),
+      sync.on("run-ended", () => onRunEnded()),
+      sync.subscribe(() => watch()),
+    ];
+    return () => {
+      window.removeEventListener("offline", offline);
+      for (const cleanup of cleanups) {
+        cleanup();
+      }
+      for (const cancel of watched.cancels) {
+        cancel();
+      }
+      watched.cancels.clear();
+      // Deferred: a strict-mode remount runs the effect again at once.
+      machinery.stopTimer.current = setTimeout(() => sync.stop(), 0);
+    };
+  }, [machinery, startSync, sync, watched]);
 
   const value: ChatAppValue = {
     registry,
-    list,
-    archived,
+    sync,
+    list: machinery.list,
+    archived: machinery.archived,
+    findChat,
+    facts: machinery.facts,
     mock,
     newChatKey,
-    startNewChat: () => {
-      setNewChatKey((key) => key + 1);
-      router.push("/");
+    startNewChat: () => openChat(null),
+    openChat,
+    registerChatArea: () => {
+      machinery.areas.count += 1;
+      return () => {
+        machinery.areas.count -= 1;
+      };
     },
-    refreshList,
-    loadMore,
-    refreshArchived,
-    loadMoreArchived,
+    syncReady: machinery.ready,
+    receiveSeedBody: (body) => {
+      sync.putBody(body);
+      if (machinery.seed.chatId === body.chat.id) {
+        machinery.seed.chatId = null;
+      }
+      for (const listener of machinery.seed.listeners) {
+        listener(body);
+      }
+    },
+    seedPending: (chatId) => machinery.seed.chatId === chatId,
+    onSeedBody: (listener) => {
+      machinery.seed.listeners.add(listener);
+      return () => {
+        machinery.seed.listeners.delete(listener);
+      };
+    },
     broadcast,
     setViewedChat: (chatId) => {
       viewed.current = chatId;
+      if (chatId) {
+        watch();
+      }
     },
     markRead,
     announce: (text) => {
@@ -399,11 +580,11 @@ export function ChatAppProvider({
   );
 }
 
-/** A list item for a chat this tab just started. */
+/** A list row for a chat this tab just started (not on the server yet). */
 export function newListItem(
   id: string,
   selection: Pick<ChatListItem, "modelId" | "effort">,
-): ChatListItem {
+): SyncChat {
   const now = new Date().toISOString();
   return {
     id,
@@ -417,5 +598,7 @@ export function newListItem(
     running: true,
     unread: false,
     sharing: null,
+    version: 0,
+    contentVersion: 0,
   };
 }

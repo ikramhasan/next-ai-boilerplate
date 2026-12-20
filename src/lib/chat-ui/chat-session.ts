@@ -209,6 +209,16 @@ export class ChatRegistry {
     return session;
   }
 
+  /** Some answer is streaming in this tab. */
+  anyBusy(): boolean {
+    for (const session of this.sessions.values()) {
+      if (session.busy) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   drop(id: string) {
     const session = this.sessions.get(id);
     if (session) {
