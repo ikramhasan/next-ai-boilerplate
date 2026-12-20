@@ -1,4 +1,5 @@
 import type { CreditMeterBalance } from "./meter-state";
+import type { CreditOffer } from "./plan";
 
 /*
  * The signed-in user's credit balance on the client, shared by every copy
@@ -26,8 +27,9 @@ export class CreditBalanceStore {
   // A refetch asked for while no meter was showing (the phone sheet is
   // closed): done when one mounts, so it never starts from a stale value.
   private missed = false;
-  // Whether this deployment sells plans (the meter's server render says).
-  private plans = false;
+  // What this user is offered for more credits (the meter's server
+  // render says).
+  private offer: CreditOffer = null;
 
   readonly subscribe = (listener: () => void) => {
     this.listeners.add(listener);
@@ -38,13 +40,13 @@ export class CreditBalanceStore {
 
   readonly get = (): CreditMeterBalance | null => this.balance;
 
-  /** Whether there are plans to upgrade to (false until a meter says so). */
-  readonly plansAvailable = (): boolean => this.plans;
+  /** What the user is offered for more credits (null until a meter says). */
+  readonly creditOffer = (): CreditOffer => this.offer;
 
   /** The server's word on it, from the meter's render. */
-  seedPlans(available: boolean) {
-    if (available !== this.plans) {
-      this.plans = available;
+  seedOffer(offer: CreditOffer) {
+    if (offer !== this.offer) {
+      this.offer = offer;
       this.notify();
     }
   }

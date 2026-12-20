@@ -6,7 +6,6 @@ import { Link } from "@/i18n/navigation";
 import { listChats } from "@/lib/ai/chat/data";
 import { getAnnouncementForUser } from "@/lib/announcements/store";
 import { requireUser } from "@/lib/auth/session";
-import { billingEnabled } from "@/lib/billing/config";
 import { isTimeZone } from "@/lib/chat-ui/group-chats";
 import { toListItem } from "@/lib/chat-ui/list-store";
 import { TIME_ZONE_COOKIE } from "@/lib/chat-ui/preferences";
@@ -103,13 +102,14 @@ function ConnectionsMenuItem({ label }: { label: string }) {
  * The credit meter above the account menu. Only the plan's name and
  * micro-credit numbers cross to the client (never dollars or tokens); an
  * admin is metered but not limited, and the meter says so. Where plans
- * are sold, someone on the Free plan gets a link to them.
+ * are sold, someone on the Free plan gets a link to them, and a
+ * subscriber running low a link to the credit packs.
  */
 export async function SidebarCredits() {
   const user = await requireUser();
-  const [balance, plan, t] = await Promise.all([
+  const [balance, { plan, offer }, t] = await Promise.all([
     getCreditBalance(user.id),
-    getUserPlan(user.id),
+    getUserPlan(user.id, { isAdmin: user.isAdmin }),
     getTranslations("shell.creditMeter"),
   ]);
   // A plan the messages know is named in the page's language.
@@ -125,9 +125,7 @@ export async function SidebarCredits() {
         remainingMicros: balance.remainingMicros,
       }}
       unlimited={user.isAdmin}
-      plans={billingEnabled()}
-      // An admin is never limited, so never asked to upgrade.
-      upgrade={billingEnabled() && plan.id === "free" && !user.isAdmin}
+      offer={offer}
     />
   );
 }

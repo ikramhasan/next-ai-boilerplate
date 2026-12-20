@@ -24,6 +24,8 @@ import { user } from "./auth";
  * - `billing_allowance`: one row per month of a paid period, the unit a
  *   plan's credits are granted and expired in (`allowance.ts`).
  * - `billing_event`: the webhook inbox (`events.ts`).
+ * - `credit_pack_order`: a credit pack checkout and, once paid, its order
+ *   (`packs-store.ts`).
  *
  * Every row carries `source` (live store, test store, mock): each backend
  * reads and writes only its own.
@@ -227,8 +229,14 @@ export const billingEvent = pgTable(
     eventId: text().notNull(),
     /** `subscription.paid`, `refund.created`, ... */
     type: text().notNull(),
-    /** The subscription the event is about; null: none (ignored). */
+    /** The subscription the event is about; null: none. */
     subscriptionId: text(),
+    /**
+     * The checkout a credit pack event is about (`checkout.completed`,
+     * `refund.created` of a one-time order); null for subscription events.
+     * An event about neither is stored `ignored`.
+     */
+    checkoutId: text(),
     status: text({ enum: BILLING_EVENT_STATUSES }).notNull().default("pending"),
     attempts: integer().notNull().default(0),
     /** While in the future, nobody else works on the event. */
@@ -257,6 +265,88 @@ export const billingEvent = pgTable(
   ],
 );
 
+const PACK_ORDER_STATUSES = ["pending", "paid", "abandoned"] as const;
+
+/**
+ * A credit pack bought by a subscriber: written when the checkout is made
+ * (so a payment whose webhook is lost and whose buyer never returns is
+ * still found, `checkDuePackOrders`), and moved on only from what the
+ * provider says when asked (the checkout, then its transaction). The
+ * credits are `credit_grant` rows that point here: one `credit_pack` once
+ * paid, and `credit_pack_refund` rows (negative) for what a refund took
+ * back, never more in total than was granted.
+ */
+export const creditPackOrder = pgTable(
+  "credit_pack_order",
+  {
+    id: primaryId(),
+    userId: uuid()
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    source: text({ enum: BILLING_SOURCES }).notNull(),
+    /** The provider's checkout (`ch_...`): how every later event finds it. */
+    checkoutId: text().notNull(),
+    /**
+     * What was sold (a pack id, `packs.ts`), as the code had it when the
+     * checkout was made. Not constrained to today's packs: a retired one
+     * (`LEGACY_PACKS`) still has orders.
+     */
+    pack: text().notNull(),
+    /** Micro-credits the pack adds, frozen at the checkout. */
+    creditMicros: bigint({ mode: "number" }).notNull(),
+    /**
+     * `pending`: not paid yet (as far as we know). `paid`: granted.
+     * `abandoned`: never paid within `PACK_CHECKOUT_WATCH_MS`; a payment
+     * that shows up later anyway (a webhook) still grants.
+     */
+    status: text({ enum: PACK_ORDER_STATUSES }).notNull().default("pending"),
+    /** The provider's order and payment, once paid. */
+    orderId: text(),
+    transactionId: text(),
+    paidAt: timestamptz(),
+    /** When the scheduler next asks the provider about it; null: never. */
+    nextCheckAt: timestamptz(),
+    /** How many times the scheduler asked (its backoff). */
+    checks: integer().notNull().default(0),
+    /**
+     * When the daily sweep last read the payment for refunds; null: never.
+     * The sweep reads the least recently checked first, so every paid
+     * pack in the window is read again in turn, however many there are.
+     */
+    refundCheckedAt: timestamptz(),
+    ...timestamps(),
+  },
+  (table) => [
+    uniqueIndex("credit_pack_order_source_checkout_id_key").on(
+      table.source,
+      table.checkoutId,
+    ),
+    index("credit_pack_order_user_id_idx").on(table.userId),
+    // The scheduler's due rows.
+    index("credit_pack_order_next_check_idx")
+      .on(table.nextCheckAt)
+      .where(sql`${table.nextCheckAt} is not null`),
+    // The daily refund sweep: paid orders, least recently checked first.
+    index("credit_pack_order_refund_check_idx")
+      .on(table.refundCheckedAt, table.paidAt)
+      .where(sql`${table.status} = 'paid'`),
+    check(
+      "credit_pack_order_source_check",
+      sql`${table.source} in (${quoted(BILLING_SOURCES)})`,
+    ),
+    check(
+      "credit_pack_order_status_check",
+      sql`${table.status} in (${quoted(PACK_ORDER_STATUSES)})`,
+    ),
+    check("credit_pack_order_credits_check", sql`${table.creditMicros} > 0`),
+    check(
+      "credit_pack_order_paid_check",
+      sql`(${table.status} = 'paid') = (${table.paidAt} is not null and ${table.transactionId} is not null)`,
+    ),
+  ],
+);
+
 export type BillingSubscriptionRow = typeof billingSubscription.$inferSelect;
 export type BillingAllowanceRow = typeof billingAllowance.$inferSelect;
 export type BillingEventRow = typeof billingEvent.$inferSelect;
+export type CreditPackOrderRow = typeof creditPackOrder.$inferSelect;

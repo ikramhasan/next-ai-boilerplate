@@ -17,7 +17,8 @@ import { later } from "@/stories/pages/auth-story-helpers";
 /*
  * Settings → Billing with a fake provider in the story: choosing a plan,
  * changing it (an upgrade at once, anything else at the period's end),
- * cancelling and resuming all work after a short pause, like a round trip.
+ * cancelling, resuming and buying a credit pack all work after a short
+ * pause, like a round trip.
  * The states a subscription can be in each have a story, and one where
  * every change fails.
  */
@@ -106,6 +107,12 @@ function Fake({
             )
           }
           onPortal={() => attempt(() => undefined)}
+          // Offered while the plan is paid; the real one leaves for the
+          // checkout.
+          {...(subscription?.state === "active" ||
+          subscription?.state === "ending"
+            ? { onBuyPack: () => attempt(() => undefined) }
+            : {})}
         />
       </SettingsShell>
     </AppStoryFrame>
@@ -114,7 +121,7 @@ function Fake({
 
 export const stories: StoryFile = {
   description:
-    "Billing settings: the plans to choose from, or the plan the user is on and what can be done with it.",
+    "Billing settings: the plans to choose from, or the plan the user is on, what can be done with it, and credit packs to top it up.",
   layout: "fullscreen",
   stories: [
     { name: "No plan", render: () => <Fake initial={null} /> },

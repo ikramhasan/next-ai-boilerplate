@@ -94,3 +94,44 @@ export const PRODUCT_CACHE_MS = 10 * MINUTE;
 export const CHECKOUT_RATE_LIMIT = { window: 60, max: 6 } as const;
 export const BILLING_CHANGE_RATE_LIMIT = { window: 60, max: 10 } as const;
 export const BILLING_READ_RATE_LIMIT = { window: 60, max: 30 } as const;
+
+/**
+ * A credit pack checkout is asked about this long after it was made (a
+ * payment whose webhook was lost and whose buyer never came back), then
+ * left as `abandoned`. A payment heard of later still grants.
+ */
+export const PACK_CHECKOUT_WATCH_MS = DAY;
+/** Wait before the scheduler's next question about it (the last repeats). */
+export const PACK_CHECK_DELAYS_MS: readonly number[] = [
+  MINUTE,
+  2 * MINUTE,
+  5 * MINUTE,
+  15 * MINUTE,
+  HOUR,
+  3 * HOUR,
+];
+/** Open pack checkouts asked about per scheduler run. */
+export const PACK_CHECK_BATCH_SIZE = 50;
+/**
+ * Open pack checkouts the scheduler watches per user: starting another
+ * stops watching the oldest (a webhook or the buyer's return still grants
+ * it), so nobody can fill the watch with checkouts they never pay.
+ */
+export const PACK_CHECKOUTS_WATCHED_PER_USER = 3;
+/**
+ * The return page says "credits added" only for a pack paid this
+ * recently (and not refunded): reopening an old return URL says nothing.
+ */
+export const PACK_RETURN_FRESH_MS = 30 * MINUTE;
+/**
+ * Paid packs whose payment the daily sweep reads again, so a refund whose
+ * webhook was lost still takes the credits back. Refunds come within
+ * weeks; disputes can take months. The sweep reads the least recently
+ * checked first, `PACK_REFUND_SWEEP_BATCH` a page, up to
+ * `PACK_REFUND_SWEEP_MAX` a day (beyond that the rest wait a day).
+ */
+export const PACK_REFUND_WATCH_MS = 180 * DAY;
+export const PACK_REFUND_SWEEP_BATCH = 200;
+export const PACK_REFUND_SWEEP_MAX = 5000;
+/** Per-user rate limit of starting a credit pack checkout. */
+export const PACK_CHECKOUT_RATE_LIMIT = { window: 60, max: 6 } as const;

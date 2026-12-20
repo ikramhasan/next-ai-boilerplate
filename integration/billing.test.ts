@@ -1036,15 +1036,31 @@ describe("webhooks", () => {
   });
 
   it("records an event about nothing we track, without working on it", async () => {
+    const { id, rawBody, signature } = delivery("refund.created", {
+      id: "ref_nothing",
+      transaction: { id: "tran_nothing" },
+    });
+    expect(await acceptWebhook(rawBody, signature)).toBe("accepted");
+    expect(await eventRow(id)).toMatchObject({
+      status: "ignored",
+      subscriptionId: null,
+      checkoutId: null,
+      attempts: 0,
+    });
+  });
+
+  it("works on a one-time checkout's event as a credit pack's", async () => {
+    // A checkout the provider does not know (yet): kept, to be asked again.
     const { id, rawBody, signature } = delivery("checkout.completed", {
       id: "ch_onetime",
       order: { type: "onetime" },
     });
     expect(await acceptWebhook(rawBody, signature)).toBe("accepted");
     expect(await eventRow(id)).toMatchObject({
-      status: "ignored",
+      status: "pending",
       subscriptionId: null,
-      attempts: 0,
+      checkoutId: "ch_onetime",
+      attempts: 1,
     });
   });
 
@@ -1192,7 +1208,10 @@ describe("the balance a user is checked against", () => {
       usedMicros: 320 * C,
       remainingMicros: 1680 * C,
     });
-    expect(await getUserPlan(userId)).toEqual({ id: "plus", name: "Plus" });
+    expect(await getUserPlan(userId, { isAdmin: false })).toEqual({
+      plan: { id: "plus", name: "Plus" },
+      offer: "buy-credits",
+    });
     // The ledger itself still holds everything.
     expect((await readCreditBalance(userId)).usedMicros).toBe(
       (50_000 + signup + 320) * C,
@@ -1201,7 +1220,10 @@ describe("the balance a user is checked against", () => {
 
   it("is the Free plan's for everyone else", async () => {
     const userId = await seedUser("free");
-    expect(await getUserPlan(userId)).toEqual({ id: "free", name: "Free" });
+    expect(await getUserPlan(userId, { isAdmin: false })).toEqual({
+      plan: { id: "free", name: "Free" },
+      offer: "upgrade",
+    });
     const balance = await getCreditBalance(userId);
     expect(balance.usedMicros).toBe(0);
     expect(balance.grantedMicros).toBe(balance.remainingMicros);
@@ -1347,7 +1369,10 @@ describe("what the user does with their plan", () => {
     await cancelPlan(who.id);
     expect(mockCalls().at(-1)).toBe("cancel:now");
     expect(await getSubscriptionView(who.id)).toBeNull();
-    expect(await getUserPlan(who.id)).toEqual({ id: "free", name: "Free" });
+    expect((await getUserPlan(who.id, { isAdmin: false })).plan).toEqual({
+      id: "free",
+      name: "Free",
+    });
   });
 
   it("stores what the provider says even when the change failed half-way", async () => {

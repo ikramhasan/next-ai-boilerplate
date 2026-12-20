@@ -37,15 +37,18 @@ import {
 import { Spinner } from "@/components/ui/spinner";
 import { toast } from "@/components/ui/toast";
 import { formatPrice } from "@/lib/billing/format";
+import type { PackId } from "@/lib/billing/packs";
 import { isUpgrade, PLANS, type PlanChoice } from "@/lib/billing/plans";
 import type { BillingSubscriptionView } from "@/lib/billing/types";
+import { PackPicker } from "./pack-picker";
 import { PlanPicker } from "./plan-picker";
 
 /*
- * Settings → Billing: one card. Without a plan it is the three plans to
- * choose from. With one it is the plan, its price, when it renews (or
- * ends, or that the payment failed), and what can be done about it: one
- * button for the thing that matters now, the rest in a menu.
+ * Settings → Billing. Without a plan: the three plans to choose from.
+ * With one: the plan, its price, when it renews (or ends, or that the
+ * payment failed), and what can be done about it (one button for the
+ * thing that matters now, the rest in a menu); and, while the plan is
+ * paid, a second card of credit packs to top it up with.
  *
  * Every change goes to the server through the handlers (server actions on
  * the page, fakes in stories) and shows once the page has the new state;
@@ -71,6 +74,11 @@ export interface BillingViewProps {
   onResume: () => Promise<BillingResult>;
   /** Open the provider's portal; on success the browser leaves for it. */
   onPortal: () => Promise<BillingResult>;
+  /**
+   * Buy a credit pack; on success the browser leaves for the checkout.
+   * Absent: no packs are offered (no plan, or one that is not paid).
+   */
+  onBuyPack?: (pack: PackId) => Promise<BillingResult>;
 }
 
 /** A handler that threw (offline, a crashed action) as a failed result. */
@@ -88,12 +96,45 @@ async function settled(
 export function BillingView(props: BillingViewProps) {
   const t = useTranslations("settings.billing");
   return (
-    <SettingsSection id="billing" title={t("title")}>
-      {props.subscription ? (
-        <CurrentPlan {...props} subscription={props.subscription} />
-      ) : (
-        <ChoosePlan onCheckout={props.onCheckout} />
-      )}
+    <>
+      <SettingsSection id="billing" title={t("title")}>
+        {props.subscription ? (
+          <CurrentPlan {...props} subscription={props.subscription} />
+        ) : (
+          <ChoosePlan onCheckout={props.onCheckout} />
+        )}
+      </SettingsSection>
+      {props.subscription && props.onBuyPack ? (
+        <BuyCredits onBuyPack={props.onBuyPack} />
+      ) : null}
+    </>
+  );
+}
+
+/** The packs: one click leaves for the checkout, nothing to confirm here. */
+function BuyCredits({
+  onBuyPack,
+}: {
+  onBuyPack: NonNullable<BillingViewProps["onBuyPack"]>;
+}) {
+  const t = useTranslations("settings.billing.packs");
+  const generic = useTranslations("errors")("generic");
+  const [busy, setBusy] = useState<PackId | null>(null);
+  return (
+    <SettingsSection id="credits" title={t("title")}>
+      <PackPicker
+        busy={busy}
+        onBuy={(pack) => {
+          setBusy(pack);
+          void settled(() => onBuyPack(pack), generic).then((result) => {
+            // On success the page is on its way to the checkout.
+            if (!result.ok) {
+              setBusy(null);
+              toast.add({ title: result.error, type: "error" });
+            }
+          });
+        }}
+      />
     </SettingsSection>
   );
 }

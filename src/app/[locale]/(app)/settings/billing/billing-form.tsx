@@ -1,6 +1,6 @@
 "use client";
 
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
 import {
   type BillingResult,
@@ -10,17 +10,22 @@ import {
 import { useChatApp } from "@/components/chat/chat-app-provider";
 import { SettingsSection } from "@/components/settings/settings-section";
 import { Spinner } from "@/components/ui/spinner";
+import { toast } from "@/components/ui/toast";
 import { useAppRouter } from "@/i18n/use-app-router";
+import { MICRO_CREDITS_PER_CREDIT } from "@/lib/ai/limits";
 import type { ActionResult } from "@/lib/auth/action";
 import {
   cancelPlanAction,
   changePlanAction,
   confirmCheckoutAction,
+  confirmPackCheckoutAction,
   keepCurrentPlanAction,
   openPortalAction,
   resumePlanAction,
   startCheckoutAction,
+  startPackCheckoutAction,
 } from "@/lib/billing/actions";
+import { formatCredits } from "@/lib/credits/format";
 
 /** How often, and for how long, a returning checkout is asked about. */
 const CONFIRM_EVERY_MS = 2000;
@@ -38,10 +43,16 @@ function outcome(result: ActionResult<unknown>): BillingResult {
 export function BillingForm({
   subscription,
   checkoutId,
+  purchase,
+  packs,
 }: {
   subscription: BillingSubscription | null;
   /** Set when the browser has just come back from the checkout. */
   checkoutId: string | null;
+  /** What that checkout was for. */
+  purchase: "plan" | "credits";
+  /** Credit packs are offered (a paid plan). */
+  packs: boolean;
 }) {
   const router = useAppRouter();
   const { credits } = useChatApp();
@@ -60,12 +71,15 @@ export function BillingForm({
     return outcome(result);
   };
 
-  if (checkoutId && !subscription) {
+  if (checkoutId && purchase === "plan" && !subscription) {
     return <CheckoutReturn checkoutId={checkoutId} />;
   }
   return (
     <>
-      {checkoutId ? <CleanUrl /> : null}
+      {checkoutId && purchase === "credits" ? (
+        <PackReturn checkoutId={checkoutId} />
+      ) : null}
+      {checkoutId && purchase === "plan" ? <CleanUrl /> : null}
       <BillingView
         subscription={subscription}
         onCheckout={async (choice) =>
@@ -76,6 +90,12 @@ export function BillingForm({
         onCancel={async () => changed(await cancelPlanAction())}
         onResume={async () => changed(await resumePlanAction())}
         onPortal={async () => leaveFor(await openPortalAction())}
+        {...(packs
+          ? {
+              onBuyPack: async (pack) =>
+                leaveFor(await startPackCheckoutAction({ pack })),
+            }
+          : {})}
       />
     </>
   );
@@ -156,4 +176,74 @@ function CheckoutReturn({ checkoutId }: { checkoutId: string }) {
       </p>
     </SettingsSection>
   );
+}
+
+/**
+ * Back from a credit pack's checkout: the page shows as usual while the
+ * server is asked about this checkout until its credits are in, then a
+ * toast says how many were added (the buyer has just been away, on the
+ * provider's page) and the meter refreshes.
+ */
+function PackReturn({ checkoutId }: { checkoutId: string }) {
+  const t = useTranslations("settings.billing");
+  const locale = useLocale();
+  const router = useAppRouter();
+  const { credits } = useChatApp();
+
+  useEffect(() => {
+    const watch = { stopped: false };
+    void waitForPack(checkoutId, watch).then((result) => {
+      if (result === "stopped") {
+        return;
+      }
+      router.replace("/settings/billing");
+      if (result === "pending") {
+        toast.add({ title: t("stillProcessing") });
+        return;
+      }
+      if (result === "done") {
+        return;
+      }
+      void credits.refresh();
+      toast.add({
+        title: t("packs.added", {
+          credits: formatCredits(
+            result.credits * MICRO_CREDITS_PER_CREDIT,
+            locale,
+          ),
+        }),
+        type: "success",
+      });
+    });
+    return () => {
+      watch.stopped = true;
+    };
+  }, [checkoutId, router, credits, t, locale]);
+
+  return null;
+}
+
+async function waitForPack(
+  checkoutId: string,
+  watch: { stopped: boolean },
+): Promise<{ credits: number } | "done" | "pending" | "stopped"> {
+  for (let attempt = 0; attempt < CONFIRM_TRIES; attempt += 1) {
+    const result = await confirmPackCheckoutAction({ checkoutId }).catch(
+      () => null,
+    );
+    if (watch.stopped) {
+      return "stopped";
+    }
+    if (result?.ok && result.data.state === "added") {
+      return { credits: result.data.credits };
+    }
+    if (result?.ok && result.data.state === "done") {
+      return "done";
+    }
+    await new Promise((resolve) => setTimeout(resolve, CONFIRM_EVERY_MS));
+    if (watch.stopped) {
+      return "stopped";
+    }
+  }
+  return "pending";
 }

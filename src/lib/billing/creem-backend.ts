@@ -4,6 +4,7 @@ import type { BillingBackend } from "./backend";
 import {
   parseCheckout,
   parseErrorBody,
+  parsePayment,
   parsePortalLink,
   parseProduct,
   parseSearchPage,
@@ -21,7 +22,7 @@ import {
 import type { SubscriptionSnapshot } from "./state";
 
 /*
- * Creem's REST API over `fetch`: the ten calls the app makes, nothing
+ * Creem's REST API over `fetch`: the eleven calls the app makes, nothing
  * else. Deliberately not the `creem` SDK (it ships an MCP server and its
  * dependencies into the production image for a handful of requests).
  *
@@ -218,6 +219,16 @@ export function createCreemBackend({
       return raw === MISSING
         ? null
         : parsed("checkout", () => parseCheckout(raw));
+    },
+
+    async getPayment(transactionId) {
+      const raw = await read("/v1/transactions", {
+        query: { transaction_id: transactionId },
+        missingIsAnswer: true,
+      });
+      return raw === MISSING
+        ? null
+        : parsed("transaction", () => parsePayment(raw));
     },
 
     async getSubscription(subscriptionId) {

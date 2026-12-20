@@ -46,6 +46,7 @@ async function MockCheckout({
     <MockCheckoutView
       checkoutId={checkoutId}
       choice={mine && checkout ? checkout.choice : null}
+      pack={mine && checkout ? checkout.pack : null}
     />
   );
 }

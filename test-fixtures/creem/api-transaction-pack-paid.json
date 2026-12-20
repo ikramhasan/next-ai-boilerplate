@@ -1,0 +1,17 @@
+{
+  "id": "tran_packfixture01",
+  "object": "transaction",
+  "amount": 1000,
+  "amount_paid": 1000,
+  "currency": "USD",
+  "type": "payment",
+  "tax_country": "BD",
+  "tax_amount": 0,
+  "status": "paid",
+  "refunded_amount": null,
+  "order": "ord_packfixture01",
+  "customer": "cust_packfixture01",
+  "description": "One-time payment",
+  "created_at": 1797780051858,
+  "mode": "test"
+}

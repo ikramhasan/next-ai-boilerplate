@@ -159,8 +159,15 @@
     {
       "idx": 22,
       "version": "7",
-      "when": 1797780971375,
-      "tag": "0022_chat-compaction",
+      "when": 1797785043725,
+      "tag": "0022_credit-packs",
+      "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1797789843029,
+      "tag": "0023_chat-compaction",
       "breakpoints": true
     }
   ]

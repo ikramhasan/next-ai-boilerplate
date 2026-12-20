@@ -52,7 +52,9 @@ import {
 } from "@/lib/ai/chat/types";
 import { isModelId, MODELS } from "@/lib/ai/models";
 import { chatErrorText } from "@/lib/chat-ui/errors";
+import type { CreditOffer } from "@/lib/credits/plan";
 import { isRatableStatus } from "@/lib/feedback/types";
+import { useCreditOffer } from "./credit-offer";
 import {
   AssistantParts,
   hasVisibleContent,
@@ -61,7 +63,6 @@ import {
 } from "./message-body";
 import { MessageFeedback, type MessageFeedbackProps } from "./message-feedback";
 import { MessageSourcesAction } from "./message-sources";
-import { usePlansAvailable } from "./plans-available";
 import { sourcesOf } from "./sources";
 
 /*
@@ -125,8 +126,8 @@ const ERROR_LINK = buttonVariants({
 
 function errorAction(
   kind: ChatErrorKind,
-  labels: { newChat: string; upgrade: string },
-  plansAvailable: boolean,
+  labels: { newChat: string; upgrade: string; buyCredits: string },
+  offer: CreditOffer,
 ): ReactNode {
   if (kind === "context-length") {
     return (
@@ -135,11 +136,19 @@ function errorAction(
       </Link>
     );
   }
-  // Only where plans are sold, and never in someone else's view of a chat.
-  if (kind === "out-of-credits" && plansAvailable) {
+  // Only where something is sold, and never in someone else's view of a
+  // chat: the plans on the Free plan, a credit pack on a paid one.
+  if (kind === "out-of-credits" && offer === "upgrade") {
     return (
       <Link href="/settings/billing" className={ERROR_LINK}>
         {labels.upgrade}
+      </Link>
+    );
+  }
+  if (kind === "out-of-credits" && offer === "buy-credits") {
+    return (
+      <Link href="/settings/billing#credits" className={ERROR_LINK}>
+        {labels.buyCredits}
       </Link>
     );
   }
@@ -169,11 +178,15 @@ export function TurnError({
   busy?: boolean;
 }) {
   const t = useTranslations("chat");
-  const plansAvailable = usePlansAvailable();
+  const offer = useCreditOffer();
   const action = errorAction(
     error.kind,
-    { newChat: t("message.startNewChat"), upgrade: t("message.upgrade") },
-    plansAvailable,
+    {
+      newChat: t("message.startNewChat"),
+      upgrade: t("message.upgrade"),
+      buyCredits: t("message.buyCredits"),
+    },
+    offer,
   );
   const canRetry =
     retryable &&
