@@ -145,6 +145,7 @@ export const storyManifest = [
   },
   { slug: "settings-dictation", title: "Settings: dictation", group: "Pages" },
   { slug: "settings-memory", title: "Settings: memory", group: "Pages" },
+  { slug: "settings-usage", title: "Settings: usage", group: "Pages" },
   { slug: "connections", title: "Connections", group: "Pages" },
   { slug: "chat", title: "Chat", group: "Pages" },
   { slug: "shared-chat", title: "Shared chat", group: "Pages" },

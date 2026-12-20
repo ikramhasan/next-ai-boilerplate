@@ -128,6 +128,7 @@ import { stories as settingsMemoryStories } from "@/stories/pages/settings-memor
 import { stories as settingsPermissionsStories } from "@/stories/pages/settings-permissions.stories";
 import { stories as settingsProfileStories } from "@/stories/pages/settings-profile.stories";
 import { stories as settingsSecurityStories } from "@/stories/pages/settings-security.stories";
+import { stories as settingsUsageStories } from "@/stories/pages/settings-usage.stories";
 import { stories as sharedChatStories } from "@/stories/pages/shared-chat.stories";
 import { stories as signInStories } from "@/stories/pages/sign-in.stories";
 import { stories as signUpStories } from "@/stories/pages/sign-up.stories";
@@ -267,6 +268,7 @@ export const storyFiles: Record<StorySlug, StoryFile> = {
   "settings-dictation": settingsDictationStories,
   "settings-permissions": settingsPermissionsStories,
   "settings-memory": settingsMemoryStories,
+  "settings-usage": settingsUsageStories,
   connections: connectionsStories,
   chat: chatStories,
   "shared-chat": sharedChatStories,

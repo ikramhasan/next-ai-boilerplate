@@ -93,6 +93,8 @@ optional Google sign-in, Cloudflare Turnstile, rate limits and an audit log.
   admins can adjust balances and set the markup.
 - The balance is always recomputed from an append-only ledger. There is no
   balance column to drift.
+- Users see where their credits went on **Settings → Usage**: per day over
+  the last 30 days, and per chat.
 
 ### Admin
 

@@ -429,6 +429,16 @@ balance is their difference, recomputed on each read
   `GET /api/credits` when a turn ends here or in another tab (then once
   more 3 s later for the title's charge) and when the tab regains focus; it
   never polls.
+- **Usage page.** `/settings/usage` (`getCreditUsage`,
+  `src/lib/credits/usage.ts`) shows a user what their credits paid for over
+  the last 30 days: a bar per calendar day in their time zone (the `tz`
+  cookie, canonical IANA names only, since Postgres reads a bare offset with
+  the opposite sign; else UTC) and the chats that used them, largest first,
+  ten by name and the rest as one row. It reads the `charge` view, whose
+  `purpose` column (the model call's, `chat` for a tool request) tells a
+  dictation session from a deleted chat's charges: both have no run, and
+  each is its own row. Credits only, read per request, filtered by the
+  session user; a chat's title is the owner's own.
 
 ## Connections
 

@@ -3,7 +3,7 @@
 import { cn } from "cn";
 import { usePathname } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { createContext, type ReactNode, use } from "react";
+import { createContext, type ReactNode, use, useEffect, useRef } from "react";
 import { AppHeader } from "@/components/app-shell/app-header";
 import { isLocale } from "@/i18n/config";
 import type { AppHref } from "@/i18n/navigation";
@@ -11,12 +11,13 @@ import { Link } from "@/i18n/navigation";
 
 const NAV: {
   href: AppHref;
-  label: "profile" | "security" | "permissions" | "memory";
+  label: "profile" | "security" | "permissions" | "memory" | "creditUsage";
 }[] = [
   { href: "/settings", label: "profile" },
   { href: "/settings/security", label: "security" },
   { href: "/settings/permissions", label: "permissions" },
   { href: "/settings/memory", label: "memory" },
+  { href: "/settings/usage", label: "creditUsage" },
 ];
 
 const CurrentPathContext = createContext<string | null>(null);
@@ -30,9 +31,24 @@ export function SettingsNavItem({
   label: string;
 }) {
   const active = use(CurrentPathContext) === href;
+  const ref = useRef<HTMLAnchorElement>(null);
+  // On a phone the tabs scroll sideways: keep the current one in view.
+  useEffect(() => {
+    const tab = ref.current;
+    const strip = tab?.closest("ul");
+    if (!(active && tab && strip)) {
+      return;
+    }
+    const box = strip.getBoundingClientRect();
+    const own = tab.getBoundingClientRect();
+    if (own.left < box.left || own.right > box.right) {
+      strip.scrollLeft += own.left - box.left - (box.width - own.width) / 2;
+    }
+  }, [active]);
   return (
     <li className="flex-auto sm:flex-none">
       <Link
+        ref={ref}
         href={href}
         aria-current={active ? "page" : undefined}
         className={cn(

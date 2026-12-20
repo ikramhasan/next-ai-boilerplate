@@ -6,7 +6,8 @@
     "security": "Security",
     "permissions": "Permissions",
     "dictation": "Dictation",
-    "memory": "Memory"
+    "memory": "Memory",
+    "creditUsage": "Usage"
   },
   "profile": {
     "title": "Profile",
@@ -154,5 +155,17 @@
       "full": "Memory is full.",
       "notFound": "That memory no longer exists."
     }
+  },
+  "creditUsage": {
+    "title": "Usage",
+    "lastDays": "Last {days, plural, one {# day} other {# days}}",
+    "credits": "{amount} credits",
+    "chartLabel": "Credits used per day",
+    "byChat": "By chat",
+    "empty": "No credits used yet.",
+    "dictation": "Dictation",
+    "deleted": "Deleted chats",
+    "more": "{count, plural, one {# more chat} other {# more chats}}",
+    "untitled": "New chat"
   }
 }
