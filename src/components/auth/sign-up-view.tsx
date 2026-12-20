@@ -48,6 +48,8 @@ export type SignUpViewProps = {
   notice?: string;
   /** The "Sign in" link (carries the return path). */
   signInHref?: AppHref;
+  /** An invitation's address: shown, not editable. */
+  emailLocked?: boolean;
   onSubmit: (values: SignUpValues) => Promise<SubmitResult>;
 };
 
@@ -58,6 +60,7 @@ export function SignUpView({
   defaultError,
   notice,
   signInHref = "/sign-in",
+  emailLocked = false,
   onSubmit,
 }: SignUpViewProps) {
   const t = useTranslations("auth.signUp");
@@ -177,6 +180,7 @@ export function SignUpView({
             spellCheck={false}
             required
             maxLength={254}
+            readOnly={emailLocked}
             value={email}
             onChange={(event) => setEmail(event.target.value)}
             aria-invalid={invalid("email")}

@@ -8,7 +8,8 @@
       "usage": "ব্যবহার",
       "audit": "অডিট লগ",
       "settings": "সেটিংস",
-      "feedback": "মতামত"
+      "feedback": "মতামত",
+      "waitlist": "ওয়েটলিস্ট"
     },
     "backToChat": "চ্যাটে ফিরে যান",
     "signedInAs": "{name} হিসেবে সাইন ইন করা আছে",
@@ -109,6 +110,9 @@
       "lastMessage": "শেষ বার্তা {when}",
       "archived": "আর্কাইভ করা",
       "running": "একটি উত্তর লেখা হচ্ছে"
+    },
+    "waitlist": {
+      "title": "ওয়েটলিস্ট"
     }
   },
   "overview": {
@@ -141,7 +145,7 @@
       "chatPausedTitle": "সবার জন্য চ্যাট বিরতিতে আছে",
       "chatPausedDescription": "অ্যাডমিনসহ কেউ নতুন উত্তর শুরু করতে পারবেন না। যে উত্তরগুলো চলছে সেগুলো শেষ হবে।",
       "signupsClosedTitle": "সাইন-আপ বন্ধ",
-      "signupsClosedDescription": "নতুন অ্যাকাউন্ট তৈরি করা যাবে না। পুরনো অ্যাকাউন্টগুলো আগের মতোই সাইন ইন করবে।"
+      "signupsClosedDescription": "শুধু ওয়েটলিস্ট থেকে আপনার আমন্ত্রিতরা অ্যাকাউন্ট তৈরি করতে পারবেন।"
     },
     "accounts": {
       "title": "অ্যাকাউন্ট",
@@ -230,7 +234,9 @@
       "adminGrant": "অ্যাডমিন করা হয়েছে",
       "adminRevoke": "অ্যাডমিন প্রত্যাহার",
       "chatList": "চ্যাটের তালিকা খোলা",
-      "chatView": "চ্যাট খোলা"
+      "chatView": "চ্যাট খোলা",
+      "waitlistInvite": "ওয়েটলিস্ট আমন্ত্রণ",
+      "waitlistRemove": "ওয়েটলিস্ট থেকে সরানো"
     },
     "sentences": {
       "ban": "<actor>{name}</actor> <target>{email}</target>-কে নিষিদ্ধ করেছেন",
@@ -254,7 +260,10 @@
       "other": "<actor>{name}</actor> {action}",
       "otherWithTarget": "<actor>{name}</actor> <target>{email}</target>-এর ওপর {action}",
       "chatList": "<actor>{name}</actor> <target>{email}</target>-এর চ্যাটের তালিকা খুলেছেন",
-      "chatView": "<actor>{name}</actor> <target>{email}</target>-এর <chat>একটি চ্যাট</chat> খুলেছেন"
+      "chatView": "<actor>{name}</actor> <target>{email}</target>-এর <chat>একটি চ্যাট</chat> খুলেছেন",
+      "waitlistInviteOne": "<actor>{name}</actor> ওয়েটলিস্ট থেকে {address}-কে আমন্ত্রণ জানিয়েছেন",
+      "waitlistInviteMany": "<actor>{name}</actor> ওয়েটলিস্ট থেকে {count}জনকে আমন্ত্রণ জানিয়েছেন",
+      "waitlistRemove": "<actor>{name}</actor> ওয়েটলিস্ট থেকে {address} সরিয়েছেন"
     },
     "facts": {
       "change": "{before} → {after}",
@@ -273,7 +282,9 @@
       "running": "চালু",
       "paused": "বিরতিতে",
       "grantedBy": "{by} দিয়েছেন",
-      "chatDeleted": "চ্যাটটি মুছে ফেলা হয়েছে"
+      "chatDeleted": "চ্যাটটি মুছে ফেলা হয়েছে",
+      "resent": "{count, plural, other {#টি আবার পাঠানো}}",
+      "wasInvited": "আমন্ত্রিত ছিলেন"
     }
   },
   "audit": {
@@ -705,10 +716,10 @@
       "on": "খোলা",
       "off": "বন্ধ",
       "effectOn": "যে কেউ অ্যাকাউন্ট তৈরি করতে পারেন।",
-      "effectOff": "কেউ অ্যাকাউন্ট তৈরি করতে পারবেন না। সাইন-আপ পেজে তা জানানো হয়; পুরনো অ্যাকাউন্টগুলো আগের মতোই সাইন ইন করে।",
+      "effectOff": "শুধু ওয়েটলিস্ট থেকে আপনার আমন্ত্রিতরা অ্যাকাউন্ট তৈরি করতে পারবেন। পুরনো অ্যাকাউন্টগুলো আগের মতোই সাইন ইন করে।",
       "turnOff": {
         "title": "সাইন-আপ বন্ধ করবেন?",
-        "body": "আবার না খোলা পর্যন্ত কোনো উপায়েই নতুন অ্যাকাউন্ট তৈরি করা যাবে না। সাইন-আপ পেজ দর্শকদের তা জানাবে। যাদের অ্যাকাউন্ট আছে তারা আগের মতো সাইন ইন ও চ্যাট করতে পারবেন।",
+        "body": "আবার না খোলা পর্যন্ত শুধু ওয়েটলিস্ট থেকে আপনার আমন্ত্রিতরা অ্যাকাউন্ট তৈরি করতে পারবেন। দর্শকরা সাইন-আপ পেজে ওয়েটলিস্টে যোগ দিতে পারবেন। যাদের অ্যাকাউন্ট আছে তারা আগের মতো সাইন ইন ও চ্যাট করতে পারবেন।",
         "confirm": "সাইন-আপ বন্ধ করুন",
         "done": "সাইন-আপ বন্ধ"
       },
@@ -799,7 +810,10 @@
     "markupRange": "মার্কআপ ০% থেকে {max, number, ::percent group-off} পর্যন্ত হতে হবে।",
     "signupRange": "সাইন-আপ অনুদান ০ থেকে {max, number} পর্যন্ত পূর্ণ ক্রেডিট হতে হবে।",
     "adjustmentRange": "পূর্ণ ক্রেডিট যোগ বা বাদ দিন, একবারে সর্বোচ্চ {max, number}।",
-    "reasonLength": "সর্বোচ্চ {max, number} অক্ষরে একটি কারণ লিখুন।"
+    "reasonLength": "সর্বোচ্চ {max, number} অক্ষরে একটি কারণ লিখুন।",
+    "waitlistMissing": "ঠিকানাটি আর ওয়েটলিস্টে নেই।",
+    "waitlistHasAccount": "এই ঠিকানায় আগে থেকেই একটি অ্যাকাউন্ট আছে।",
+    "waitlistTooMany": "একবারে সর্বোচ্চ {max, number} জনকে আমন্ত্রণ জানান।"
   },
   "accountMenu": {
     "link": "অ্যাডমিন"
@@ -864,5 +878,62 @@
     "emptyDescription": "এই সংস্করণে চ্যাটটির কোনো সংরক্ষিত বার্তা নেই।",
     "conversation": "কথোপকথন",
     "stillWriting": "চ্যাটটি খোলার সময় এই উত্তর তখনো লেখা হচ্ছিল। আরও দেখতে পেজটি আবার লোড করুন।"
+  },
+  "waitlist": {
+    "statusLabel": "অবস্থা",
+    "statuses": {
+      "waiting": "অপেক্ষায়",
+      "invited": "আমন্ত্রিত",
+      "joined": "যোগ দিয়েছেন"
+    },
+    "listLabel": "ওয়েটলিস্ট",
+    "invite": "আমন্ত্রণ",
+    "inviteRow": "{email}-কে আমন্ত্রণ",
+    "inviteSelected": "{count, plural, other {#জনকে}} আমন্ত্রণ",
+    "resend": "আবার পাঠান",
+    "remove": "সরান",
+    "more": "{email}-এর জন্য আরও",
+    "select": "{email} বেছে নিন",
+    "selectPage": "এই পাতার সবাইকে বেছে নিন",
+    "selected": "{count, plural, other {#টি বেছে নেওয়া}}",
+    "clearSelection": "মুছুন",
+    "invitedAgo": "আমন্ত্রিত {time}",
+    "joinedAgo": "যোগ দিয়েছেন {time}",
+    "openAccount": "{email}-এর অ্যাকাউন্ট খুলুন",
+    "inviteSomeone": {
+      "button": "আমন্ত্রণ",
+      "title": "কাউকে আমন্ত্রণ জানান",
+      "email": "ইমেইল",
+      "body": "তিনি অ্যাকাউন্ট তৈরির লিংকসহ একটি ইমেইল পাবেন।",
+      "confirm": "আমন্ত্রণ পাঠান"
+    },
+    "confirmInvite": {
+      "title": "{count, plural, one {{email}-কে আমন্ত্রণ জানাবেন?} other {#জনকে আমন্ত্রণ জানাবেন?}}",
+      "body": "{count, plural, one {তিনি অ্যাকাউন্ট তৈরির লিংকসহ একটি ইমেইল পাবেন।} other {প্রত্যেকে অ্যাকাউন্ট তৈরির লিংকসহ একটি ইমেইল পাবেন।}}"
+    },
+    "confirmResend": {
+      "title": "{email}-কে আবার পাঠাবেন?",
+      "body": "তিনি নতুন একটি লিংক পাবেন। আগেরটি আর কাজ করবে না।",
+      "confirm": "আবার পাঠান"
+    },
+    "confirmRemove": {
+      "title": "{email} সরাবেন?",
+      "bodyWaiting": "তিনি ওয়েটলিস্ট থেকে বাদ পড়বেন।",
+      "bodyInvited": "তার আমন্ত্রণ আর কাজ করবে না।",
+      "confirm": "সরান"
+    },
+    "done": {
+      "invited": "{count, plural, one {আমন্ত্রণ পাঠানো হয়েছে} other {#টি আমন্ত্রণ পাঠানো হয়েছে}}",
+      "emailFailed": "{more, plural, =0 {{emails}-এ ইমেইল পাঠানো যায়নি।} other {{emails} ও আরও #টি ঠিকানায় ইমেইল পাঠানো যায়নি।}} আবার পাঠান ব্যবহার করুন।",
+      "removed": "{email} সরানো হয়েছে"
+    },
+    "empty": {
+      "waiting": "কেউ অপেক্ষায় নেই",
+      "invited": "খোলা কোনো আমন্ত্রণ নেই",
+      "joined": "তালিকা থেকে এখনো কেউ যোগ দেননি",
+      "noMatch": "কোনো ঠিকানা মেলেনি"
+    },
+    "searchLabel": "ইমেইল দিয়ে খুঁজুন",
+    "searchPlaceholder": "ইমেইল খুঁজুন"
   }
 }
