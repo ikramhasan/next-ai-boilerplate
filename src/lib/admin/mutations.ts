@@ -1,5 +1,5 @@
 import "server-only";
-import { and, eq, isNotNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { resumeHook } from "workflow/api";
 import { db } from "@/db/client";
 import {
@@ -11,6 +11,13 @@ import {
 import { session, user } from "@/db/schema/auth";
 import { charge, chat } from "@/db/schema/chat";
 import { creditGrant } from "@/db/schema/credit";
+import { waitlistEntry } from "@/db/schema/waitlist";
+import {
+  DEFAULT_LOCALE,
+  isLocale,
+  type Locale,
+  localeOfRequest,
+} from "@/i18n/config";
 import { type ChatControl, chatHookToken } from "@/lib/ai/chat/control";
 import {
   DEFAULT_CREDIT_MARKUP_BPS,
@@ -21,7 +28,16 @@ import {
   MICRO_CREDITS_PER_CREDIT,
 } from "@/lib/ai/limits";
 import { ActionError } from "@/lib/auth/action";
-import { type AdminContext, assertAdmin } from "@/lib/auth/session";
+import {
+  type AdminContext,
+  assertAdmin,
+  authRequestHeaders,
+} from "@/lib/auth/session";
+import { sendEmail } from "@/lib/email/send";
+import { waitlistInviteTemplate } from "@/lib/email/templates";
+import { normalizeWaitlistEmail } from "@/lib/waitlist/email";
+import { MAX_WAITLIST_INVITES_PER_ACTION } from "@/lib/waitlist/limits";
+import { invitationUrl, newInviteToken } from "@/lib/waitlist/store";
 import { insertAdminEvent, requestOrigin } from "./audit";
 
 /*
@@ -477,5 +493,213 @@ export async function adjustUserCredits(
       },
     });
     return { grantId: grant.id, amountMicros, remainingMicros };
+  });
+}
+
+/** What an invitation round did; the emails go out after the commit. */
+export interface WaitlistInviteResult {
+  invited: number;
+  /** Addresses whose email the mail server did not accept (resend them). */
+  emailFailed: string[];
+}
+
+/** Invitation emails handed to the mail server at once. */
+const INVITE_SEND_CONCURRENCY = 5;
+
+interface PendingInvite {
+  email: string;
+  locale: Locale;
+  token: string;
+}
+
+/**
+ * A typed address joins the list (in the admin's language) unless an
+ * account already has it.
+ */
+async function addTypedAddress(
+  tx: Transaction,
+  email: string,
+  locale: Locale,
+): Promise<void> {
+  const [account] = await tx
+    .select({ id: user.id })
+    .from(user)
+    .where(eq(user.email, email));
+  if (account) {
+    throw new ActionError(400, "admin.errors.waitlistHasAccount");
+  }
+  await tx
+    .insert(waitlistEntry)
+    .values({ email, locale })
+    .onConflictDoNothing({ target: waitlistEntry.email });
+}
+
+/** The addresses among `emails` that an account already has. */
+async function addressesWithAccounts(
+  tx: Transaction,
+  emails: string[],
+): Promise<Set<string>> {
+  if (emails.length === 0) {
+    return new Set();
+  }
+  const rows = await tx
+    .select({ email: user.email })
+    .from(user)
+    .where(inArray(user.email, emails));
+  return new Set(rows.map((row) => row.email));
+}
+
+/**
+ * Invite waitlist entries (`ids`, at most `MAX_WAITLIST_INVITES_PER_ACTION`)
+ * or one address typed by the admin (`email`, added to the list as it is
+ * invited). Each invitation gets a new link (an earlier one stops filling
+ * in the form). Entries whose address already has an account are skipped.
+ * One `waitlist.invite` event lists the addresses.
+ */
+export async function inviteToWaitlist(
+  admin: AdminContext,
+  input: { ids: readonly string[] } | { email: string },
+): Promise<WaitlistInviteResult> {
+  assertAdmin(admin);
+  if ("ids" in input && input.ids.length > MAX_WAITLIST_INVITES_PER_ACTION) {
+    throw new ActionError(400, "admin.errors.waitlistTooMany", {
+      max: MAX_WAITLIST_INVITES_PER_ACTION,
+    });
+  }
+  const origin = await requestOrigin();
+  const adminLocale = localeOfRequest(await authRequestHeaders());
+  const typed = "email" in input ? normalizeWaitlistEmail(input.email) : null;
+  const pending = await db.transaction(async (tx) => {
+    if (typed !== null) {
+      await addTypedAddress(tx, typed, adminLocale);
+    }
+    const rows = await tx
+      .select({
+        id: waitlistEntry.id,
+        email: waitlistEntry.email,
+        locale: waitlistEntry.locale,
+        invitedAt: waitlistEntry.invitedAt,
+      })
+      .from(waitlistEntry)
+      .where(
+        "ids" in input
+          ? inArray(waitlistEntry.id, [...input.ids])
+          : eq(waitlistEntry.email, typed ?? ""),
+      )
+      // One lock order, so two admins inviting overlapping pages wait for
+      // each other instead of deadlocking.
+      .orderBy(waitlistEntry.id)
+      .for("update");
+    const joined = await addressesWithAccounts(
+      tx,
+      rows.map((row) => row.email),
+    );
+    const targets = rows.filter((row) => !joined.has(row.email));
+    if (rows.length === 0) {
+      throw new ActionError(404, "admin.errors.waitlistMissing");
+    }
+    if (targets.length === 0) {
+      throw new ActionError(400, "admin.errors.waitlistHasAccount");
+    }
+    const now = new Date();
+    const invites: PendingInvite[] = [];
+    for (const row of targets) {
+      const { token, hash } = newInviteToken();
+      await tx
+        .update(waitlistEntry)
+        .set({
+          invitedAt: now,
+          invitedBy: admin.user.id,
+          inviteTokenHash: hash,
+        })
+        .where(eq(waitlistEntry.id, row.id));
+      invites.push({
+        email: row.email,
+        locale: isLocale(row.locale) ? row.locale : DEFAULT_LOCALE,
+        token,
+      });
+    }
+    await insertAdminEvent(tx, {
+      admin,
+      origin,
+      action: "waitlist.invite",
+      details: {
+        count: targets.length,
+        resent: targets.filter((row) => row.invitedAt !== null).length,
+        emails: targets.map((row) => row.email),
+      },
+    });
+    return invites;
+  });
+  return { invited: pending.length, emailFailed: await sendInvites(pending) };
+}
+
+/**
+ * Send each invitation, a few at a time; the addresses the mail server
+ * did not accept.
+ */
+async function sendInvites(invites: PendingInvite[]): Promise<string[]> {
+  const failed: string[] = [];
+  for (
+    let start = 0;
+    start < invites.length;
+    start += INVITE_SEND_CONCURRENCY
+  ) {
+    const batch = invites.slice(start, start + INVITE_SEND_CONCURRENCY);
+    const sent = await Promise.allSettled(
+      batch.map((invite) =>
+        sendEmail(
+          invite.email,
+          waitlistInviteTemplate({
+            url: invitationUrl(invite.token),
+            locale: invite.locale,
+          }),
+        ),
+      ),
+    );
+    sent.forEach((result, index) => {
+      if (result.status === "rejected") {
+        failed.push(batch[index]?.email ?? "");
+        console.error(
+          "[admin] waitlist invitation email failed",
+          result.reason instanceof Error
+            ? result.reason.message
+            : result.reason,
+        );
+      }
+    });
+  }
+  return failed;
+}
+
+/**
+ * Take an entry off the list. An invited address can no longer create an
+ * account while sign-ups are closed; an account it already has is not
+ * touched.
+ */
+export async function removeFromWaitlist(
+  admin: AdminContext,
+  input: { id: string },
+): Promise<{ removed: true }> {
+  assertAdmin(admin);
+  const origin = await requestOrigin();
+  return db.transaction(async (tx) => {
+    const [row] = await tx
+      .delete(waitlistEntry)
+      .where(eq(waitlistEntry.id, input.id))
+      .returning({
+        email: waitlistEntry.email,
+        invitedAt: waitlistEntry.invitedAt,
+      });
+    if (!row) {
+      throw new ActionError(404, "admin.errors.waitlistMissing");
+    }
+    await insertAdminEvent(tx, {
+      admin,
+      origin,
+      action: "waitlist.remove",
+      details: { email: row.email, wasInvited: row.invitedAt !== null },
+    });
+    return { removed: true };
   });
 }

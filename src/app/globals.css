@@ -200,10 +200,70 @@
   --animate-spin-fast: spin 0.75s linear infinite;
   --animate-skeleton: skeleton 2s linear infinite;
   --animate-caret-blink: caret-blink 1.2s ease-out infinite;
+  --animate-success-pop: success-pop 500ms var(--ease-out-quint) both;
+  /* Not "both": before its delay the ring keeps its own opacity-0. */
+  --animate-success-ring: success-ring 900ms var(--ease-out-quart) 180ms
+    forwards;
+  --animate-check-draw: check-draw 360ms var(--ease-out-quart) 240ms both;
+  --animate-rise-in: rise-in 400ms var(--ease-out-quint) both;
+  --animate-fade-in: fade-in 200ms ease both;
 
   @keyframes skeleton {
     100% {
       transform: translateX(200%);
+    }
+  }
+
+  @keyframes success-pop {
+    0% {
+      opacity: 0;
+      transform: scale(0.6);
+    }
+    55% {
+      opacity: 1;
+      transform: scale(1.08);
+    }
+    100% {
+      transform: scale(1);
+    }
+  }
+
+  @keyframes success-ring {
+    from {
+      opacity: 0.9;
+      transform: scale(1);
+    }
+    to {
+      opacity: 0;
+      transform: scale(1.9);
+    }
+  }
+
+  @keyframes check-draw {
+    from {
+      stroke-dashoffset: 1;
+    }
+    to {
+      stroke-dashoffset: 0;
+    }
+  }
+
+  @keyframes rise-in {
+    from {
+      opacity: 0;
+      transform: translateY(6px);
+      filter: blur(2px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+      filter: none;
+    }
+  }
+
+  @keyframes fade-in {
+    from {
+      opacity: 0;
     }
   }
 
@@ -1580,6 +1640,36 @@
     }
     & th {
       @apply bg-surface-secondary font-medium;
+    }
+    /* KaTeX: a wide equation scrolls inside its own line, never the page. */
+    & .katex-display {
+      @apply my-4 overflow-x-auto overflow-y-hidden overscroll-x-contain py-1 scrollbar-thin;
+    }
+    /* Pele diagrams (`mermaid-diagram.tsx`) in the page's tokens: nodes on
+       the surface, like cards on the code block's fill. */
+    & .markdown__diagram {
+      --pele-bg: var(--surface);
+      --pele-fg: var(--foreground);
+      --pele-fg-on-light: var(--eclipse);
+      --pele-fg-on-dark: var(--snow);
+      --pele-muted: var(--muted-foreground);
+      --pele-line: var(--muted-foreground);
+      --pele-surface: var(--surface);
+      --pele-surface-alt: var(--surface-secondary);
+      --pele-border: var(--border);
+      --pele-accent: var(--primary);
+      --pele-critical: var(--danger);
+      --pele-error: var(--danger);
+      --pele-font: var(--font-sans);
+      --pele-font-mono: var(--font-mono);
+      --pele-radius: var(--radius-sm);
+      --pele-title-weight: 600;
+      --pele-heading-weight: 600;
+      --pele-series-1: var(--chart-1);
+      --pele-series-2: var(--chart-2);
+      --pele-series-3: var(--chart-3);
+      --pele-series-4: var(--chart-4);
+      --pele-series-5: var(--chart-5);
     }
 
     /* No outer margin at the edges of the answer or of a container. */

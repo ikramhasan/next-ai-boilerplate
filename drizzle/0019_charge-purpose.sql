@@ -1,0 +1,2 @@
+DROP VIEW "public"."charge";--> statement-breakpoint
+CREATE VIEW "public"."charge" AS (select 'model'::text as source, user_id, run_id, created_at, cost_nano_usd, credit_micros, purpose from "model_call" union all select 'tool'::text as source, user_id, run_id, created_at, cost_nano_usd, credit_micros, 'chat'::text as purpose from "tool_charge");

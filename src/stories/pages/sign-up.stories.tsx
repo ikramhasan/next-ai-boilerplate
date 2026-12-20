@@ -1,8 +1,13 @@
 import { CaptchaPlaceholder } from "@/components/auth/form-parts";
 import { SignUpView } from "@/components/auth/sign-up-view";
-import { SignupsClosedView } from "@/components/auth/signups-closed-view";
+import { WaitlistView } from "@/components/auth/waitlist-view";
 import type { StoryFile } from "@/components/storyboard/types";
-import { fail, hang, worstCase } from "@/stories/pages/auth-story-helpers";
+import {
+  fail,
+  hang,
+  succeed,
+  worstCase,
+} from "@/stories/pages/auth-story-helpers";
 
 // An inline SVG stands in for a chosen photo (stories have no network).
 const SAMPLE_PHOTO =
@@ -67,6 +72,51 @@ function SharedChat() {
   );
 }
 
+function Invited() {
+  return (
+    <SignUpView
+      captcha={<CaptchaPlaceholder />}
+      defaultValues={{ email: "ada@example.com" }}
+      emailLocked
+      onSubmit={hang}
+    />
+  );
+}
+
+function Waitlist() {
+  return <WaitlistView captcha={<CaptchaPlaceholder />} onSubmit={succeed} />;
+}
+
+function WaitlistJoined() {
+  return (
+    <WaitlistView
+      captcha={<CaptchaPlaceholder />}
+      defaultJoined="ada@example.com"
+      onSubmit={hang}
+    />
+  );
+}
+
+function WaitlistError() {
+  return (
+    <WaitlistView
+      captcha={<CaptchaPlaceholder />}
+      defaultError={{ message: "Enter a valid email address.", field: "email" }}
+      onSubmit={hang}
+    />
+  );
+}
+
+function WaitlistWorstCase() {
+  return (
+    <WaitlistView
+      captcha={<CaptchaPlaceholder />}
+      defaultJoined={worstCase.email}
+      onSubmit={hang}
+    />
+  );
+}
+
 export const stories: StoryFile = {
   description:
     "Name, optional photo, email and password, sent as one captcha-gated request. The photo is checked and re-encoded on the server.",
@@ -77,6 +127,10 @@ export const stories: StoryFile = {
     { name: "Photo error", render: PhotoError },
     { name: "Worst case", render: WorstCase },
     { name: "From a shared chat link", render: SharedChat },
-    { name: "Sign-ups closed", render: SignupsClosedView },
+    { name: "From an invitation", render: Invited },
+    { name: "Waitlist (sign-ups closed)", render: Waitlist },
+    { name: "Waitlist: joined", render: WaitlistJoined },
+    { name: "Waitlist: invalid email", render: WaitlistError },
+    { name: "Waitlist: worst case", render: WaitlistWorstCase },
   ],
 };

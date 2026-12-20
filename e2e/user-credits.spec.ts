@@ -225,3 +225,64 @@ test("an exhausted balance shows the same thing in the meter and the chat", asyn
   // the 402 status).
   expect(problems.filter((text) => !text.includes("402"))).toEqual([]);
 });
+
+test("the usage page shows what the user's credits paid for, in credits only", async ({
+  page,
+  baseURL,
+}) => {
+  const session = await signIn(db, baseURL ?? "", "user-credits-usage");
+  const chat = new ChatClient(session);
+  const kept = crypto.randomUUID();
+  const deleted = crypto.randomUUID();
+  for (const [chatId, text] of [
+    [kept, "Plan a trip mock:markdown"],
+    [deleted, "Hello mock:long"],
+  ] as const) {
+    const turn = await chat.send(chatId, text);
+    expect(turn.finished).toBe(true);
+    await waitForIdle(db, chatId);
+  }
+  // Deleting a chat keeps its charges: they move to "Deleted chats".
+  await db.query("delete from chat where id = $1", [deleted]);
+  const { rows } = await db.query<{ used: string }>(
+    "select sum(credit_micros)::text as used from charge where user_id = $1",
+    [session.userId],
+  );
+  expect(Number(rows[0]?.used)).toBeGreaterThan(0);
+
+  const problems = watchConsole(page);
+  await addCookies(page.context(), session);
+  await page.goto("/settings/usage", { waitUntil: "networkidle" });
+  await expect(page.getByRole("link", { name: "Usage" })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+  await expect(page.getByText("Last 30 days")).toBeVisible();
+  await expect(
+    page.locator("#usage-days").getByText(/^[\d.,]+ credits$/),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("figure", { name: "Credits used per day" }),
+  ).toBeVisible();
+  const sources = page.locator('[data-slot="usage-sources"]');
+  await expect(sources.getByRole("link")).toHaveCount(1);
+  // The amount reads with its unit to a screen reader.
+  await expect(sources.getByRole("link")).toHaveAccessibleName(
+    /^Plan a trip [\d.,]+ credits$/,
+  );
+  await expect(sources).toContainText("Deleted chats");
+  const html = await page.content();
+  expect(html).not.toMatch(FORBIDDEN);
+  expect(html).not.toMatch(/\btokens?\b/i);
+  await expect(page.getByText(/\$\d/)).toHaveCount(0);
+
+  // A row opens its chat.
+  await sources.getByRole("link").click();
+  await expect(page).toHaveURL(new RegExp(`/chat/${kept}$`));
+  expect(problems).toEqual([]);
+
+  // Anonymous: sign-in, with the way back.
+  await page.context().clearCookies();
+  await page.goto("/settings/usage");
+  await expect(page).toHaveURL(/\/sign-in\?next=%2Fsettings%2Fusage$/);
+});

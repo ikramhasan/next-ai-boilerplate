@@ -49,7 +49,7 @@ async function flip(
   await passSudo(page, admin.password, page.getByText(done, { exact: true }));
 }
 
-test("closed sign-ups say so and refuse, then open again", async ({
+test("closed sign-ups show the waitlist and refuse, then open again", async ({
   browser,
   baseURL,
 }) => {
@@ -60,7 +60,7 @@ test("closed sign-ups say so and refuse, then open again", async ({
   try {
     const visitor = await browser.newPage();
     await visitor.goto("/sign-up");
-    await expect(visitor.getByTestId("signups-closed")).toBeVisible();
+    await expect(visitor.getByTestId("waitlist")).toBeVisible();
     const form = new FormData();
     form.set("name", "Too Late");
     form.set(
@@ -88,7 +88,7 @@ test("closed sign-ups say so and refuse, then open again", async ({
   await expect(
     visitor.getByRole("button", { name: /Create account/ }),
   ).toBeVisible();
-  await expect(visitor.getByTestId("signups-closed")).toHaveCount(0);
+  await expect(visitor.getByTestId("waitlist")).toHaveCount(0);
   await adminContext.close();
 });
 

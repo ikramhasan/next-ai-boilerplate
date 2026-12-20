@@ -100,10 +100,15 @@ export function AdminUserSearch<F extends Searchable>({
   filters,
   onChange,
   className,
+  label,
+  placeholder,
 }: {
   filters: F;
   onChange: (next: F, options?: { replace?: boolean }) => void;
   className?: string;
+  /** Other wording, for a list that is not of people (default: name or email). */
+  label?: string;
+  placeholder?: string;
 }) {
   const t = useTranslations("admin.filters.search");
   const [value, setValue] = useState(filters.q ?? "");
@@ -145,8 +150,8 @@ export function AdminUserSearch<F extends Searchable>({
         type="search"
         inputMode="search"
         enterKeyHint="search"
-        aria-label={t("label")}
-        placeholder={t("placeholder")}
+        aria-label={label ?? t("label")}
+        placeholder={placeholder ?? t("placeholder")}
         autoComplete="off"
         spellCheck={false}
         maxLength={200}

@@ -5,6 +5,7 @@ import {
   adminEventFiltersToParams,
   adminFeedbackFiltersToParams,
   adminUserFiltersToParams,
+  adminWaitlistFiltersToParams,
   DEFAULT_PAGE_SIZE,
   dayBounds,
   escapeLike,
@@ -17,6 +18,7 @@ import {
   parseAdminUserDetail,
   parseAdminUserFilters,
   parseAdminUserTab,
+  parseAdminWaitlistFilters,
 } from "@/lib/admin/filters";
 
 describe("parseAdminUserFilters", () => {
@@ -391,6 +393,51 @@ describe("the feedback list", () => {
       expect(
         adminFeedbackFiltersToParams(
           parseAdminFeedbackFilters(params),
+        ).toString(),
+      ).toBe(params.toString());
+    }
+  });
+});
+
+describe("the waitlist", () => {
+  it("shows the people waiting for an empty URL and writes nothing back", () => {
+    expect(parseAdminWaitlistFilters({})).toEqual({
+      status: "waiting",
+      page: 1,
+      pageSize: DEFAULT_PAGE_SIZE,
+    });
+    expect(
+      adminWaitlistFiltersToParams(parseAdminWaitlistFilters({})).toString(),
+    ).toBe("");
+  });
+
+  it("drops what does not validate", () => {
+    expect(
+      parseAdminWaitlistFilters({
+        status: "banned",
+        q: "   ",
+        page: "0",
+        pageSize: "-1",
+      }),
+    ).toEqual({ status: "waiting", page: 1, pageSize: DEFAULT_PAGE_SIZE });
+    expect(parseAdminWaitlistFilters({ q: "x".repeat(500) }).q).toHaveLength(
+      200,
+    );
+  });
+
+  it("round-trips every filter", () => {
+    const cases = [
+      { status: "waiting", page: 1, pageSize: DEFAULT_PAGE_SIZE },
+      { status: "invited", page: 2, pageSize: 50 },
+      { status: "joined", q: "ada@example.com", page: 1, pageSize: 100 },
+      { status: "waiting", q: "100%_off\\", page: 9, pageSize: 25 },
+    ] as const;
+    for (const filters of cases) {
+      const params = adminWaitlistFiltersToParams(filters);
+      expect(parseAdminWaitlistFilters(params)).toEqual(filters);
+      expect(
+        adminWaitlistFiltersToParams(
+          parseAdminWaitlistFilters(params),
         ).toString(),
       ).toBe(params.toString());
     }

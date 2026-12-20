@@ -25,7 +25,9 @@ export type AdminAction =
   | "settings.credit_markup"
   | "settings.signup_credits"
   | "announcement.publish"
-  | "announcement.end";
+  | "announcement.end"
+  | "waitlist.invite"
+  | "waitlist.remove";
 
 type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 

@@ -2,7 +2,6 @@ import { z } from "zod";
 import { env } from "@/env";
 import { LOCALE_COOKIE, type Locale, localeOfRequest } from "@/i18n/config";
 import { type MessageKey, messageKey } from "@/i18n/keys";
-import { readAppSettings } from "@/lib/admin/enforcement";
 import { getAuth } from "@/lib/auth/auth";
 import { withPendingAvatar } from "@/lib/auth/avatar";
 import { withTrustedClientIp } from "@/lib/auth/client-ip";
@@ -17,6 +16,7 @@ import {
   readPhoto,
   translate,
 } from "@/lib/auth/upload";
+import { mayCreateAccount } from "@/lib/waitlist/store";
 
 /*
  * Sign-up with an optional photo, as one captcha-gated request.
@@ -212,11 +212,6 @@ function signupsClosed(locale: Locale) {
 }
 
 async function signUp(request: Request, locale: Locale): Promise<Response> {
-  // Before the body is read: a closed sign-up costs nothing to refuse.
-  // Better Auth refuses too (security-plugin.ts, the user-create hook).
-  if (!(await readAppSettings()).signupsEnabled) {
-    return signupsClosed(locale);
-  }
   const form = await readMultipart(request, MAX_PHOTO_FORM_BYTES, locale);
   if (form instanceof Response) {
     return form;
@@ -225,7 +220,14 @@ async function signUp(request: Request, locale: Locale): Promise<Response> {
   if (fields instanceof Response) {
     return fields;
   }
-  const avatar = await readPhoto(form, { required: false, locale });
+  // Closed sign-ups let only addresses invited from the waitlist through.
+  // The refusal itself comes from Better Auth (security-plugin.ts), after
+  // its captcha check, so nobody can test addresses for an invitation
+  // without solving a captcha each time; here an address that may not
+  // sign up only skips the photo.
+  const avatar = (await mayCreateAccount(fields.email))
+    ? await readPhoto(form, { required: false, locale })
+    : null;
   if (avatar instanceof Response) {
     return avatar;
   }

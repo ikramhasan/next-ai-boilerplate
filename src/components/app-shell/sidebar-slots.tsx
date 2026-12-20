@@ -6,12 +6,13 @@ import { Link } from "@/i18n/navigation";
 import { listChats } from "@/lib/ai/chat/data";
 import { getAnnouncementForUser } from "@/lib/announcements/store";
 import { requireUser } from "@/lib/auth/session";
+import { billingEnabled } from "@/lib/billing/config";
 import { isTimeZone } from "@/lib/chat-ui/group-chats";
 import { toListItem } from "@/lib/chat-ui/list-store";
 import { TIME_ZONE_COOKIE } from "@/lib/chat-ui/preferences";
 import { connectionsEnabled } from "@/lib/connections/config";
 import { getCreditBalance } from "@/lib/credits/balance";
-import { getUserPlan } from "@/lib/credits/plan";
+import { getUserPlan } from "@/lib/credits/user-plan";
 import { countNewSharedWithMe } from "@/lib/sharing/viewer";
 import { AnnouncementBanner } from "./announcement-banner";
 import { ConversationListContainer } from "./conversation-list-container";
@@ -101,7 +102,8 @@ function ConnectionsMenuItem({ label }: { label: string }) {
 /**
  * The credit meter above the account menu. Only the plan's name and
  * micro-credit numbers cross to the client (never dollars or tokens); an
- * admin is metered but not limited, and the meter says so.
+ * admin is metered but not limited, and the meter says so. Where plans
+ * are sold, someone on the Free plan gets a link to them.
  */
 export async function SidebarCredits() {
   const user = await requireUser();
@@ -123,6 +125,9 @@ export async function SidebarCredits() {
         remainingMicros: balance.remainingMicros,
       }}
       unlimited={user.isAdmin}
+      plans={billingEnabled()}
+      // An admin is never limited, so never asked to upgrade.
+      upgrade={billingEnabled() && plan.id === "free" && !user.isAdmin}
     />
   );
 }

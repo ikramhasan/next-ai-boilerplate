@@ -359,7 +359,7 @@ const CONNECTION_TURNS = [
     { type: "step-start" },
     {
       type: "text",
-      text: "Connect Google Docs with the card above, then I'll write the notes.",
+      text: "Connect Google Docs, then I'll write the notes.",
       state: "done",
     },
   ]),

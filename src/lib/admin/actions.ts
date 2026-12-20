@@ -17,6 +17,7 @@ import {
   normalizeAnnouncementLink,
 } from "@/lib/announcements/types";
 import { type ActionResult, runAdminAction } from "@/lib/auth/action";
+import { waitlistEmailSchema } from "@/lib/waitlist/email";
 import * as announcements from "./announcements";
 import * as mutations from "./mutations";
 
@@ -249,6 +250,50 @@ export async function adjustUserCredits(input: unknown): Promise<
         amountMicros: data.credits * MICRO_CREDITS_PER_CREDIT,
         reason: data.reason,
       }),
+    { sudo: true },
+  );
+}
+
+const waitlistMissing = messageKey("admin.errors.waitlistMissing");
+
+const waitlistIdsSchema = z.object({
+  ids: z.array(z.uuid(waitlistMissing)).min(1, waitlistMissing),
+});
+
+/** Invite waitlist entries: each gets an email with a sign-up link (sudo). */
+export async function inviteWaitlistEntries(
+  input: unknown,
+): Promise<ActionResult<mutations.WaitlistInviteResult>> {
+  return runAdminAction(
+    waitlistIdsSchema,
+    input,
+    (data, admin) => mutations.inviteToWaitlist(admin, { ids: data.ids }),
+    { sudo: true },
+  );
+}
+
+const waitlistEmailInputSchema = z.object({ email: waitlistEmailSchema });
+
+/** Invite an address that is not on the list yet (sudo). */
+export async function inviteWaitlistEmail(
+  input: unknown,
+): Promise<ActionResult<mutations.WaitlistInviteResult>> {
+  return runAdminAction(
+    waitlistEmailInputSchema,
+    input,
+    (data, admin) => mutations.inviteToWaitlist(admin, { email: data.email }),
+    { sudo: true },
+  );
+}
+
+/** Take an entry off the waitlist (sudo). */
+export async function removeWaitlistEntry(
+  input: unknown,
+): Promise<ActionResult<{ removed: true }>> {
+  return runAdminAction(
+    z.object({ id: z.uuid(waitlistMissing) }),
+    input,
+    (data, admin) => mutations.removeFromWaitlist(admin, data),
     { sudo: true },
   );
 }

@@ -3,6 +3,7 @@ import { type NextRequest, NextResponse } from "next/server";
 import { localeOfRequest } from "@/i18n/config";
 import { isPagePath } from "@/i18n/page-routes";
 import { canEnterAdminArea } from "@/lib/auth/session";
+import { billingEnabled, billingMocked } from "@/lib/billing/config";
 import {
   connectionsEnabled,
   connectionsMocked,
@@ -28,8 +29,8 @@ import { HIDDEN_NOT_FOUND_PATH } from "@/request-guard/guard";
  *    / `requireApiUser()`, which check the session in the database.
  *
  * 3. Pages of an optional feature that is off (connections without a
- *    key or the mock, dictation settings without dictation) get the same
- *    404 as an unknown URL.
+ *    key or the mock, dictation settings without dictation, billing
+ *    without a key or the mock) get the same 404 as an unknown URL.
  *
  * 4. The admin area: anyone who may not enter it (anonymous, a normal
  *    user, banned, unverified) gets the app's ordinary 404, the very
@@ -79,6 +80,12 @@ function isSwitchedOff(pathname: string): boolean {
   }
   if (pathname === "/settings/dictation") {
     return !isDictationEnabled();
+  }
+  if (pathname === "/settings/billing/mock-checkout") {
+    return !billingMocked();
+  }
+  if (pathname === "/settings/billing") {
+    return !billingEnabled();
   }
   return isConnectionsPath(pathname) && !connectionsEnabled();
 }

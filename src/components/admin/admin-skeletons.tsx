@@ -366,6 +366,39 @@ export function AdminFeedbackSkeleton() {
   );
 }
 
+export function AdminWaitlistSkeleton() {
+  return (
+    <PageFrame>
+      <div className="flex flex-col gap-3">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+          <Line className="h-9 w-full rounded-3xl sm:w-72" />
+          <Line className="h-8 w-full rounded-3xl sm:w-64" />
+          <Line className="h-8 w-24 rounded-3xl sm:ms-auto" />
+        </div>
+        <div className="flex min-h-8 items-center px-4 sm:px-5">
+          <Line className="size-4 rounded" />
+        </div>
+        <div className="flex flex-col rounded-3xl bg-surface shadow-surface">
+          {Array.from({ length: 8 }, (_, index) => (
+            <div
+              // biome-ignore lint/suspicious/noArrayIndexKey: static placeholders.
+              key={index}
+              className="flex min-h-16 items-center gap-3 border-separator-tertiary/50 border-b px-4 py-3 last:border-b-0 sm:px-5"
+            >
+              <Line className="size-4 shrink-0 rounded" />
+              <div className="flex flex-1 flex-col gap-1.5">
+                <Line className="h-3.5 w-48" />
+                <Line className="h-3 w-20" />
+              </div>
+              <Line className="h-7 w-16 rounded-xl" />
+            </div>
+          ))}
+        </div>
+      </div>
+    </PageFrame>
+  );
+}
+
 export function AdminSettingsSkeleton() {
   return (
     <PageFrame wide={false}>

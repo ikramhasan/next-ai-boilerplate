@@ -1,0 +1,103 @@
+{
+  "eventType": "refund.created",
+  "object": {
+    "id": "ref_fixture002",
+    "object": "refund",
+    "status": "succeeded",
+    "refund_amount": 10000,
+    "refund_currency": "USD",
+    "reason": "requested_by_customer",
+    "transaction": {
+      "id": "tran_fixture003",
+      "object": "transaction",
+      "amount": 10000,
+      "amount_paid": 10000,
+      "currency": "USD",
+      "type": "invoice",
+      "tax_country": "BD",
+      "tax_amount": 0,
+      "status": "paid",
+      "refunded_amount": null,
+      "order": "ord_fixture001",
+      "subscription": "sub_fixture001",
+      "customer": "cust_fixture001",
+      "description": "Subscription payment",
+      "period_start": 1797379283305,
+      "period_end": 1800057683305,
+      "created_at": 1797379286882,
+      "mode": "test"
+    },
+    "subscription": {
+      "id": "sub_fixture001",
+      "object": "subscription",
+      "product": "prod_fixture002",
+      "customer": "cust_fixture001",
+      "collection_method": "charge_automatically",
+      "status": "active",
+      "last_transaction_id": "tran_fixture003",
+      "last_transaction_date": "2026-12-16T00:01:23.305Z",
+      "next_transaction_date": "2027-01-16T00:01:23.305Z",
+      "current_period_start_date": "2026-12-16T00:01:23.305Z",
+      "current_period_end_date": "2027-01-16T00:01:23.305Z",
+      "canceled_at": null,
+      "created_at": "2026-12-15T23:58:00.495Z",
+      "updated_at": "2026-12-16T00:01:26.958Z",
+      "metadata": {
+        "plan": "plus",
+        "userId": "00000000-0000-7000-8000-000000000001"
+      },
+      "mode": "test"
+    },
+    "checkout": {
+      "id": "ch_fixture001",
+      "object": "checkout",
+      "request_id": "req-explore-1",
+      "product": "prod_fixture001",
+      "units": 1,
+      "success_url": "http://localhost:3000/settings/billing",
+      "status": "completed",
+      "metadata": {
+        "plan": "plus",
+        "userId": "00000000-0000-7000-8000-000000000001"
+      },
+      "mode": "test"
+    },
+    "order": {
+      "object": "order",
+      "id": "ord_fixture001",
+      "customer": "cust_fixture001",
+      "product": "prod_fixture001",
+      "amount": 2000,
+      "currency": "USD",
+      "sub_total": 2000,
+      "tax_amount": 0,
+      "amount_due": 2000,
+      "amount_paid": 10000,
+      "status": "paid",
+      "type": "recurring",
+      "transaction": "tran_fixture003",
+      "created_at": "2026-12-15T23:56:52.076Z",
+      "updated_at": "2026-12-15T23:58:00.860Z",
+      "mode": "test"
+    },
+    "customer": {
+      "id": "cust_fixture001",
+      "object": "customer",
+      "email": "buyer-one@example.com",
+      "name": "Test Buyer",
+      "metadata": {
+        "plan": "plus",
+        "userId": "00000000-0000-7000-8000-000000000001"
+      },
+      "country": "BD",
+      "external_id": null,
+      "created_at": "2026-12-15T23:57:56.108Z",
+      "updated_at": "2026-12-15T23:57:56.108Z",
+      "mode": "test"
+    },
+    "created_at": 1797379329550,
+    "mode": "test"
+  },
+  "id": "evt_fixture007",
+  "created_at": 1797379329660
+}

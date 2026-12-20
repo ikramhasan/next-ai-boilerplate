@@ -8,6 +8,7 @@ import {
   PlugIcon,
   PlusIcon,
   RotateCcwIcon,
+  XIcon,
 } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
@@ -25,46 +26,47 @@ import {
   type HeadingKind,
   headingOf,
   isSettled,
-  type LiveStatuses,
   MANAGE_CONNECTIONS_TOOL,
   mergedConnections,
   rowsOf,
 } from "./connect-card-state";
 import { type ConnectAttempt, openConnectTab } from "./open-connect-tab";
 import { ToolPart, type ToolPartData } from "./tool-part";
-import { listOf, toolkitDisplayName } from "./tool-presentation";
+import { listOf, toolkitDisplayName, useToolWords } from "./tool-presentation";
+import { ToolRow, WaitingLine } from "./tool-row";
+import { TrayHeader, TrayMark } from "./tray-parts";
 import {
   type LiveConnections,
   useLiveConnections,
 } from "./use-live-connections";
 
 /*
- * `COMPOSIO_MANAGE_CONNECTIONS` in a message: the apps the assistant needs,
- * one row each (logo, name, state, action), on the questionnaire's surface.
+ * `COMPOSIO_MANAGE_CONNECTIONS`: the apps the assistant needs.
  *
- * - The card is as big as what it asks of the user. With something to
- *   connect, retry or explain it is the card of rows; while the tool runs,
- *   and once every app is connected or needs no sign-in (`isSettled`), it
- *   is one short line (`CompactLine`): a result is not a task.
+ * - On the chat's latest answer, apps still to connect wait in the
+ *   composer's tray (`ConnectTray`, `chat-tray.tsx`): a row per app (logo,
+ *   name, state, action) when two or more need the user, one line with one
+ *   button when only one does. The message shows one waiting line, which
+ *   brings the tray back once the user put it away (`onReopen`).
+ * - Everywhere else it is one row like every other step: what the call
+ *   found ("Gmail is connected", "Connect Slack"), opening onto the apps.
  * - The stored output is a snapshot from when the model called the tool;
- *   the card shows today's status (`useLiveConnections`), so it says
+ *   rows show today's status (`useLiveConnections`), so they say
  *   "connected" in place once the user has connected, here or anywhere.
  * - Connect opens the provider's sign-in page in a new tab
  *   (`openConnectTab`); a blocked tab gets a plain link instead, a failure
  *   a calm sentence and the button again.
  * - Once every app the model asked for is connected, on the chat's latest
- *   finished answer, "Continue" sends a short message for the user through
- *   the chat's normal send path. Never sent automatically. It is one
- *   button at the end of the answer (`ConnectContinue`), not in the card:
- *   that is where reading ends, and one button speaks for every app the
- *   answer asked for.
- * - The message reads today's status once for all its cards
- *   (`useMessageConnections`) and hands it to each card and to "Continue".
+ *   finished answer, the tray offers "Continue", which sends a short
+ *   message for the user through the chat's normal send path. Never sent
+ *   automatically. One button speaks for every app the answer asked for.
+ * - The message reads today's status once for all its calls
+ *   (`useMessageConnections`); the latest answer shares the tray's.
  *
  * No link is ever in the message or the page until the user asks for one.
  *
- * Read by someone else (`readOnly`, an admin's audited view): the stored
- * snapshot in words, nothing else. No live status (it would be the
+ * Read by someone else (`readOnly`, an admin's audited view, a share): the
+ * stored snapshot in words, nothing else. No live status (it would be the
  * reader's own connections), no Connect, Retry or Continue, no link.
  *
  * Every word is the viewer's language (`chat.connect`, `chat.readOnly`),
@@ -286,80 +288,6 @@ function Row({
   );
 }
 
-/** How many logos the one-line card shows; its words name the apps. */
-const MAX_LINE_LOGOS = 3;
-
-/**
- * The card as one line: a check in flight, or a result that asks nothing
- * of the user.
- */
-function CompactLine({
-  text,
-  busy = false,
-  before,
-  after,
-}: {
-  text: string;
-  busy?: boolean;
-  /** Before the words: the logos or a spinner. */
-  before: React.ReactNode;
-  /** After them: the check. */
-  after?: React.ReactNode;
-}) {
-  return (
-    <div
-      data-tool="COMPOSIO_MANAGE_CONNECTIONS"
-      data-slot="connect-card"
-      data-compact=""
-      aria-busy={busy || undefined}
-      className="flex min-h-11 w-fit max-w-full min-w-0 items-center gap-2.5 rounded-2xl bg-surface py-1 ps-2.5 pe-3 text-surface-foreground shadow-surface transition-opacity duration-200 ease-out starting:opacity-0 motion-reduce:transition-none md:min-h-10"
-    >
-      {before}
-      <p
-        className={cn(
-          "min-w-0 text-sm text-pretty wrap-break-word",
-          busy ? "text-muted-foreground" : "font-medium text-foreground",
-        )}
-      >
-        {text}
-      </p>
-      {after}
-    </div>
-  );
-}
-
-function CardShell({
-  heading,
-  children,
-}: {
-  heading: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <section
-      data-tool="COMPOSIO_MANAGE_CONNECTIONS"
-      data-slot="connect-card"
-      aria-label={heading}
-      className="flex w-full max-w-xl min-w-0 flex-col gap-1 rounded-3xl bg-surface p-2 text-surface-foreground shadow-surface"
-    >
-      <div className="flex items-start gap-2.5 px-2 pt-2 pb-1">
-        <span
-          aria-hidden
-          className="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-lg bg-default text-muted-foreground"
-        >
-          <PlugIcon className="size-3.5" />
-        </span>
-        <h3 className="min-w-0 font-heading text-base font-semibold text-pretty wrap-break-word text-foreground">
-          {heading}
-        </h3>
-      </div>
-      <ul className="flex flex-col divide-y divide-separator overflow-hidden rounded-2xl bg-surface-secondary">
-        {children}
-      </ul>
-    </section>
-  );
-}
-
 export interface ConnectCardViewProps {
   rows: readonly ConnectRow[];
   attempts?: Attempts;
@@ -367,6 +295,8 @@ export interface ConnectCardViewProps {
   checking?: boolean;
   onConnect?: (slug: string) => void;
   onRetry?: () => void;
+  /** Put the tray away (the message's waiting line brings it back). */
+  onDismiss?: () => void;
   /** Someone else's chat: the rows in words, no actions (see above). */
   readOnly?: boolean;
 }
@@ -391,7 +321,7 @@ function namedHeading(
   }
 }
 
-/** The card's heading in words (see `headingOf`). */
+/** The heading in words (see `headingOf`). */
 function useHeading(rows: readonly ConnectRow[], readOnly: boolean): string {
   const t = useTranslations("chat.connect.heading");
   const tReadOnly = useTranslations("chat.readOnly");
@@ -413,66 +343,177 @@ function useHeading(rows: readonly ConnectRow[], readOnly: boolean): string {
     : t(`${kind}Count`, { count });
 }
 
-/** Presentational: the storyboard renders every state from fixtures. */
+/** The apps of a row that opens, each with its state in words. */
+function AppList({
+  rows,
+  readOnly,
+}: {
+  rows: readonly ConnectRow[];
+  readOnly: boolean;
+}) {
+  const t = useTranslations("chat.connect");
+  return (
+    <ul className="flex min-w-0 flex-col gap-2">
+      {rows.map((row) => (
+        <li
+          key={row.slug}
+          data-slot="connect-app"
+          data-toolkit={row.slug}
+          data-status={row.status}
+          className="flex min-w-0 items-center gap-2"
+        >
+          <ConnectionLogo name={row.name} logoUrl={row.logoUrl} size="xs" />
+          <span className="min-w-0 truncate text-foreground">{row.name}</span>
+          <span className="min-w-0 truncate text-xs">
+            {readOnly ? <ReadOnlyLine row={row} /> : statusLine(row, IDLE, t)}
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** Put the tray away: a quiet icon at the end of its header. */
+function DismissButton({ onDismiss }: { onDismiss: () => void }) {
+  const t = useTranslations("chat.connect");
+  return (
+    <Button
+      size="icon-sm"
+      variant="ghost"
+      aria-label={t("dismiss")}
+      className="text-muted-foreground"
+      onClick={onDismiss}
+    >
+      <XIcon aria-hidden />
+    </Button>
+  );
+}
+
+/**
+ * Presentational: the storyboard renders every state from fixtures. Apps
+ * still to connect are the tray's view: one line with one button for a
+ * single app, else a row per app. Anything settled, or read by someone
+ * else, is a row of the answer.
+ */
 export function ConnectCardView({
   rows,
   attempts = {},
   checking = false,
   onConnect,
   onRetry,
+  onDismiss,
   readOnly = false,
 }: ConnectCardViewProps) {
+  const t = useTranslations("chat.connect");
   const heading = useHeading(rows, readOnly);
-  if (isSettled(rows)) {
+  if (readOnly || isSettled(rows)) {
     return (
-      <CompactLine
-        text={heading}
-        before={
-          <span className="flex shrink-0 items-center -space-x-1.5">
-            {rows.slice(0, MAX_LINE_LOGOS).map((row) => (
-              <span
-                key={row.slug}
-                data-slot="connect-app"
-                data-toolkit={row.slug}
-                data-status={row.status}
-                className="flex rounded-md ring-2 ring-surface"
-              >
-                <ConnectionLogo
-                  name={row.name}
-                  logoUrl={row.logoUrl}
-                  size="xs"
-                />
-              </span>
-            ))}
-          </span>
-        }
-        after={
-          <CheckIcon
-            aria-hidden
-            className="size-4 shrink-0 text-success-soft-foreground"
-          />
-        }
-      />
+      <ToolRow
+        slot="connect-card"
+        tool={MANAGE_CONNECTIONS_TOOL}
+        state="done"
+        label={heading}
+      >
+        <AppList rows={rows} readOnly={readOnly} />
+      </ToolRow>
+    );
+  }
+  const open = rows.filter(
+    (row) => row.status !== "connected" && row.status !== "ready",
+  );
+  const [only] = open;
+  const dismiss = onDismiss ? <DismissButton onDismiss={onDismiss} /> : null;
+  if (open.length === 1 && only) {
+    const attempt = attempts[only.slug] ?? IDLE;
+    const line =
+      attempt.kind === "idle" && only.status === "needs-connection"
+        ? null
+        : statusLine(only, attempt, t);
+    return (
+      <section
+        data-slot="connect-card"
+        data-tool={MANAGE_CONNECTIONS_TOOL}
+        data-compact=""
+        aria-label={heading}
+        className="flex min-w-0 flex-col"
+      >
+        <TrayHeader
+          mark={
+            <span
+              data-slot="connect-app"
+              data-toolkit={only.slug}
+              data-status={only.status}
+              className="flex shrink-0"
+            >
+              <ConnectionLogo
+                name={only.name}
+                logoUrl={only.logoUrl}
+                size="xs"
+              />
+            </span>
+          }
+          title={heading}
+          actions={
+            <>
+              <RowAction
+                row={only}
+                attempt={attempt}
+                checking={checking}
+                onConnect={() => onConnect?.(only.slug)}
+                onRetry={() => onRetry?.()}
+              />
+              {dismiss}
+            </>
+          }
+        />
+        {line ? (
+          <p
+            className={cn(
+              "px-3 pb-2 text-xs text-pretty wrap-break-word sm:ps-11",
+              attempt.kind === "error" || attempt.kind === "not-connectable"
+                ? "text-danger-soft-foreground"
+                : "text-muted-foreground",
+            )}
+          >
+            {line}
+          </p>
+        ) : null}
+      </section>
     );
   }
   return (
-    <CardShell heading={heading}>
-      {rows.map((row) => (
-        <Row
-          key={row.slug}
-          row={row}
-          attempt={attempts[row.slug] ?? IDLE}
-          checking={checking}
-          onConnect={() => onConnect?.(row.slug)}
-          onRetry={() => onRetry?.()}
-          readOnly={readOnly}
-        />
-      ))}
-    </CardShell>
+    <section
+      data-slot="connect-card"
+      data-tool={MANAGE_CONNECTIONS_TOOL}
+      aria-label={heading}
+      className="flex min-w-0 flex-col"
+    >
+      <TrayHeader
+        mark={
+          <TrayMark>
+            <PlugIcon />
+          </TrayMark>
+        }
+        title={heading}
+        actions={dismiss}
+      />
+      <ul className="mx-0.5 mb-0.5 flex max-h-[40dvh] flex-col divide-y divide-separator overflow-y-auto rounded-2xl bg-surface shadow-surface">
+        {rows.map((row) => (
+          <Row
+            key={row.slug}
+            row={row}
+            attempt={attempts[row.slug] ?? IDLE}
+            checking={checking}
+            onConnect={() => onConnect?.(row.slug)}
+            onRetry={() => onRetry?.()}
+          />
+        ))}
+      </ul>
+    </section>
   );
 }
 
-/** While the tool runs: one quiet line naming what is being checked. */
+/** While the tool runs: one row naming what is being checked. */
 export function ConnectCardPending({
   toolkits,
 }: {
@@ -483,10 +524,12 @@ export function ConnectCardPending({
   const names = [...new Set(toolkits)].map(toolkitDisplayName);
   const only = names.length === 1 ? names[0] : undefined;
   return (
-    <CompactLine
-      text={only ? t("checking", { app: only }) : t("checkingYours")}
-      busy
-      before={<Spinner size="sm" className="mx-0.5 shrink-0" />}
+    <ToolRow
+      slot="connect-card"
+      tool={MANAGE_CONNECTIONS_TOOL}
+      state="running"
+      live
+      label={only ? t("checking", { app: only }) : t("checkingYours")}
     />
   );
 }
@@ -508,17 +551,17 @@ function outputOf(output: unknown): ManageConnectionsOutput | null {
     : null;
 }
 
-/** The apps of a message's Connect cards, with today's status of each. */
+/** The apps of a message's Connect calls, with today's status of each. */
 export interface MessageConnections {
-  /** Every app the cards hold, once each (see `mergedConnections`). */
+  /** Every app the calls hold, once each (see `mergedConnections`). */
   connections: ManageConnectionsOutput["connections"];
   live: LiveConnections;
 }
 
 /**
- * Today's status for all of a message's Connect cards, read once: every
- * card and the answer's "Continue" show the same thing. Reads nothing for
- * a message without a card, or for someone else's chat (`enabled`).
+ * Today's status for all of a message's Connect calls, read once: every
+ * row, the tray and "Continue" show the same thing. Reads nothing for a
+ * message without a call, or for someone else's chat (`enabled`).
  */
 export function useMessageConnections(
   parts: readonly { type: string }[],
@@ -541,41 +584,20 @@ export function useMessageConnections(
   return { connections, live };
 }
 
-/**
- * "Continue" at the end of an answer whose Connect cards asked for apps
- * that are all connected now: one button for all of them, which sends a
- * short message as the user. Nothing while an app is still missing, once
- * the conversation moved on, or where nothing can be sent.
- */
-export function ConnectContinue({
-  connections,
-  statuses,
-  canContinue,
-  onContinue,
-}: {
-  connections: ManageConnectionsOutput["connections"];
-  statuses: LiveStatuses | null;
-  /** The conversation may continue from this message (see `chat-message`). */
-  canContinue: boolean;
-  onContinue?: (text: string) => void;
-}) {
-  const t = useTranslations("chat.connect");
-  const locale = useLocale();
-  const apps = continuedApps(
-    connections,
-    rowsOf(connections, statuses),
-    canContinue,
+/** Whether the tray has anything for these apps: one to connect, or Continue. */
+export function connectTrayShows(
+  { connections, live }: MessageConnections,
+  canContinue: boolean,
+): boolean {
+  const rows = rowsOf(connections, live.statuses);
+  return (
+    (rows.length > 0 && !isSettled(rows)) ||
+    continuedApps(connections, rows, canContinue) !== null
   );
-  if (!(apps && onContinue)) {
-    return null;
-  }
-  // Sent as the user's own message, so in the user's language.
-  const text = t("continueMessage", { apps: listOf(apps, locale) });
-  return <ContinueButton title={text} onClick={() => onContinue(text)} />;
 }
 
-/** Presentational: the storyboard renders it next to the card. */
-export function ContinueButton({
+/** Presentational: "Continue" once every app asked for is connected. */
+function ContinueButton({
   title,
   onClick,
 }: {
@@ -585,79 +607,40 @@ export function ContinueButton({
 }) {
   const t = useTranslations("common.actions");
   return (
-    <div
+    <Button
+      size="sm"
       data-slot="connect-continue"
-      className="flex transition-[opacity,translate] duration-200 ease-out starting:translate-y-1 starting:opacity-0 motion-reduce:transition-none"
+      title={title}
+      onClick={onClick}
     >
-      <Button size="sm" title={title} onClick={onClick}>
-        {t("continue")}
-        <ArrowRightIcon aria-hidden />
-      </Button>
-    </div>
+      {t("continue")}
+      <ArrowRightIcon aria-hidden />
+    </Button>
   );
 }
 
-export function ConnectCard({
-  part,
-  streaming,
-  live,
-  readOnly = false,
-}: {
-  part: ToolPartData;
-  /** The message is being written (a call without output may still get one). */
-  streaming: boolean;
-  /**
-   * Today's status of the message's apps (`useMessageConnections`). Never
-   * read for someone else's chat: `/api/connections/status` answers for
-   * the reader, so that view shows the stored snapshot only.
-   */
-  live: LiveConnections;
-  /** Someone else reads this chat: the stored snapshot only. */
-  readOnly?: boolean;
-}) {
-  const output =
-    part.state === "output-available" ? outputOf(part.output) : null;
+/**
+ * Connect attempts in this tab, per app. A sign-in flow that ended in
+ * another tab (connected, refused or failed) spends its link, so the row
+ * offers Connect again.
+ */
+function useConnectAttempts() {
   const [attempts, setAttempts] = useState<Attempts>({});
   const t = useTranslations("chat.connect");
   const locale = useLocale();
-  // A sign-in flow ended in another tab (connected, refused or failed):
-  // its link is spent, so the row offers Connect again.
-  useEffect(() => {
-    if (readOnly) {
-      return;
-    }
-    return listenForConnectionChanges(({ toolkit }) =>
-      setAttempts((current) => {
-        if (!(toolkit in current)) {
-          return current;
-        }
-        const { [toolkit]: _ended, ...rest } = current;
-        return rest;
-      }),
-    );
-  }, [readOnly]);
-
-  // A failure says so in its label alone: the step's error text is the
-  // model's English sentence, never shown.
-  if (part.state === "output-error" || part.state === "output-denied") {
-    return <ToolPart part={{ ...part, errorText: undefined }} />;
-  }
-  if (!output) {
-    // Stopped or cut off before the tool answered: nothing to connect from.
-    return streaming ? (
-      <ConnectCardPending toolkits={toolkitsOf(part.input)} />
-    ) : (
-      <ToolPart
-        part={{ ...part, state: "output-error", errorText: undefined }}
-      />
-    );
-  }
-
-  if (readOnly) {
-    return <ConnectCardView rows={rowsOf(output.connections, null)} readOnly />;
-  }
-
-  const rows = rowsOf(output.connections, live.statuses);
+  useEffect(
+    () =>
+      listenForConnectionChanges(({ toolkit }) =>
+        setAttempts((current) => {
+          if (!(toolkit in current)) {
+            return current;
+          }
+          const { [toolkit]: _ended, ...rest } = current;
+          return rest;
+        }),
+      ),
+    [],
+  );
 
   function connect(slug: string) {
     // Synchronously in the click: the tab opens before the first await.
@@ -678,7 +661,58 @@ export function ConnectCard({
         })),
       );
   }
+  return { attempts, connect };
+}
 
+/**
+ * The composer's tray for the latest answer's apps: what is left to
+ * connect, then "Continue" once every app asked for is connected.
+ */
+export function ConnectTray({
+  connections,
+  live,
+  canContinue,
+  onContinue,
+  onDismiss,
+}: MessageConnections & {
+  /** The conversation may continue from this answer. */
+  canContinue: boolean;
+  onContinue: (text: string) => void;
+  onDismiss: () => void;
+}) {
+  const t = useTranslations("chat.connect");
+  const tHeading = useTranslations("chat.connect.heading");
+  const locale = useLocale();
+  const { attempts, connect } = useConnectAttempts();
+  const rows = rowsOf(connections, live.statuses);
+  const apps = continuedApps(connections, rows, canContinue);
+  if (apps) {
+    const names = listOf(apps, locale);
+    // Sent as the user's own message, so in the user's language.
+    const text = t("continueMessage", { apps: names });
+    return (
+      <section
+        data-slot="connect-card"
+        data-tool={MANAGE_CONNECTIONS_TOOL}
+        className="flex min-w-0 flex-col"
+      >
+        <TrayHeader
+          mark={
+            <TrayMark className="text-success-soft-foreground">
+              <CheckIcon />
+            </TrayMark>
+          }
+          title={tHeading("connected", { apps: names, count: apps.length })}
+          actions={
+            <ContinueButton title={text} onClick={() => onContinue(text)} />
+          }
+        />
+      </section>
+    );
+  }
+  if (rows.length === 0 || isSettled(rows)) {
+    return null;
+  }
   return (
     <ConnectCardView
       rows={rows}
@@ -686,6 +720,88 @@ export function ConnectCard({
       checking={live.checking}
       onConnect={connect}
       onRetry={live.refresh}
+      onDismiss={onDismiss}
     />
+  );
+}
+
+/** The call in the message (see the top of the file). */
+export function ConnectCard({
+  part,
+  streaming,
+  live,
+  readOnly = false,
+  trayed = false,
+  onReopen,
+}: {
+  part: ToolPartData;
+  /** The message is being written (a call without output may still get one). */
+  streaming: boolean;
+  /**
+   * Today's status of the message's apps (`useMessageConnections`). Never
+   * read for someone else's chat: `/api/connections/status` answers for
+   * the reader, so that view shows the stored snapshot only.
+   */
+  live: LiveConnections;
+  /** Someone else reads this chat: the stored snapshot only. */
+  readOnly?: boolean;
+  /** Its apps wait in the composer's tray (the latest answer). */
+  trayed?: boolean;
+  /** Bring the tray back after the user put it away. */
+  onReopen?: () => void;
+}) {
+  const output =
+    part.state === "output-available" ? outputOf(part.output) : null;
+  const words = useToolWords();
+  const locale = useLocale();
+  const rows = output
+    ? rowsOf(output.connections, readOnly ? null : live.statuses)
+    : [];
+  const heading = useHeading(rows, readOnly);
+
+  // A failure says so in its label alone: the step's error text is the
+  // model's English sentence, never shown.
+  if (part.state === "output-error" || part.state === "output-denied") {
+    return <ToolPart part={{ ...part, errorText: undefined }} />;
+  }
+  if (!output) {
+    // Stopped or cut off before the tool answered: nothing to connect from.
+    return streaming ? (
+      <ConnectCardPending toolkits={toolkitsOf(part.input)} />
+    ) : (
+      <ToolPart
+        part={{ ...part, state: "output-error", errorText: undefined }}
+      />
+    );
+  }
+  if (trayed && !readOnly && rows.length > 0 && !isSettled(rows)) {
+    const waiting = rows.filter((row) => row.status === "needs-connection");
+    return (
+      <WaitingLine
+        tool={MANAGE_CONNECTIONS_TOOL}
+        onClick={onReopen}
+        label={
+          waiting.length > 0
+            ? words.t("connectionNeeded", {
+                count: waiting.length,
+                apps: listOf(
+                  waiting.map((row) => row.name),
+                  locale,
+                ),
+              })
+            : heading
+        }
+      />
+    );
+  }
+  return (
+    <ToolRow
+      slot="connect-card"
+      tool={MANAGE_CONNECTIONS_TOOL}
+      state="done"
+      label={heading}
+    >
+      <AppList rows={rows} readOnly={readOnly} />
+    </ToolRow>
   );
 }

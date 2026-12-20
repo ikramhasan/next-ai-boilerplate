@@ -328,7 +328,7 @@ function capToast(
   };
 }
 
-function ConfirmDialog({
+export function ConfirmDialog({
   open,
   onOpenChange,
   icon,

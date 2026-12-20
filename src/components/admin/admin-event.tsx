@@ -16,6 +16,8 @@ import {
   ShieldMinusIcon,
   ShieldPlusIcon,
   UserPlusIcon,
+  UserRoundMinusIcon,
+  UserRoundPlusIcon,
 } from "lucide-react";
 import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
@@ -63,7 +65,9 @@ type ActionKey =
   | "announcementPublish"
   | "announcementEnd"
   | "adminGrant"
-  | "adminRevoke";
+  | "adminRevoke"
+  | "waitlistInvite"
+  | "waitlistRemove";
 
 interface ActionInfo {
   /** `admin.events.actions.<key>`. */
@@ -128,6 +132,16 @@ const ADMIN_ACTIONS: Record<string, ActionInfo> = {
     icon: ShieldMinusIcon,
     tone: "warning",
   },
+  "waitlist.invite": {
+    key: "waitlistInvite",
+    icon: UserRoundPlusIcon,
+    tone: "success",
+  },
+  "waitlist.remove": {
+    key: "waitlistRemove",
+    icon: UserRoundMinusIcon,
+    tone: "default",
+  },
 };
 
 /**
@@ -175,6 +189,13 @@ export function AdminEventIcon({
 
 function text(value: unknown): string | null {
   return typeof value === "string" && value.trim() !== "" ? value : null;
+}
+
+/** A stored list of strings (an older row may hold anything). */
+function textList(value: unknown): string[] {
+  return Array.isArray(value)
+    ? value.filter((item): item is string => typeof item === "string")
+    : [];
 }
 
 function number(value: unknown): number | null {
@@ -322,6 +343,24 @@ const SENTENCES: Record<
   "announcement.end": () => ({ key: "sentences.announcementEnded" }),
   "admin.grant": () => ({ key: "sentences.adminGranted" }),
   "admin.revoke": () => ({ key: "sentences.adminRevoked" }),
+  "waitlist.invite": (details, format): Sentence => {
+    const emails = textList(details.emails);
+    const count = number(details.count) ?? emails.length;
+    if (count === 1 && emails[0]) {
+      return {
+        key: "sentences.waitlistInviteOne",
+        values: { address: emails[0] },
+      };
+    }
+    return {
+      key: "sentences.waitlistInviteMany",
+      values: { count: format.count(count) },
+    };
+  },
+  "waitlist.remove": (details) => ({
+    key: "sentences.waitlistRemove",
+    values: { address: text(details.email) ?? "" },
+  }),
 };
 
 function sentenceOf(event: AdminEventView, format: AdminFormat): Sentence {
@@ -352,9 +391,9 @@ export function AdminEventSentence({
   const format = useAdminFormat();
   const { key, values } = sentenceOf(event, format);
   return t.rich(key, {
-    ...values,
     name: actorName(event, t),
     email: event.targetEmail ?? t("deletedAccount"),
+    ...values,
     actor: (chunks) => <Actor>{chunks}</Actor>,
     target: (chunks) => (
       <Target event={event} link={linkTarget}>
@@ -490,6 +529,16 @@ const FACTS: Record<string, FactsOf> = {
     return by ? [t("facts.grantedBy", { by })] : [];
   },
   "admin.revoke": (details, t) => sessionsEnded(details.sessionsRevoked, t),
+  "waitlist.invite": (details, t) => {
+    const emails = textList(details.emails);
+    const resent = number(details.resent) ?? 0;
+    return present([
+      emails.length > 1 ? emails.join(", ") : null,
+      resent > 0 ? t("facts.resent", { count: resent }) : null,
+    ]);
+  },
+  "waitlist.remove": (details, t) =>
+    details.wasInvited === true ? [t("facts.wasInvited")] : [],
 };
 
 function factsOf(
