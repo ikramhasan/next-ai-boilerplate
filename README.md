@@ -96,6 +96,18 @@ optional Google sign-in, Cloudflare Turnstile, rate limits and an audit log.
 - Users see where their credits went on **Settings → Usage**: per day over
   the last 30 days, and per chat.
 
+### Plans and billing
+
+Three paid plans through Creem (Plus $20, Pro $100, Max $200 a month;
+yearly is ten months' price), each a monthly allowance of credits that
+does not roll over. Checkout and the card portal are Creem's hosted pages;
+upgrades are charged now and prorated, lower plans and cancellations take
+effect when the paid period ends. Subscription state is always written
+from what Creem says, never from a webhook's payload, so events that
+arrive twice, late or out of order change nothing, and a daily sweep
+corrects anything a webhook missed. Billing is optional: with no key,
+everyone is on the Free plan and nothing about plans appears.
+
 ### Admin
 
 - Admins are granted from the CLI only and must have two-step verification
@@ -219,14 +231,15 @@ Every variable is declared and validated in [`src/env.ts`](./src/env.ts)
 and documented in [`.env.example`](./.env.example). The optional features
 switch on with their keys:
 
-| Feature         | Variables                                     | When unset                               |
-| --------------- | --------------------------------------------- | ---------------------------------------- |
-| Claude          | `ANTHROPIC_API_KEY`, `APP_ANTHROPIC_BASE_URL` | Required unless `AI_MOCK=true`           |
-| Web search      | `TINYFISH_API_KEY`                            | Required unless `AI_MOCK=true`           |
-| Voice dictation | `SONIOX_API_KEY`, `SONIOX_REGION`             | No microphone button                     |
-| Connections     | `COMPOSIO_API_KEY` (or `COMPOSIO_MOCK=true`)  | No connections page, tools or menu entry |
-| Google sign-in  | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`    | Email, password and passkeys only        |
-| Storyboard      | `ENABLE_STORYBOARD`                           | Off in production builds                 |
+| Feature         | Variables                                                      | When unset                                 |
+| --------------- | -------------------------------------------------------------- | ------------------------------------------ |
+| Claude          | `ANTHROPIC_API_KEY`, `APP_ANTHROPIC_BASE_URL`                  | Required unless `AI_MOCK=true`             |
+| Web search      | `TINYFISH_API_KEY`                                             | Required unless `AI_MOCK=true`             |
+| Voice dictation | `SONIOX_API_KEY`, `SONIOX_REGION`                              | No microphone button                       |
+| Connections     | `COMPOSIO_API_KEY` (or `COMPOSIO_MOCK=true`)                   | No connections page, tools or menu entry   |
+| Plans           | `CREEM_API_KEY`, `CREEM_WEBHOOK_SECRET` (or `CREEM_MOCK=true`) | Everyone on the Free plan, no billing page |
+| Google sign-in  | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`                     | Email, password and passkeys only          |
+| Storyboard      | `ENABLE_STORYBOARD`                                            | Off in production builds                   |
 
 App limits (spend caps, rates, concurrency, sizes, credit defaults) are
 constants in [`src/lib/ai/limits.ts`](./src/lib/ai/limits.ts) and
@@ -263,13 +276,14 @@ constants in [`src/lib/ai/limits.ts`](./src/lib/ai/limits.ts) and
 ```
 src/
 ├─ app/[locale]/        Pages: (app) chat, connections, settings · (auth) · (admin) · storyboard
-├─ app/api/             Route handlers (chat, streams, attachments, dictation, connections, admin)
+├─ app/api/             Route handlers (chat, streams, attachments, dictation, connections, billing, admin)
 ├─ workflows/           The durable chat turn ("use workflow")
 ├─ lib/
 │  ├─ ai/               Chat turn, model, metering, tools, mock model, limits
 │  ├─ auth/             Sessions, route and action wrappers, client IP
 │  ├─ admin/            Admin reads and audited mutations
 │  ├─ credits/          Credit maths and balance
+│  ├─ billing/          Plans, the Creem client, subscription sync, monthly credits
 │  ├─ attachments/      Detection, conversion, limits
 │  ├─ connections/      Composio backend and catalogue
 │  ├─ dictation/        Soniox sessions and metering

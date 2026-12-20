@@ -85,7 +85,7 @@ export function MemoryEntryPreview({ entryRef }: { entryRef: string }) {
       data-state={current?.state ?? "loading"}
       aria-live="polite"
       aria-busy={current === null || undefined}
-      className="mx-2 mt-1 flex min-h-11 flex-col justify-center rounded-2xl bg-surface-secondary px-3 py-2.5 text-sm"
+      className="flex min-h-6 flex-col justify-center text-sm text-foreground"
     >
       <PreviewText found={current} />
     </div>
@@ -98,7 +98,7 @@ function PreviewText({ found }: { found: Found | null }) {
     return <Skeleton className="h-4 w-2/3 rounded-md" />;
   }
   return found.state === "found" ? (
-    <span className="font-medium text-pretty [overflow-wrap:anywhere]">
+    <span className="text-pretty [overflow-wrap:anywhere]">
       {found.content}
     </span>
   ) : (

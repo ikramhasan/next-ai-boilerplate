@@ -29,6 +29,8 @@ const LISTED = [
   "/forgot-password",
   "/reset-password",
   "/settings",
+  "/settings/billing",
+  "/settings/billing/mock-checkout",
   "/settings/dictation",
   "/settings/memory",
   "/settings/permissions",

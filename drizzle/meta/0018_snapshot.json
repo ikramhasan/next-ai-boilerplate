@@ -1,5 +1,5 @@
 {
-  "id": "f648d2d9-cfb1-4786-8fdb-4a31b58b2f38",
+  "id": "17f58c9b-60eb-48cd-a63b-cc8041e76b5b",
   "prevId": "7e196411-8f10-40f6-84c9-eae85aad3fb4",
   "version": "7",
   "dialect": "postgresql",
@@ -1517,6 +1517,598 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.billing_allowance": {
+      "name": "billing_allowance",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "uuidv7()"
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "subscription_id": {
+          "name": "subscription_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "cycle_start": {
+          "name": "cycle_start",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "period_start": {
+          "name": "period_start",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "period_end": {
+          "name": "period_end",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "plan": {
+          "name": "plan",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "rate_micros": {
+          "name": "rate_micros",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "granted_micros": {
+          "name": "granted_micros",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "base_micros": {
+          "name": "base_micros",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "used_before_micros": {
+          "name": "used_before_micros",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "settled_at": {
+          "name": "settled_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "expired_micros": {
+          "name": "expired_micros",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "billing_allowance_subscription_period_key": {
+          "name": "billing_allowance_subscription_period_key",
+          "columns": [
+            {
+              "expression": "subscription_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "period_start",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "billing_allowance_user_open_idx": {
+          "name": "billing_allowance_user_open_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "period_start",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"billing_allowance\".\"settled_at\" is null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "billing_allowance_user_id_user_id_fk": {
+          "name": "billing_allowance_user_id_user_id_fk",
+          "tableFrom": "billing_allowance",
+          "tableTo": "user",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "billing_allowance_subscription_id_billing_subscription_id_fk": {
+          "name": "billing_allowance_subscription_id_billing_subscription_id_fk",
+          "tableFrom": "billing_allowance",
+          "tableTo": "billing_subscription",
+          "columnsFrom": [
+            "subscription_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "billing_allowance_period_check": {
+          "name": "billing_allowance_period_check",
+          "value": "\"billing_allowance\".\"period_end\" > \"billing_allowance\".\"period_start\""
+        },
+        "billing_allowance_amounts_check": {
+          "name": "billing_allowance_amounts_check",
+          "value": "\"billing_allowance\".\"rate_micros\" >= 0 and \"billing_allowance\".\"granted_micros\" >= 0 and \"billing_allowance\".\"used_before_micros\" >= 0"
+        },
+        "billing_allowance_settled_check": {
+          "name": "billing_allowance_settled_check",
+          "value": "(\"billing_allowance\".\"settled_at\" is null) = (\"billing_allowance\".\"expired_micros\" is null)"
+        },
+        "billing_allowance_expired_check": {
+          "name": "billing_allowance_expired_check",
+          "value": "\"billing_allowance\".\"expired_micros\" is null or (\"billing_allowance\".\"expired_micros\" >= 0 and \"billing_allowance\".\"expired_micros\" <= \"billing_allowance\".\"granted_micros\")"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.billing_event": {
+      "name": "billing_event",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "uuidv7()"
+        },
+        "source": {
+          "name": "source",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "event_id": {
+          "name": "event_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "type": {
+          "name": "type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "subscription_id": {
+          "name": "subscription_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'pending'"
+        },
+        "attempts": {
+          "name": "attempts",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "next_attempt_at": {
+          "name": "next_attempt_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "outcome": {
+          "name": "outcome",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "received_at": {
+          "name": "received_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "processed_at": {
+          "name": "processed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "billing_event_source_event_id_key": {
+          "name": "billing_event_source_event_id_key",
+          "columns": [
+            {
+              "expression": "source",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "event_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "billing_event_pending_idx": {
+          "name": "billing_event_pending_idx",
+          "columns": [
+            {
+              "expression": "next_attempt_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"billing_event\".\"status\" = 'pending'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "billing_event_received_at_idx": {
+          "name": "billing_event_received_at_idx",
+          "columns": [
+            {
+              "expression": "received_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "billing_event_status_check": {
+          "name": "billing_event_status_check",
+          "value": "\"billing_event\".\"status\" in ('pending', 'processed', 'ignored', 'failed')"
+        },
+        "billing_event_attempts_check": {
+          "name": "billing_event_attempts_check",
+          "value": "\"billing_event\".\"attempts\" >= 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.billing_subscription": {
+      "name": "billing_subscription",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "uuidv7()"
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source": {
+          "name": "source",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "subscription_id": {
+          "name": "subscription_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "customer_id": {
+          "name": "customer_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "product_id": {
+          "name": "product_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "plan": {
+          "name": "plan",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "interval": {
+          "name": "interval",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "current_period_start": {
+          "name": "current_period_start",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "current_period_end": {
+          "name": "current_period_end",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "canceled_at": {
+          "name": "canceled_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "refunded_period_start": {
+          "name": "refunded_period_start",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "carry_micros": {
+          "name": "carry_micros",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "pending_plan": {
+          "name": "pending_plan",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "pending_interval": {
+          "name": "pending_interval",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "allowance_due_at": {
+          "name": "allowance_due_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "synced_at": {
+          "name": "synced_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "billing_subscription_source_subscription_id_key": {
+          "name": "billing_subscription_source_subscription_id_key",
+          "columns": [
+            {
+              "expression": "source",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "subscription_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "billing_subscription_live_user_key": {
+          "name": "billing_subscription_live_user_key",
+          "columns": [
+            {
+              "expression": "source",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"billing_subscription\".\"status\" in ('active', 'trialing', 'scheduled_cancel', 'past_due', 'unpaid', 'paused')",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "billing_subscription_user_id_idx": {
+          "name": "billing_subscription_user_id_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "billing_subscription_allowance_due_idx": {
+          "name": "billing_subscription_allowance_due_idx",
+          "columns": [
+            {
+              "expression": "allowance_due_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"billing_subscription\".\"allowance_due_at\" is not null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "billing_subscription_user_id_user_id_fk": {
+          "name": "billing_subscription_user_id_user_id_fk",
+          "tableFrom": "billing_subscription",
+          "tableTo": "user",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "billing_subscription_source_check": {
+          "name": "billing_subscription_source_check",
+          "value": "\"billing_subscription\".\"source\" in ('live', 'test', 'mock')"
+        },
+        "billing_subscription_plan_check": {
+          "name": "billing_subscription_plan_check",
+          "value": "\"billing_subscription\".\"plan\" in ('plus', 'pro', 'max')"
+        },
+        "billing_subscription_interval_check": {
+          "name": "billing_subscription_interval_check",
+          "value": "\"billing_subscription\".\"interval\" in ('month', 'year')"
+        },
+        "billing_subscription_period_check": {
+          "name": "billing_subscription_period_check",
+          "value": "\"billing_subscription\".\"current_period_end\" > \"billing_subscription\".\"current_period_start\""
+        },
+        "billing_subscription_carry_check": {
+          "name": "billing_subscription_carry_check",
+          "value": "\"billing_subscription\".\"carry_micros\" >= 0"
+        },
+        "billing_subscription_pending_check": {
+          "name": "billing_subscription_pending_check",
+          "value": "(\"billing_subscription\".\"pending_plan\" is null) = (\"billing_subscription\".\"pending_interval\" is null)"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.chat": {
@@ -3868,6 +4460,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "allowance_id": {
+          "name": "allowance_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -3928,6 +4526,53 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "credit_grant_allowance_grant_key": {
+          "name": "credit_grant_allowance_grant_key",
+          "columns": [
+            {
+              "expression": "allowance_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"credit_grant\".\"kind\" = 'subscription'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "credit_grant_allowance_expiry_key": {
+          "name": "credit_grant_allowance_expiry_key",
+          "columns": [
+            {
+              "expression": "allowance_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"credit_grant\".\"kind\" = 'subscription_expiry'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "credit_grant_allowance_id_idx": {
+          "name": "credit_grant_allowance_id_idx",
+          "columns": [
+            {
+              "expression": "allowance_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
@@ -3956,6 +4601,19 @@
           ],
           "onDelete": "set null",
           "onUpdate": "no action"
+        },
+        "credit_grant_allowance_id_billing_allowance_id_fk": {
+          "name": "credit_grant_allowance_id_billing_allowance_id_fk",
+          "tableFrom": "credit_grant",
+          "tableTo": "billing_allowance",
+          "columnsFrom": [
+            "allowance_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -3964,11 +4622,19 @@
       "checkConstraints": {
         "credit_grant_kind_check": {
           "name": "credit_grant_kind_check",
-          "value": "\"credit_grant\".\"kind\" in ('signup', 'admin')"
+          "value": "\"credit_grant\".\"kind\" in ('signup', 'admin', 'subscription', 'subscription_topup', 'subscription_expiry')"
         },
         "credit_grant_signup_amount_check": {
           "name": "credit_grant_signup_amount_check",
           "value": "\"credit_grant\".\"kind\" <> 'signup' or \"credit_grant\".\"amount_micros\" >= 0"
+        },
+        "credit_grant_subscription_amount_check": {
+          "name": "credit_grant_subscription_amount_check",
+          "value": "(\"credit_grant\".\"kind\" not in ('subscription', 'subscription_topup') or \"credit_grant\".\"amount_micros\" >= 0) and (\"credit_grant\".\"kind\" <> 'subscription_expiry' or \"credit_grant\".\"amount_micros\" <= 0)"
+        },
+        "credit_grant_allowance_check": {
+          "name": "credit_grant_allowance_check",
+          "value": "(\"credit_grant\".\"kind\" in ('subscription', 'subscription_topup', 'subscription_expiry')) = (\"credit_grant\".\"allowance_id\" is not null)"
         }
       },
       "isRLSEnabled": false
@@ -4879,12 +5545,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "purpose": {
-          "name": "purpose",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
         "userId": {
           "name": "userId",
           "type": "uuid",
@@ -4916,7 +5576,7 @@
           "notNull": true
         }
       },
-      "definition": "select 'model'::text as source, user_id, run_id, created_at, cost_nano_usd, credit_micros, purpose from \"model_call\" union all select 'tool'::text as source, user_id, run_id, created_at, cost_nano_usd, credit_micros, 'chat'::text as purpose from \"tool_charge\"",
+      "definition": "select 'model'::text as source, user_id, run_id, created_at, cost_nano_usd, credit_micros from \"model_call\" union all select 'tool'::text as source, user_id, run_id, created_at, cost_nano_usd, credit_micros from \"tool_charge\"",
       "name": "charge",
       "schema": "public",
       "isExisting": false,

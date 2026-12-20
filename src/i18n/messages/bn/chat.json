@@ -37,6 +37,7 @@
   "message": {
     "thinking": "ভাবছে",
     "startNewChat": "নতুন চ্যাট শুরু করুন",
+    "upgrade": "আপগ্রেড",
     "fallback": "{requested} পাওয়া যায়নি, তাই {model} উত্তর দিয়েছে।",
     "theModel": "মডেল",
     "stopped": "আপনি এই উত্তরটি থামিয়েছেন।",
@@ -217,11 +218,6 @@
     "noSubject": "(বিষয় নেই)",
     "noteRequest": "এই নোটটি আপনাকে ইমেইল করবে?",
     "sendNote": "নোট পাঠান",
-    "noteFailed": "পাঠানো যায়নি",
-    "noteSent": "“{subject}” পাঠানো হয়েছে {to}-এ",
-    "noteSentNoSubject": "{to}-এ পাঠানো হয়েছে",
-    "sending": "পাঠানো হচ্ছে…",
-    "askingApproval": "আপনার অনুমোদন চাইছে",
     "approveThis": "এটি অনুমোদন করবেন?",
     "approve": "অনুমোদন করুন",
     "decline": "প্রত্যাখ্যান করুন",
@@ -256,10 +252,6 @@
     "runRequestCount": "{count, plural, one {{apps}-এ #টি কাজ চালাবেন?} other {{apps}-এ #টি কাজ চালাবেন?}}",
     "runRequestAny": "এই কাজগুলো চালাবেন?",
     "run": "চালান",
-    "running": "চলছে…",
-    "approvedUnknown": "অনুমোদিত, তবে এটি চলেছে কি না জানা নেই",
-    "done": "সম্পন্ন",
-    "doneFailed": "{count, plural, one {সম্পন্ন, #টি ব্যর্থ} other {সম্পন্ন, #টি ব্যর্থ}}",
     "moreDetails": "{count, plural, one {আরও #টি তথ্য} other {আরও #টি তথ্য}}",
     "moreActions": "{count, plural, one {আরও #টি কাজ দেখুন} other {আরও #টি কাজ দেখুন}}",
     "hidden": "লুকানো",
@@ -271,11 +263,6 @@
     "memoryRemoveRequest": "মেমরি থেকে সরাবেন?",
     "memorySaveApprove": "সংরক্ষণ করুন",
     "memoryRemoveApprove": "সরান",
-    "memorySaved": "সংরক্ষিত",
-    "memoryUpdated": "হালনাগাদ হয়েছে",
-    "memoryRemoved": "সরানো হয়েছে",
-    "memorySaveFailed": "সংরক্ষণ করা যায়নি",
-    "memoryRemoveFailed": "সরানো যায়নি",
     "memoryGone": "আর সংরক্ষিত নেই।",
     "memoryManage": "পরিচালনা",
     "arguments": {
@@ -290,12 +277,17 @@
     "clockUtc": "{time} UTC",
     "sharedNote": "{state, select, error {নোটটি পাঠানো যায়নি} done {একটি নোট ইমেইল করেছে} other {একটি নোট ইমেইল করছে}}",
     "sharedNoteRequest": "এই নোটটি ইমেইল করবে?",
-    "sharedNoteFailed": "অনুমোদিত, কিন্তু পাঠানো যায়নি",
-    "sharedNoteSent": "“{subject}” ইমেইল করা হয়েছে",
-    "sharedNoteSentNoSubject": "ইমেইল করা হয়েছে",
     "sharedApprovalAsked": "অনুমোদন চেয়েছে",
     "sharedQuestions": "{state, select, running {প্রশ্ন লিখছে} other {কিছু প্রশ্ন করেছে}}",
-    "sharedConnectionCheck": "{state, select, error {অ্যাপগুলোর সংযোগ দেখা যায়নি} done {অ্যাপগুলোর সংযোগ দেখেছে} other {অ্যাপগুলোর সংযোগ দেখছে}}"
+    "sharedConnectionCheck": "{state, select, error {অ্যাপগুলোর সংযোগ দেখা যায়নি} done {অ্যাপগুলোর সংযোগ দেখেছে} other {অ্যাপগুলোর সংযোগ দেখছে}}",
+    "noteDeclined": "নোটটি পাঠানো হয়নি",
+    "approvedAction": "অনুমোদিত: {action}",
+    "declinedAction": "প্রত্যাখ্যাত: {action}",
+    "runDeclinedOne": "{apps}-এ “{action}” চালানো হয়নি",
+    "runDeclinedCount": "{count, plural, one {{apps}-এ #টি কাজ চালানো হয়নি} other {{apps}-এ #টি কাজ চালানো হয়নি}}",
+    "runDeclinedAny": "কাজগুলো চালানো হয়নি",
+    "memorySaveDeclined": "মেমরিতে সংরক্ষণ করা হয়নি",
+    "memoryRemoveDeclined": "মেমরি থেকে সরানো হয়নি"
   },
   "sources": {
     "title": "উৎস",
@@ -311,10 +303,11 @@
     "useThisAnswer": "এই উত্তরটি দিন",
     "typeAnswer": "আপনার উত্তর লিখুন",
     "sendAnswers": "উত্তর পাঠান",
-    "yourAnswers": "আপনার উত্তর",
     "notAnsweredLabel": "প্রশ্নের উত্তর দেওয়া হয়নি",
     "skipped": "বাদ দেওয়া হয়েছে",
-    "notAnswered": "উত্তর দেওয়া হয়নি"
+    "notAnswered": "উত্তর দেওয়া হয়নি",
+    "asked": "{count, plural, one {আপনাকে #টি প্রশ্ন করেছে} other {আপনাকে #টি প্রশ্ন করেছে}}",
+    "waiting": "আপনার উত্তরের অপেক্ষায়"
   },
   "thinking": {
     "lessThanSecond": "এক সেকেন্ডের কম",
@@ -407,12 +400,11 @@
   "readOnly": {
     "stopped": "ব্যবহারকারী এই উত্তরটি থামিয়েছেন।",
     "awaitingApproval": "ব্যবহারকারীর অনুমোদনের অপেক্ষায়",
-    "questionsWaiting": "প্রশ্নগুলো ব্যবহারকারীর উত্তরের অপেক্ষায়",
     "awaitingAnswers": "ব্যবহারকারীর উত্তরের অপেক্ষায়",
-    "userAnswers": "ব্যবহারকারীর উত্তর",
     "connectionRequested": "ব্যবহারকারীকে এটি সংযোগ করতে বলা হয়েছিল",
     "connectApps": "ব্যবহারকারীকে {apps} সংযোগ করতে বলা হয়েছিল",
-    "connectAppsCount": "{count, plural, one {ব্যবহারকারীকে #টি অ্যাপ সংযোগ করতে বলা হয়েছিল} other {ব্যবহারকারীকে #টি অ্যাপ সংযোগ করতে বলা হয়েছিল}}"
+    "connectAppsCount": "{count, plural, one {ব্যবহারকারীকে #টি অ্যাপ সংযোগ করতে বলা হয়েছিল} other {ব্যবহারকারীকে #টি অ্যাপ সংযোগ করতে বলা হয়েছিল}}",
+    "asked": "{count, plural, one {#টি প্রশ্ন করেছে} other {#টি প্রশ্ন করেছে}}"
   },
   "connect": {
     "connect": "সংযোগ করুন",
@@ -458,7 +450,8 @@
     "tab": {
       "title": "সংযোগ হচ্ছে…",
       "body": "সাইন ইন পেজ খোলা হচ্ছে…"
-    }
+    },
+    "dismiss": "এখন না"
   },
   "permissions": {
     "label": "অনুমতি",
@@ -504,5 +497,8 @@
     "messages": "{count, plural, other {#টি বার্তা}}",
     "exported": "এক্সপোর্ট করা হয়েছে {date}",
     "page": "পৃষ্ঠা {current} / {total}"
+  },
+  "approvals": {
+    "waiting": "আপনার অনুমোদনের অপেক্ষায়"
   }
 }

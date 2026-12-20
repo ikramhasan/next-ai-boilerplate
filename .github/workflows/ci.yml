@@ -88,6 +88,8 @@ jobs:
       NEXT_PUBLIC_APP_URL: http://localhost:3939
       # Connections against the in-process mock provider (e2e/connections.spec.ts).
       COMPOSIO_MOCK: "true"
+      # Billing against the in-process mock provider (e2e/billing.spec.ts).
+      CREEM_MOCK: "true"
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6

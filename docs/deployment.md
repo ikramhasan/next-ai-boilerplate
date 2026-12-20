@@ -109,6 +109,7 @@ Generate every secret separately.
 | `WORKFLOW_POSTGRES_DATA_RETENTION_DAYS`, `..._METADATA_RETENTION_DAYS` | `30` and `60` (section 8)                                                                                                                                                                                                                                                                                                                 |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`                             | Optional (section 10)                                                                                                                                                                                                                                                                                                                     |
 | `COMPOSIO_API_KEY`                                                     | Optional (section 15). Leave `COMPOSIO_MOCK` unset.                                                                                                                                                                                                                                                                                       |
+| `CREEM_API_KEY`, `CREEM_WEBHOOK_SECRET`                                | Optional, together (section 16): paid plans. The live store's key and its endpoint's signing secret. Leave `CREEM_MOCK` unset.                                                                                                                                                                                                            |
 | `CLOUDFLARE_TUNNEL_TOKEN`                                              | Compose only, for `cloudflared`                                                                                                                                                                                                                                                                                                           |
 
 The image sets `NODE_ENV=production`, `PORT=3000`, `HOSTNAME=0.0.0.0` and
@@ -505,6 +506,70 @@ The Content-Security-Policy allows images from `logos.composio.dev` and
 form posts to `connect.composio.dev` and `dashboard.composio.dev`, the
 hosted sign-in page's two hosts.
 
+## 16. Billing (Creem)
+
+Optional. Without `CREEM_API_KEY` the app has no billing page and everyone
+is on the Free plan. Creem is the merchant of record: it takes the payment,
+adds tax at checkout, and sends receipts and failed-payment emails itself.
+
+1. **Products.** With the live store's key in the environment, run
+   `pnpm billing:provision` from a checkout: it creates the six products
+   from `src/lib/billing/plans.ts` and changes nothing that exists. (To
+   copy a test store's products instead, Creem's `creem catalog promote`
+   does it by `external_id`.) The app refuses to sell a plan whose product
+   is missing or priced differently, and says which in the log.
+2. **Webhook endpoint.** Register `https://<your origin>/api/billing/webhook`
+   with every event type, and put its signing secret in
+   `CREEM_WEBHOOK_SECRET`:
+
+   ```sh
+   npx @creem_io/cli@0.14.0 webhooks create \
+     --url https://app.example.com/api/billing/webhook --name "Production"
+   ```
+
+   The answer holds the secret (`webhooks secret <id>` shows it again).
+   Test and live stores have separate keys, endpoints and secrets. The
+   server refuses to start with a key and no secret.
+3. **Cloudflare.** Creem's deliveries are server-to-server requests from
+   no fixed address: give `/api/billing/webhook` a WAF skip rule if bot
+   protection challenges it (Bot Fight Mode cannot be skipped by a rule;
+   use Super Bot Fight Mode or turn it off). The route needs no other
+   exception: it takes nothing that is not signed with the secret.
+4. Never set `CREEM_MOCK=true` in production: it replaces Creem with a
+   scripted fake and serves a stand-in checkout page.
+5. **Keys.** The app's key needs to read products, create checkouts, read
+   and change subscriptions, make customer portal links and refund a
+   payment (only ever a second subscription bought by accident). Use a key
+   of its own for the app, and another for `pnpm billing:provision`.
+6. **Before a release**, with a test key: `CREEM_LIVE=1 pnpm
+   test:integration integration/creem-live.test.ts`. Creem's response
+   shapes were recorded, not promised; this fails when one the app reads
+   changes.
+
+**Watching it.** `pnpm billing:drift` (the key and `DATABASE_URL` in the
+environment) compares every subscription at Creem with the database and
+checks the credit ledger; it prints each difference and exits 1 when there
+is one. Run it after the first real payments and renewals, and whenever a
+customer's plan looks wrong. The log lines to alert on start with
+`[billing]`: `gave up on event` (a webhook that failed eight times; the
+daily sweep still corrects the subscription), `the provider no longer
+knows` (a subscription we hold that Creem does not), `paid for a second
+subscription` (refunded and ended automatically), `bought outside the app`
+(someone paid through the product's own link at Creem, so no account got
+the plan: refund it), and `does not match the plan` (a product changed in
+Creem's dashboard).
+
+**Local development.** `pnpm billing:listen <port>` forwards the test
+store's webhooks to a local server through Creem's CLI (no tunnel); it
+prints the signing secret for `.env.local`. Without a key,
+`CREEM_MOCK=true` runs everything against the in-process fake.
+
+**What the app decides, and where to change it.** Upgrades are charged
+now and prorated; lower plans and cancellations take effect when the paid
+period ends; unused credits do not carry over; a full refund of the
+current period takes back its unused credits (docs/architecture.md,
+"Billing"). Refunds themselves are yours to make, in Creem's dashboard.
+
 ## Go-live checklist
 
 - [ ] DNS for `app.example.com` points at the tunnel; `https://app.example.com/api/health` answers `{"status":"ok"}`.
@@ -520,6 +585,7 @@ hosted sign-in page's two hosts.
 - [ ] The first admin granted (`node scripts/admin.mts grant <email>` in the migrate image, section 13), with two-step verification on; `/admin` opens for them and is a "Page not found" for a normal account.
 - [ ] Work through "Never run against real Claude" in docs/architecture.md.
 - [ ] Dictation (if `SONIOX_API_KEY` is set): `SONIOX_REGION` matches the project's region; dictate a sentence and see the text appear; `/admin/usage` shows a `soniox/stt-rt-v6` call; Soniox is in the privacy policy.
+- [ ] Billing (if `CREEM_API_KEY` is set): the key is the live store's, `pnpm billing:provision` says `exists` six times, the webhook endpoint is registered and its secret set; buy the cheapest plan with a real card, see the plan and its credits, then `pnpm billing:drift` reports no drift; refund and cancel that purchase in Creem's dashboard and see the plan end.
 - [ ] Anthropic console: monthly spend limit set; `GLOBAL_DAILY_SPEND_CAP_NANO_USD` reviewed.
 - [ ] `docker compose restart app` during an answer: the answer completes.
 - [ ] Backups scheduled and one restore tested; encryption keys backed up.

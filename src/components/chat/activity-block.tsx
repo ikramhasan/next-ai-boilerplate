@@ -1,21 +1,11 @@
 "use client";
 
-import { CircleAlertIcon } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
-import { useEffect, useState } from "react";
-import {
-  Reasoning,
-  ReasoningContent,
-  ReasoningIndicator,
-  ReasoningLabel,
-  ReasoningLoader,
-  ReasoningText,
-  ReasoningTrigger,
-} from "@/components/ui/reasoning";
-import { Spinner } from "@/components/ui/spinner";
-import { TextShimmer } from "@/components/ui/text-shimmer";
+import { type ReactNode, useEffect, useState } from "react";
 import { useChatAudience } from "./chat-audience";
 import { type ReasoningTimes, useReasoningTimes } from "./message-parts";
+import { SiteIcon } from "./message-sources";
+import { sourcesOf } from "./sources";
 import { formatThinkingDuration } from "./thinking-duration";
 import type { ToolPartData } from "./tool-part";
 import {
@@ -27,18 +17,20 @@ import {
   toolNameOf,
   useToolWords,
 } from "./tool-presentation";
+import { ToolRow, ToolRowStep } from "./tool-row";
 
 /*
- * Everything the model did on its own in one answer, folded into a single
- * "Thought for …" block at the top of the message: every reasoning part and
- * every background tool call (`tool-presentation.ts`), in the order they
- * happened, across all of the answer's steps. Foreground tools and the text
- * stay in the message below it.
+ * What the model did on its own between two things it said: a run of
+ * reasoning and background tool calls (`tool-presentation.ts`), shown as
+ * one row where it happened in the answer (`message-body.tsx` cuts the
+ * answer into these runs). Nothing is moved: an answer that thinks, writes,
+ * searches and writes again shows a row, text, a row, text.
  *
- * Background tools are one quiet line each (icon, a sentence, an optional
- * short fact), never their input or output. The label says "Thinking" while
- * the model reasons, what a running tool is doing, then "Thought for <the
- * summed reasoning time>".
+ * The label says what the run was: "Thought for 4s" when it only thought,
+ * the tool's own sentence for one call, "Searched the web" for web lookups,
+ * "Used 3 tools" for a mix. While the model works in it, it names the step
+ * running now. Opened, it lists the steps in order; a search opens again
+ * onto the pages it found. Never a tool's raw input or output.
  */
 
 export type ActivityItem =
@@ -53,6 +45,8 @@ export type ActivityItem =
   | { kind: "tool"; key: string; part: ToolPartData };
 
 type ReasoningItem = Extract<ActivityItem, { kind: "reasoning" }>;
+
+const WEB_TOOLS: ReadonlySet<string> = new Set(["searchWeb", "readWebPage"]);
 
 function sumMeasured(
   times: ReasoningTimes["times"] | undefined,
@@ -129,72 +123,110 @@ function stepOf(part: ToolPartData): ToolStep<unknown, unknown> {
   };
 }
 
-function ToolLine({ part }: { part: ToolPartData }) {
+/** The pages a finished search found, as links. */
+function SearchResults({ part }: { part: ToolPartData }) {
+  const sources = sourcesOf([part]);
+  if (sources.length === 0) {
+    return null;
+  }
+  return (
+    <ul className="flex min-w-0 flex-col gap-1.5">
+      {sources.map((source) => (
+        <li key={source.key} className="min-w-0">
+          <a
+            href={source.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="flex min-w-0 items-center gap-2 rounded-md text-sm no-underline outline-none transition-colors duration-150 hover:text-foreground focus-visible:focus-ring"
+          >
+            <SiteIcon source={source} className="size-4 text-[9px]" />
+            <span className="min-w-0 truncate text-foreground/86">
+              {source.title}
+            </span>
+            <span className="shrink-0 text-xs text-muted-foreground">
+              {source.domain}
+            </span>
+          </a>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** What a background call opens to on its own: a search's pages. */
+function stepBody(part: ToolPartData): ReactNode {
+  if (part.state !== "output-available") {
+    return null;
+  }
+  return toolNameOf(part) === "searchWeb" ? (
+    <SearchResults part={part} />
+  ) : null;
+}
+
+function ToolStepLine({
+  part,
+  active,
+}: {
+  part: ToolPartData;
+  active: boolean;
+}) {
   const audience = useChatAudience();
   const words = useToolWords();
   const presentation = presentationOf(toolNameOf(part), audience);
   const step = stepOf(part);
-  const label = presentation.label(step, words);
-  const detail = presentation.detail?.(step, words);
   const Icon = presentation.icon;
-  // A snapshot is still: a step it caught running does not spin.
-  const live = step.state === "running" && audience === "owner";
-  let mark = <Icon />;
-  if (live) {
-    mark = <Spinner color="current" />;
-  } else if (step.state === "error") {
-    mark = <CircleAlertIcon className="text-danger" />;
-  }
   return (
-    <div
-      data-slot="activity-tool"
-      data-state={step.state}
-      className="flex min-w-0 items-center gap-2 text-sm text-muted-foreground"
+    <ToolRowStep
+      tool={toolNameOf(part)}
+      icon={<Icon />}
+      label={presentation.label(step, words)}
+      detail={presentation.detail?.(step, words)}
+      state={step.state}
+      // A snapshot is still: a step it caught running does not spin.
+      live={active && step.state === "running" && audience === "owner"}
     >
-      <span
-        aria-hidden="true"
-        className="flex size-4 shrink-0 items-center justify-center [&>svg]:size-3.5"
-      >
-        {mark}
-      </span>
-      <span className="min-w-0 truncate">
-        {live ? <TextShimmer>{label}</TextShimmer> : label}
-      </span>
-      {detail ? (
-        <span className="shrink-0 text-xs text-muted-foreground/80 tabular-nums">
-          {detail}
-        </span>
-      ) : null}
-    </div>
+      {stepBody(part)}
+    </ToolRowStep>
   );
 }
 
-/** The closed label when there was no reasoning, only tools. */
-function toolsSummary(
+/** The closed label of a run with tool calls, once it has ended. */
+function toolsLabel(
   tools: readonly ToolPartData[],
   audience: ChatAudience,
   words: ToolWords,
-): string {
+): { label: string; detail?: string; failed: boolean } {
   const [only] = tools;
   if (tools.length === 1 && only) {
-    return presentationOf(toolNameOf(only), audience).label(
-      stepOf(only),
-      words,
-    );
+    const presentation = presentationOf(toolNameOf(only), audience);
+    const step = stepOf(only);
+    return {
+      label: presentation.label(step, words),
+      detail: presentation.detail?.(step, words),
+      failed: step.state === "error",
+    };
   }
-  return words.t("usedTools", { count: tools.length });
+  const states = tools.map((part) => stepStateOf(part));
+  const allFailed = states.every((state) => state === "error");
+  if (tools.every((part) => WEB_TOOLS.has(toolNameOf(part)))) {
+    return {
+      label: words.t("searchWeb", { state: allFailed ? "error" : "done" }),
+      failed: allFailed,
+    };
+  }
+  return {
+    label: words.t("usedTools", { count: tools.length }),
+    failed: allFailed,
+  };
 }
 
 export function ActivityBlock({
   items,
   active,
-  stopped,
 }: {
   items: readonly ActivityItem[];
-  /** The model is working in this block right now. */
+  /** The model is working in this run right now. */
   active: boolean;
-  /** The answer was stopped. */
-  stopped: boolean;
 }) {
   const reasoning = items.filter(
     (item): item is ReasoningItem => item.kind === "reasoning",
@@ -205,72 +237,71 @@ export function ActivityBlock({
   const thinkingMs = useThinkingMs(reasoning);
   const audience = useChatAudience();
   const words = useToolWords();
+  const tMessage = useTranslations("chat.message");
   const tThinking = useTranslations("chat.thinking");
+  const tReasoning = useTranslations("ui.reasoning");
   const locale = useLocale();
-  const last = items.at(-1);
-  const runningTool =
-    active && last?.kind === "tool" && stepStateOf(last.part) === "running"
-      ? last.part
-      : null;
   const visible = items.filter(
     (item) => item.kind === "tool" || item.text.trim().length > 0,
   );
-  const [onlyReasoning] = reasoning;
+  const last = items.at(-1);
+  const live = active && audience === "owner";
 
-  let status: "streaming" | "stopped" | "complete" = "complete";
-  if (active) {
-    status = "streaming";
-  } else if (stopped) {
-    status = "stopped";
+  let label: ReactNode;
+  let detail: string | undefined;
+  let failed = false;
+  if (active && last?.kind === "tool") {
+    label = presentationOf(toolNameOf(last.part), audience).label(
+      stepOf(last.part),
+      words,
+    );
+  } else if (active) {
+    label = tMessage("thinking");
+  } else if (tools.length > 0) {
+    ({ label, detail, failed } = toolsLabel(tools, audience, words));
+  } else if (thinkingMs === undefined) {
+    label = tReasoning("thoughtForAFewSeconds");
+  } else {
+    const duration = formatThinkingDuration(thinkingMs, tThinking, locale);
+    label = tReasoning.rich("thoughtFor", { duration: () => duration });
+  }
+
+  // One call alone opens to its own content (a search's pages); thinking
+  // alone to its text; anything else to the steps in order.
+  const [onlyTool] = tools;
+  let body: ReactNode = null;
+  if (visible.length === 0) {
+    body = null;
+  } else if (reasoning.length === 0 && tools.length === 1 && onlyTool) {
+    body = stepBody(onlyTool);
+  } else {
+    body = visible.map((item) =>
+      item.kind === "reasoning" ? (
+        <p
+          key={item.key}
+          className="text-sm whitespace-pre-wrap wrap-break-word text-muted-foreground"
+        >
+          {item.text.trim()}
+        </p>
+      ) : (
+        <ToolStepLine key={item.key} part={item.part} active={active} />
+      ),
+    );
   }
 
   return (
-    <Reasoning
-      status={status}
-      duration={
-        thinkingMs === undefined
-          ? undefined
-          : formatThinkingDuration(thinkingMs, tThinking, locale)
+    <ToolRow
+      slot="activity"
+      label={label}
+      detail={active ? undefined : detail}
+      failed={failed}
+      live={live}
+      state={active ? "running" : "done"}
+      tool={
+        reasoning.length === 0 && onlyTool ? toolNameOf(onlyTool) : undefined
       }
-      data-slot="activity"
     >
-      <ReasoningTrigger>
-        <ReasoningLoader />
-        <ReasoningLabel>
-          {({ defaultChildren }) => {
-            if (runningTool) {
-              return (
-                <TextShimmer>
-                  {presentationOf(toolNameOf(runningTool), audience).label(
-                    stepOf(runningTool),
-                    words,
-                  )}
-                </TextShimmer>
-              );
-            }
-            if (status === "complete" && reasoning.length === 0) {
-              return toolsSummary(tools, audience, words);
-            }
-            return defaultChildren;
-          }}
-        </ReasoningLabel>
-        <ReasoningIndicator />
-      </ReasoningTrigger>
-      <ReasoningContent>
-        {tools.length === 0 && reasoning.length === 1 && onlyReasoning ? (
-          <ReasoningText>{onlyReasoning.text}</ReasoningText>
-        ) : (
-          <div className="flex min-w-0 flex-col gap-3">
-            {visible.map((item) =>
-              item.kind === "reasoning" ? (
-                <ReasoningText key={item.key}>{item.text}</ReasoningText>
-              ) : (
-                <ToolLine key={item.key} part={item.part} />
-              ),
-            )}
-          </div>
-        )}
-      </ReasoningContent>
-    </Reasoning>
+      {body}
+    </ToolRow>
   );
 }

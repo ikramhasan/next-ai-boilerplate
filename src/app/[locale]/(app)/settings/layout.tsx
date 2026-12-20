@@ -5,6 +5,7 @@ import {
   SettingsShell,
 } from "@/components/settings/settings-shell";
 import { requireUser } from "@/lib/auth/session";
+import { billingEnabled } from "@/lib/billing/config";
 import { isDictationEnabled } from "@/lib/dictation/config";
 
 /*
@@ -18,9 +19,14 @@ export default function SettingsLayout({
   return (
     <SettingsShell
       moreItems={
-        <Suspense fallback={null}>
-          <DictationTab />
-        </Suspense>
+        <>
+          <Suspense fallback={null}>
+            <DictationTab />
+          </Suspense>
+          <Suspense fallback={null}>
+            <BillingTab />
+          </Suspense>
+        </>
       }
     >
       {children}
@@ -36,4 +42,14 @@ async function DictationTab() {
   }
   const t = await getTranslations("settings.shell");
   return <SettingsNavItem href="/settings/dictation" label={t("dictation")} />;
+}
+
+/** Read per request, after the session: never in the static shell. */
+async function BillingTab() {
+  await requireUser();
+  if (!billingEnabled()) {
+    return null;
+  }
+  const t = await getTranslations("settings.shell");
+  return <SettingsNavItem href="/settings/billing" label={t("billing")} />;
 }

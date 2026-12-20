@@ -172,6 +172,25 @@ export const env = createEnv({
      */
     COMPOSIO_MOCK: z.stringbool().default(false),
 
+    /**
+     * Creem API key: paid plans and their monthly credits
+     * (`src/lib/billing/`). A `creem_test_` key talks to the test store,
+     * any other to the live one. Unset turns billing off unless CREEM_MOCK
+     * is on. Needs CREEM_WEBHOOK_SECRET with it.
+     */
+    CREEM_API_KEY: z.string().min(1).optional(),
+    /**
+     * The signing secret of the webhook endpoint registered at Creem for
+     * `/api/billing/webhook` (each endpoint has its own; test and live
+     * differ). Every delivery is verified with it.
+     */
+    CREEM_WEBHOOK_SECRET: z.string().min(1).optional(),
+    /**
+     * Answer billing calls with a scripted in-process fake instead of
+     * Creem (tests, e2e). Wins over CREEM_API_KEY when both are set.
+     */
+    CREEM_MOCK: z.stringbool().default(false),
+
     /** HMAC key for signed tool-approval tokens. */
     TOOL_APPROVAL_SECRET: z.string().min(32),
     /**
@@ -260,6 +279,19 @@ export const env = createEnv({
           path: ["TRUST_CLOUDFLARE_PROXY"],
           message:
             "Required in production: true when every request comes through Cloudflare, false otherwise (docs/deployment.md).",
+        });
+      }
+      // A key without its webhook secret would take payments and never
+      // hear of them.
+      if (
+        values.CREEM_API_KEY &&
+        !values.CREEM_MOCK &&
+        !values.CREEM_WEBHOOK_SECRET
+      ) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["CREEM_WEBHOOK_SECRET"],
+          message: "Required with CREEM_API_KEY.",
         });
       }
       if (!values.GOOGLE_CLIENT_ID !== !values.GOOGLE_CLIENT_SECRET) {

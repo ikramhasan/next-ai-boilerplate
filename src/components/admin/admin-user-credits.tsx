@@ -3,6 +3,7 @@
 import { cn } from "cn";
 import {
   CoinsIcon,
+  CreditCardIcon,
   GiftIcon,
   HourglassIcon,
   MinusIcon,
@@ -334,12 +335,30 @@ function submitLabel(
 
 type Grant = AdminUserCredits["grants"][number];
 
+/** The fixed line of a grant no admin made; null for an admin's change. */
+const SYSTEM_GRANT_LABEL = {
+  signup: "signupGrant",
+  subscription: "planGrant",
+  subscription_topup: "planTopUp",
+  subscription_expiry: "planExpiry",
+  admin: null,
+} as const satisfies Record<Grant["kind"], string | null>;
+
 function grantLook(grant: Grant) {
   if (grant.kind === "signup") {
     return {
       Icon: GiftIcon,
       tone: "bg-primary-soft text-primary-soft-foreground",
     };
+  }
+  if (grant.kind === "subscription" || grant.kind === "subscription_topup") {
+    return {
+      Icon: CreditCardIcon,
+      tone: "bg-primary-soft text-primary-soft-foreground",
+    };
+  }
+  if (grant.kind === "subscription_expiry") {
+    return { Icon: HourglassIcon, tone: "bg-default text-muted-foreground" };
   }
   return grant.amountMicros < 0
     ? { Icon: MinusIcon, tone: "bg-danger-soft text-danger-soft-foreground" }
@@ -350,6 +369,7 @@ function GrantRow({ grant, now }: { grant: Grant; now: Date | number }) {
   const t = useTranslations("admin.userCredits");
   const format = useAdminFormat();
   const { Icon, tone } = grantLook(grant);
+  const systemLabel = SYSTEM_GRANT_LABEL[grant.kind];
   return (
     <li className="flex items-start gap-3 border-separator-tertiary/50 border-b px-4 py-3 last:border-b-0">
       <span
@@ -366,9 +386,9 @@ function GrantRow({ grant, now }: { grant: Grant; now: Date | number }) {
             full width on a phone. */}
         <div className="flex items-start justify-between gap-3">
           <p className="min-w-0 text-pretty text-muted-foreground text-sm [overflow-wrap:anywhere]">
-            {grant.kind === "signup" ? (
+            {systemLabel ? (
               <span className="font-medium text-foreground">
-                {t("signupGrant")}
+                {t(systemLabel)}
               </span>
             ) : (
               t.rich(grant.amountMicros < 0 ? "removedBy" : "addedBy", {

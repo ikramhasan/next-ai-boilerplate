@@ -258,12 +258,18 @@ test("the usage page shows what the user's credits paid for, in credits only", a
     "page",
   );
   await expect(page.getByText("Last 30 days")).toBeVisible();
-  await expect(page.getByText(/^[\d.,]+ credits$/)).toBeVisible();
+  await expect(
+    page.locator("#usage-days").getByText(/^[\d.,]+ credits$/),
+  ).toBeVisible();
   await expect(
     page.getByRole("figure", { name: "Credits used per day" }),
   ).toBeVisible();
   const sources = page.locator('[data-slot="usage-sources"]');
   await expect(sources.getByRole("link")).toHaveCount(1);
+  // The amount reads with its unit to a screen reader.
+  await expect(sources.getByRole("link")).toHaveAccessibleName(
+    /^Plan a trip [\d.,]+ credits$/,
+  );
   await expect(sources).toContainText("Deleted chats");
   const html = await page.content();
   expect(html).not.toMatch(FORBIDDEN);
