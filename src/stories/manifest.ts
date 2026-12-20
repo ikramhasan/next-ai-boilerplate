@@ -99,6 +99,7 @@ export const storyManifest = [
   { slug: "chat-turn", title: "Chat Turn", group: "AI" },
   { slug: "chat-error", title: "Chat Error", group: "AI" },
   { slug: "chat-notice", title: "Chat Notice", group: "AI" },
+  { slug: "announcement", title: "Announcement", group: "Feedback" },
   { slug: "message-usage", title: "Message Usage", group: "AI" },
   { slug: "branch-navigator", title: "Branch Navigator", group: "AI" },
   { slug: "message-attachment", title: "Message Attachment", group: "AI" },

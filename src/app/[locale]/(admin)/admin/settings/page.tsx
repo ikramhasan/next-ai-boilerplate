@@ -1,16 +1,21 @@
 import { getTranslations } from "next-intl/server";
 import { Suspense } from "react";
+import { AdminAnnouncement } from "@/components/admin/admin-announcement";
 import { AdminCreditSettings } from "@/components/admin/admin-credit-settings";
 import { AdminPage, AdminSection } from "@/components/admin/admin-page";
 import { AdminLimits, AdminList } from "@/components/admin/admin-settings";
 import { AdminSettingsSkeleton } from "@/components/admin/admin-skeletons";
 import { AdminSwitches } from "@/components/admin/admin-switches";
+import { getLiveAnnouncement } from "@/lib/admin/announcements";
 import { parseAdminUserFilters } from "@/lib/admin/filters";
 import { getAppSettings } from "@/lib/admin/settings";
 import { listAdminUsers } from "@/lib/admin/users";
 import { requireAdmin } from "@/lib/auth/session";
 
-/** The app switches and credits (`getAppSettings`), the limits, the admins. */
+/**
+ * The app switches and credits (`getAppSettings`), the announcement, the
+ * limits, the admins.
+ */
 export default function AdminSettingsPage() {
   // Per request: the admin check and the data stream in behind <Suspense>.
   return (
@@ -23,8 +28,9 @@ export default function AdminSettingsPage() {
 async function AdminSettingsPageContent() {
   const admin = await requireAdmin("/admin/settings");
   const t = await getTranslations("admin.pages.settings");
-  const [settings, admins] = await Promise.all([
+  const [settings, announcement, admins] = await Promise.all([
     getAppSettings(admin),
+    getLiveAnnouncement(admin),
     listAdminUsers(
       admin,
       parseAdminUserFilters({
@@ -50,6 +56,18 @@ async function AdminSettingsPageContent() {
           signupsEnabled={settings.signupsEnabled}
           chatEnabled={settings.chatEnabled}
           updatedAt={settings.updatedAt}
+          adminEmail={admin.user.email}
+        />
+      </AdminSection>
+      <AdminSection id="announcement" title={t("announcementTitle")}>
+        <AdminAnnouncement
+          live={
+            announcement && {
+              messages: announcement.messages,
+              linkUrl: announcement.linkUrl,
+              tone: announcement.tone,
+            }
+          }
           adminEmail={admin.user.email}
         />
       </AdminSection>

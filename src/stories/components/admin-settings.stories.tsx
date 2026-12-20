@@ -1,3 +1,7 @@
+import {
+  AdminAnnouncement,
+  type AdminAnnouncementHandlers,
+} from "@/components/admin/admin-announcement";
 import { AdminCreditSettings } from "@/components/admin/admin-credit-settings";
 import { AdminLimits, AdminList } from "@/components/admin/admin-settings";
 import {
@@ -50,6 +54,31 @@ function fakeHandlers(): AdminSwitchHandlers {
   };
 }
 
+/** Like the server: the first change asks for the password (`admin`). */
+function fakeAnnouncementHandlers(): AdminAnnouncementHandlers {
+  const switches = fakeHandlers();
+  const gate =
+    <T,>(data: T) =>
+    async (): Promise<ActionResult<T>> => {
+      const result = await switches.setChatEnabled({ enabled: true });
+      return result.ok ? { ok: true, data } : result;
+    };
+  return {
+    publishAnnouncement: gate({ id: "story" }),
+    endAnnouncement: gate({ ended: true }),
+    confirmPassword: switches.confirmPassword,
+  };
+}
+
+const liveAnnouncement = {
+  messages: {
+    en: "Scheduled maintenance tonight from 22:00 to 22:30 UTC.",
+    bn: "আজ রাত ২২:০০ থেকে ২২:৩০ UTC পর্যন্ত রক্ষণাবেক্ষণ।",
+  },
+  linkUrl: "/settings",
+  tone: "warning" as const,
+};
+
 function Frame({ children }: { children: React.ReactNode }) {
   return <div className="flex w-full max-w-3xl flex-col gap-3">{children}</div>;
 }
@@ -62,7 +91,7 @@ const admins = [
 
 export const stories: StoryFile = {
   description:
-    "The admin settings: the two app switches (each confirms with a plain statement of its effect, then asks for the password; type `admin`), the credit markup and sign-up credits (same flow), the limits the chat enforces (read-only), and who the admins are.",
+    "The admin settings: the two app switches (each confirms with a plain statement of its effect, then asks for the password; type `admin`), the announcement (publish or end, same flow), the credit markup and sign-up credits (same flow), the limits the chat enforces (read-only), and who the admins are.",
   layout: "padded",
   stories: [
     {
@@ -87,6 +116,40 @@ export const stories: StoryFile = {
             chatEnabled={false}
             updatedAt={ADMIN_NOW}
             handlers={fakeHandlers()}
+          />
+        </Frame>
+      ),
+    },
+    {
+      name: "Announcement, none",
+      render: () => (
+        <Frame>
+          <AdminAnnouncement
+            live={null}
+            handlers={fakeAnnouncementHandlers()}
+          />
+        </Frame>
+      ),
+    },
+    {
+      name: "Announcement, live",
+      render: () => (
+        <Frame>
+          <AdminAnnouncement
+            live={liveAnnouncement}
+            handlers={fakeAnnouncementHandlers()}
+          />
+        </Frame>
+      ),
+    },
+    {
+      name: "Announcement, new",
+      render: () => (
+        <Frame>
+          <AdminAnnouncement
+            live={liveAnnouncement}
+            handlers={fakeAnnouncementHandlers()}
+            defaultOpen
           />
         </Frame>
       ),

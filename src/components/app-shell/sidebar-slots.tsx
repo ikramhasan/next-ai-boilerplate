@@ -1,9 +1,10 @@
 import { PlugIcon, ShieldIcon } from "lucide-react";
 import { cookies } from "next/headers";
-import { getTranslations } from "next-intl/server";
+import { getLocale, getTranslations } from "next-intl/server";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { Link } from "@/i18n/navigation";
 import { listChats } from "@/lib/ai/chat/data";
+import { getAnnouncementForUser } from "@/lib/announcements/store";
 import { requireUser } from "@/lib/auth/session";
 import { billingEnabled } from "@/lib/billing/config";
 import { isTimeZone } from "@/lib/chat-ui/group-chats";
@@ -13,6 +14,7 @@ import { connectionsEnabled } from "@/lib/connections/config";
 import { getCreditBalance } from "@/lib/credits/balance";
 import { getUserPlan } from "@/lib/credits/user-plan";
 import { countNewSharedWithMe } from "@/lib/sharing/viewer";
+import { AnnouncementBanner } from "./announcement-banner";
 import { ConversationListContainer } from "./conversation-list-container";
 import { CreditMeterContainer } from "./credit-meter-container";
 import { LocaleSync } from "./locale-sync";
@@ -143,4 +145,13 @@ function AdminMenuItems({ label }: { label: string }) {
       {label}
     </DropdownMenuItem>
   );
+}
+
+/** The live announcement this user has not closed, for every page's header. */
+export async function AppAnnouncement() {
+  const user = await requireUser();
+  const announcement = await getAnnouncementForUser(user.id, await getLocale());
+  return announcement ? (
+    <AnnouncementBanner announcement={announcement} />
+  ) : null;
 }

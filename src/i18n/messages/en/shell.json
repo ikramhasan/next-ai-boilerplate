@@ -144,5 +144,9 @@
       "unlimited": "{used} credits used. Your usage is metered, not limited."
     },
     "upgrade": "Upgrade"
+  },
+  "announcement": {
+    "label": "Announcement",
+    "dismiss": "Dismiss"
   }
 }

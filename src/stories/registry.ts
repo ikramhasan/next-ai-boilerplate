@@ -13,6 +13,7 @@ import { stories as adminWaitlistStories } from "@/stories/components/admin-wait
 import { stories as agentProgressStories } from "@/stories/components/agent-progress.stories";
 import { stories as alertStories } from "@/stories/components/alert.stories";
 import { stories as alertDialogStories } from "@/stories/components/alert-dialog.stories";
+import { stories as announcementStories } from "@/stories/components/announcement.stories";
 import { stories as attachmentStories } from "@/stories/components/attachment.stories";
 import { stories as audioPlayerStories } from "@/stories/components/audio-player.stories";
 import { stories as avatarStories } from "@/stories/components/avatar.stories";
@@ -237,6 +238,7 @@ export const storyFiles: Record<StorySlug, StoryFile> = {
   "branch-navigator": branchNavigatorStories,
   "chat-error": chatErrorStories,
   "chat-notice": chatNoticeStories,
+  announcement: announcementStories,
   "chat-turn": chatTurnStories,
   "connection-status": connectionStatusStories,
   "context-meter": contextMeterStories,

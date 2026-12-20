@@ -1,6 +1,7 @@
 "use server";
 
 import { z } from "zod";
+import { DEFAULT_LOCALE, LOCALES, type Locale } from "@/i18n/config";
 import { messageKey } from "@/i18n/keys";
 import {
   MAX_CREDIT_ADJUSTMENT_CREDITS,
@@ -8,8 +9,16 @@ import {
   MAX_SIGNUP_CREDITS,
   MICRO_CREDITS_PER_CREDIT,
 } from "@/lib/ai/limits";
+import {
+  ANNOUNCEMENT_TONES,
+  type AnnouncementMessages,
+  cleanAnnouncementText,
+  MAX_ANNOUNCEMENT_CHARS,
+  normalizeAnnouncementLink,
+} from "@/lib/announcements/types";
 import { type ActionResult, runAdminAction } from "@/lib/auth/action";
 import { waitlistEmailSchema } from "@/lib/waitlist/email";
+import * as announcements from "./announcements";
 import * as mutations from "./mutations";
 
 /*
@@ -285,6 +294,94 @@ export async function removeWaitlistEntry(
     z.object({ id: z.uuid(waitlistMissing) }),
     input,
     (data, admin) => mutations.removeFromWaitlist(admin, data),
+    { sudo: true },
+  );
+}
+
+/** One line of an announcement, cleaned to one line, then checked. */
+function announcementLine(required: boolean) {
+  const line = z
+    .string()
+    .max(
+      MAX_ANNOUNCEMENT_CHARS,
+      messageKey("admin.errors.announcementTooLong"),
+    );
+  return z
+    .string()
+    .transform(cleanAnnouncementText)
+    .pipe(
+      required
+        ? line.min(1, messageKey("admin.errors.announcementRequired"))
+        : line,
+    );
+}
+
+/** One field per language; only the default language's is required. */
+const announcementShape: Record<string, z.ZodType<string | undefined>> = {};
+for (const locale of LOCALES) {
+  announcementShape[locale] =
+    locale === DEFAULT_LOCALE
+      ? announcementLine(true)
+      : announcementLine(false).optional();
+}
+
+const announcementMessages = z
+  .object(announcementShape)
+  .transform((messages) => {
+    const kept: Partial<Record<Locale, string>> = {};
+    for (const locale of LOCALES) {
+      const text = messages[locale];
+      if (text) {
+        kept[locale] = text;
+      }
+    }
+    return kept as AnnouncementMessages;
+  });
+
+const publishAnnouncementSchema = z.object({
+  messages: announcementMessages,
+  /** `https:` or a path on this site; empty or omitted: no link. */
+  linkUrl: z
+    .string()
+    .trim()
+    .optional()
+    .transform((value, ctx) => {
+      if (!value) {
+        return null;
+      }
+      const link = normalizeAnnouncementLink(value);
+      if (link === null) {
+        ctx.addIssue({
+          code: "custom",
+          message: messageKey("admin.errors.announcementLink"),
+        });
+        return z.NEVER;
+      }
+      return link;
+    }),
+  tone: z.enum(ANNOUNCEMENT_TONES),
+});
+
+/** Show an announcement to every signed-in user, replacing the live one (sudo). */
+export async function publishAnnouncement(
+  input: unknown,
+): Promise<ActionResult<{ id: string }>> {
+  return runAdminAction(
+    publishAnnouncementSchema,
+    input,
+    (data, admin) => announcements.publishAnnouncement(admin, data),
+    { sudo: true },
+  );
+}
+
+/** Take the live announcement down (sudo). */
+export async function endAnnouncement(
+  input: unknown,
+): Promise<ActionResult<{ ended: boolean }>> {
+  return runAdminAction(
+    z.object({}),
+    input,
+    (_data, admin) => announcements.endAnnouncement(admin),
     { sudo: true },
   );
 }

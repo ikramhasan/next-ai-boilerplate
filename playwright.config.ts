@@ -34,7 +34,7 @@ export default defineConfig({
           ],
         },
       },
-      testIgnore: /(admin-switches|waitlist)\.spec\.ts/,
+      testIgnore: /(admin-switches|waitlist|announcements)\.spec\.ts/,
     },
     {
       // Closing sign-ups or pausing chat changes the app for every test:
@@ -50,6 +50,14 @@ export default defineConfig({
       use: { ...devices["Desktop Chrome"] },
       testMatch: /waitlist\.spec\.ts/,
       dependencies: ["app-switches"],
+    },
+    {
+      // An announcement shows on every page: alone too, after the files
+      // that close sign-ups (which would refuse this file's new users).
+      name: "announcements",
+      use: { ...devices["Desktop Chrome"] },
+      testMatch: /announcements\.spec\.ts/,
+      dependencies: ["waitlist"],
     },
   ],
   webServer: {

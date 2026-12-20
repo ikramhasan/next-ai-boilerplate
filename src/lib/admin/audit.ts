@@ -24,6 +24,8 @@ export type AdminAction =
   | "settings.chat_enabled"
   | "settings.credit_markup"
   | "settings.signup_credits"
+  | "announcement.publish"
+  | "announcement.end"
   | "waitlist.invite"
   | "waitlist.remove";
 
