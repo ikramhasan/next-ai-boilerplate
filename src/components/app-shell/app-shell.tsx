@@ -11,6 +11,7 @@ import { ShareDialog } from "@/components/share/share-dialog";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { useAppRouter } from "@/i18n/use-app-router";
 import { chatHref } from "@/lib/chat-ui/focus-message";
+import { AnnouncementSlot } from "./announcement-banner";
 import { AppSidebar } from "./app-sidebar";
 import { ArchivedDialog } from "./archived-dialog";
 import { useConversationActions } from "./conversation-list-container";
@@ -24,7 +25,8 @@ import { sidebarCookieOpen } from "./sidebar-state";
  * The signed-in app's frame, shared by chat, usage and settings: the
  * sidebar (its list and account menu stream in as slots), the page, and
  * the app-wide dialogs (search, archived chats, keyboard shortcuts, sharing
- * a chat) with their shortcuts. The sidebar's collapsed state is remembered
+ * a chat) with their shortcuts, and the announcement slot each page's
+ * header shows. The sidebar's collapsed state is remembered
  * in a cookie
  * and applied before the first paint (see `sidebar-state.tsx`).
  */
@@ -97,12 +99,15 @@ export function AppShell({
   list,
   credits,
   account,
+  announcement,
   children,
 }: {
   list: ReactNode;
   /** The credit meter, above the account menu. */
   credits?: ReactNode;
   account: ReactNode;
+  /** The live announcement; each page's `AppHeader` shows it. */
+  announcement?: ReactNode;
   children: ReactNode;
 }) {
   const app = useChatApp();
@@ -153,7 +158,11 @@ export function AppShell({
           onNewChat={app.startNewChat}
           onSearch={() => setSearch(true)}
         />
-        <SidebarInset className="min-h-dvh">{children}</SidebarInset>
+        <SidebarInset className="min-h-dvh">
+          <AnnouncementSlot value={announcement ?? null}>
+            {children}
+          </AnnouncementSlot>
+        </SidebarInset>
         <ShellDialogs
           search={search}
           archived={archived}

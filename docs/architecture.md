@@ -61,6 +61,8 @@ signup_credit_claim (HMAC of each email that had sign-up credits; outlives
               the account; no reference to user)
 app_setting  (one row: signups_enabled, chat_enabled, credit markup, sign-up
               credits; missing = on, defaults from limits.ts)
+announcement (what admins published; at most one live, ended_at null)
+  └─ announcement_dismissal (a user closed it; cascades with the user)
 connection_toolkit (our copy of Composio's catalogue, synced daily)
 connection_tool    (cache: is a Composio tool read-only or a write)
 ```
@@ -849,6 +851,29 @@ other one. The chat page reads the ratings with `getChatFeedback`; the
 client keeps its own clicks over them, so the screen's re-syncs (which
 carry no ratings) never undo one. Admins read ratings and notes on
 `/admin/feedback` ("Admin").
+
+## Announcements
+
+An admin publishes one line from Admin → Settings: a tone (`info` or
+`warning`), the text per language (the default language required, at most
+200 characters each) and an optional link (`https:` or a path on this
+site; `normalizeAnnouncementLink` refuses everything else, `javascript:`
+included). Publishing ends the live one in the same transaction, under an
+advisory lock, with its `announcement.publish` audit row; a partial unique
+index (`announcement_one_live_key`) keeps it to one live row. Ending sets
+`ended_at` (`announcement.end`); rows stay as history.
+
+Users see it through the app layout's `announcement` slot: a server
+component (`AppAnnouncement`) reads the live one the user has not
+dismissed, in their language, per request, and `AppShell` passes it in a
+context that `AppHeader` renders as a chip below its bar: inside the sticky
+header, so it stays in view while the page scrolls, and in the flow, so it
+never covers the page (the full-height chat shrinks to fit). The tone is
+only the icon's colour. Closing it hides it at once (a module store, so it stays
+closed across client navigations, whose layout is not refetched) and saves
+an `announcement_dismissal` row through `dismissAnnouncementAction`, so it
+stays closed on every device. A new announcement shows to everyone again.
+A change reaches open tabs on their next full load; nothing polls.
 
 ## Search
 

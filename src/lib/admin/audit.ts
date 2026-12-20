@@ -23,7 +23,9 @@ export type AdminAction =
   | "settings.signups_enabled"
   | "settings.chat_enabled"
   | "settings.credit_markup"
-  | "settings.signup_credits";
+  | "settings.signup_credits"
+  | "announcement.publish"
+  | "announcement.end";
 
 type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 

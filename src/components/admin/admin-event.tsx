@@ -7,6 +7,8 @@ import {
   GaugeIcon,
   GiftIcon,
   LogOutIcon,
+  MegaphoneIcon,
+  MegaphoneOffIcon,
   MessageSquareIcon,
   MessagesSquareIcon,
   PercentIcon,
@@ -17,6 +19,7 @@ import {
 } from "lucide-react";
 import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
+import { DEFAULT_LOCALE } from "@/i18n/config";
 import { Link } from "@/i18n/navigation";
 import { type AdminFormat, useAdminFormat } from "./use-admin-format";
 
@@ -57,6 +60,8 @@ type ActionKey =
   | "settingsChatEnabled"
   | "settingsCreditMarkup"
   | "settingsSignupCredits"
+  | "announcementPublish"
+  | "announcementEnd"
   | "adminGrant"
   | "adminRevoke";
 
@@ -101,6 +106,16 @@ const ADMIN_ACTIONS: Record<string, ActionInfo> = {
   "settings.signup_credits": {
     key: "settingsSignupCredits",
     icon: GiftIcon,
+    tone: "accent",
+  },
+  "announcement.publish": {
+    key: "announcementPublish",
+    icon: MegaphoneIcon,
+    tone: "accent",
+  },
+  "announcement.end": {
+    key: "announcementEnd",
+    icon: MegaphoneOffIcon,
     tone: "accent",
   },
   "admin.grant": {
@@ -303,6 +318,8 @@ const SENTENCES: Record<
   }),
   "chat.list": () => ({ key: "sentences.chatList" }),
   "chat.view": () => ({ key: "sentences.chatView" }),
+  "announcement.publish": () => ({ key: "sentences.announcementPublished" }),
+  "announcement.end": () => ({ key: "sentences.announcementEnded" }),
   "admin.grant": () => ({ key: "sentences.adminGranted" }),
   "admin.revoke": () => ({ key: "sentences.adminRevoked" }),
 };
@@ -380,6 +397,15 @@ function switchFacts(details: Details, t: EventsT, on: string, off: string) {
 }
 
 const FACTS: Record<string, FactsOf> = {
+  // The line as published (the default language), and its link.
+  "announcement.publish": (details) => {
+    const messages = details.messages;
+    const line =
+      messages && typeof messages === "object"
+        ? text((messages as Details)[DEFAULT_LOCALE])
+        : null;
+    return present([line, text(details.linkUrl)]);
+  },
   "user.ban": (details, t, format) => {
     const reason = text(details.reason);
     const until = text(details.expiresAt);

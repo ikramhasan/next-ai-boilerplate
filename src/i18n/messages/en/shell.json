@@ -143,5 +143,9 @@
       "empty": "Your plan has no credits, so new answers can't be written.",
       "unlimited": "{used} credits used. Your usage is metered, not limited."
     }
+  },
+  "announcement": {
+    "label": "Announcement",
+    "dismiss": "Dismiss"
   }
 }

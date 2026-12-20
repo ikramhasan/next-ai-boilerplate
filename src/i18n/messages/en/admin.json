@@ -87,7 +87,8 @@
       "limitsTitle": "Limits",
       "limitsDescription": "Read-only here.",
       "adminsTitle": "Admins",
-      "adminsDescription": "{count, plural, one {# account has} other {# accounts have}} admin access."
+      "adminsDescription": "{count, plural, one {# account has} other {# accounts have}} admin access.",
+      "announcementTitle": "Announcement"
     },
     "usage": {
       "title": "Usage",
@@ -230,7 +231,9 @@
       "adminGrant": "Granted admin",
       "adminRevoke": "Revoked admin",
       "chatList": "Chat list opened",
-      "chatView": "Chat opened"
+      "chatView": "Chat opened",
+      "announcementPublish": "Announcement",
+      "announcementEnd": "Announcement ended"
     },
     "sentences": {
       "ban": "<actor>{name}</actor> banned <target>{email}</target>",
@@ -254,7 +257,9 @@
       "other": "<actor>{name}</actor> {action}",
       "otherWithTarget": "<actor>{name}</actor> {action} on <target>{email}</target>",
       "chatList": "<actor>{name}</actor> opened <target>{email}</target>’s chat list",
-      "chatView": "<actor>{name}</actor> opened <chat>a chat</chat> of <target>{email}</target>"
+      "chatView": "<actor>{name}</actor> opened <chat>a chat</chat> of <target>{email}</target>",
+      "announcementPublished": "<actor>{name}</actor> published an announcement",
+      "announcementEnded": "<actor>{name}</actor> ended the announcement"
     },
     "facts": {
       "change": "{before} → {after}",
@@ -799,7 +804,10 @@
     "markupRange": "The markup must be from 0% to {max, number, ::percent group-off}.",
     "signupRange": "The sign-up grant must be whole credits from 0 to {max, number}.",
     "adjustmentRange": "Add or remove whole credits, at most {max, number} at a time.",
-    "reasonLength": "Give a reason of at most {max, number} characters."
+    "reasonLength": "Give a reason of at most {max, number} characters.",
+    "announcementRequired": "Write the announcement.",
+    "announcementTooLong": "Use 200 characters or fewer.",
+    "announcementLink": "Use an https:// address or a path on this site, like /settings."
   },
   "accountMenu": {
     "link": "Admin"
@@ -864,5 +872,31 @@
     "emptyDescription": "This chat has no stored messages on this version.",
     "conversation": "Conversation",
     "stillWriting": "This answer was still being written when you opened the chat. Reload to see more of it."
+  },
+  "announcement": {
+    "none": "No announcement",
+    "new": "New announcement",
+    "end": "End",
+    "optional": "Optional",
+    "link": "Link",
+    "linkPlaceholder": "https://… or /settings",
+    "toneLabel": "Style",
+    "tones": {
+      "info": "Info",
+      "warning": "Warning"
+    },
+    "publishDialog": {
+      "title": "New announcement",
+      "body": "Everyone signed in sees it at the top of the app until they close it.",
+      "bodyReplaces": "Everyone signed in sees it at the top of the app, in place of the current one, until they close it.",
+      "confirm": "Publish",
+      "done": "Announcement published"
+    },
+    "endDialog": {
+      "title": "End the announcement?",
+      "body": "It disappears for everyone on their next page load.",
+      "confirm": "End announcement",
+      "done": "Announcement ended"
+    }
   }
 }

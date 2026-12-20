@@ -108,6 +108,9 @@ optional Google sign-in, Cloudflare Turnstile, rate limits and an audit log.
   audit log before anything is shown.
 - Admin pages also cover usage across users, feedback, the audit log and
   the app's switches (sign-ups, chat, credit settings).
+- **Announcements.** An admin publishes one line (info or warning, per
+  language, with an optional link) that every signed-in user sees at the
+  top of the app until they close it. No redeploy needed.
 - Non-admins get the ordinary 404 page for every admin URL, and no admin
   code is ever shipped to their browsers.
 

@@ -87,7 +87,8 @@
       "limitsTitle": "সীমা",
       "limitsDescription": "এখানে শুধু দেখা যায়।",
       "adminsTitle": "অ্যাডমিন",
-      "adminsDescription": "{count, plural, other {#টি অ্যাকাউন্টের}} অ্যাডমিন অ্যাক্সেস আছে।"
+      "adminsDescription": "{count, plural, other {#টি অ্যাকাউন্টের}} অ্যাডমিন অ্যাক্সেস আছে।",
+      "announcementTitle": "ঘোষণা"
     },
     "usage": {
       "title": "ব্যবহার",
@@ -230,7 +231,9 @@
       "adminGrant": "অ্যাডমিন করা হয়েছে",
       "adminRevoke": "অ্যাডমিন প্রত্যাহার",
       "chatList": "চ্যাটের তালিকা খোলা",
-      "chatView": "চ্যাট খোলা"
+      "chatView": "চ্যাট খোলা",
+      "announcementPublish": "ঘোষণা",
+      "announcementEnd": "ঘোষণা শেষ"
     },
     "sentences": {
       "ban": "<actor>{name}</actor> <target>{email}</target>-কে নিষিদ্ধ করেছেন",
@@ -254,7 +257,9 @@
       "other": "<actor>{name}</actor> {action}",
       "otherWithTarget": "<actor>{name}</actor> <target>{email}</target>-এর ওপর {action}",
       "chatList": "<actor>{name}</actor> <target>{email}</target>-এর চ্যাটের তালিকা খুলেছেন",
-      "chatView": "<actor>{name}</actor> <target>{email}</target>-এর <chat>একটি চ্যাট</chat> খুলেছেন"
+      "chatView": "<actor>{name}</actor> <target>{email}</target>-এর <chat>একটি চ্যাট</chat> খুলেছেন",
+      "announcementPublished": "<actor>{name}</actor> একটি ঘোষণা প্রকাশ করেছেন",
+      "announcementEnded": "<actor>{name}</actor> ঘোষণাটি শেষ করেছেন"
     },
     "facts": {
       "change": "{before} → {after}",
@@ -799,7 +804,10 @@
     "markupRange": "মার্কআপ ০% থেকে {max, number, ::percent group-off} পর্যন্ত হতে হবে।",
     "signupRange": "সাইন-আপ অনুদান ০ থেকে {max, number} পর্যন্ত পূর্ণ ক্রেডিট হতে হবে।",
     "adjustmentRange": "পূর্ণ ক্রেডিট যোগ বা বাদ দিন, একবারে সর্বোচ্চ {max, number}।",
-    "reasonLength": "সর্বোচ্চ {max, number} অক্ষরে একটি কারণ লিখুন।"
+    "reasonLength": "সর্বোচ্চ {max, number} অক্ষরে একটি কারণ লিখুন।",
+    "announcementRequired": "ঘোষণাটি লিখুন।",
+    "announcementTooLong": "২০০ অক্ষর বা তার কম লিখুন।",
+    "announcementLink": "https:// ঠিকানা বা এই সাইটের একটি পাথ দিন, যেমন /settings।"
   },
   "accountMenu": {
     "link": "অ্যাডমিন"
@@ -864,5 +872,31 @@
     "emptyDescription": "এই সংস্করণে চ্যাটটির কোনো সংরক্ষিত বার্তা নেই।",
     "conversation": "কথোপকথন",
     "stillWriting": "চ্যাটটি খোলার সময় এই উত্তর তখনো লেখা হচ্ছিল। আরও দেখতে পেজটি আবার লোড করুন।"
+  },
+  "announcement": {
+    "none": "কোনো ঘোষণা নেই",
+    "new": "নতুন ঘোষণা",
+    "end": "শেষ করুন",
+    "optional": "ঐচ্ছিক",
+    "link": "লিংক",
+    "linkPlaceholder": "https://… বা /settings",
+    "toneLabel": "ধরন",
+    "tones": {
+      "info": "তথ্য",
+      "warning": "সতর্কতা"
+    },
+    "publishDialog": {
+      "title": "নতুন ঘোষণা",
+      "body": "সাইন ইন করা সবাই অ্যাপের ওপরে এটি দেখবেন, যতক্ষণ না তাঁরা বন্ধ করেন।",
+      "bodyReplaces": "সাইন ইন করা সবাই বর্তমান ঘোষণার বদলে অ্যাপের ওপরে এটি দেখবেন, যতক্ষণ না তাঁরা বন্ধ করেন।",
+      "confirm": "প্রকাশ করুন",
+      "done": "ঘোষণা প্রকাশিত হয়েছে"
+    },
+    "endDialog": {
+      "title": "ঘোষণাটি শেষ করবেন?",
+      "body": "পরের বার পেজ লোড হলে এটি সবার কাছ থেকে সরে যাবে।",
+      "confirm": "ঘোষণা শেষ করুন",
+      "done": "ঘোষণা শেষ হয়েছে"
+    }
   }
 }

@@ -4,6 +4,7 @@ import { ConversationListSkeleton } from "@/components/app-shell/conversation-li
 import { CreditMeterSlotSkeleton } from "@/components/app-shell/credit-meter-container";
 import {
   AccountLocaleSync,
+  AppAnnouncement,
   SidebarAccount,
   SidebarConversations,
   SidebarCredits,
@@ -42,6 +43,11 @@ export default function AppLayout({ children }: LayoutProps<"/[locale]">) {
         account={
           <Suspense fallback={<UserMenuSkeleton />}>
             <SidebarAccount />
+          </Suspense>
+        }
+        announcement={
+          <Suspense fallback={null}>
+            <AppAnnouncement />
           </Suspense>
         }
       >

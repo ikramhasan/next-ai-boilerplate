@@ -193,6 +193,16 @@ Users rate their own answers (thumbs up or down, an optional note). Read "Feedba
 - Same rating again keeps the note, the other rating drops it, clearing deletes the row. Notes are trimmed, empty is null, at most `MAX_FEEDBACK_COMMENT_CHARS` (also a check on the column).
 - `AssistantMessage` takes one optional `feedback` prop (`{ value, onRate? }`): without it nothing renders, without `onRate` the rating is a read-only mark (for read-only views such as an admin's). Admins see ratings on `/admin/feedback` ("Admin"). A shared chat's viewers never see a rating.
 
+## Announcements
+
+One line an admin shows every signed-in user at the top of the app. Read "Announcements" in `docs/architecture.md`.
+
+- Admins publish and end it from Admin → Settings through `publishAnnouncement` / `endAnnouncement` (`src/lib/admin/actions.ts`, sudo); the writes and their `announcement.publish` / `announcement.end` audit rows are one transaction in `src/lib/admin/announcements.ts`. At most one is live (`announcement_one_live_key`); never update a published row's text, publish a new one.
+- A link is `https:` or a path on this site, through `normalizeAnnouncementLink` (`src/lib/announcements/types.ts`), on the server. Never widen it: a stolen admin session would put the link in front of every user.
+- The text is the admin's per language (`messages`, the default language required), shown as written: never translated or rendered as Markdown or HTML. The banner's own words live in `shell.announcement`, the admin's in `admin.announcement`.
+- Users read it per request in the app layout (`AppAnnouncement`, `getAnnouncementForUser`), never cached; dismissing writes `announcement_dismissal` for the session's user (`dismissAnnouncementAction`). It renders inside `AppHeader`, so a page outside the app shell or without that header shows none.
+- `e2e/announcements.spec.ts` runs in its own Playwright project after the app switches: an announcement shows on every page.
+
 ## Testing the chat
 
 - `AI_MOCK=true` answers with a scripted mock (`src/lib/ai/mock/`) shaped like Claude. Put a trigger in a message: `mock:long`, `mock:markdown`, `mock:tool`, `mock:approval`, `mock:permission`, `mock:question`, `mock:search` (the web tools answer from fixtures under `AI_MOCK`), `mock:slow` (about 20 s, for stop and reload), `mock:rate-limit`, `mock:overloaded`, `mock:refusal`, `mock:context-length`, `mock:spend-limit`, `mock:network`, `mock:stream-error`, `mock:fallback`, and with connections on (`COMPOSIO_MOCK=true` or a key) `mock:connect` (the Connect card), `mock:integration` (a write: asks in `ask` mode), `mock:integration-read` (a read: never asks), and with memory on for the user (the default) `mock:memory` (saves an entry), `mock:forget` (deletes the first entry of the chat's snapshot), `mock:recall` (answers with the last `<saved_memories>` block it was sent, or says it has none), `mock:remember-web` (searches, then saves: asks in `ask` mode). With memory off the memory triggers call no tool and say memory is off.

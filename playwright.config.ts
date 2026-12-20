@@ -34,7 +34,7 @@ export default defineConfig({
           ],
         },
       },
-      testIgnore: /admin-switches\.spec\.ts/,
+      testIgnore: /(admin-switches|announcements)\.spec\.ts/,
     },
     {
       // Closing sign-ups or pausing chat changes the app for every test:
@@ -43,6 +43,14 @@ export default defineConfig({
       use: { ...devices["Desktop Chrome"] },
       testMatch: /admin-switches\.spec\.ts/,
       dependencies: ["chromium"],
+    },
+    {
+      // An announcement shows on every page: alone too, after the switches
+      // (whose closed sign-ups would refuse this file's new users).
+      name: "announcements",
+      use: { ...devices["Desktop Chrome"] },
+      testMatch: /announcements\.spec\.ts/,
+      dependencies: ["app-switches"],
     },
   ],
   webServer: {
