@@ -12,11 +12,11 @@ import {
   AssistantMessage,
   type AssistantMessageProps,
 } from "@/components/chat/chat-message";
-import { UserMessage } from "@/components/chat/message-body";
 import {
   type AttachmentSource,
   AttachmentSourceProvider,
 } from "@/components/chat/message-parts";
+import { UserTurn } from "@/components/chat/user-turn";
 import {
   ChatNotice,
   ChatNoticeIcon,
@@ -202,6 +202,20 @@ export function AdminChatTranscript({
       {data.messages.map((message, position) => {
         const info = data.branches[message.id];
         const writing = message.id === data.writingMessageId;
+        const branch =
+          info && onBranchChange
+            ? {
+                index: info.index,
+                count: info.count,
+                pending: pendingMessageId === message.id,
+                onIndexChange: (next: number) => {
+                  const sibling = info.siblingIds[next];
+                  if (sibling) {
+                    onBranchChange(sibling, message.id);
+                  }
+                },
+              }
+            : undefined;
         return (
           <li
             key={message.id}
@@ -210,27 +224,13 @@ export function AdminChatTranscript({
             className="-mx-3 scroll-mt-20 rounded-3xl px-3 py-2 transition-[background-color] duration-700 ease-out data-marked:bg-primary-soft/60 data-marked:duration-200 motion-reduce:transition-none"
           >
             {message.role === "user" ? (
-              <UserMessage message={message} />
+              <UserTurn message={message} branch={branch} />
             ) : (
               <AdminAnswer
                 message={message}
                 isLast={position === data.messages.length - 1}
                 rated={data.feedback?.[message.id] ?? null}
-                branch={
-                  info && onBranchChange
-                    ? {
-                        index: info.index,
-                        count: info.count,
-                        pending: pendingMessageId === message.id,
-                        onIndexChange: (next) => {
-                          const sibling = info.siblingIds[next];
-                          if (sibling) {
-                            onBranchChange(sibling, message.id);
-                          }
-                        },
-                      }
-                    : undefined
-                }
+                branch={branch}
                 loadTrace={loadTrace ? () => loadTrace(message.id) : undefined}
               />
             )}

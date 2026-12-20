@@ -42,6 +42,10 @@
     "stopped": "You stopped this response.",
     "traceFailed": "The details of this run couldn't be loaded.",
     "regenerate": "Regenerate",
+    "edit": "Edit",
+    "editLabel": "Edit message",
+    "editSend": "Send",
+    "versions": "Message version",
     "attachedImage": "Attached image",
     "document": "Document"
   },

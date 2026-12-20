@@ -74,7 +74,10 @@ output, step results, encrypted) in the `workflow` schema and its queue in
 
 1. **POST** `{ id, message, model, effort }`. Rate limit, per-user and
    global daily spend caps (`src/lib/ai/limits.ts`). The plan (submit,
-   regenerate, approval, answer) is resolved against stored messages, and
+   regenerate, approval, answer) is resolved against stored messages (an
+   edit is a submit with `editOf`, one of the chat's own user messages: the
+   new message becomes its sibling, a new branch, and the old one with its
+   answers stays as it was), and
    the attachments its history carries are checked against the
    conversation's budget (see "Attachments"). Then a
    concurrency slot is claimed (`claimTurnStart`: a `turn_start` row,

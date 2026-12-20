@@ -73,6 +73,12 @@ export class ChatSession {
   live = false;
   /** When this tab last saw a turn end (ms), to tell its own run from others'. */
   endedAt = 0;
+  /**
+   * Edited user messages sent from this tab: the new message's id to the
+   * id of the message it replaces, so a retry of a refused edit is sent as
+   * the same edit.
+   */
+  readonly edits = new Map<string, string>();
 
   constructor(id: string, init: ChatSessionInit, events: ChatSessionEvents) {
     this.id = id;
@@ -82,6 +88,7 @@ export class ChatSession {
     const transport = createChatTransport({
       selection: () => ({ model: this.model, effort: this.effort }),
       runId: () => this.runId,
+      editOf: (messageId) => this.edits.get(messageId),
       setRunId: (runId) => {
         this.runId = runId;
         this.resumedRunId = runId;

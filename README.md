@@ -36,8 +36,8 @@ Drizzle + Postgres 18 · Better Auth · AI SDK 7 · Workflow SDK · Biome · Vit
   and the client reconnects to the stream where it left off. The stop button
   stops the run on the server.
 - **Claude models** (Opus, Fable, Sonnet, Haiku) with a model and effort
-  picker, visible reasoning, branches, regenerate, generated titles and a
-  run inspector.
+  picker, visible reasoning, branches, regenerate, editing sent messages,
+  generated titles and a run inspector.
 - **Tools with approval.** Tools that change something ask the user first,
   unless the user chooses "Bypass". The model can ask the user structured
   questions (`askUser`) and can ask before starting large jobs

@@ -233,6 +233,134 @@ test("regenerate, then switch between the versions", async ({
   await expect(assistant(page)).toHaveCount(1);
 });
 
+test("edit a sent message, then switch between its versions", async ({
+  page,
+  baseURL,
+}) => {
+  await signedIn(page, baseURL, "edit");
+  await startChat(page, "First question");
+  await answered(page);
+  await send(page, "Second question");
+  await expect(assistant(page)).toHaveCount(2);
+  await answered(page);
+
+  const second = user(page).last();
+  await second.hover();
+  await second.getByRole("button", { name: "Edit" }).click();
+  const field = page.getByRole("textbox", { name: "Edit message" });
+  await expect(field).toHaveValue("Second question");
+  // Unchanged text is not sent; Escape leaves the message as it was.
+  await expect(
+    page.getByRole("button", { name: "Send", exact: true }),
+  ).toBeDisabled();
+  await field.press("Escape");
+  await expect(field).toHaveCount(0);
+  await expect(second).toContainText("Second question");
+
+  await second.hover();
+  await second.getByRole("button", { name: "Edit" }).click();
+  await field.fill("Second question, edited mock:markdown");
+  await field.press("Enter");
+  await answered(page);
+  const versions = page.getByRole("group", { name: "Message version" });
+  await expect(versions).toContainText("2/2", { timeout: 15_000 });
+  await expect(user(page).last()).toContainText("edited");
+  await expect(
+    assistant(page)
+      .last()
+      .getByRole("heading", { name: "Comparing the options" }),
+  ).toBeVisible();
+
+  // The first version and its answer are still there.
+  await versions.getByRole("button", { name: "Previous version" }).click();
+  await expect(versions).toContainText("1/2");
+  await expect(user(page).last()).toHaveText(/^Second question/);
+  await expect(user(page).last()).not.toContainText("edited");
+  await expect(assistant(page)).toHaveCount(2);
+  await expect(
+    assistant(page)
+      .last()
+      .getByRole("heading", { name: "Comparing the options" }),
+  ).toHaveCount(0);
+
+  // The choice is kept on the server.
+  await page.reload();
+  await expect(
+    page.getByRole("group", { name: "Message version" }),
+  ).toContainText("1/2");
+});
+
+test("switching versions keeps the message where it was", async ({
+  page,
+  baseURL,
+}) => {
+  await signedIn(page, baseURL, "edit-scroll");
+  await startChat(page, "First question mock:long");
+  await answered(page);
+  await send(page, "Second question mock:long");
+  await expect(assistant(page)).toHaveCount(2);
+  await answered(page);
+  const second = user(page).last();
+  await second.hover();
+  await second.getByRole("button", { name: "Edit" }).click();
+  const field = page.getByRole("textbox", { name: "Edit message" });
+  // A shorter answer: the new version leaves less below the message.
+  await field.fill("Second question, edited mock:markdown");
+  await field.press("Enter");
+  await answered(page);
+  const versions = page.getByRole("group", { name: "Message version" });
+  await expect(versions).toContainText("2/2", { timeout: 15_000 });
+
+  // Where the second message sits in the conversation's viewport, once
+  // whatever the switch set off has settled (two frames and a moment).
+  const top = () =>
+    page.evaluate(
+      () =>
+        new Promise<number>((resolve) => {
+          const settle = () => {
+            const viewport = document.querySelector(
+              '[data-slot="message-scroller-viewport"]',
+            );
+            const rows = document.querySelectorAll('[data-role="user"]');
+            const row = rows[rows.length - 1];
+            resolve(
+              viewport && row
+                ? Math.round(
+                    row.getBoundingClientRect().top -
+                      viewport.getBoundingClientRect().top,
+                  )
+                : Number.NaN,
+            );
+          };
+          requestAnimationFrame(() =>
+            requestAnimationFrame(() => setTimeout(settle, 300)),
+          );
+        }),
+    );
+  for (const offset of [80, 280]) {
+    await page.evaluate((offset) => {
+      const viewport = document.querySelector(
+        '[data-slot="message-scroller-viewport"]',
+      );
+      const rows = document.querySelectorAll('[data-role="user"]');
+      const row = rows[rows.length - 1];
+      if (viewport && row) {
+        viewport.scrollTop +=
+          row.getBoundingClientRect().top -
+          viewport.getBoundingClientRect().top -
+          offset;
+      }
+    }, offset);
+    const before = await top();
+    await versions.getByRole("button", { name: "Previous version" }).click();
+    await expect(versions).toContainText("1/2");
+    expect(await top()).toBe(before);
+    await versions.getByRole("button", { name: "Next version" }).click();
+    await expect(versions).toContainText("2/2");
+    expect(await top()).toBe(before);
+  }
+});
+
 test("a tool that needs approval: approve, and decline", async ({
   page,
   baseURL,

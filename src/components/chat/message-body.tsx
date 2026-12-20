@@ -1,6 +1,7 @@
 "use client";
 
 import { useTranslations } from "next-intl";
+import type { ReactNode } from "react";
 import { Bubble, BubbleContent } from "@/components/ui/bubble";
 import { Loader } from "@/components/ui/loader";
 import { Markdown } from "@/components/ui/markdown";
@@ -320,20 +321,32 @@ export function AssistantParts({
   );
 }
 
-export function UserMessage({ message }: { message: RenderableMessage }) {
+export function UserMessage({
+  message,
+  editor,
+  footer,
+}: {
+  message: RenderableMessage;
+  /** Replaces the bubble while the message is being edited. */
+  editor?: ReactNode;
+  /** Under the bubble: the owner's actions and versions. */
+  footer?: ReactNode;
+}) {
   const text = textOf(message);
   const files = filesOf(message);
   return (
     <Message align="end" data-role="user">
       <MessageContent className="items-end">
         {files.length > 0 ? <FileParts files={files} /> : null}
-        {text ? (
-          <Bubble align="end" className="max-w-[min(85%,36rem)]">
-            <BubbleContent className="whitespace-pre-wrap">
-              {text}
-            </BubbleContent>
-          </Bubble>
-        ) : null}
+        {editor ??
+          (text ? (
+            <Bubble align="end" className="max-w-[min(85%,36rem)]">
+              <BubbleContent className="whitespace-pre-wrap">
+                {text}
+              </BubbleContent>
+            </Bubble>
+          ) : null)}
+        {editor ? null : footer}
       </MessageContent>
     </Message>
   );

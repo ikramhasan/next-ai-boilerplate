@@ -368,15 +368,21 @@ function useBranches(
       { index: info.index, count: info.count, pending: pending === id },
     ]),
   );
-  function changeBranch(messageId: string, index: number) {
+  /** Resolves `true` once the server switched and its copy is loading. */
+  function changeBranch(messageId: string, index: number): Promise<boolean> {
     const target = source[messageId]?.siblingIds[index];
     if (!(chatId && target)) {
-      return;
+      return Promise.resolve(false);
     }
     setPending(messageId);
-    selectBranchAction({ chatId, messageId: target })
-      .then((result) => (result.ok ? reload() : undefined))
-      .catch(() => undefined)
+    return selectBranchAction({ chatId, messageId: target })
+      .then(async (result) => {
+        if (result.ok) {
+          await reload();
+        }
+        return result.ok;
+      })
+      .catch(() => false)
       .finally(() => setPending(null));
   }
   return { branches, changeBranch };
@@ -605,6 +611,51 @@ export function ChatScreen(props: ChatScreenProps) {
     focusComposer();
   }
 
+  /**
+   * Send new text for one of the chat's user messages: a new version of it
+   * (the server keeps the old one as a sibling) with the same files, and an
+   * answer to it. The list drops everything after it until the answer comes.
+   */
+  function edit(messageId: string, text: string) {
+    const original = session?.chat.messages.find(
+      (message) => message.id === messageId,
+    );
+    if (!(session && original)) {
+      return;
+    }
+    const files = original.parts.flatMap((part) =>
+      part.type === "file"
+        ? [
+            {
+              type: "file" as const,
+              url: part.url,
+              mediaType: part.mediaType,
+              filename: part.filename,
+            },
+          ]
+        : [],
+    );
+    const id = crypto.randomUUID();
+    session.edits.set(id, messageId);
+    session.live = true;
+    afterModeSaved(() => {
+      session.chat.clearError();
+      session.chat
+        .sendMessage({
+          messageId,
+          id,
+          role: "user",
+          parts: [...files, ...(text ? [{ type: "text" as const, text }] : [])],
+        })
+        .catch(() => undefined);
+    });
+    app.list.override(session.id, {
+      running: true,
+      lastMessageAt: new Date().toISOString(),
+    });
+    app.broadcast({ type: "run-started", chatId: session.id });
+  }
+
   function stop() {
     if (!session) {
       return;
@@ -669,6 +720,7 @@ export function ChatScreen(props: ChatScreenProps) {
                 });
               }
             }}
+            onEdit={edit}
             onApproval={(id, approved) => {
               afterModeSaved(() => {
                 Promise.resolve(

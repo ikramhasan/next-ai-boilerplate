@@ -6,6 +6,7 @@ import {
   type ReactNode,
   useEffect,
   useEffectEvent,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -34,7 +35,7 @@ import type {
 } from "@/lib/feedback/types";
 import { AssistantMessage, type BranchInfo, TurnError } from "./chat-message";
 import { CONTENT_WIDTH } from "./content-width";
-import { UserMessage } from "./message-body";
+import { UserTurn } from "./user-turn";
 
 /*
  * The conversation column: the message list on the design system's
@@ -52,8 +53,11 @@ export interface ConversationProps {
   /** Waiting for the first byte of a new answer. */
   submitted: boolean;
   branches?: Readonly<Record<string, Omit<BranchInfo, "onIndexChange">>>;
-  onBranchChange?: (messageId: string, index: number) => void;
+  /** Resolves `true` when the switch went through (the new rows follow). */
+  onBranchChange?: (messageId: string, index: number) => Promise<boolean>;
   onRegenerate?: (messageId: string) => void;
+  /** Send new text for a user message, as a new version of it. */
+  onEdit?: (messageId: string, text: string) => void;
   onApproval?: (approvalId: string, approved: boolean) => void;
   /** Answer an `askUser` call. */
   onAnswer?: (toolCallId: string, output: AskUserOutput) => void;
@@ -77,12 +81,18 @@ export interface ConversationProps {
   onFocusHandled?: () => void;
 }
 
+// Rows 24px apart and 24px from the top, 40px of room under the last: the
+// gap and the content's padding plus every row's own 8px (`py-2`).
+const LIST_SPACING = "gap-2 pt-4 pb-8";
 // The tint of a message opened from search: on at once, then it fades
 // (opacity only, so it stays off the main thread). Behind the content
 // (`isolate`, `-z-10`), within the item's padding box: `content-visibility`
-// clips anything outside it.
+// clips anything outside it. That padding is part of the list's spacing
+// (`LIST_SPACING`), never cancelled by a negative margin: the scroller
+// measures rows by their boxes, and a margin hanging past the last one makes
+// it misjudge the content's height.
 const FOCUS_TINT =
-  "relative isolate -my-2 py-2 before:pointer-events-none before:absolute before:inset-0 before:-z-10 before:rounded-2xl before:bg-primary-soft before:opacity-0 before:transition-opacity before:duration-700 before:ease-out data-search-focus:before:opacity-100 data-search-focus:before:duration-0";
+  "relative isolate py-2 before:pointer-events-none before:absolute before:inset-0 before:-z-10 before:rounded-2xl before:bg-primary-soft before:opacity-0 before:transition-opacity before:duration-700 before:ease-out data-search-focus:before:opacity-100 data-search-focus:before:duration-0";
 function PendingAnswer() {
   return (
     <AssistantMessage
@@ -139,6 +149,75 @@ function FocusMessage({
   return null;
 }
 
+/** A row whose version is being switched, and where it sat on screen. */
+interface SwitchingRow {
+  index: number;
+  id: string;
+  /** Its top, from the top of the content box (as `scrollMargin` reads it). */
+  margin: number;
+}
+
+function switchingRow(
+  messages: readonly ChatUIMessage[],
+  id: string,
+): SwitchingRow | null {
+  const element = document.querySelector(
+    `[data-message-id="${CSS.escape(id)}"]`,
+  );
+  const viewport = element?.closest('[data-slot="message-scroller-viewport"]');
+  const content = element?.parentElement;
+  const index = messages.findIndex((message) => message.id === id);
+  if (!(element && viewport && content) || index < 0) {
+    return null;
+  }
+  const padding = Number.parseFloat(getComputedStyle(content).paddingTop) || 0;
+  return {
+    index,
+    id,
+    margin:
+      element.getBoundingClientRect().top -
+      viewport.getBoundingClientRect().top -
+      padding,
+  };
+}
+
+/**
+ * Keeps a row where it was while its version changes. The new version and
+ * everything after it arrive as new rows, which the scroller would treat as a
+ * new turn (jump to it or to the end); this puts the new row where the old one
+ * was, through the scroller, which stays there until the user scrolls. Runs
+ * after the scroller's own reaction to the rows, a microtask queued when they
+ * were inserted. Inside the scroller's provider.
+ */
+function KeepSwitchedRow({
+  row,
+  messages,
+  onKept,
+}: {
+  row: SwitchingRow;
+  messages: readonly ChatUIMessage[];
+  onKept: () => void;
+}) {
+  const { scrollToMessage } = useMessageScroller();
+  const keep = useEffectEvent((id: string) => {
+    queueMicrotask(() => {
+      scrollToMessage(id, {
+        align: "start",
+        behavior: "instant",
+        scrollMargin: row.margin,
+      });
+    });
+    onKept();
+  });
+  const next = messages[row.index]?.id;
+  useLayoutEffect(() => {
+    if (next && next !== row.id) {
+      keep(next);
+    }
+  }, [next, row.id]);
+  return null;
+}
+
 export function MessageList(props: ConversationProps) {
   const t = useTranslations("chat.conversation");
   const { messages, streamingId, submitted, busy } = props;
@@ -153,12 +232,25 @@ export function MessageList(props: ConversationProps) {
     const timer = setTimeout(() => setHighlighted(null), FOCUS_HIGHLIGHT_MS);
     return () => clearTimeout(timer);
   }, [highlighted]);
+  const [switching, setSwitching] = useState<SwitchingRow | null>(null);
   const branchFor = (id: string): BranchInfo | undefined => {
     const info = props.branches?.[id];
     const onChange = props.onBranchChange;
-    return info && onChange
-      ? { ...info, onIndexChange: (next) => onChange(id, next) }
-      : undefined;
+    if (!(info && onChange)) {
+      return undefined;
+    }
+    return {
+      ...info,
+      onIndexChange: (next) => {
+        const row = switchingRow(messages, id);
+        setSwitching(row);
+        onChange(id, next).then((switched) => {
+          if (!switched) {
+            setSwitching((current) => (current === row ? null : current));
+          }
+        });
+      },
+    };
   };
   const feedbackFor = (id: string) => {
     const onRate = props.onRate;
@@ -187,6 +279,13 @@ export function MessageList(props: ConversationProps) {
             onHandled={props.onFocusHandled}
           />
         ) : null}
+        {switching ? (
+          <KeepSwitchedRow
+            row={switching}
+            messages={messages}
+            onKept={() => setSwitching(null)}
+          />
+        ) : null}
         <MessageScrollerViewport
           aria-label={t("label")}
           aria-busy={streamingId !== null || submitted}
@@ -194,7 +293,7 @@ export function MessageList(props: ConversationProps) {
         >
           <MessageScrollerContent
             role="none"
-            className={`${CONTENT_WIDTH} gap-6 pt-6 pb-10`}
+            className={`${CONTENT_WIDTH} ${LIST_SPACING}`}
           >
             {messages.map((message, index) => (
               <MessageScrollerItem
@@ -211,7 +310,16 @@ export function MessageList(props: ConversationProps) {
                 }`}
               >
                 {message.role === "user" ? (
-                  <UserMessage message={message} />
+                  <UserTurn
+                    message={message}
+                    branch={branchFor(message.id)}
+                    busy={busy}
+                    onEdit={
+                      props.onEdit
+                        ? (text) => props.onEdit?.(message.id, text)
+                        : undefined
+                    }
+                  />
                 ) : (
                   <AssistantMessage
                     message={message}
@@ -243,7 +351,7 @@ export function MessageList(props: ConversationProps) {
               <MessageScrollerItem
                 key="pending"
                 messageId="pending"
-                className="[content-visibility:visible]"
+                className="py-2 [content-visibility:visible]"
               >
                 <PendingAnswer />
               </MessageScrollerItem>
@@ -252,6 +360,7 @@ export function MessageList(props: ConversationProps) {
               <MessageScrollerItem
                 key="request-error"
                 messageId="request-error"
+                className="py-2"
               >
                 <div className="sm:ps-11">
                   <TurnError

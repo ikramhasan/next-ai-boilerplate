@@ -28,6 +28,8 @@ export interface TransportBindings {
   selection(): { model: ModelId; effort: Effort };
   /** The run to reconnect to (null: the chat's active run). */
   runId(): string | null;
+  /** The stored message a new user message replaces (an edit), if any. */
+  editOf(messageId: string): string | undefined;
   setRunId(runId: string): void;
   connection: ConnectionReporter;
 }
@@ -104,33 +106,52 @@ export function resilientFetch(
   };
 }
 
+/** The body of `POST /api/chat` for a send, a regenerate or an edit. */
+export function requestBody(
+  bindings: Pick<TransportBindings, "selection" | "editOf">,
+  {
+    id,
+    messages,
+    trigger,
+    messageId,
+  }: {
+    id: string;
+    messages: readonly ChatUIMessage[];
+    trigger: ChatRequestBody["trigger"];
+    messageId?: string;
+  },
+): ChatRequestBody {
+  const { model, effort } = bindings.selection();
+  const body: ChatRequestBody = { id, trigger, model, effort };
+  const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  if (timeZone) {
+    body.timeZone = timeZone;
+  }
+  if (trigger === "regenerate-message" && messageId) {
+    body.messageId = messageId;
+  }
+  const last = messages.at(-1);
+  if (trigger !== "submit-message" || !last || last.role === "system") {
+    return body;
+  }
+  body.message = { id: last.id, role: last.role, parts: last.parts };
+  const editOf = last.role === "user" ? bindings.editOf(last.id) : undefined;
+  if (editOf) {
+    body.editOf = editOf;
+  }
+  return body;
+}
+
 export function createChatTransport(bindings: TransportBindings) {
   return new WorkflowChatTransport<ChatUIMessage>({
     api: "/api/chat",
     fetch: resilientFetch(bindings.connection),
     maxConsecutiveErrors: 5,
-    prepareSendMessagesRequest: ({ id, messages, trigger, messageId }) => {
-      const { model, effort } = bindings.selection();
-      const body: ChatRequestBody = { id, trigger, model, effort };
-      const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-      if (timeZone) {
-        body.timeZone = timeZone;
-      }
-      if (trigger === "regenerate-message" && messageId) {
-        body.messageId = messageId;
-      }
-      if (trigger === "submit-message") {
-        const last = messages.at(-1);
-        if (last && last.role !== "system") {
-          body.message = { id: last.id, role: last.role, parts: last.parts };
-        }
-      }
-      return {
-        api: "/api/chat",
-        body,
-        headers: { "content-type": "application/json" },
-      };
-    },
+    prepareSendMessagesRequest: ({ id, messages, trigger, messageId }) => ({
+      api: "/api/chat",
+      body: requestBody(bindings, { id, messages, trigger, messageId }),
+      headers: { "content-type": "application/json" },
+    }),
     onChatSendMessage: (response) => {
       const runId = response.headers.get("x-workflow-run-id");
       if (runId) {
