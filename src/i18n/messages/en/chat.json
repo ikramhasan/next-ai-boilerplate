@@ -458,22 +458,19 @@
   },
   "permissions": {
     "label": "Permissions",
-    "trigger": "Permissions: {mode}",
+    "bypassedTrigger": "Model, permissions bypassed",
     "modes": {
       "ask": {
         "title": "Ask first",
         "short": "Ask",
-        "hint": "You approve each change",
         "description": "The assistant asks for your approval before it sends, creates, changes or deletes anything in your connected apps, and before sending you email."
       },
       "bypass": {
         "title": "Bypass",
         "short": "Bypass",
-        "hint": "Nothing waits for you",
         "description": "The assistant sends, creates, changes and deletes things in your connected apps without asking first."
       }
     },
-    "settingsLink": "Permission settings",
     "confirm": {
       "title": "Bypass permissions?",
       "body": "The assistant will send, create, change and delete things in your connected apps without asking first.",

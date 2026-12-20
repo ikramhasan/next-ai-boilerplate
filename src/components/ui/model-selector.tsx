@@ -518,7 +518,9 @@ function ModelSelectorPopover({
     onKeyDownCapture?.(event);
     if (
       event.target instanceof Element &&
-      event.target.closest("[data-slot=model-selector-effort]")
+      event.target.closest(
+        "[data-slot=model-selector-effort], [data-slot=model-selector-section]",
+      )
     ) {
       return;
     }
@@ -1359,6 +1361,24 @@ function useModelSelectorEffort() {
 }
 
 /**
+ * A block of the app's own controls under the list (and the effort slider),
+ * drawn like the effort section: a separator, then its content. Arrow keys
+ * inside it stay with its controls instead of moving through the rows.
+ */
+function ModelSelectorSection({ className, ...props }: ComponentProps<"div">) {
+  return (
+    <div
+      data-slot="model-selector-section"
+      className={cn(
+        "flex shrink-0 flex-col gap-2 border-t border-separator px-2 pt-3 pb-2",
+        className,
+      )}
+      {...props}
+    />
+  );
+}
+
+/**
  * The effort slider for the selected item's `effortLevels`. Renders nothing
  * when the item has fewer than two.
  */
@@ -1724,6 +1744,7 @@ export {
   ModelSelectorList,
   ModelSelectorPopover,
   ModelSelectorSearch,
+  ModelSelectorSection,
   ModelSelectorTitle,
   ModelSelectorTrigger,
   ModelSelectorTriggerIcon,

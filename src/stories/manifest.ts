@@ -124,7 +124,11 @@ export const storyManifest = [
   },
   { slug: "connection-card", title: "Connection Card", group: "AI" },
   { slug: "connect-card", title: "Connect Card", group: "AI" },
-  { slug: "permission-picker", title: "Permission Picker", group: "AI" },
+  {
+    slug: "model-picker-permissions",
+    title: "Model Picker: Permissions",
+    group: "AI",
+  },
   { slug: "tool-approval", title: "Tool Approval", group: "AI" },
   { slug: "tool-row", title: "Tool Row", group: "AI" },
   { slug: "composer-tray", title: "Composer Tray", group: "AI" },

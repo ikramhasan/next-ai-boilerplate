@@ -77,12 +77,12 @@ import { stories as messageCreditsStories } from "@/stories/components/message-c
 import { stories as messageScrollerStories } from "@/stories/components/message-scroller.stories";
 import { stories as messageUsageStories } from "@/stories/components/message-usage.stories";
 import { stories as micSelectorStories } from "@/stories/components/mic-selector.stories";
+import { stories as modelPickerPermissionsStories } from "@/stories/components/model-picker-permissions.stories";
 import { stories as modelSelectorStories } from "@/stories/components/model-selector.stories";
 import { stories as nativeSelectStories } from "@/stories/components/native-select.stories";
 import { stories as navigationMenuStories } from "@/stories/components/navigation-menu.stories";
 import { stories as packPickerStories } from "@/stories/components/pack-picker.stories";
 import { stories as paginationStories } from "@/stories/components/pagination.stories";
-import { stories as permissionPickerStories } from "@/stories/components/permission-picker.stories";
 import { stories as popoverStories } from "@/stories/components/popover.stories";
 import { stories as progressStories } from "@/stories/components/progress.stories";
 import { stories as promptInputStories } from "@/stories/components/prompt-input.stories";
@@ -245,7 +245,7 @@ export const storyFiles: Record<StorySlug, StoryFile> = {
   "context-meter": contextMeterStories,
   "connection-card": connectionCardStories,
   "connect-card": connectCardStories,
-  "permission-picker": permissionPickerStories,
+  "model-picker-permissions": modelPickerPermissionsStories,
   "tool-approval": toolApprovalStories,
   "tool-row": toolRowStories,
   "composer-tray": composerTrayStories,

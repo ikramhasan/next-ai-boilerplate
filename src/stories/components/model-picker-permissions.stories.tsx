@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Composer } from "@/components/chat/composer";
-import { PermissionPicker } from "@/components/chat/permission-picker";
+import { ModelPicker } from "@/components/chat/model-picker";
 import type { StoryFile } from "@/components/storyboard/types";
 import { toast } from "@/components/ui/toast";
 import type { Effort, ModelId } from "@/lib/ai/models";
@@ -8,12 +8,12 @@ import type { ToolPermissionMode } from "@/lib/connections/types";
 import { later } from "@/stories/pages/auth-story-helpers";
 
 /*
- * The composer's permission picker: ask before acting (the default) or act
- * without asking ("Bypass", tinted as a caution). Switching to bypass asks
- * for confirmation; switching back is immediate. "Saving" shows the
- * spinner a save shows; "Save fails" puts the mode back with the toast.
- * Use the Mobile viewport to see both shrink to their icon ("Bypass" keeps
- * its caution tint).
+ * The permission mode inside the composer's model picker, under Effort:
+ * ask before acting (the default) or act without asking ("Bypass"). Open
+ * the model picker to switch; Bypass asks for confirmation, Ask is
+ * immediate. While Bypass is on, the model picker's trigger is tinted as a
+ * caution. "Saving" shows the spinner a save shows; "Save fails" puts the
+ * mode back with the toast.
  */
 
 const CONNECTED = { status: "connected" } as const;
@@ -81,7 +81,7 @@ function InComposer({
 
 export const stories: StoryFile = {
   description:
-    "Whether the assistant asks before acting, in the composer's toolbar next to the model picker. The same choice as Settings → Permissions, saved for every chat.",
+    "Whether the assistant asks before acting, inside the composer's model picker. The same choice as Settings → Permissions, saved for every chat.",
   layout: "fullscreen",
   stories: [
     { name: "Ask", render: () => <InComposer initial="ask" /> },
@@ -93,7 +93,7 @@ export const stories: StoryFile = {
     },
     {
       name: "Not known yet",
-      description: "A neutral box of the trigger's size, never the wrong mode.",
+      description: "A neutral box in the model picker, never the wrong mode.",
       render: () => <InComposer initial={null} />,
     },
     {
@@ -106,10 +106,25 @@ export const stories: StoryFile = {
       layout: "centered",
       render: () => (
         <div className="flex items-center gap-3">
-          <PermissionPicker mode="ask" onChange={() => undefined} />
-          <PermissionPicker mode="bypass" onChange={() => undefined} />
-          <PermissionPicker mode="bypass" saving onChange={() => undefined} />
-          <PermissionPicker mode={null} onChange={() => undefined} />
+          {(["ask", "bypass"] as const).map((mode) => (
+            <ModelPicker
+              key={mode}
+              model="claude-opus-5-5"
+              effort="medium"
+              onChange={() => undefined}
+              permission={{ mode, saving: false, onChange: () => undefined }}
+            />
+          ))}
+          <ModelPicker
+            model="claude-opus-5-5"
+            effort="medium"
+            onChange={() => undefined}
+            permission={{
+              mode: "bypass",
+              saving: true,
+              onChange: () => undefined,
+            }}
+          />
         </div>
       ),
     },

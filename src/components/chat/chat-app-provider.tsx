@@ -47,7 +47,7 @@ import { CreditOfferContext } from "./credit-offer";
  * after its answer), and when the tab becomes visible. Never polled.
  *
  * And the permission mode (`permissions`: whether the assistant asks
- * before acting), shared by the composer's picker and the settings page;
+ * before acting), shared by the composer's model picker and the settings page;
  * a change saved in one tab reaches the others over the same channel.
  *
  * Created per mount (never module state), so a server render never shares
