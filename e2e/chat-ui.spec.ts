@@ -375,6 +375,40 @@ test("a web search folds into the thinking block and the answer cites its source
   expect(problems).toEqual([]);
 });
 
+test("math renders with KaTeX and a mermaid fence becomes a diagram", async ({
+  page,
+  baseURL,
+}) => {
+  const problems = watchConsole(page);
+  await signedIn(page, baseURL, "rich");
+  await startChat(page, "How does compound interest work? mock:math");
+  await answered(page);
+  const markdown = assistant(page).last().locator('[data-slot="markdown"]');
+  // `\(…\)` inline, a `$$` block and a `\[…\]` block; no delimiter left.
+  await expect(markdown.locator(".katex")).toHaveCount(5);
+  await expect(markdown.locator(".katex-display")).toHaveCount(2);
+  await expect(markdown).not.toContainText("\\(");
+  await expect(markdown).not.toContainText("\\[");
+  // A price is text, not math.
+  await expect(markdown).toContainText("Starting with $100 and a 5% rate");
+  // The diagram replaces its code block, and copying gives its source.
+  const diagram = markdown.locator('[data-diagram="mermaid"]');
+  await expect(diagram.getByRole("figure", { name: "Diagram" })).toBeVisible({
+    timeout: 20_000,
+  });
+  await expect(diagram.locator("svg").first()).toContainText("Principal");
+  await expect(
+    markdown.locator('[data-slot="code-block-content"]'),
+  ).toHaveCount(0);
+  // After a reload the stored answer renders the same way.
+  await page.reload();
+  await expect(
+    assistant(page).last().getByRole("figure", { name: "Diagram" }),
+  ).toBeVisible({ timeout: 20_000 });
+  await expect(assistant(page).last().locator(".katex-display")).toHaveCount(2);
+  expect(problems).toEqual([]);
+});
+
 test("questions: answer one at a time, survive a reload, then show the answers", async ({
   page,
   baseURL,

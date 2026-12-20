@@ -1581,6 +1581,36 @@
     & th {
       @apply bg-surface-secondary font-medium;
     }
+    /* KaTeX: a wide equation scrolls inside its own line, never the page. */
+    & .katex-display {
+      @apply my-4 overflow-x-auto overflow-y-hidden overscroll-x-contain py-1 scrollbar-thin;
+    }
+    /* Pele diagrams (`mermaid-diagram.tsx`) in the page's tokens: nodes on
+       the surface, like cards on the code block's fill. */
+    & .markdown__diagram {
+      --pele-bg: var(--surface);
+      --pele-fg: var(--foreground);
+      --pele-fg-on-light: var(--eclipse);
+      --pele-fg-on-dark: var(--snow);
+      --pele-muted: var(--muted-foreground);
+      --pele-line: var(--muted-foreground);
+      --pele-surface: var(--surface);
+      --pele-surface-alt: var(--surface-secondary);
+      --pele-border: var(--border);
+      --pele-accent: var(--primary);
+      --pele-critical: var(--danger);
+      --pele-error: var(--danger);
+      --pele-font: var(--font-sans);
+      --pele-font-mono: var(--font-mono);
+      --pele-radius: var(--radius-sm);
+      --pele-title-weight: 600;
+      --pele-heading-weight: 600;
+      --pele-series-1: var(--chart-1);
+      --pele-series-2: var(--chart-2);
+      --pele-series-3: var(--chart-3);
+      --pele-series-4: var(--chart-4);
+      --pele-series-5: var(--chart-5);
+    }
 
     /* No outer margin at the edges of the answer or of a container. */
     & > .markdown__block:first-child > :first-child,

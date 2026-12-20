@@ -952,6 +952,47 @@ document, compiled on the server with typstream (`@typstream/node`: Typst
   standalone build by `outputFileTracingIncludes` (`next.config.ts`). Its
   worker threads inherit Node's `--import` of the request guard, which is
   why `pnpm start` passes the guard by absolute path.
+- **Math and diagrams** export as their source (a `$$` block, a `mermaid`
+  code block): Typst does not render either.
+
+## Rich answers
+
+Answers render with `Markdown` (`src/components/ui/markdown.tsx`,
+Streamdown), which adds two things to CommonMark + GFM:
+
+- **Math** (KaTeX, `@streamdown/math`). `$$…$$` is a block on lines of its
+  own and inline inside a line. Claude also writes LaTeX's `\(…\)` and
+  `\[…\]`; `src/lib/markdown-math.ts` rewrites those, and a lone `$$…$$`
+  line, before rendering. It parses the text with the renderer's own
+  Markdown extensions and leaves code (in lists and quotes too), math,
+  HTML, images and link destinations as written; an in-line candidate must
+  look like math, so `\[1\]`, `arr\[0\]` and `find . \( … \)` stay text.
+  It runs per Streamdown block (`parseMarkdownIntoBlocksFn`) with finished
+  blocks cached, so a streamed update parses only the growing block. A
+  single `$` is never math, so prices stay text. Only the rendered text
+  changes, never the stored message, and the system prompt says nothing
+  about it: the model's own habits are what is supported. KaTeX runs with
+  `trust` off (no `\href`, `\includegraphics`, raw HTML) and user sizes
+  capped (`maxSize`); an expression it cannot read shows as its source.
+- **Mermaid diagrams** (` ```mermaid `, `src/components/ui/mermaid-diagram.tsx`).
+  Drawn by [Pele](https://pele.run), a dependency-free Mermaid renderer,
+  not by Mermaid itself (a fraction of its size, synchronous, themed with
+  CSS variables). `pele/lazy` is imported on the first diagram and loads
+  only that diagram's type; nothing is in the initial bundle. A diagram is
+  drawn once its fence closes and is shown as its code until then and
+  whenever Pele cannot parse it. Labels are SVG text (no HTML labels, no
+  script, click callbacks ignored), and links and images are off, so a
+  diagram the model wrote cannot make a request. Colours and fonts are the
+  page's tokens (`--pele-*` under `.markdown__diagram` in `globals.css`),
+  so a theme change needs no redraw. Pele lays a diagram out for its
+  container (a wide flowchart turns vertical on a phone); one that still
+  does not fit shrinks to at most 75 %, then scrolls sideways. Pele's
+  layouts differ from Mermaid's (positions, spacing), and Mermaid themes
+  and HTML labels do not apply.
+
+Both apply wherever the app shows an answer: the chat, an admin's
+read-only view and a shared chat's page. Exports keep the source
+("Export").
 
 ## Languages
 

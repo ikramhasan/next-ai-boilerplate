@@ -38,6 +38,8 @@ Drizzle + Postgres 18 · Better Auth · AI SDK 7 · Workflow SDK · Biome · Vit
 - **Claude models** (Opus, Fable, Sonnet, Haiku) with a model and effort
   picker, visible reasoning, branches, regenerate, generated titles and a
   run inspector.
+- **Rich answers.** Markdown with highlighted code, tables, math (KaTeX:
+  `$$…$$`, `\(…\)`, `\[…\]`) and Mermaid diagrams, rendered as they stream.
 - **Tools with approval.** Tools that change something ask the user first,
   unless the user chooses "Bypass". The model can ask the user structured
   questions (`askUser`) and can ask before starting large jobs
@@ -178,7 +180,7 @@ fixtures. To see a particular state, put a trigger in a message:
 
 | Trigger                                         | Shows                                    |
 | ----------------------------------------------- | ---------------------------------------- |
-| `mock:markdown`, `mock:long`                    | Rich and long answers                    |
+| `mock:markdown`, `mock:math`, `mock:long`       | Rich, math and long answers              |
 | `mock:tool`, `mock:approval`, `mock:permission` | Tool calls and approvals                 |
 | `mock:question`                                 | The model asking the user questions      |
 | `mock:search`                                   | Web search with sources                  |
