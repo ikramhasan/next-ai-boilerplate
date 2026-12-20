@@ -34,7 +34,7 @@ export default defineConfig({
           ],
         },
       },
-      testIgnore: /admin-switches\.spec\.ts/,
+      testIgnore: /(admin-switches|waitlist)\.spec\.ts/,
     },
     {
       // Closing sign-ups or pausing chat changes the app for every test:
@@ -43,6 +43,13 @@ export default defineConfig({
       use: { ...devices["Desktop Chrome"] },
       testMatch: /admin-switches\.spec\.ts/,
       dependencies: ["chromium"],
+    },
+    {
+      // The waitlist closes sign-ups too: after the switches, never beside.
+      name: "waitlist",
+      use: { ...devices["Desktop Chrome"] },
+      testMatch: /waitlist\.spec\.ts/,
+      dependencies: ["app-switches"],
     },
   ],
   webServer: {
@@ -63,6 +70,8 @@ export default defineConfig({
       // Connections use the in-process mock provider, never Composio (a
       // real key in `.env.local` is ignored while this is on).
       COMPOSIO_MOCK: "true",
+      // Billing uses the in-process mock provider too, never Creem.
+      CREEM_MOCK: "true",
       // Auth links, origin checks and passkeys are bound to this origin.
       BETTER_AUTH_URL: `http://localhost:${PORT}`,
       NEXT_PUBLIC_APP_URL: `http://localhost:${PORT}`,

@@ -3,6 +3,10 @@ import type { AdminEventView } from "@/components/admin/admin-event";
 import type { AdminFeedbackListRow } from "@/components/admin/admin-feedback";
 import type { AdminUserCreditsHandlers } from "@/components/admin/admin-user-credits";
 import type { AdminUserListData } from "@/components/admin/admin-users-table";
+import type {
+  AdminWaitlistHandlers,
+  AdminWaitlistListRow,
+} from "@/components/admin/admin-waitlist";
 import type { AdminEventActor } from "@/lib/admin/events";
 import {
   type AdminUserFilters,
@@ -951,3 +955,60 @@ export const worstFeedback: AdminFeedbackListRow[] = [
     feedback(index + 6, { rating: index % 3 === 0 ? "down" : "up" }),
   ),
 ];
+
+/** The waitlist's actions, faked (`fakeSudo`). */
+export function fakeWaitlistHandlers(): AdminWaitlistHandlers {
+  const sudo = fakeSudo();
+  return {
+    inviteWaitlistEntries: sudo.action((input) => ({
+      invited: (input as { ids: string[] }).ids.length,
+      emailFailed: [],
+    })),
+    inviteWaitlistEmail: sudo.action(() => ({ invited: 1, emailFailed: [] })),
+    removeWaitlistEntry: sudo.action(() => ({ removed: true as const })),
+    confirmPassword: sudo.confirmPassword,
+  };
+}
+
+/* Waitlist (`/admin/waitlist`): addresses and dates only. */
+
+const HOUR = 60 * MINUTE;
+
+function waitlistId(index: number): string {
+  return `0193b2a4-0000-7000-8000-${String(700 + index).padStart(12, "0")}`;
+}
+
+export const demoWaitlist: AdminWaitlistListRow[] = [
+  ["ada@example.com", 9 * 24 * HOUR, null, null],
+  ["grace@navy.example", 6 * 24 * HOUR, null, null],
+  ["linus@kernel.example", 3 * 24 * HOUR, 26 * HOUR, null],
+  ["margaret@apollo.example", 50 * HOUR, 25 * HOUR, 20 * HOUR],
+  ["tim@web.example", 30 * HOUR, null, null],
+  ["katherine@nasa.example", 5 * HOUR, null, null],
+  ["barbara@mit.example", 40 * MINUTE, null, null],
+].map(([email, joined, invited, account], index) => ({
+  id: waitlistId(index),
+  email: email as string,
+  createdAt: ago(joined as number),
+  invitedAt: invited === null ? null : ago(invited as number),
+  account:
+    account === null
+      ? null
+      : { id: waitlistId(100 + index), createdAt: ago(account as number) },
+}));
+
+/** Unbroken and very long addresses, non-Latin and emoji local parts. */
+export const worstWaitlist: AdminWaitlistListRow[] = [
+  "maximiliana.alexandrina.montgomery-featherstonehaugh@a-very-long-subdomain.example-company-international.co.uk",
+  `${"x".repeat(64)}@${"y".repeat(63)}.example`,
+  "রবীন্দ্রনাথ@উদাহরণ.বাংলা",
+  "😀🎉@emoji.example",
+  "a@b.co",
+  ...Array.from({ length: 20 }, (_, index) => `person${index + 1}@example.com`),
+].map((email, index) => ({
+  id: waitlistId(200 + index),
+  email,
+  createdAt: ago((400 - index) * 24 * HOUR),
+  invitedAt: null,
+  account: null,
+}));

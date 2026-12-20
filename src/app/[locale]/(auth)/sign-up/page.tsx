@@ -3,10 +3,11 @@ import { connection } from "next/server";
 import { getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 import { AuthCardSkeleton } from "@/components/auth/auth-card-skeleton";
-import { SignupsClosedView } from "@/components/auth/signups-closed-view";
 import { readAppSettings } from "@/lib/admin/enforcement";
 import { returnPathFrom, withReturnPath } from "@/lib/auth/return-path";
+import { readInvitation } from "@/lib/waitlist/store";
 import { SignUpForm } from "./sign-up-form";
+import { WaitlistForm } from "./waitlist-form";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("metadata");
@@ -24,9 +25,10 @@ export default function SignUpPage({
 }
 
 /**
- * The form, or the closed state when an admin closed sign-ups (read per
- * request). The server refuses the sign-up either way (`/api/sign-up`,
- * Better Auth).
+ * The form, or the waitlist while sign-ups are closed (read per request).
+ * An invitation link (`?invite=`) fills in the invited address and shows
+ * the form either way. The server decides for itself (`mayCreateAccount`
+ * in `/api/sign-up` and Better Auth): the link only saves typing.
  */
 async function SignUpGate({
   searchParams,
@@ -34,13 +36,16 @@ async function SignUpGate({
   searchParams: PageProps<"/[locale]/sign-up">["searchParams"];
 }) {
   await connection();
-  const { signupsEnabled } = await readAppSettings();
-  if (signupsEnabled) {
-    return <SignUpForm />;
+  const { next, invite } = await searchParams;
+  const [{ signupsEnabled }, invitation] = await Promise.all([
+    readAppSettings(),
+    readInvitation(invite),
+  ]);
+  if (signupsEnabled || invitation) {
+    return <SignUpForm invitedEmail={invitation?.email} />;
   }
-  const { next } = await searchParams;
   return (
-    <SignupsClosedView
+    <WaitlistForm
       signInHref={withReturnPath("/sign-in", returnPathFrom(next))}
     />
   );

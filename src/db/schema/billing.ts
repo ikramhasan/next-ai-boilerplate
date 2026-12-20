@@ -1,0 +1,262 @@
+import { sql } from "drizzle-orm";
+import {
+  bigint,
+  check,
+  index,
+  integer,
+  pgTable,
+  text,
+  uniqueIndex,
+  uuid,
+} from "drizzle-orm/pg-core";
+// Relative, not `@/`: drizzle-kit loads schema files without tsconfig paths.
+import { BILLING_INTERVALS, PLAN_IDS } from "../../lib/billing/plans";
+import { BILLING_SOURCES, LIVE_STATUSES } from "../../lib/billing/types";
+import { primaryId, timestamps, timestamptz } from "../columns";
+import { user } from "./auth";
+
+/*
+ * Billing (`src/lib/billing/`, AGENTS.md "Billing"): paid plans through
+ * Creem.
+ *
+ * - `billing_subscription`: our copy of a subscription at the provider,
+ *   only ever written from a snapshot fetched from it (`sync.ts`).
+ * - `billing_allowance`: one row per month of a paid period, the unit a
+ *   plan's credits are granted and expired in (`allowance.ts`).
+ * - `billing_event`: the webhook inbox (`events.ts`).
+ *
+ * Every row carries `source` (live store, test store, mock): each backend
+ * reads and writes only its own.
+ */
+
+const quoted = (values: readonly string[]) =>
+  sql.raw(values.map((value) => `'${value}'`).join(", "));
+
+/**
+ * A subscription at the provider, as last fetched. The provider is the
+ * truth; this row is what the app decides from between fetches, so a
+ * provider outage never blocks a paying user and a webhook that never
+ * arrives cannot grant credits forever (credits follow the stored paid
+ * period, which ends by itself).
+ */
+export const billingSubscription = pgTable(
+  "billing_subscription",
+  {
+    id: primaryId(),
+    userId: uuid()
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    source: text({ enum: BILLING_SOURCES }).notNull(),
+    /** The provider's id (`sub_...`). */
+    subscriptionId: text().notNull(),
+    /** The provider's customer (`cust_...`): the portal link is made for it. */
+    customerId: text().notNull(),
+    /** The provider's product the subscription is on now. */
+    productId: text().notNull(),
+    plan: text({ enum: PLAN_IDS }).notNull(),
+    interval: text({ enum: BILLING_INTERVALS }).notNull(),
+    /** The provider's status, as it spells it (`types.ts`). */
+    status: text().notNull(),
+    /** The paid period in force. */
+    currentPeriodStart: timestamptz().notNull(),
+    currentPeriodEnd: timestamptz().notNull(),
+    canceledAt: timestamptz(),
+    /**
+     * The start of a period whose payment was refunded in full: no credits
+     * are granted in it any more. Compared with `currentPeriodStart`, so a
+     * later period clears it by itself.
+     */
+    refundedPeriodStart: timestamptz(),
+    /**
+     * Credits used ahead of time in a month that a new period cut short
+     * (monthly → yearly restarts the period and refunds the unused time):
+     * taken off the next month's grant, then reset.
+     */
+    carryMicros: bigint({ mode: "number" }).notNull().default(0),
+    /**
+     * A change the user asked for that waits for the period's end (a lower
+     * plan, yearly → monthly). Sent to the provider just before the
+     * renewal (`reconcile.ts`).
+     */
+    pendingPlan: text({ enum: PLAN_IDS }),
+    pendingInterval: text({ enum: BILLING_INTERVALS }),
+    /**
+     * When this subscription's credits next need attention (a month ends,
+     * the next one starts); null when nothing is due. Balance reads and
+     * the scheduler settle rows whose time has come.
+     */
+    allowanceDueAt: timestamptz(),
+    /** Database time the row was last written from a provider snapshot. */
+    syncedAt: timestamptz().notNull().defaultNow(),
+    ...timestamps(),
+  },
+  (table) => [
+    uniqueIndex("billing_subscription_source_subscription_id_key").on(
+      table.source,
+      table.subscriptionId,
+    ),
+    // One subscription per user: the database refuses a second live one.
+    uniqueIndex("billing_subscription_live_user_key")
+      .on(table.source, table.userId)
+      .where(sql`${table.status} in (${quoted(LIVE_STATUSES)})`),
+    index("billing_subscription_user_id_idx").on(table.userId),
+    // The scheduler's due rows.
+    index("billing_subscription_allowance_due_idx")
+      .on(table.allowanceDueAt)
+      .where(sql`${table.allowanceDueAt} is not null`),
+    check(
+      "billing_subscription_source_check",
+      sql`${table.source} in (${quoted(BILLING_SOURCES)})`,
+    ),
+    check(
+      "billing_subscription_plan_check",
+      sql`${table.plan} in (${quoted(PLAN_IDS)})`,
+    ),
+    check(
+      "billing_subscription_interval_check",
+      sql`${table.interval} in (${quoted(BILLING_INTERVALS)})`,
+    ),
+    check(
+      "billing_subscription_period_check",
+      sql`${table.currentPeriodEnd} > ${table.currentPeriodStart}`,
+    ),
+    check("billing_subscription_carry_check", sql`${table.carryMicros} >= 0`),
+    check(
+      "billing_subscription_pending_check",
+      sql`(${table.pendingPlan} is null) = (${table.pendingInterval} is null)`,
+    ),
+  ],
+);
+
+/**
+ * One month of a paid period: the unit a plan's credits are granted in.
+ * A monthly subscription has one per period, a yearly one twelve.
+ *
+ * The credits themselves are `credit_grant` rows that point here (kinds
+ * `subscription`, `subscription_topup`, `subscription_expiry`); this row
+ * is their bookkeeping. `granted_micros` is the sum of the first two.
+ * What is left of it when the month ends is taken back by one expiry row,
+ * so a plan's credits never roll over.
+ *
+ * To know what is left without attributing every charge to a grant, the
+ * first grant records the user's balance and total usage at that moment:
+ * usage since then is drawn from this month's credits first.
+ */
+export const billingAllowance = pgTable(
+  "billing_allowance",
+  {
+    id: primaryId(),
+    userId: uuid()
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    subscriptionId: uuid()
+      .notNull()
+      .references(() => billingSubscription.id, { onDelete: "cascade" }),
+    /** `current_period_start` of the paid period this month belongs to. */
+    cycleStart: timestamptz().notNull(),
+    periodStart: timestamptz().notNull(),
+    periodEnd: timestamptz().notNull(),
+    /** The highest plan granted for in this month. */
+    plan: text({ enum: PLAN_IDS }).notNull(),
+    /** That plan's monthly credits. An upgrade raises it and tops up. */
+    rateMicros: bigint({ mode: "number" }).notNull(),
+    /** Credits granted for this month so far (grant plus top-ups). */
+    grantedMicros: bigint({ mode: "number" }).notNull(),
+    /** The user's balance just before the first grant; negative: a debt. */
+    baseMicros: bigint({ mode: "number" }).notNull(),
+    /** The user's total credits used at that same moment. */
+    usedBeforeMicros: bigint({ mode: "number" }).notNull(),
+    /** Set once the month is over and its remainder taken back. */
+    settledAt: timestamptz(),
+    /** What was taken back (0 when everything was used). */
+    expiredMicros: bigint({ mode: "number" }),
+    ...timestamps(),
+  },
+  (table) => [
+    // The database refuses a second grant for the same month.
+    uniqueIndex("billing_allowance_subscription_period_key").on(
+      table.subscriptionId,
+      table.periodStart,
+    ),
+    // A user's open month (the credit meter's window, the settle pass).
+    index("billing_allowance_user_open_idx")
+      .on(table.userId, table.periodStart)
+      .where(sql`${table.settledAt} is null`),
+    check(
+      "billing_allowance_period_check",
+      sql`${table.periodEnd} > ${table.periodStart}`,
+    ),
+    check(
+      "billing_allowance_amounts_check",
+      sql`${table.rateMicros} >= 0 and ${table.grantedMicros} >= 0 and ${table.usedBeforeMicros} >= 0`,
+    ),
+    check(
+      "billing_allowance_settled_check",
+      sql`(${table.settledAt} is null) = (${table.expiredMicros} is null)`,
+    ),
+    check(
+      "billing_allowance_expired_check",
+      sql`${table.expiredMicros} is null or (${table.expiredMicros} >= 0 and ${table.expiredMicros} <= ${table.grantedMicros})`,
+    ),
+  ],
+);
+
+const BILLING_EVENT_STATUSES = [
+  "pending",
+  "processed",
+  "ignored",
+  "failed",
+] as const;
+
+/**
+ * The webhook inbox. A delivery is verified, stored here and answered;
+ * working on it comes after, and again from the scheduler until it
+ * succeeds (`events.ts`). The unique key makes a redelivery a no-op.
+ *
+ * Only what is needed to act is kept: which event, about which
+ * subscription. The payload (names, emails, amounts) is not stored: the
+ * subscription is fetched fresh when the event is worked on, and the
+ * provider's dashboard keeps every delivery.
+ */
+export const billingEvent = pgTable(
+  "billing_event",
+  {
+    id: primaryId(),
+    source: text({ enum: BILLING_SOURCES }).notNull(),
+    /** The provider's id (`evt_...`); retries of a delivery keep it. */
+    eventId: text().notNull(),
+    /** `subscription.paid`, `refund.created`, ... */
+    type: text().notNull(),
+    /** The subscription the event is about; null: none (ignored). */
+    subscriptionId: text(),
+    status: text({ enum: BILLING_EVENT_STATUSES }).notNull().default("pending"),
+    attempts: integer().notNull().default(0),
+    /** While in the future, nobody else works on the event. */
+    nextAttemptAt: timestamptz().notNull().defaultNow(),
+    /** What happened, or the last failure. Never shown to users. */
+    outcome: text(),
+    receivedAt: timestamptz().notNull().defaultNow(),
+    processedAt: timestamptz(),
+  },
+  (table) => [
+    uniqueIndex("billing_event_source_event_id_key").on(
+      table.source,
+      table.eventId,
+    ),
+    // The scheduler's due events.
+    index("billing_event_pending_idx")
+      .on(table.nextAttemptAt)
+      .where(sql`${table.status} = 'pending'`),
+    // The retention sweep.
+    index("billing_event_received_at_idx").on(table.receivedAt),
+    check(
+      "billing_event_status_check",
+      sql`${table.status} in (${quoted(BILLING_EVENT_STATUSES)})`,
+    ),
+    check("billing_event_attempts_check", sql`${table.attempts} >= 0`),
+  ],
+);
+
+export type BillingSubscriptionRow = typeof billingSubscription.$inferSelect;
+export type BillingAllowanceRow = typeof billingAllowance.$inferSelect;
+export type BillingEventRow = typeof billingEvent.$inferSelect;

@@ -27,7 +27,6 @@ import {
 import type { RunData } from "@/components/ui/run-inspector";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { ChatUIMessage } from "@/lib/ai/chat/types";
-import type { AskUserOutput } from "@/lib/ai/tools/schemas";
 import type { RequestErrorInfo } from "@/lib/chat-ui/errors";
 import type {
   MessageFeedbackRating,
@@ -58,11 +57,6 @@ export interface ConversationProps {
   onRegenerate?: (messageId: string) => void;
   /** Send new text for a user message, as a new version of it. */
   onEdit?: (messageId: string, text: string) => void;
-  onApproval?: (approvalId: string, approved: boolean) => void;
-  /** Answer an `askUser` call. */
-  onAnswer?: (toolCallId: string, output: AskUserOutput) => void;
-  /** Send a message for the user (the Connect card's "Continue"). */
-  onSend?: (text: string) => void;
   loadTrace?: (messageId: string) => Promise<RunData | null>;
   /** Ratings by message id; with `onRate` the answers can be rated. */
   feedback?: Readonly<Record<string, MessageFeedbackValue | null>>;
@@ -332,10 +326,7 @@ export function MessageList(props: ConversationProps) {
                         ? () => props.onRegenerate?.(message.id)
                         : undefined
                     }
-                    onApproval={props.onApproval}
-                    onAnswer={props.onAnswer}
                     feedback={feedbackFor(message.id)}
-                    onSend={props.onSend}
                     loadTrace={
                       props.loadTrace
                         ? () =>

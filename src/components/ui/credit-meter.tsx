@@ -9,7 +9,7 @@ import {
   TriangleAlertIcon,
 } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
-import type { ComponentProps } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { ContextMeterRing } from "@/components/ui/context-meter";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -32,7 +32,8 @@ import {
 //
 //   Free plan                    180 left     14px medium name, 12px status
 //   ████████████░░░░░░░░                      6px bar on the `default` track
-//   320 of 500 credits used                   12px muted tabular figures
+//   320 of 500 credits used        Upgrade    12px muted tabular figures,
+//                                             and an optional `action` link
 //
 // The fill is `primary`, `warning` from 80% used, `danger` when nothing is
 // left. Those states also say so in words with an icon ("Running low",
@@ -117,9 +118,14 @@ function CreditMeter({
   usedMicros,
   remainingMicros,
   unlimited,
+  action,
   className,
   ...props
-}: Omit<ComponentProps<"div">, "children"> & CreditMeterProps) {
+}: Omit<ComponentProps<"div">, "children"> &
+  CreditMeterProps & {
+    /** A link at the end of the figures line ("Upgrade"); the card keeps its size. */
+    action?: ReactNode;
+  }) {
   const t = useTranslations("shell.creditMeter");
   const locale = useLocale();
   const reading = useReading({
@@ -170,9 +176,12 @@ function CreditMeter({
           </MeterPrimitive.Track>
         </MeterPrimitive.Root>
       )}
-      <p className="h-4 truncate text-xs leading-4 text-muted-foreground tabular-nums">
-        {reading.figures}
-      </p>
+      <div className="flex h-4 items-center justify-between gap-3 text-xs leading-4">
+        <p className="min-w-0 truncate text-muted-foreground tabular-nums">
+          {reading.figures}
+        </p>
+        {action ? <span className="shrink-0">{action}</span> : null}
+      </div>
     </div>
   );
 }

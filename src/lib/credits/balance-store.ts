@@ -26,6 +26,8 @@ export class CreditBalanceStore {
   // A refetch asked for while no meter was showing (the phone sheet is
   // closed): done when one mounts, so it never starts from a stale value.
   private missed = false;
+  // Whether this deployment sells plans (the meter's server render says).
+  private plans = false;
 
   readonly subscribe = (listener: () => void) => {
     this.listeners.add(listener);
@@ -35,6 +37,17 @@ export class CreditBalanceStore {
   };
 
   readonly get = (): CreditMeterBalance | null => this.balance;
+
+  /** Whether there are plans to upgrade to (false until a meter says so). */
+  readonly plansAvailable = (): boolean => this.plans;
+
+  /** The server's word on it, from the meter's render. */
+  seedPlans(available: boolean) {
+    if (available !== this.plans) {
+      this.plans = available;
+      this.notify();
+    }
+  }
 
   /**
    * The server's value for this render. Every copy of the meter passes the
@@ -78,6 +91,10 @@ export class CreditBalanceStore {
 
   private set(next: CreditMeterBalance) {
     this.balance = next;
+    this.notify();
+  }
+
+  private notify() {
     for (const listener of this.listeners) {
       listener();
     }

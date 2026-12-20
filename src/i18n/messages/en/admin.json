@@ -8,7 +8,8 @@
       "usage": "Usage",
       "audit": "Audit log",
       "settings": "Settings",
-      "feedback": "Feedback"
+      "feedback": "Feedback",
+      "waitlist": "Waitlist"
     },
     "backToChat": "Back to chat",
     "signedInAs": "Signed in as {name}",
@@ -109,6 +110,9 @@
       "lastMessage": "last message {when}",
       "archived": "archived",
       "running": "an answer is being written"
+    },
+    "waitlist": {
+      "title": "Waitlist"
     }
   },
   "overview": {
@@ -141,7 +145,7 @@
       "chatPausedTitle": "Chat is paused for everyone",
       "chatPausedDescription": "No one can start a new answer, admins included. Answers already running finish.",
       "signupsClosedTitle": "Sign-ups are closed",
-      "signupsClosedDescription": "No new accounts can be created. Existing accounts sign in as usual."
+      "signupsClosedDescription": "Only people you invite from the waitlist can create an account."
     },
     "accounts": {
       "title": "Accounts",
@@ -230,7 +234,9 @@
       "adminGrant": "Granted admin",
       "adminRevoke": "Revoked admin",
       "chatList": "Chat list opened",
-      "chatView": "Chat opened"
+      "chatView": "Chat opened",
+      "waitlistInvite": "Waitlist invite",
+      "waitlistRemove": "Waitlist removal"
     },
     "sentences": {
       "ban": "<actor>{name}</actor> banned <target>{email}</target>",
@@ -254,7 +260,10 @@
       "other": "<actor>{name}</actor> {action}",
       "otherWithTarget": "<actor>{name}</actor> {action} on <target>{email}</target>",
       "chatList": "<actor>{name}</actor> opened <target>{email}</target>’s chat list",
-      "chatView": "<actor>{name}</actor> opened <chat>a chat</chat> of <target>{email}</target>"
+      "chatView": "<actor>{name}</actor> opened <chat>a chat</chat> of <target>{email}</target>",
+      "waitlistInviteOne": "<actor>{name}</actor> invited {address} from the waitlist",
+      "waitlistInviteMany": "<actor>{name}</actor> invited {count} people from the waitlist",
+      "waitlistRemove": "<actor>{name}</actor> removed {address} from the waitlist"
     },
     "facts": {
       "change": "{before} → {after}",
@@ -273,7 +282,9 @@
       "running": "Running",
       "paused": "Paused",
       "grantedBy": "By {by}",
-      "chatDeleted": "The chat has been deleted"
+      "chatDeleted": "The chat has been deleted",
+      "resent": "{count, plural, one {# resent} other {# resent}}",
+      "wasInvited": "Was invited"
     }
   },
   "audit": {
@@ -543,6 +554,9 @@
     "effectRemoveAt": "Removes {amount} from {who}'s balance: remaining goes from {from} to {to}. At zero they cannot start an answer until credits are added again.",
     "effectRemoveBelow": "Removes {amount} from {who}'s balance: remaining goes from {from} to {to}. Below zero they cannot start an answer until credits are added again.",
     "signupGrant": "Sign-up credits",
+    "planGrant": "Plan credits for the month",
+    "planTopUp": "Plan upgrade",
+    "planExpiry": "Unused plan credits expired",
     "addedBy": "Added by <strong>{email}</strong>",
     "removedBy": "Removed by <strong>{email}</strong>",
     "deletedAdmin": "a deleted admin",
@@ -705,10 +719,10 @@
       "on": "Open",
       "off": "Closed",
       "effectOn": "Anyone can create an account.",
-      "effectOff": "No one can create an account. The sign-up page says so; existing accounts sign in as usual.",
+      "effectOff": "Only people you invite from the waitlist can create an account. Existing accounts sign in as usual.",
       "turnOff": {
         "title": "Close sign-ups?",
-        "body": "No new accounts can be created, by any method, until you open them again. The sign-up page tells visitors so. Everyone who already has an account keeps signing in and chatting.",
+        "body": "Only people you invite from the waitlist can create an account until you open them again. Visitors can join the waitlist on the sign-up page. Everyone who already has an account keeps signing in and chatting.",
         "confirm": "Close sign-ups",
         "done": "Sign-ups are closed"
       },
@@ -799,7 +813,10 @@
     "markupRange": "The markup must be from 0% to {max, number, ::percent group-off}.",
     "signupRange": "The sign-up grant must be whole credits from 0 to {max, number}.",
     "adjustmentRange": "Add or remove whole credits, at most {max, number} at a time.",
-    "reasonLength": "Give a reason of at most {max, number} characters."
+    "reasonLength": "Give a reason of at most {max, number} characters.",
+    "waitlistMissing": "That address is no longer on the waitlist.",
+    "waitlistHasAccount": "That address already has an account.",
+    "waitlistTooMany": "Invite at most {max, number} at once."
   },
   "accountMenu": {
     "link": "Admin"
@@ -864,5 +881,62 @@
     "emptyDescription": "This chat has no stored messages on this version.",
     "conversation": "Conversation",
     "stillWriting": "This answer was still being written when you opened the chat. Reload to see more of it."
+  },
+  "waitlist": {
+    "statusLabel": "Status",
+    "statuses": {
+      "waiting": "Waiting",
+      "invited": "Invited",
+      "joined": "Joined"
+    },
+    "listLabel": "Waitlist",
+    "invite": "Invite",
+    "inviteRow": "Invite {email}",
+    "inviteSelected": "Invite {count, plural, one {# person} other {# people}}",
+    "resend": "Resend",
+    "remove": "Remove",
+    "more": "More for {email}",
+    "select": "Select {email}",
+    "selectPage": "Select everyone on this page",
+    "selected": "{count, plural, one {# selected} other {# selected}}",
+    "clearSelection": "Clear",
+    "invitedAgo": "Invited {time}",
+    "joinedAgo": "Joined {time}",
+    "openAccount": "Open the account of {email}",
+    "inviteSomeone": {
+      "button": "Invite",
+      "title": "Invite someone",
+      "email": "Email",
+      "body": "They get an email with a link to create an account.",
+      "confirm": "Send invitation"
+    },
+    "confirmInvite": {
+      "title": "{count, plural, one {Invite {email}?} other {Invite # people?}}",
+      "body": "{count, plural, one {They get an email with a link to create an account.} other {Each gets an email with a link to create an account.}}"
+    },
+    "confirmResend": {
+      "title": "Resend to {email}?",
+      "body": "They get a new link. The earlier one stops working.",
+      "confirm": "Resend"
+    },
+    "confirmRemove": {
+      "title": "Remove {email}?",
+      "bodyWaiting": "They leave the waitlist.",
+      "bodyInvited": "Their invitation stops working.",
+      "confirm": "Remove"
+    },
+    "done": {
+      "invited": "{count, plural, one {Invitation sent} other {# invitations sent}}",
+      "emailFailed": "{more, plural, =0 {Couldn’t email {emails}.} other {Couldn’t email {emails} and # more.}} Use Resend.",
+      "removed": "Removed {email}"
+    },
+    "empty": {
+      "waiting": "No one is waiting",
+      "invited": "No open invitations",
+      "joined": "No one has joined from the list yet",
+      "noMatch": "No addresses match"
+    },
+    "searchLabel": "Search by email",
+    "searchPlaceholder": "Search email"
   }
 }

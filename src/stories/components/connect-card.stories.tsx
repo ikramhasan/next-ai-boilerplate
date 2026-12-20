@@ -1,25 +1,27 @@
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import {
   ConnectCardPending,
   ConnectCardView,
-  ContinueButton,
 } from "@/components/chat/connect-card";
 import type { ConnectRow } from "@/components/chat/connect-card-state";
 import type { ConnectAttempt } from "@/components/chat/open-connect-tab";
 import type { StoryFile } from "@/components/storyboard/types";
+import { ConnectedTray, StoryComposer } from "@/stories/fixtures/tray-story";
 import { later } from "@/stories/pages/auth-story-helpers";
 
 /*
- * The chat's Connect card (`COMPOSIO_MANAGE_CONNECTIONS`): one row per app
- * the assistant needs, with today's status. Connect here pretends to open
- * the sign-in tab and, a moment later, the app connects (the card hears it
- * from the callback tab in the app). "Continue" sits where it does in a
- * message: at the end of the answer, after its text. Logos are initials:
- * stories load nothing from the network.
+ * The chat's Connect call (`COMPOSIO_MANAGE_CONNECTIONS`). Apps still to
+ * connect sit in the composer's tray: one line with one button for a
+ * single app, a row per app for several. Connect here pretends to open the
+ * sign-in tab and, a moment later, the app connects (the tray hears it
+ * from the callback tab in the app). Once every app asked for is
+ * connected, the tray offers Continue. Settled, or read by someone else,
+ * the call is a row of the answer. Logos are initials: stories load
+ * nothing from the network.
  */
 
-/** The answer's own words, between the card and "Continue". */
-function Answer({ children }: { children: React.ReactNode }) {
+/** The answer's own words, above the composer. */
+function Answer({ children }: { children: ReactNode }) {
   return <p className="text-base text-pretty text-foreground">{children}</p>;
 }
 
@@ -66,7 +68,9 @@ const WORST_CASE: ConnectRow[] = [
   app("legacy-erp", "Legacy ERP", "unavailable"),
 ];
 
-/** Rows that connect a moment after Connect, like the real card hears it. */
+const noop = () => undefined;
+
+/** Rows that connect a moment after Connect, like the real tray hears it. */
 function Interactive({
   initial,
   canContinue = true,
@@ -76,6 +80,7 @@ function Interactive({
 }) {
   const [rows, setRows] = useState(initial);
   const [attempts, setAttempts] = useState<Record<string, ConnectAttempt>>({});
+  const [dismissed, setDismissed] = useState(false);
   const [sent, setSent] = useState<string | null>(null);
   const asked = initial.filter((row) => row.status === "needs-connection");
   const done =
@@ -85,14 +90,23 @@ function Interactive({
         rows.find((current) => current.slug === row.slug)?.status ===
         "connected",
     );
-  const text = done
-    ? `I've connected ${asked.map((row) => row.name).join(" and ")}.`
-    : null;
-  return (
-    <div className="flex w-full max-w-3xl flex-col gap-3">
+  let tray: ReactNode = null;
+  if (dismissed || sent) {
+    tray = null;
+  } else if (done && canContinue) {
+    tray = (
+      <ConnectedTray
+        rows={asked}
+        onContinue={setSent}
+        onDismiss={() => setDismissed(true)}
+      />
+    );
+  } else if (!done) {
+    tray = (
       <ConnectCardView
         rows={rows}
         attempts={attempts}
+        onDismiss={() => setDismissed(true)}
         onConnect={(slug) => {
           setAttempts((current) => ({
             ...current,
@@ -124,33 +138,52 @@ function Interactive({
           )
         }
       />
-      <Answer>
-        Connect what I need with the card above, then I can carry on.
-      </Answer>
-      {canContinue && text && !sent ? (
-        <ContinueButton title={text} onClick={() => setSent(text)} />
-      ) : null}
+    );
+  }
+  return (
+    <div className="flex w-full max-w-3xl flex-col gap-4">
+      <Answer>Connect what I need, then I can carry on.</Answer>
+      {done && !canContinue ? <ConnectCardView rows={rows} /> : null}
       {sent ? (
         <p className="text-sm text-muted-foreground">Sent: “{sent}”</p>
       ) : null}
+      <StoryComposer tray={tray} />
+    </div>
+  );
+}
+
+/** One still state of the tray on the composer. */
+function InTray({ children }: { children: ReactNode }) {
+  return (
+    <div className="flex w-full max-w-3xl flex-col gap-4">
+      <StoryComposer tray={children} />
     </div>
   );
 }
 
 export const stories: StoryFile = {
   description:
-    "The apps the assistant needs, offered right in the chat. Connect opens the sign-in page in a new tab. Once everything is connected the card shrinks to one line, and Continue at the end of the answer lets the assistant carry on.",
+    "The apps the assistant needs, on the composer. Connect opens the sign-in page in a new tab; once everything is connected, Continue lets the assistant carry on.",
   layout: "padded",
   stories: [
     {
       name: "One app",
-      description: "Connect, wait a moment, then Continue.",
+      description: "One line, one button. Connect, wait a moment, Continue.",
       render: () => <Interactive initial={[DOCS]} />,
+    },
+    {
+      name: "Several apps",
+      description: "A row per app.",
+      render: () => (
+        <Interactive
+          initial={[DOCS, app("slack", "Slack", "needs-connection")]}
+        />
+      ),
     },
     {
       name: "Every status",
       description:
-        "Needs connecting, connected, no setup needed, not available (with the reason), couldn't check (Retry).",
+        "Needs connecting, connected, no setup needed, not available, couldn't check (Retry).",
       render: () => <Interactive initial={EVERY_STATUS} />,
     },
     {
@@ -160,13 +193,12 @@ export const stories: StoryFile = {
     {
       name: "Worst case",
       description:
-        "A very long name, a one-letter name, Cyrillic, CJK, Arabic, emoji and a long reason.",
+        "A very long name, a one-letter name, Cyrillic, CJK, Arabic and emoji.",
       render: () => <Interactive initial={WORST_CASE} />,
     },
     {
       name: "Checking",
-      description:
-        "While the tool runs: one quiet line naming what is being checked.",
+      description: "While the tool runs: one live row.",
       render: () => (
         <div className="flex w-full max-w-3xl flex-col gap-3">
           <ConnectCardPending toolkits={["googledocs"]} />
@@ -178,10 +210,13 @@ export const stories: StoryFile = {
     {
       name: "Waiting in the other tab",
       render: () => (
-        <ConnectCardView
-          rows={[DOCS]}
-          attempts={{ googledocs: { kind: "opened" } }}
-        />
+        <InTray>
+          <ConnectCardView
+            rows={[DOCS]}
+            attempts={{ googledocs: { kind: "opened" } }}
+            onDismiss={noop}
+          />
+        </InTray>
       ),
     },
     {
@@ -189,35 +224,62 @@ export const stories: StoryFile = {
       description:
         "The browser blocked the new tab: a plain link to the sign-in page, made only after Connect.",
       render: () => (
-        <ConnectCardView
-          rows={[DOCS]}
-          attempts={{
-            googledocs: {
-              kind: "blocked",
-              url: "/connections/mock-authorize?token=story",
-            },
-          }}
-        />
+        <InTray>
+          <ConnectCardView
+            rows={[DOCS]}
+            attempts={{
+              googledocs: {
+                kind: "blocked",
+                url: "/connections/mock-authorize?token=story",
+              },
+            }}
+            onDismiss={noop}
+          />
+        </InTray>
       ),
     },
     {
       name: "Couldn't start",
       render: () => (
-        <ConnectCardView
-          rows={[DOCS, app("gmail", "Gmail", "needs-connection")]}
-          attempts={{
-            googledocs: { kind: "error", reason: "unavailable" },
-            gmail: { kind: "not-connectable" },
-          }}
-        />
+        <InTray>
+          <ConnectCardView
+            rows={[DOCS, app("gmail", "Gmail", "needs-connection")]}
+            attempts={{
+              googledocs: { kind: "error", reason: "unavailable" },
+              gmail: { kind: "not-connectable" },
+            }}
+            onDismiss={noop}
+          />
+        </InTray>
       ),
     },
     {
-      name: "All connected",
+      name: "Continue",
       description:
-        "A result, not a task: one line. Two apps, one, many, an app that needs no sign-in, a very long name.",
+        "Every app the latest answer asked for is connected: one button, however many apps there were.",
       render: () => (
-        <div className="flex w-full max-w-xl flex-col items-start gap-3">
+        <div className="flex w-full max-w-3xl flex-col gap-4">
+          <Answer>Connect Google Docs, then tell me when you're done.</Answer>
+          <StoryComposer
+            tray={
+              <ConnectedTray
+                rows={[
+                  { ...DOCS, status: "connected" },
+                  app("gmail", "Gmail", "connected"),
+                  app("slack", "Slack", "connected"),
+                ]}
+              />
+            }
+          />
+        </div>
+      ),
+    },
+    {
+      name: "Settled",
+      description:
+        "A result, not a task: a row of the answer. Two apps, one, many, an app that needs no sign-in, a very long name.",
+      render: () => (
+        <div className="flex w-full max-w-xl flex-col items-start gap-1">
           <ConnectCardView
             rows={[
               { ...DOCS, status: "connected" },
@@ -244,39 +306,20 @@ export const stories: StoryFile = {
       ),
     },
     {
-      name: "Continue",
-      description:
-        "On the chat's latest answer, once every app it asked for is connected: one button at the end of the answer, however many apps there were.",
-      render: () => (
-        <div className="flex w-full max-w-3xl flex-col gap-3">
-          <ConnectCardView
-            rows={[
-              { ...DOCS, status: "connected" },
-              app("gmail", "Gmail", "connected"),
-              app("slack", "Slack", "connected"),
-            ]}
-          />
-          <Answer>
-            Google Docs, Gmail and Slack aren't connected yet. Connect them with
-            the card above, then I'll send the summary.
-          </Answer>
-          <ContinueButton
-            title="I've connected Google Docs, Gmail and Slack."
-            onClick={() => undefined}
-          />
-        </div>
-      ),
-    },
-    {
       name: "Conversation moved on",
-      description: "An older message: today's status, no Continue.",
+      description: "An older message: once connected, a row and no Continue.",
       render: () => <Interactive initial={[DOCS]} canContinue={false} />,
     },
     {
       name: "Read-only",
       description:
         "Someone else's chat (the audited view): what the user was asked, no actions.",
-      render: () => <ConnectCardView rows={EVERY_STATUS} readOnly />,
+      render: () => (
+        <div className="flex w-full max-w-xl flex-col items-start gap-1">
+          <ConnectCardView rows={EVERY_STATUS} readOnly />
+          <ConnectCardView rows={[DOCS]} readOnly />
+        </div>
+      ),
     },
   ],
 };

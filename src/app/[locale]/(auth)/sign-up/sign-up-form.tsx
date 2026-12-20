@@ -12,7 +12,12 @@ import {
   withReturnPath,
 } from "@/lib/auth/return-path";
 
-export function SignUpForm() {
+export function SignUpForm({
+  invitedEmail,
+}: {
+  /** From a valid invitation link: the address the account must use. */
+  invitedEmail?: string;
+} = {}) {
   const router = useAppRouter();
   const params = useSearchParams();
   // Where to land after confirming the email and signing in. The server
@@ -24,6 +29,8 @@ export function SignUpForm() {
   return (
     <SignUpView
       captcha={captcha.widget}
+      defaultValues={invitedEmail ? { email: invitedEmail } : undefined}
+      emailLocked={Boolean(invitedEmail)}
       signInHref={withReturnPath("/sign-in", returnPath)}
       notice={
         isSharedChatReturn(returnPath)

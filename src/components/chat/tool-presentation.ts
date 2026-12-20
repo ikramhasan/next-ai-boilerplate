@@ -35,10 +35,12 @@ import { type ArgumentLine, summarizeArguments } from "./tool-arguments";
  * compile without one).
  *
  * - `background`: work the model does on its own (reading the time, a
- *   search). It folds into the message's "Thought for …" block as one quiet
- *   line, in order with the thinking around it.
+ *   search). It is one step of the activity row it ran in, with the
+ *   thinking around it ("Searched the web", `activity-block.tsx`).
  * - `foreground`: the user takes part or must see it happen (a question, an
- *   approval, a side effect). It stays in the message as its own card.
+ *   approval, a side effect). It is a row of its own where it happened
+ *   (`tool-part.tsx`); while it waits for the user, the request sits in the
+ *   composer's tray (`chat-tray.tsx`).
  *
  * No tool ever shows its raw input or output (JSON) to the user: a tool says
  * what it did in a sentence built from its typed input and output, in the
@@ -80,12 +82,6 @@ export interface ToolWords {
 export interface ToolPresentation<Input = unknown, Output = unknown> {
   kind: ToolKind;
   icon: LucideIcon;
-  /**
-   * A foreground call that ran without asking shows as one quiet line, like
-   * "Thought for …" above it, instead of a card: for a routine side effect
-   * the user may want to look at but need not (a saved memory).
-   */
-  quiet?: boolean;
   /** One sentence for the step, such as "Checked the time in Berlin". */
   label: (step: ToolStep<Input, Output>, words: ToolWords) => string;
   /** An optional short fact after the label, such as "09:30". */
@@ -108,10 +104,10 @@ export interface ToolPresentation<Input = unknown, Output = unknown> {
     words: ToolWords,
   ) => ToolPreview | undefined;
   /**
-   * For a tool whose calls may need approval (`approval.ts`): the request
-   * card (the questionnaire's surface, like a question) and, once answered,
-   * the answer card's line under the request. A background tool's call that
-   * ran without asking stays in the activity block (`isBackgroundTool`).
+   * For a tool whose calls may need approval (`approval.ts`): the request in
+   * the composer's tray while it waits, and the row it settles into once
+   * answered. A background tool's call that ran without asking is one of the
+   * activity rows (`isBackgroundTool`).
    */
   approval?: {
     /** The request, such as "Rewrite all 12 sections of your draft". */
@@ -132,18 +128,12 @@ export interface ToolPresentation<Input = unknown, Output = unknown> {
     /** The approve button. */
     approve: (words: ToolWords) => string;
     /**
-     * The answer card's line above the outcome, when it is better than the
-     * title: what the call was about (a memory's text).
+     * The answered request's row once approved, when better than `label`
+     * (which says what the call did): "Approved: …".
      */
-    question?: (
-      step: ToolStep<Input, Output>,
-      words: ToolWords,
-    ) => string | undefined;
-    /** The outcome, such as "Approved", "Declined" or "Sent to …". */
-    outcome: (
-      step: ToolStep<Input, Output> & { declined: boolean },
-      words: ToolWords,
-    ) => string;
+    approved?: (step: ToolStep<Input, Output>, words: ToolWords) => string;
+    /** The answered request's row once declined, or left unanswered. */
+    declined: (step: ToolStep<Input, Output>, words: ToolWords) => string;
   };
 }
 
@@ -195,10 +185,8 @@ export interface SharedToolPresentation<Input = unknown, Output = unknown> {
       step: ToolStep<Input, Output>,
       words: ToolWords,
     ) => ApprovalDetail[];
-    outcome: (
-      step: ToolStep<Input, Output> & { declined: boolean },
-      words: ToolWords,
-    ) => string;
+    approved?: (step: ToolStep<Input, Output>, words: ToolWords) => string;
+    declined: (step: ToolStep<Input, Output>, words: ToolWords) => string;
   };
 }
 
@@ -479,6 +467,44 @@ function runWords(
   };
 }
 
+/** An approved `requestApproval`: "Approved: <the model's action>". */
+function approvedAction(
+  { state, input }: ToolStep<{ action: string }, unknown>,
+  { t }: ToolWords,
+): string {
+  if (state === "error") {
+    return t("approvedThenFailed");
+  }
+  return input?.action
+    ? t("approvedAction", { action: input.action })
+    : t("approved");
+}
+
+/** A declined `requestApproval`: "Declined: <the model's action>". */
+function declinedAction(
+  { input }: ToolStep<{ action: string }, unknown>,
+  { t }: ToolWords,
+): string {
+  return input?.action
+    ? t("declinedAction", { action: input.action })
+    : t("declined");
+}
+
+/** A declined multi-execute, by how many actions it named. */
+function runDeclined(
+  input: Parameters<typeof actionsOf>[0],
+  t: ToolTranslator,
+  locale: Locale,
+): string {
+  const { count, action, apps } = runWords(input, locale);
+  if (count === 1) {
+    return t("runDeclinedOne", { action, apps });
+  }
+  return count > 1
+    ? t("runDeclinedCount", { count, apps })
+    : t("runDeclinedAny");
+}
+
 export const TOOL_PRESENTATION: Presentations = {
   getCurrentTime: {
     kind: "background",
@@ -529,20 +555,7 @@ export const TOOL_PRESENTATION: Presentations = {
           : undefined,
       approval: {
         title: (_step, { t }) => t("sharedNoteRequest"),
-        outcome: ({ declined, state, input }, { t }) => {
-          if (declined) {
-            return t("declined");
-          }
-          if (state === "error") {
-            return t("sharedNoteFailed");
-          }
-          if (state !== "done") {
-            return t("approved");
-          }
-          return input?.subject
-            ? t("sharedNoteSent", { subject: input.subject })
-            : t("sharedNoteSentNoSubject");
-        },
+        declined: (_step, { t }) => t("noteDeclined"),
       },
     },
     label: ({ state }, { t }) => t("note", stateArg(state)),
@@ -553,20 +566,7 @@ export const TOOL_PRESENTATION: Presentations = {
     approval: {
       title: (_step, { t }) => t("noteRequest"),
       approve: ({ t }) => t("sendNote"),
-      outcome: ({ declined, state, input, output }, { t }) => {
-        if (declined) {
-          return t("declined");
-        }
-        if (state === "error") {
-          return t("noteFailed");
-        }
-        if (!(state === "done" && output)) {
-          return t("sending");
-        }
-        return input?.subject
-          ? t("noteSent", { subject: input.subject, to: output.to })
-          : t("noteSentNoSubject", { to: output.to });
-      },
+      declined: (_step, { t }) => t("noteDeclined"),
     },
   },
   requestApproval: {
@@ -582,12 +582,8 @@ export const TOOL_PRESENTATION: Presentations = {
       approval: {
         title: ({ input }, { t }) => input?.action ?? t("sharedApprovalAsked"),
         description: ({ input }) => input?.details,
-        outcome: ({ declined, state }, { t }) => {
-          if (declined) {
-            return t("declined");
-          }
-          return state === "error" ? t("approvedThenFailed") : t("approved");
-        },
+        approved: approvedAction,
+        declined: declinedAction,
       },
     },
     // Shown only when it ran without asking (the `bypass` mode); a call that
@@ -602,12 +598,8 @@ export const TOOL_PRESENTATION: Presentations = {
       title: ({ input }, { t }) => input?.action ?? t("approveThis"),
       description: ({ input }) => input?.details,
       approve: ({ t }) => t("approve"),
-      outcome: ({ declined, state }, { t }) => {
-        if (declined) {
-          return t("declined");
-        }
-        return state === "error" ? t("approvedThenFailed") : t("approved");
-      },
+      approved: approvedAction,
+      declined: declinedAction,
     },
   },
   searchWeb: {
@@ -837,22 +829,7 @@ export const TOOL_PRESENTATION: Presentations = {
             fields: [],
             more: 0,
           })),
-        outcome: ({ declined, state, output }, { t }) => {
-          if (declined) {
-            return t("declined");
-          }
-          if (state === "error") {
-            return t("approvedThenFailed");
-          }
-          if (state !== "done") {
-            return t("running");
-          }
-          if (output?.outcome === "unknown") {
-            return t("approvedUnknown");
-          }
-          const failed = sharedFailedCount(output);
-          return failed > 0 ? t("doneFailed", { count: failed }) : t("done");
-        },
+        declined: ({ input }, { t, locale }) => runDeclined(input, t, locale),
       },
     },
     label: ({ state, input, output }, { t, locale }) => {
@@ -906,22 +883,7 @@ export const TOOL_PRESENTATION: Presentations = {
           };
         }),
       approve: ({ t }) => t("run"),
-      outcome: ({ declined, state, output }, { t }) => {
-        if (declined) {
-          return t("declined");
-        }
-        if (state === "error") {
-          return t("approvedThenFailed");
-        }
-        if (state !== "done") {
-          return t("running");
-        }
-        if (isUnknownOutcome(output)) {
-          return t("approvedUnknown");
-        }
-        const failed = failedCount(output);
-        return failed > 0 ? t("doneFailed", { count: failed }) : t("done");
-      },
+      declined: ({ input }, { t, locale }) => runDeclined(input, t, locale),
     },
   },
   // Memory: a side effect the user must see. The entry's text is stored
@@ -930,7 +892,6 @@ export const TOOL_PRESENTATION: Presentations = {
   saveMemory: {
     kind: "foreground",
     icon: BrainIcon,
-    quiet: true,
     label: ({ state, input }, { t }) =>
       input?.replaces
         ? t("memoryUpdate", stateArg(state))
@@ -943,20 +904,7 @@ export const TOOL_PRESENTATION: Presentations = {
       title: ({ input }, { t }) =>
         input?.replaces ? t("memoryUpdateRequest") : t("memorySaveRequest"),
       approve: ({ t }) => t("memorySaveApprove"),
-      question: ({ input }) => input?.content || undefined,
-      outcome: ({ declined, state, input, output }, { t }) => {
-        if (declined) {
-          return t("declined");
-        }
-        if (state === "error") {
-          return t("memorySaveFailed");
-        }
-        const update = Boolean(input?.replaces);
-        if (!(state === "done" && output)) {
-          return t(update ? "memoryUpdate" : "memorySave", stateArg(state));
-        }
-        return output.replaced ? t("memoryUpdated") : t("memorySaved");
-      },
+      declined: (_step, { t }) => t("memorySaveDeclined"),
     },
     shared: {
       // Nothing of the entry: a memory is about the owner. No link: the
@@ -967,25 +915,13 @@ export const TOOL_PRESENTATION: Presentations = {
           : t("memorySave", stateArg(state)),
       approval: {
         title: (_step, { t }) => t("memorySaveRequest"),
-        outcome: ({ declined, state, output }, { t }) => {
-          if (declined) {
-            return t("declined");
-          }
-          if (state === "error") {
-            return t("memorySaveFailed");
-          }
-          if (!(state === "done" && output)) {
-            return t("memorySave", stateArg(state));
-          }
-          return output.replaced ? t("memoryUpdated") : t("memorySaved");
-        },
+        declined: (_step, { t }) => t("memorySaveDeclined"),
       },
     },
   },
   deleteMemory: {
     kind: "foreground",
     icon: BrainIcon,
-    quiet: true,
     label: ({ state }, { t }) => t("memoryRemove", stateArg(state)),
     preview: ({ state, output }) =>
       state === "done" && output ? { title: output.content } : undefined,
@@ -997,35 +933,13 @@ export const TOOL_PRESENTATION: Presentations = {
       // ran, the answer card shows it from the output.
       title: (_step, { t }) => t("memoryRemoveRequest"),
       approve: ({ t }) => t("memoryRemoveApprove"),
-      question: ({ state, output }) =>
-        state === "done" && output ? output.content : undefined,
-      outcome: ({ declined, state, output }, { t }) => {
-        if (declined) {
-          return t("declined");
-        }
-        if (state === "error") {
-          return t("memoryRemoveFailed");
-        }
-        return state === "done" && output
-          ? t("memoryRemoved")
-          : t("memoryRemove", stateArg(state));
-      },
+      declined: (_step, { t }) => t("memoryRemoveDeclined"),
     },
     shared: {
       label: ({ state }, { t }) => t("memoryRemove", stateArg(state)),
       approval: {
         title: (_step, { t }) => t("memoryRemoveRequest"),
-        outcome: ({ declined, state }, { t }) => {
-          if (declined) {
-            return t("declined");
-          }
-          if (state === "error") {
-            return t("memoryRemoveFailed");
-          }
-          return state === "done"
-            ? t("memoryRemoved")
-            : t("memoryRemove", stateArg(state));
-        },
+        declined: (_step, { t }) => t("memoryRemoveDeclined"),
       },
     },
   },

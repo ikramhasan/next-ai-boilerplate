@@ -1,0 +1,101 @@
+import "server-only";
+import { randomUUID } from "node:crypto";
+import { webhookSecret } from "./config";
+import {
+  type MockLifecycleStep,
+  mockCheckoutOf,
+  mockLifecycle,
+  mockPayCheckout,
+  mockPeriodStart,
+} from "./mock-backend";
+import { signWebhookBody } from "./signature";
+import { findLiveSubscription } from "./sync";
+import { acceptWebhook } from "./webhook";
+
+/*
+ * The mock's side of the story (CREEM_MOCK=true): a customer paying on
+ * the mock checkout page, and a subscription moving through its life when
+ * a test says so. Each step changes the mock's state and then delivers
+ * the webhook the provider would send, signed, through the same
+ * `acceptWebhook` the real route uses.
+ */
+
+/** Long enough that a test sees the result when the call returns. */
+const DELIVERY_BUDGET_MS = 30_000;
+/** Apart by more than the second two period starts may differ by. */
+const DISTINCT_PERIOD_MS = 1100;
+
+async function deliver(type: string, object: unknown): Promise<void> {
+  const secret = webhookSecret();
+  if (!secret) {
+    throw new Error("The billing mock has no webhook secret.");
+  }
+  const rawBody = JSON.stringify({
+    id: `mock_evt_${randomUUID()}`,
+    eventType: type,
+    created_at: Date.now(),
+    object,
+  });
+  const verdict = await acceptWebhook(
+    rawBody,
+    signWebhookBody(rawBody, secret),
+    DELIVERY_BUDGET_MS,
+  );
+  if (verdict !== "accepted") {
+    throw new Error(`The mock's own webhook was refused: ${verdict}`);
+  }
+}
+
+/**
+ * The signed-in user pays their mock checkout. Returns where the provider
+ * would send them back to, or null when the checkout is not theirs to pay
+ * (unknown, someone else's, paid already).
+ */
+export async function payMockCheckout(
+  userId: string,
+  checkoutId: string,
+): Promise<string | null> {
+  const checkout = mockCheckoutOf(checkoutId);
+  if (!checkout || checkout.userId !== userId || checkout.paid) {
+    return null;
+  }
+  const paid = mockPayCheckout(checkoutId);
+  if (!paid) {
+    return null;
+  }
+  // The order Creem really sends them in: paid first, then completed.
+  await deliver("subscription.paid", paid.subscription);
+  await deliver("checkout.completed", {
+    id: checkoutId,
+    object: "checkout",
+    status: "completed",
+    subscription: paid.subscription,
+    metadata: { userId },
+  });
+  return paid.successUrl;
+}
+
+/** Move the signed-in user's own subscription one step (tests, e2e). */
+export async function stepMockSubscription(
+  userId: string,
+  step: MockLifecycleStep,
+): Promise<boolean> {
+  const row = await findLiveSubscription(userId);
+  if (row && step === "renew") {
+    // A period never renews in the second it began. A test that renews
+    // right after subscribing waits out the rest of that second, so the
+    // new period is a different one (periods are told apart to the
+    // second, `sameInstant`).
+    const begun = mockPeriodStart(row.subscriptionId) ?? 0;
+    const wait = begun + DISTINCT_PERIOD_MS - Date.now();
+    if (wait > 0) {
+      await new Promise((resolve) => setTimeout(resolve, wait));
+    }
+  }
+  const event = row ? mockLifecycle(row.subscriptionId, step) : null;
+  if (!event) {
+    return false;
+  }
+  await deliver(event.type, event.object);
+  return true;
+}

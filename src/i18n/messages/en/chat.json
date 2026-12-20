@@ -37,6 +37,7 @@
   "message": {
     "thinking": "Thinking",
     "startNewChat": "Start a new chat",
+    "upgrade": "Upgrade",
     "fallback": "Answered by {model} because {requested} was unavailable.",
     "theModel": "the model",
     "stopped": "You stopped this response.",
@@ -221,11 +222,6 @@
     "noSubject": "(no subject)",
     "noteRequest": "Email you this note?",
     "sendNote": "Send note",
-    "noteFailed": "Couldn't send it",
-    "noteSent": "Sent “{subject}” to {to}",
-    "noteSentNoSubject": "Sent to {to}",
-    "sending": "Sending…",
-    "askingApproval": "Asking for your approval",
     "approveThis": "Approve this?",
     "approve": "Approve",
     "decline": "Decline",
@@ -260,10 +256,6 @@
     "runRequestCount": "{count, plural, one {Run # action in {apps}?} other {Run # actions in {apps}?}}",
     "runRequestAny": "Run these actions?",
     "run": "Run",
-    "running": "Running…",
-    "approvedUnknown": "Approved, but it isn't known whether it ran",
-    "done": "Done",
-    "doneFailed": "{count, plural, one {Done, # failed} other {Done, # failed}}",
     "moreDetails": "{count, plural, one {and # more detail} other {and # more details}}",
     "moreActions": "{count, plural, one {Show # more action} other {Show # more actions}}",
     "hidden": "Hidden",
@@ -275,11 +267,6 @@
     "memoryRemoveRequest": "Remove from memory?",
     "memorySaveApprove": "Save",
     "memoryRemoveApprove": "Remove",
-    "memorySaved": "Saved",
-    "memoryUpdated": "Updated",
-    "memoryRemoved": "Removed",
-    "memorySaveFailed": "Couldn't save it",
-    "memoryRemoveFailed": "Couldn't remove it",
     "memoryGone": "No longer saved.",
     "memoryManage": "Manage",
     "arguments": {
@@ -294,12 +281,17 @@
     "clockUtc": "{time} UTC",
     "sharedNote": "{state, select, error {Couldn't send the note} done {Emailed a note} other {Emailing a note}}",
     "sharedNoteRequest": "Email this note?",
-    "sharedNoteFailed": "Approved, but it couldn't be sent",
-    "sharedNoteSent": "Emailed “{subject}”",
-    "sharedNoteSentNoSubject": "Emailed",
     "sharedApprovalAsked": "Asked for approval",
     "sharedQuestions": "{state, select, running {Writing questions} other {Asked some questions}}",
-    "sharedConnectionCheck": "{state, select, error {Couldn't check the app connections} done {Checked the app connections} other {Checking the app connections}}"
+    "sharedConnectionCheck": "{state, select, error {Couldn't check the app connections} done {Checked the app connections} other {Checking the app connections}}",
+    "noteDeclined": "Didn't send the note",
+    "approvedAction": "Approved: {action}",
+    "declinedAction": "Declined: {action}",
+    "runDeclinedOne": "Didn't run “{action}” in {apps}",
+    "runDeclinedCount": "{count, plural, one {Didn't run # action in {apps}} other {Didn't run # actions in {apps}}}",
+    "runDeclinedAny": "Didn't run the actions",
+    "memorySaveDeclined": "Didn't save to memory",
+    "memoryRemoveDeclined": "Didn't remove from memory"
   },
   "sources": {
     "title": "Sources",
@@ -315,10 +307,11 @@
     "useThisAnswer": "Use this answer",
     "typeAnswer": "Type your answer",
     "sendAnswers": "Send answers",
-    "yourAnswers": "Your answers",
     "notAnsweredLabel": "Questions not answered",
     "skipped": "Skipped",
-    "notAnswered": "Not answered"
+    "notAnswered": "Not answered",
+    "asked": "{count, plural, one {Asked you # question} other {Asked you # questions}}",
+    "waiting": "Waiting for your answers"
   },
   "thinking": {
     "lessThanSecond": "less than a second",
@@ -411,12 +404,11 @@
   "readOnly": {
     "stopped": "The user stopped this response.",
     "awaitingApproval": "Waiting for the user’s approval",
-    "questionsWaiting": "Questions waiting for the user’s answers",
     "awaitingAnswers": "Waiting for the user’s answers",
-    "userAnswers": "The user’s answers",
     "connectionRequested": "The user was asked to connect it",
     "connectApps": "The user was asked to connect {apps}",
-    "connectAppsCount": "{count, plural, one {The user was asked to connect # app} other {The user was asked to connect # apps}}"
+    "connectAppsCount": "{count, plural, one {The user was asked to connect # app} other {The user was asked to connect # apps}}",
+    "asked": "{count, plural, one {Asked # question} other {Asked # questions}}"
   },
   "connect": {
     "connect": "Connect",
@@ -462,7 +454,8 @@
     "tab": {
       "title": "Connecting…",
       "body": "Opening the sign-in page…"
-    }
+    },
+    "dismiss": "Not now"
   },
   "permissions": {
     "label": "Permissions",
@@ -508,5 +501,8 @@
     "messages": "{count, plural, one {# message} other {# messages}}",
     "exported": "Exported {date}",
     "page": "Page {current} of {total}"
+  },
+  "approvals": {
+    "waiting": "Waiting for your approval"
   }
 }

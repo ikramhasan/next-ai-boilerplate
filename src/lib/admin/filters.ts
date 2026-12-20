@@ -304,6 +304,55 @@ export function adminFeedbackFiltersToParams(
   return params;
 }
 
+/**
+ * The waitlist (`/admin/waitlist`): `?status=invited|joined&q=&page=
+ * &pageSize=`. No `status` is the people still waiting; `q` matches the
+ * address.
+ */
+export const WAITLIST_STATUSES = ["waiting", "invited", "joined"] as const;
+export type WaitlistStatus = (typeof WAITLIST_STATUSES)[number];
+
+export const adminWaitlistFiltersSchema = z.object({
+  status: z.enum(WAITLIST_STATUSES).catch("waiting"),
+  q: optional(
+    z
+      .string()
+      .trim()
+      .min(1)
+      .transform((value) => value.slice(0, 200)),
+  ),
+  page,
+  pageSize,
+});
+
+export type AdminWaitlistFilters = z.infer<typeof adminWaitlistFiltersSchema>;
+
+export function parseAdminWaitlistFilters(
+  input: SearchParamsInput,
+): AdminWaitlistFilters {
+  return adminWaitlistFiltersSchema.parse(toRecord(input));
+}
+
+/** The waitlist's URL query: the inverse of `parseAdminWaitlistFilters`. */
+export function adminWaitlistFiltersToParams(
+  filters: AdminWaitlistFilters,
+): URLSearchParams {
+  const params = new URLSearchParams();
+  if (filters.status !== "waiting") {
+    params.set("status", filters.status);
+  }
+  if (filters.q !== undefined) {
+    params.set("q", filters.q);
+  }
+  if (filters.page !== 1) {
+    params.set("page", String(filters.page));
+  }
+  if (filters.pageSize !== DEFAULT_PAGE_SIZE) {
+    params.set("pageSize", String(filters.pageSize));
+  }
+  return params;
+}
+
 /** One user's page: `?range=` for usage, `?runs=` and `?events=` pages. */
 export interface AdminUserDetailOptions {
   range: UsageRange;

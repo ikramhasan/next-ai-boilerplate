@@ -27,7 +27,10 @@ export interface ScheduledTaskDefinition {
   leaseMs: number;
   /** Time from a failed run to the next attempt. */
   retryMs: number;
-  /** Returns a short summary for the log line. */
+  /**
+   * Returns a short summary for the log line; an empty one logs nothing
+   * (a task that runs every minute and found nothing to do).
+   */
   run: () => Promise<string>;
 }
 
@@ -93,9 +96,11 @@ export async function runDueTasks(
     let failure: unknown = null;
     try {
       const summary = await task.run();
-      console.info(
-        `[scheduler] ${task.name}: ${summary} (${Date.now() - started}ms)`,
-      );
+      if (summary) {
+        console.info(
+          `[scheduler] ${task.name}: ${summary} (${Date.now() - started}ms)`,
+        );
+      }
     } catch (error) {
       failure = error ?? new Error("failed");
       console.error(`[scheduler] ${task.name} failed`, error);

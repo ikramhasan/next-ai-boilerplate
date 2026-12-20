@@ -19,7 +19,6 @@ import { DEFAULT_LOCALE, localeOfRequest } from "@/i18n/config";
 import {
   ACCOUNT_SUSPENDED_MESSAGE,
   isUserBanned,
-  readAppSettings,
   SIGNUPS_CLOSED_MESSAGE,
 } from "@/lib/admin/enforcement";
 import { deleteAllUserAttachments } from "@/lib/attachments/store";
@@ -39,6 +38,7 @@ import {
 import { emailLocale, notifyPasswordChanged } from "@/lib/auth/notices";
 import { passwordCheckRetry } from "@/lib/auth/password-check-retry";
 import { appSecurity } from "@/lib/auth/security-plugin";
+import { endSubscriptionForDeletedAccount } from "@/lib/billing/manage";
 import { deleteAllUserConnections } from "@/lib/connections/accounts";
 import { connectionsEnabled } from "@/lib/connections/config";
 import { queueEmail } from "@/lib/email/send";
@@ -46,6 +46,7 @@ import {
   resetPasswordTemplate,
   verifyEmailTemplate,
 } from "@/lib/email/templates";
+import { deleteWaitlistEntryOf, mayCreateAccount } from "@/lib/waitlist/store";
 
 const VERIFY_EMAIL_TTL = 60 * 60;
 const RESET_PASSWORD_TTL = 30 * 60;
@@ -238,6 +239,20 @@ function createAuth() {
       },
       deleteUser: {
         enabled: true,
+        // Before, not after: an account must never be deleted while its
+        // subscription keeps charging a card. When the provider cannot be
+        // reached the account stays, and the user is told to try again.
+        beforeDelete: async (user) => {
+          try {
+            await endSubscriptionForDeletedAccount(user.id);
+          } catch (error) {
+            console.error("[auth] failed to end the subscription", error);
+            throw APIError.from("BAD_REQUEST", {
+              code: "SUBSCRIPTION_NOT_ENDED",
+              message: "The subscription could not be ended.",
+            });
+          }
+        },
         afterDelete: async (user, request) => {
           await deleteAllUserAvatars(user.id).catch((error: unknown) => {
             console.error("[auth] failed to delete avatars", error);
@@ -252,6 +267,9 @@ function createAuth() {
               console.error("[auth] failed to delete connections", error);
             });
           }
+          await deleteWaitlistEntryOf(user.email).catch((error: unknown) => {
+            console.error("[auth] failed to delete waitlist entry", error);
+          });
           await recordAuthEvent({
             type: "account_deleted",
             headers: request?.headers,
@@ -307,10 +325,11 @@ function createAuth() {
       user: {
         create: {
           // Every way of creating an account (email sign-up, a first Google
-          // sign-in) ends here. `/sign-up/email` is refused earlier too
+          // sign-in) ends here: open sign-ups, or an address invited from
+          // the waitlist. `/sign-up/email` is refused earlier too
           // (security-plugin.ts), the same way for every email.
           before: async (newUser, context) => {
-            if (!(await readAppSettings()).signupsEnabled) {
+            if (!(await mayCreateAccount(newUser.email))) {
               throw APIError.from("FORBIDDEN", {
                 code: "SIGNUPS_CLOSED",
                 message: SIGNUPS_CLOSED_MESSAGE,

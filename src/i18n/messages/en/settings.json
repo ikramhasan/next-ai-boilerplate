@@ -6,7 +6,9 @@
     "security": "Security",
     "permissions": "Permissions",
     "dictation": "Dictation",
-    "memory": "Memory"
+    "memory": "Memory",
+    "creditUsage": "Usage",
+    "billing": "Billing"
   },
   "profile": {
     "title": "Profile",
@@ -153,6 +155,73 @@
       "tooLong": "Too long. Keep it under {max, number} characters.",
       "full": "Memory is full.",
       "notFound": "That memory no longer exists."
+    }
+  },
+  "creditUsage": {
+    "title": "Usage",
+    "lastDays": "Last {days, plural, one {# day} other {# days}}",
+    "credits": "{amount} credits",
+    "chartLabel": "Credits used per day",
+    "byChat": "By chat",
+    "empty": "No credits used yet.",
+    "dictation": "Dictation",
+    "deleted": "Deleted chats",
+    "more": "{count, plural, one {# more chat} other {# more chats}}",
+    "untitled": "New chat"
+  },
+  "billing": {
+    "pageTitle": "Billing",
+    "title": "Plan",
+    "intervalLabel": "Billing period",
+    "monthly": "Monthly",
+    "yearly": "Yearly",
+    "yearlyBadge": "2 months free",
+    "perMonth": "{price} / month",
+    "perYear": "{price} / year",
+    "monthSuffix": "/ month",
+    "yearSuffix": "/ year",
+    "credits": "{credits} credits a month",
+    "free": "Free",
+    "upgrade": "Upgrade",
+    "choose": "Choose {plan}",
+    "current": "Current plan",
+    "switch": "Switch",
+    "changePlan": "Change plan",
+    "managePayment": "Payment and invoices",
+    "cancel": "Cancel plan",
+    "resume": "Resume",
+    "renews": "Renews {date}",
+    "ends": "Ends {date}",
+    "paymentFailed": "Payment failed",
+    "updateCard": "Update card",
+    "paused": "Paused",
+    "pendingChange": "Changes to {plan} on {date}",
+    "keepPlan": "Keep {plan}",
+    "upgradeTitle": "Upgrade to {plan}?",
+    "upgradeBody": "You're charged the difference for the rest of this period now.",
+    "laterTitle": "Change to {plan}?",
+    "laterBody": "Your plan changes on {date}.",
+    "cancelTitle": "Cancel {plan}?",
+    "cancelBody": "Your plan ends on {date}. Unused credits don't carry over.",
+    "cancelNowBody": "Your plan ends now.",
+    "keep": "Keep plan",
+    "confirming": "Finishing up",
+    "stillProcessing": "Your payment is still being processed.",
+    "more": "More",
+    "errors": {
+      "unavailable": "Billing isn't available.",
+      "provider": "That didn't work. Try again in a moment.",
+      "alreadySubscribed": "You already have a plan.",
+      "noSubscription": "You don't have a plan.",
+      "ending": "Resume your plan before changing it.",
+      "paymentFailed": "Update your card first.",
+      "notEnding": "Your plan isn't ending."
+    },
+    "mock": {
+      "pageTitle": "Test checkout",
+      "title": "Test checkout",
+      "pay": "Pay {price}",
+      "missing": "This checkout isn't available."
     }
   }
 }
