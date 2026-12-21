@@ -1,0 +1,123 @@
+name: Deploy
+
+# Builds the images on GitHub's runners and ships them to the VM over the
+# tailnet; the VM only loads and starts them (deploy/vm/deploy.sh,
+# docs/deployment.md "Continuous deployment"). Nothing runs until the
+# repository variable DEPLOY_HOST is set. Run it by hand with a commit SHA to
+# redeploy an earlier commit of main.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: Full commit SHA to deploy; leave empty for the head of main
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: vars.DEPLOY_HOST != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      # Joins the tailnet with Tailscale's federated identity: no Tailscale
+      # secret is stored here.
+      id-token: write
+    env:
+      SHA: ${{ inputs.sha || github.sha }}
+      IMAGE: next-ai-boilerplate
+      HOST: ${{ vars.DEPLOY_HOST }}
+      # Public values baked into the browser bundle (Dockerfile build args).
+      NEXT_PUBLIC_APP_URL: ${{ vars.NEXT_PUBLIC_APP_URL }}
+      NEXT_PUBLIC_TURNSTILE_SITE_KEY: ${{ vars.NEXT_PUBLIC_TURNSTILE_SITE_KEY }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.SHA }}
+          # Full history brings origin/main along, so the check below needs
+          # no credentials.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check the commit is on main and the build settings are set
+        run: |
+          [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::Give the full 40-character SHA."; exit 1; }
+          git merge-base --is-ancestor "$SHA" origin/main
+          for name in NEXT_PUBLIC_APP_URL NEXT_PUBLIC_TURNSTILE_SITE_KEY; do
+            [ -n "${!name}" ] || { echo "::error::Set the repository variable $name."; exit 1; }
+          done
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      # The app first: its build exports every stage to the cache, and the
+      # migrate image then comes from the same builder without rebuilding.
+      - name: Build the app image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: app
+          platforms: linux/amd64
+          load: true
+          provenance: false
+          sbom: false
+          tags: ${{ env.IMAGE }}:${{ env.SHA }}
+          build-args: |
+            NEXT_PUBLIC_APP_URL=${{ env.NEXT_PUBLIC_APP_URL }}
+            NEXT_PUBLIC_TURNSTILE_SITE_KEY=${{ env.NEXT_PUBLIC_TURNSTILE_SITE_KEY }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Build the migrate image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: migrate
+          platforms: linux/amd64
+          load: true
+          provenance: false
+          sbom: false
+          tags: ${{ env.IMAGE }}-migrate:${{ env.SHA }}
+          build-args: |
+            NEXT_PUBLIC_APP_URL=${{ env.NEXT_PUBLIC_APP_URL }}
+            NEXT_PUBLIC_TURNSTILE_SITE_KEY=${{ env.NEXT_PUBLIC_TURNSTILE_SITE_KEY }}
+          cache-from: type=gha
+
+      # One archive for both: their shared layers are stored once.
+      - name: Pack the images
+        run: |
+          docker save "$IMAGE:$SHA" "$IMAGE-migrate:$SHA" | zstd -T0 -12 > "$RUNNER_TEMP/images.tar.zst"
+          ls -lh "$RUNNER_TEMP/images.tar.zst"
+
+      - uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4.4.0
+        with:
+          oauth-client-id: ${{ vars.TS_CI_CLIENT_ID }}
+          audience: ${{ vars.TS_CI_AUDIENCE }}
+          tags: tag:ci
+          ping: ${{ vars.DEPLOY_HOST }}
+
+      - name: Send the images and the release; the server migrates and restarts
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ vars.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          ssh_deploy() {
+            ssh -i ~/.ssh/deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+              -o ServerAliveInterval=30 "deploy@$HOST" "$@"
+          }
+          ssh_deploy "load $SHA" < "$RUNNER_TEMP/images.tar.zst"
+          git archive --format=tar "$SHA" deploy/ | ssh_deploy "deploy $SHA"
+
+      - name: Check the site answers
+        run: curl --fail --silent --show-error --retry 10 --retry-all-errors --retry-delay 3 --output /dev/null "${NEXT_PUBLIC_APP_URL%/}/api/health/ready"

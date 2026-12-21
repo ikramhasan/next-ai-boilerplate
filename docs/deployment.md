@@ -220,6 +220,15 @@ S3_FORCE_PATH_STYLE=true
 
 No CORS rule is needed: the browser never talks to R2.
 
+**Or on the server.** Without R2 (enabling it asks for a payment method),
+the compose file can run RustFS, the S3-compatible store development uses,
+beside the app: set `COMPOSE_PROFILES=vm-storage`,
+`S3_ENDPOINT=http://s3:9000`, `S3_REGION=us-east-1` and generate the key
+pair yourself (`deploy/production.env.example`). The `s3` service is on the
+internal network only (the app serves every file itself), `s3-init` creates
+the bucket, and the files live in the `s3-data` volume, so the backups
+(section 7) must include it.
+
 ## 6. Email: Resend over SMTP
 
 Verify your sending domain in Resend (the DNS records it lists), create an API
@@ -268,7 +277,9 @@ usage, and the durable runs. Take a daily `pg_dump -Fc` (or continuous WAL
 archiving such as pgBackRest or WAL-G for point-in-time recovery), keep
 copies off the server, encrypt them (they contain chats), and test a restore.
 R2 holds the attachments and avatars; turn on R2 object versioning or a
-lifecycle rule if you need them recoverable too. Keep the workflow encryption
+lifecycle rule if you need them recoverable too. With the `vm-storage`
+profile they are in the `s3-data` volume instead: back it up with the
+database. Keep the workflow encryption
 keys with the backups' secrets: without them restored runs cannot be read.
 
 ## 8. Retention
@@ -569,6 +580,65 @@ now and prorated; lower plans and cancellations take effect when the paid
 period ends; unused credits do not carry over; a full refund of the
 current period takes back its unused credits (docs/architecture.md,
 "Billing"). Refunds themselves are yours to make, in Creem's dashboard.
+
+## 17. Continuous deployment from GitHub (optional)
+
+`.github/workflows/deploy.yml` deploys every push to `main` to one VM. The
+images are built on GitHub's runners, never on the server (a Next.js build
+needs several GB of memory and every core for minutes): the workflow packs
+both images into one zstd archive and streams it to the VM over Tailscale,
+and the VM only loads them, migrates and restarts (`deploy/vm/deploy.sh`).
+There is no registry, so nothing counts against GitHub Packages' quota.
+
+**On the VM, once** (Docker and Compose installed, the VM on your tailnet):
+
+```bash
+sudo useradd --create-home --groups docker deploy        # if it does not exist
+sudo install -o root -g root -m 0755 deploy/vm/deploy.sh /usr/local/bin/next-ai-boilerplate-deploy
+sudo install -d -o deploy -g deploy -m 0750 /srv/next-ai-boilerplate
+sudo install -o root -g deploy -m 0640 production.env /srv/next-ai-boilerplate/production.env
+```
+
+`production.env` is section 3's file, filled in; it lives only on the server.
+Then generate a key pair for the workflow and give the deploy user its public
+half, restricted to the script (it can run nothing else, not even a shell):
+
+```
+restrict,command="/usr/local/bin/next-ai-boilerplate-deploy" ssh-ed25519 AAAA... next-ai-boilerplate-deploy (GitHub Actions)
+```
+
+**On GitHub** (Settings > Secrets and variables > Actions):
+
+| Name                                                    | Kind     | Value                                                                                                                                |
+| ------------------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `DEPLOY_SSH_KEY`                                        | secret   | The private half of that key                                                                                                         |
+| `DEPLOY_KNOWN_HOSTS`                                    | variable | The VM's host key line: `<host> ssh-ed25519 AAAA...`                                                                                 |
+| `TS_CI_CLIENT_ID`, `TS_CI_AUDIENCE`                     | variable | A Tailscale federated identity (trust credential) that issues `tag:ci` to this repository's workflows; no Tailscale secret is stored |
+| `NEXT_PUBLIC_APP_URL`, `NEXT_PUBLIC_TURNSTILE_SITE_KEY` | variable | The build arguments (section 2)                                                                                                      |
+| `DEPLOY_HOST`                                           | variable | The VM's tailnet name. Set it last: the workflow does nothing until it is set                                                        |
+
+The tailnet policy must let `tag:ci` reach the VM's port 22.
+
+**What a deploy does.** It checks the commit is on `main`, builds both images
+for `linux/amd64` (layers cached in GitHub Actions' cache), then over SSH:
+`load <sha>` (the archive on stdin; refused unless it holds exactly
+`next-ai-boilerplate:<sha>` and `next-ai-boilerplate-migrate:<sha>`) and
+`deploy <sha>` (`git archive <sha> deploy/` on stdin). The server runs the
+migrations on their own first, so a failed migration leaves the running app
+untouched, then `docker compose up --wait` (the Compose project is
+`next-ai-boilerplate`, beside anything else on the VM), and finally the
+workflow asks `/api/health/ready` through the public URL. Deploys queue, on
+GitHub and on the server (a lock), never overlap.
+
+**Rollback.** The five newest releases are kept with their images. On the
+VM: `sudo -u deploy next-ai-boilerplate-deploy deploy <sha> < /dev/null`.
+Or run the workflow by hand (Actions > Deploy > Run workflow) with an earlier
+commit of `main`, which rebuilds it.
+
+**Checks.** The workflow runs no tests: the pre-push hook runs typecheck,
+knip and the unit tests, and `CI` is run by hand (`.github/workflows/ci.yml`).
+On a private repository each deploy costs about ten minutes of the account's
+Actions minutes.
 
 ## Go-live checklist
 
