@@ -15,7 +15,7 @@
 # Node.js 24 on Alpine, pinned by digest so a rebuild of the same commit gets
 # the same base; Dependabot moves the digest (.github/dependabot.yml). The
 # build and runtime stages must name the same image.
-FROM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS base
+FROM node:25-alpine@sha256:bdf2cca6fe3dabd014ea60163eca3f0f7015fbd5c7ee1b0e9ccb4ced6eb02ef4 AS base
 ENV PNPM_HOME=/pnpm \
     PATH=/pnpm:$PATH \
     NEXT_TELEMETRY_DISABLED=1 \
@@ -63,7 +63,7 @@ RUN --mount=type=cache,id=next-build-cache,target=/app/.next/cache \
 # removed, with the vulnerabilities their own dependencies bring; and Alpine's
 # security fixes published since the base image was built are applied. CI
 # scans both images (Trivy) and fails on a fixable high or critical one.
-FROM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS runtime
+FROM node:25-alpine@sha256:bdf2cca6fe3dabd014ea60163eca3f0f7015fbd5c7ee1b0e9ccb4ced6eb02ef4 AS runtime
 RUN apk upgrade --no-cache \
     && rm -rf /usr/local/lib/node_modules /opt/yarn-* \
        /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack \
