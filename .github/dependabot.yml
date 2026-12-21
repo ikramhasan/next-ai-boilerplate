@@ -23,6 +23,11 @@ updates:
       semver-major-days: 14
     open-pull-requests-limit: 10
     versioning-strategy: increase
+    ignore:
+      # The types follow the Node.js the app runs on (.node-version, the
+      # Dockerfile, `engines`): move them together, by hand.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
     groups:
       production:
         dependency-type: production
@@ -58,6 +63,11 @@ updates:
       time: "05:00"
     cooldown:
       default-days: 7
+    ignore:
+      # A Node.js major moves with .node-version and @types/node, by hand,
+      # and only to an LTS line.
+      - dependency-name: node
+        update-types: ["version-update:semver-major"]
     commit-message:
       prefix: docker
 

@@ -406,7 +406,8 @@ export async function syncPackCheckout(
   const userId = row?.userId ?? checkout.userId;
   if (!userId) {
     console.error(
-      `[billing] pack checkout ${checkoutId} was paid with no user of ours in it: refund it at the provider`,
+      "[billing] pack checkout %s was paid with no user of ours in it: refund it at the provider",
+      checkout.id,
     );
     return { outcome: "ignored", reason: "no user" };
   }

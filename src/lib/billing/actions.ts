@@ -83,7 +83,11 @@ export async function startCheckoutAction(
   );
 }
 
-const confirmSchema = z.object({ checkoutId: z.string().min(1).max(200) });
+// The provider's ids are `ch_…` (the mock's `mock_ch_…`): nothing else
+// reaches the provider's URL or a log line.
+const confirmSchema = z.object({
+  checkoutId: z.string().regex(/^[A-Za-z0-9_-]{1,200}$/),
+});
 
 /**
  * Back from the checkout: `active` once the subscription is written,
