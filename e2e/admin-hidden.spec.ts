@@ -35,10 +35,17 @@ test.afterAll(async () => {
   await db.end();
 });
 
-/** A real server action id from this build, by its exported name. */
+/**
+ * A real server action id from this build, by its exported name. Read from
+ * the standalone server the suite runs against (`pnpm start`), which CI ships
+ * to its end-to-end jobs without the rest of `.next`.
+ */
 function actionId(name: string): string {
   const manifest = JSON.parse(
-    readFileSync(".next/server/server-reference-manifest.json", "utf8"),
+    readFileSync(
+      ".next/standalone/.next/server/server-reference-manifest.json",
+      "utf8",
+    ),
   ) as { node: Record<string, { exportedName?: string }> };
   const id = Object.entries(manifest.node).find(
     ([, entry]) => entry.exportedName === name,

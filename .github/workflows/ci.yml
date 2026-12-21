@@ -334,7 +334,7 @@ jobs:
           if-no-files-found: error
 
   e2e:
-    name: End-to-end (${{ matrix.shard }}/4)
+    name: End-to-end (${{ matrix.part }})
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -343,15 +343,32 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        # The "chromium" project in four shards, and the projects that flip
+        # app-wide switches (sign-ups, chat pause, announcements) on a machine
+        # of their own: playwright.config.ts, E2E_SWITCHES_ONLY.
+        include:
+          - part: 1/4
+            args: --project=chromium --shard=1/4
+          - part: 2/4
+            args: --project=chromium --shard=2/4
+          - part: 3/4
+            args: --project=chromium --shard=3/4
+          - part: 4/4
+            args: --project=chromium --shard=4/4
+          - part: app-wide switches
+            args: --project=announcements
+            switches-only: "1"
+    env:
+      E2E_ARGS: ${{ matrix.args }}
+      E2E_SWITCHES_ONLY: ${{ matrix.switches-only }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
       # e2e/auth.spec.ts signs up through Postgres, S3 and Mailpit; the
-      # attachment tests convert documents with the converter. Each shard has
-      # its own, so the files that flip app-wide switches stay isolated.
+      # attachment tests convert documents with the converter. Each part has
+      # its own, so the app-wide switches never reach another part's tests.
       - run: pnpm services:up
       - run: pnpm db:setup
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -369,14 +386,27 @@ jobs:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
       - run: pnpm exec playwright install --with-deps chromium
+      # A part that selects nothing would pass with nothing run: refuse it.
+      - name: This part has tests
+        run: |
+          # shellcheck disable=SC2086 # E2E_ARGS is a list of flags.
+          total=$(pnpm exec playwright test --list --reporter=list $E2E_ARGS | tail -n 1)
+          echo "$total"
+          if ! grep -qE '^Total: [1-9][0-9]* tests?' <<< "$total"; then
+            echo "::error::This end-to-end part selects no tests ($E2E_ARGS)."
+            exit 1
+          fi
       # CI=true (set by GitHub): Playwright starts the prebuilt server, forbids
       # test.only and retries a failure twice (every retry is reported as
       # flaky in the merged report).
-      - run: pnpm exec playwright test --shard=${{ matrix.shard }}/4
+      - name: Run the tests
+        run: |
+          # shellcheck disable=SC2086 # E2E_ARGS is a list of flags.
+          pnpm exec playwright test $E2E_ARGS
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
-          name: blob-report-${{ matrix.shard }}
+          name: blob-report-${{ strategy.job-index }}
           path: blob-report
           retention-days: 3
       - if: failure()
