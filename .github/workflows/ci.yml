@@ -310,11 +310,14 @@ jobs:
           key: next-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ github.sha }}
           restore-keys: next-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-
       # The build's own output must be clean too: a warning fails the job.
+      # The one exception is Next.js's notice that .next/cache was empty (a
+      # first run, or an evicted cache): it says nothing about the code.
       - name: Build
         run: |
           set -o pipefail
           pnpm build 2>&1 | tee "$RUNNER_TEMP/build.log"
-          if grep -inE '(^|[^a-z])(warn|warning)([^a-z]|$)|⚠' "$RUNNER_TEMP/build.log"; then
+          if grep -inE '(^|[^a-z])(warn|warning)([^a-z]|$)|⚠' "$RUNNER_TEMP/build.log" \
+            | grep -v 'No build cache found'; then
             echo "::error::The production build printed warnings (above). Fix them; the bar is zero."
             exit 1
           fi
