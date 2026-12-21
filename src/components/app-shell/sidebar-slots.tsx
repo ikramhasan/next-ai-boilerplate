@@ -1,8 +1,8 @@
 import { PlugIcon, ShieldIcon } from "lucide-react";
+import { cookies } from "next/headers";
 import { getLocale, getTranslations } from "next-intl/server";
 import {
   AdminMessagesSink,
-  ListSeedSink,
   SessionFactsSink,
 } from "@/components/chat/sync-sinks";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
@@ -11,6 +11,8 @@ import { Link } from "@/i18n/navigation";
 import { getAnnouncementForUser } from "@/lib/announcements/store";
 import { requireUser } from "@/lib/auth/session";
 import { LIST_PAGE_SIZE } from "@/lib/chat-ui/chat-list";
+import { isTimeZone } from "@/lib/chat-ui/group-chats";
+import { TIME_ZONE_COOKIE } from "@/lib/chat-ui/preferences";
 import { connectionsEnabled } from "@/lib/connections/config";
 import { getToolPermissionMode } from "@/lib/connections/permission";
 import { getCreditBalance } from "@/lib/credits/balance";
@@ -19,6 +21,7 @@ import { isDictationEnabled } from "@/lib/dictation/config";
 import { countNewSharedWithMe } from "@/lib/sharing/viewer";
 import { listSeedChats } from "@/lib/sync/server/feed";
 import { AnnouncementBanner } from "./announcement-banner";
+import { ConversationListContainer } from "./conversation-list-container";
 import { CreditMeterContainer } from "./credit-meter-container";
 import { LocaleSync } from "./locale-sync";
 import { getUserLocale } from "./user-locale";
@@ -30,12 +33,25 @@ import { UserMenuContainer } from "./user-menu-container";
  */
 
 /**
- * The sidebar's first rows with their versions, seeding this tab's replica
- * before its first pull (the list itself renders from the replica).
+ * The conversation list's first page, rendered here so it is in the HTML
+ * before any script runs, grouped by day in the user's time zone (the
+ * `tz` cookie) as the browser will. The rows carry their versions and
+ * seed this tab's replica, which renders the list from then on.
  */
-export async function SidebarListSeed() {
+export async function SidebarConversations() {
   const user = await requireUser();
-  return <ListSeedSink chats={await listSeedChats(user.id, LIST_PAGE_SIZE)} />;
+  const [chats, jar] = await Promise.all([
+    listSeedChats(user.id, LIST_PAGE_SIZE),
+    cookies(),
+  ]);
+  const zone = decodeURIComponent(jar.get(TIME_ZONE_COOKIE)?.value ?? "");
+  return (
+    <ConversationListContainer
+      initial={chats}
+      timeZone={isTimeZone(zone) ? zone : "UTC"}
+      serverNow={Date.now()}
+    />
+  );
 }
 
 /**

@@ -1,15 +1,14 @@
 import { Suspense } from "react";
 import { AppShell } from "@/components/app-shell/app-shell";
 import { ConversationListSkeleton } from "@/components/app-shell/conversation-list";
-import { ConversationListContainer } from "@/components/app-shell/conversation-list-container";
 import { CreditMeterSlotSkeleton } from "@/components/app-shell/credit-meter-container";
 import {
   AccountLocaleSync,
   AppAnnouncement,
   SessionFactsSlot,
   SidebarAccount,
+  SidebarConversations,
   SidebarCredits,
-  SidebarListSeed,
 } from "@/components/app-shell/sidebar-slots";
 import { UserMenuSkeleton } from "@/components/app-shell/user-menu";
 import { ChatAppProvider } from "@/components/chat/chat-app-provider";
@@ -23,9 +22,10 @@ import { env } from "@/env";
  * header, composer chrome) prerenders into the static shell, and only the
  * user's pieces (the account menu, the credit meter) wait for the request,
  * each behind its own <Suspense> with a skeleton of the same size. The
- * conversation list renders from this browser's local replica (a skeleton
- * until it has rows); the server only seeds it (`SidebarListSeed`), with the
- * session facts the chat screen reads (`SessionFactsSlot`). `{children}` is
+ * conversation list's first page streams in as HTML and seeds this
+ * browser's local replica, which renders the list from then on
+ * (`SidebarConversations`); the session facts the chat screen reads come
+ * the same way (`SessionFactsSlot`). `{children}` is
  * not held behind the session either; each page reads the user inside its
  * own <Suspense>. `requireUser()` is cached per request, so all of them
  * share one lookup. A layout check is never the only check: every page,
@@ -36,9 +36,8 @@ export default function AppLayout({ children }: LayoutProps<"/[locale]">) {
     <ChatAppProvider mock={env.AI_MOCK}>
       <AppShell
         list={
-          // Suspense: the active row reads the pathname.
           <Suspense fallback={<ConversationListSkeleton />}>
-            <ConversationListContainer />
+            <SidebarConversations />
           </Suspense>
         }
         credits={
@@ -64,9 +63,6 @@ export default function AppLayout({ children }: LayoutProps<"/[locale]">) {
       </Suspense>
       <Suspense fallback={null}>
         <SessionFactsSlot />
-      </Suspense>
-      <Suspense fallback={null}>
-        <SidebarListSeed />
       </Suspense>
     </ChatAppProvider>
   );

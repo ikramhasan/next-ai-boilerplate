@@ -153,7 +153,10 @@ test("an opened chat opens again offline, from the device", async ({
   await expect(assistant(page)).toContainText(`Answer about ${second.words}`);
   // Nothing can be sent while offline.
   await composer(page).fill("Hello?");
-  await expect(page.getByText("You're offline")).toBeVisible();
+  // (The chat left a moment ago is kept, hidden, with its own composer.)
+  await expect(
+    page.getByText("You're offline").filter({ visible: true }),
+  ).toBeVisible();
   await expect(
     page.getByRole("button", { name: "Send message" }),
   ).toBeDisabled();

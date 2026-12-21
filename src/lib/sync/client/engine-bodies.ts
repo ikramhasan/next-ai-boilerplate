@@ -106,6 +106,11 @@ export function prefetchBody(ctx: EngineContext, id: string) {
   if (ctx.stopped || ctx.offline || !ctx.deps.isOnline()) {
     return;
   }
+  // A chat this tab just started is not on the server until its first
+  // message is saved: asking for it then is a 404 in the console.
+  if (!ctx.replica.chats.has(id)) {
+    return;
+  }
   if (ctx.bodies.has(id) && !isBodyStale(ctx, id)) {
     return;
   }

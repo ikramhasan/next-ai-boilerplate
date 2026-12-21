@@ -5,6 +5,7 @@ import type { FileUIPart } from "ai";
 import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import {
+  use,
   useEffect,
   useEffectEvent,
   useRef,
@@ -13,13 +14,14 @@ import {
 } from "react";
 import { AppHeader } from "@/components/app-shell/app-header";
 import type { RunData } from "@/components/ui/run-inspector";
+import { useLastShown } from "@/hooks/use-last-shown";
 import { type ChatUIMessage, isFullUsage } from "@/lib/ai/chat/types";
 import { type Effort, MODELS, type ModelId } from "@/lib/ai/models";
 import { ASK_USER_TOOL } from "@/lib/ai/tools/schemas";
 import {
+  adoption,
   type ChatSession,
   type ConnectionState,
-  shouldAdopt,
 } from "@/lib/chat-ui/chat-session";
 import type { ChatSnapshot } from "@/lib/chat-ui/chat-snapshot";
 import { parseRequestError, type RequestErrorInfo } from "@/lib/chat-ui/errors";
@@ -31,7 +33,7 @@ import { dictationClient } from "@/lib/dictation/client";
 import type { ChatFeedback } from "@/lib/feedback/types";
 import type { SyncMutation } from "@/lib/sync/protocol";
 import { newListItem, useChatApp } from "./chat-app-provider";
-import { ChatTrayProvider, useChatTrayState } from "./chat-tray";
+import { useChatTrayState } from "./chat-tray";
 import {
   Composer,
   type ComposerContext,
@@ -47,6 +49,7 @@ import {
 } from "./conversation";
 import { FeedbackDialog } from "./feedback-dialog";
 import { type ReasoningTimes, ReasoningTimesProvider } from "./message-parts";
+import { ScreenWeightContext } from "./screen-weight";
 import { useChatShortcuts } from "./use-chat-shortcuts";
 import { clearDraft, useDraft } from "./use-draft";
 import { useDraftAttachments } from "./use-draft-attachments";
@@ -80,6 +83,13 @@ export interface ChatScreenProps {
   /** Null for a new chat. */
   chatId: string | null;
   initialMessages: ChatUIMessage[];
+  /**
+   * `initialMessages` are the conversation's end only (a hard load sends
+   * the window, `chat-seed.ts`); the whole arrives as new props.
+   */
+  partial?: boolean;
+  /** Partial, and the reader wants what comes before: fetch it now. */
+  onNeedEarlier?: () => void;
   activeRunId: string | null;
   model: ModelId;
   effort: Effort;
@@ -115,12 +125,18 @@ const CONNECTED: ConnectionState = { status: "connected" };
 const OFFLINE: ConnectionState = { status: "offline" };
 const noSubscribe = () => () => undefined;
 
+/** The server's copy as the screen holds it (`whole`: not a seed's end). */
+interface ServerCopy extends ChatSnapshot {
+  whole: boolean;
+}
+
 function useSession(props: ChatScreenProps) {
   const app = useChatApp();
   const [session, setSession] = useState<ChatSession | null>(() =>
     props.chatId
       ? app.registry.getOrCreate(props.chatId, () => ({
           messages: props.initialMessages,
+          partial: props.partial,
           runId: props.activeRunId,
           model: props.model,
           effort: props.effort,
@@ -131,7 +147,15 @@ function useSession(props: ChatScreenProps) {
   const [placeholder] = useState(
     () => new Chat<ChatUIMessage>({ id: PLACEHOLDER_ID, messages: [] }),
   );
-  return { session, setSession, chat: session?.chat ?? placeholder };
+  const chat = session?.chat ?? placeholder;
+  // What the chat opened with: history, never a scroll anchor
+  // (`MessageList`'s `openedWith`), and so is anything that arrives above
+  // it (the rest of a partial conversation).
+  const [openedWith] = useState<ReadonlySet<string>>(
+    () => new Set(chat.messages.map((message) => message.id)),
+  );
+  const [openedFrom] = useState(() => chat.messages[0]?.id ?? null);
+  return { session, setSession, chat, openedWith, openedFrom };
 }
 
 /**
@@ -141,8 +165,9 @@ function useSession(props: ChatScreenProps) {
  */
 function useServerCopy(props: ChatScreenProps, chatId: string | null) {
   const app = useChatApp();
-  const [copy, setCopy] = useState<ChatSnapshot>(() => ({
+  const [copy, setCopy] = useState<ServerCopy>(() => ({
     messages: props.initialMessages,
+    whole: !props.partial,
     activeRunId: props.activeRunId,
     branches: props.branches,
     title: props.title,
@@ -152,6 +177,7 @@ function useServerCopy(props: ChatScreenProps, chatId: string | null) {
     setRendered(props.initialMessages);
     setCopy({
       messages: props.initialMessages,
+      whole: !props.partial,
       activeRunId: props.activeRunId,
       branches: props.branches,
       title: props.title,
@@ -167,6 +193,7 @@ function useServerCopy(props: ChatScreenProps, chatId: string | null) {
       if (body) {
         setCopy({
           messages: body.messages,
+          whole: true,
           activeRunId: body.activeRunId,
           branches: body.branches,
           title: body.chat.title,
@@ -179,19 +206,21 @@ function useServerCopy(props: ChatScreenProps, chatId: string | null) {
   return { copy, reload };
 }
 
-/** Adopt the server's newer copy and attach to its active run. */
-function useServerSync(
-  session: ChatSession | null,
-  initialMessages: ChatUIMessage[],
-  activeRunId: string | null,
-) {
+/**
+ * Adopt the server's newer copy and attach to its active run. The rest of
+ * a partial conversation joins above what is shown (`adoption`); never
+ * while this tab is writing an answer (the turn's end loads a copy again).
+ */
+function useServerSync(session: ChatSession | null, copy: ServerCopy) {
   const sync = useEffectEvent(
-    (messages: ChatUIMessage[], runId: string | null) => {
+    (messages: ChatUIMessage[], whole: boolean, runId: string | null) => {
       if (!session || session.busy) {
         return;
       }
-      if (shouldAdopt(session.chat.messages, messages)) {
-        session.chat.messages = messages;
+      const shown = session.chat.messages;
+      const next = adoption(shown, session.holdsAll(shown), messages, whole);
+      if (next) {
+        session.adopt(next);
       }
       if (runId) {
         session.resume(runId);
@@ -199,8 +228,8 @@ function useServerSync(
     },
   );
   useEffect(() => {
-    sync(initialMessages, activeRunId);
-  }, [initialMessages, activeRunId]);
+    sync(copy.messages, copy.whole, copy.activeRunId);
+  }, [copy.messages, copy.whole, copy.activeRunId]);
 }
 
 /** Tell the app which chat is on screen; viewing a chat reads it. */
@@ -286,8 +315,11 @@ function useOnlineStatus(session: ChatSession | null) {
  * When an answer ends: announce it, and pick up the server's final copy
  * (versions, title) once. A first message the server refused (out of
  * credits, rate limited) never created the chat: there is nothing to read.
+ * An answer that ended while the screen was kept out of view is picked up
+ * when it shows again, but not announced: the reader was elsewhere.
  */
 function useTurnEnd(
+  session: ChatSession | null,
   status: string,
   saved: boolean,
   reload: () => Promise<void>,
@@ -296,12 +328,15 @@ function useTurnEnd(
   const app = useChatApp();
   const t = useTranslations("chat.screen");
   const previous = useRef(status);
+  const lastShown = useLastShown();
   const changed = useEffectEvent((next: string) => {
+    // Ended before the screen was last shown: while it was out of view.
+    const unseen = (session?.endedAt ?? 0) < lastShown.current;
     const was = previous.current;
     previous.current = next;
     if ((was === "streaming" || was === "submitted") && next !== was) {
       onEnd();
-      if (next === "ready") {
+      if (next === "ready" && !unseen) {
         app.announce(t("answerComplete"));
       }
       if (saved) {
@@ -363,6 +398,36 @@ function contextOf(
     usage.contextTokens ??
     usage.inputTokens + usage.cacheReadTokens + usage.cacheWriteTokens;
   return { used, limit: MODELS[model].contextWindow };
+}
+
+function sameContext(
+  a: ComposerContext | undefined,
+  b: ComposerContext | undefined,
+): boolean {
+  if (a === undefined || b === undefined) {
+    return a === b;
+  }
+  return "percent" in a
+    ? "percent" in b && a.percent === b.percent
+    : "used" in b && a.used === b.used && a.limit === b.limit;
+}
+
+/**
+ * The context meter's figures, the same object for as long as they are
+ * the same: they are read from the messages, which change with every
+ * streamed chunk, and a new object would render the composer again.
+ */
+function useContextMeter(
+  messages: readonly ChatUIMessage[],
+  model: ModelId,
+): ComposerContext | undefined {
+  const next = contextOf(messages, model);
+  const [kept, setKept] = useState(next);
+  if (!sameContext(kept, next)) {
+    setKept(next);
+    return next;
+  }
+  return kept;
 }
 
 async function loadTrace(messageId: string): Promise<RunData | null> {
@@ -447,7 +512,7 @@ function useRequestErrorRecovery(
     }
     const unsent = session.chat.messages.at(-1);
     if (unsent?.role === "user" && refused === "run-active") {
-      session.chat.messages = session.chat.messages.slice(0, -1);
+      session.replaceMessages(session.chat.messages.slice(0, -1));
       restoreDraft(textOfMessage(unsent));
     }
     session.chat.clearError();
@@ -526,7 +591,13 @@ function useSentCheckpoint(
   const lastUser = messages.findLast((message) => message.role === "user");
   const kept = useRef<string | null>(null);
   const keep = useEffectEvent((messageId: string) => {
-    if (!session || kept.current === messageId) {
+    // Only the whole conversation is a body: the end of one kept as the
+    // chat would be served later as all of it.
+    if (
+      !session ||
+      kept.current === messageId ||
+      !session.holdsAll(session.chat.messages)
+    ) {
       return;
     }
     const row = app.findChat(session.id);
@@ -597,7 +668,9 @@ function useDictationOption(
 export function ChatScreen(props: ChatScreenProps) {
   const t = useTranslations("chat.screen");
   const app = useChatApp();
-  const { session, setSession, chat } = useSession(props);
+  const reportWeight = use(ScreenWeightContext);
+  const { session, setSession, chat, openedWith, openedFrom } =
+    useSession(props);
   const {
     messages,
     status,
@@ -606,20 +679,19 @@ export function ChatScreen(props: ChatScreenProps) {
   } = useChat({ chat, experimental_throttle: 40 });
   const chatId = session?.id ?? null;
   const draft = useDraft(chatId ?? "new");
-  const attachments = useDraftAttachments();
+  const rootRef = useRef<HTMLDivElement>(null);
+  const attachments = useDraftAttachments(rootRef);
   const [selection, setSelection] = useState({
     model: props.model,
     effort: props.effort,
   });
   const [stopping, setStopping] = useState(false);
-  const [fallbackTimes] = useState(
-    () => new Map<string, { start: number; end?: number }>(),
-  );
-  const reasoningTimes: ReasoningTimes = {
-    times: session?.reasoningTimes ?? fallbackTimes,
-    measuring: () => session?.live ?? true,
-  };
-  const rootRef = useRef<HTMLDivElement>(null);
+  // Before the first message there is no session (and nothing to time).
+  const [noSession] = useState<ReasoningTimes>(() => ({
+    times: new Map(),
+    measuring: () => true,
+  }));
+  const reasoningTimes: ReasoningTimes = session?.reasoning ?? noSession;
   const focusMessageId = useSearchParams().get(FOCUS_MESSAGE_PARAM);
   const connection = useSyncExternalStore(
     session?.connection.subscribe ?? noSubscribe,
@@ -641,12 +713,14 @@ export function ChatScreen(props: ChatScreenProps) {
   // chat's: a screen being left must not take the address back.
   useChatUrl(chatId, saved, props.chatId === null);
   const { copy, reload } = useServerCopy(props, chatId);
-  useServerSync(session, copy.messages, copy.activeRunId);
+  useServerSync(session, copy);
+  // The list shows the conversation's end only, until the rest is in.
+  const partial = session !== null && !session.holdsAll(messages);
   useViewedChat(chatId, props.unread);
   useOnlineStatus(session);
   useReplicaFreshness(chatId, session, reload);
   useSentCheckpoint(session, messages, busy, saved, copy.branches);
-  useTurnEnd(status, saved, reload, () => setStopping(false));
+  useTurnEnd(session, status, saved, reload, () => setStopping(false));
 
   const { branches, changeBranch } = useBranches(chatId, copy.branches, reload);
   const feedback = useMessageFeedback(props.initialFeedback, chatId !== null);
@@ -700,7 +774,7 @@ export function ChatScreen(props: ChatScreenProps) {
       return;
     }
     const target = startSession();
-    target.live = true;
+    target.markLive();
     const files = toFileParts(attachments.take());
     afterModeSaved(() => {
       target.chat.clearError();
@@ -731,6 +805,20 @@ export function ChatScreen(props: ChatScreenProps) {
     session.stop();
   }
 
+  /**
+   * The composer's text as an answer (taken), when it can be one. Declared
+   * before the tray takes it: the compiler memoizes a function only where
+   * it is declared before use.
+   */
+  function takeDraft(): string | null {
+    const text = draft.value.trim();
+    if (!text || attachments.items.length > 0) {
+      return null;
+    }
+    draft.clear();
+    return text;
+  }
+
   // What the latest answer waits for sits on the composer (`chat-tray.tsx`).
   const tray = useChatTrayState({
     last,
@@ -757,16 +845,6 @@ export function ChatScreen(props: ChatScreenProps) {
     takeDraft,
   });
 
-  /** The composer's text as an answer (taken), when it can be one. */
-  function takeDraft(): string | null {
-    const text = draft.value.trim();
-    if (!text || attachments.items.length > 0) {
-      return null;
-    }
-    draft.clear();
-    return text;
-  }
-
   /** Send, or answer the tray's question with the typed text. */
   function submit() {
     const text = tray.typed ? takeDraft() : null;
@@ -787,123 +865,133 @@ export function ChatScreen(props: ChatScreenProps) {
   );
 
   const title = listItem?.title ?? copy.title;
+  const context = useContextMeter(messages, selection.model);
   const dictation = useDictationOption(props.dictation);
 
+  // Its own element (not inside the welcome's condition): the compiler then
+  // keeps it while only the draft changes, and typing renders no message.
+  const conversation = (
+    <MessageList
+      messages={messages}
+      streamingId={streamingId}
+      submitted={status === "submitted"}
+      busy={busy}
+      branches={branches}
+      onBranchChange={changeBranch}
+      onRegenerate={(messageId) => {
+        if (session) {
+          session.markLive();
+          afterModeSaved(() => {
+            session.chat.regenerate({ messageId }).catch(() => undefined);
+          });
+        }
+      }}
+      loadTrace={traceLoaderFor(props.showUsage)}
+      feedback={feedback.feedback}
+      onRate={feedback.onRate}
+      requestError={requestError}
+      onRetryRequest={() => afterModeSaved(() => retryUnsent(session))}
+      focusMessageId={focusMessageId}
+      onFocusHandled={dropFocusParam}
+      onWindowChange={(count) => {
+        if (chatId) {
+          reportWeight?.(chatId, count);
+        }
+      }}
+      openedWith={openedWith}
+      openedFrom={openedFrom}
+      partial={partial}
+      onNeedEarlier={props.onNeedEarlier}
+      tray={tray.value}
+    />
+  );
+
   return (
-    <ChatTrayProvider value={tray.value}>
-      <ReasoningTimesProvider times={reasoningTimes}>
-        <FileDropArea
-          onFiles={attachments.add}
-          className="flex h-dvh min-h-0 flex-col"
-        >
-          <AppHeader
-            title={
-              chatId ? (
-                <span
-                  data-slot="chat-title"
-                  className="transition-opacity duration-200"
-                >
-                  {title ?? t("untitled")}
-                </span>
-              ) : null
-            }
-            onNewChat={app.startNewChat}
+    <ReasoningTimesProvider times={reasoningTimes}>
+      <FileDropArea
+        onFiles={attachments.add}
+        className="flex h-dvh min-h-0 flex-col"
+      >
+        <AppHeader
+          title={
+            chatId ? (
+              <span
+                data-slot="chat-title"
+                className="transition-opacity duration-200"
+              >
+                {title ?? t("untitled")}
+              </span>
+            ) : null
+          }
+          onNewChat={app.startNewChat}
+        />
+        {app.mock ? <MockBanner /> : null}
+        {messages.length === 0 && !busy ? (
+          <NewChatWelcome
+            name={props.userName}
+            onSuggestion={(prompt) => {
+              draft.setValue(prompt);
+              focusComposer();
+            }}
           />
-          {app.mock ? <MockBanner /> : null}
-          {messages.length === 0 && !busy ? (
-            <NewChatWelcome
-              name={props.userName}
-              onSuggestion={(prompt) => {
-                draft.setValue(prompt);
+        ) : (
+          conversation
+        )}
+        <div
+          className={`${CONTENT_WIDTH} shrink-0 pb-[max(env(safe-area-inset-bottom),0.75rem)]`}
+        >
+          <Composer
+            rootRef={rootRef}
+            value={draft.value}
+            onValueChange={draft.setValue}
+            onSubmit={submit}
+            tray={tray.tray}
+            placeholder={tray.typed?.placeholder}
+            onStop={stop}
+            status={status}
+            stopping={stopping}
+            attachments={attachments.items}
+            onAddFiles={attachments.add}
+            onRemoveAttachment={attachments.remove}
+            onRetryAttachment={attachments.retry}
+            queue={queueOf(queued)}
+            onRemoveQueued={(id) => chat.experimental_removeQueuedMessage(id)}
+            onEditQueued={(id) => {
+              const item = queued.find((message) => message.id === id);
+              chat.experimental_removeQueuedMessage(id);
+              if (item) {
+                draft.setValue(textOfMessage(item));
                 focusComposer();
-              }}
-            />
-          ) : (
-            <MessageList
-              messages={messages}
-              streamingId={streamingId}
-              submitted={status === "submitted"}
-              busy={busy}
-              branches={branches}
-              onBranchChange={changeBranch}
-              onRegenerate={(messageId) => {
-                if (session) {
-                  session.live = true;
-                  afterModeSaved(() => {
-                    session.chat
-                      .regenerate({ messageId })
-                      .catch(() => undefined);
-                  });
-                }
-              }}
-              loadTrace={traceLoaderFor(props.showUsage)}
-              feedback={feedback.feedback}
-              onRate={feedback.onRate}
-              requestError={requestError}
-              onRetryRequest={() => afterModeSaved(() => retryUnsent(session))}
-              focusMessageId={focusMessageId}
-              onFocusHandled={dropFocusParam}
-            />
-          )}
-          <div
-            className={`${CONTENT_WIDTH} shrink-0 pb-[max(env(safe-area-inset-bottom),0.75rem)]`}
-          >
-            <Composer
-              rootRef={rootRef}
-              value={draft.value}
-              onValueChange={draft.setValue}
-              onSubmit={submit}
-              tray={tray.tray}
-              placeholder={tray.typed?.placeholder}
-              onStop={stop}
-              status={status}
-              stopping={stopping}
-              attachments={attachments.items}
-              onAddFiles={attachments.add}
-              onRemoveAttachment={attachments.remove}
-              onRetryAttachment={attachments.retry}
-              queue={queueOf(queued)}
-              onRemoveQueued={(id) => chat.experimental_removeQueuedMessage(id)}
-              onEditQueued={(id) => {
-                const item = queued.find((message) => message.id === id);
-                chat.experimental_removeQueuedMessage(id);
-                if (item) {
-                  draft.setValue(textOfMessage(item));
-                  focusComposer();
-                }
-              }}
-              model={selection.model}
-              effort={selection.effort}
-              onModelChange={(next) => {
-                setSelection(next);
-                rememberModelChoice(next);
-                if (session) {
-                  session.model = next.model;
-                  session.effort = next.effort;
-                }
-              }}
-              permission={{
-                mode: permission.mode,
-                saving: permission.saving,
-                onChange: permission.change,
-              }}
-              context={contextOf(messages, selection.model)}
-              connection={offline.connection}
-              sendBlocked={offline.sendBlocked}
-              onReconnect={() => {
-                if (offline.sendBlocked) {
-                  void app.sync.requestPull("reconnect");
-                } else {
-                  reload();
-                }
-              }}
-              footer={t("disclaimer")}
-              dictation={dictation}
-            />
-          </div>
-          <FeedbackDialog {...feedback.dialog} />
-        </FileDropArea>
-      </ReasoningTimesProvider>
-    </ChatTrayProvider>
+              }
+            }}
+            model={selection.model}
+            effort={selection.effort}
+            onModelChange={(next) => {
+              setSelection(next);
+              rememberModelChoice(next);
+              session?.select(next.model, next.effort);
+            }}
+            permission={{
+              mode: permission.mode,
+              saving: permission.saving,
+              onChange: permission.change,
+            }}
+            context={context}
+            connection={offline.connection}
+            sendBlocked={offline.sendBlocked}
+            onReconnect={() => {
+              if (offline.sendBlocked) {
+                void app.sync.requestPull("reconnect");
+              } else {
+                reload();
+              }
+            }}
+            footer={t("disclaimer")}
+            dictation={dictation}
+          />
+        </div>
+        <FeedbackDialog {...feedback.dialog} />
+      </FileDropArea>
+    </ReasoningTimesProvider>
   );
 }

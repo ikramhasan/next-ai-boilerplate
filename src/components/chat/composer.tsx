@@ -582,7 +582,9 @@ function ComposerBody(
   },
 ) {
   const t = useTranslations("chat.composer");
-  const { speech } = props;
+  // The refs come out of `props` first: the React Compiler treats an object
+  // it reads a ref from as a ref, and would not compile the rest.
+  const { speech, rootRef, fieldRef } = props;
   const dictating = speech?.live ?? false;
   const {
     value,
@@ -675,7 +677,7 @@ function ComposerBody(
   const shell = (
     <ComposerShell
       speech={speech}
-      fieldRef={props.fieldRef}
+      fieldRef={fieldRef}
       attachments={attachmentCards}
       textarea={textarea}
       toolbarStart={toolbarStart}
@@ -690,7 +692,7 @@ function ComposerBody(
   );
 
   return (
-    <div ref={props.rootRef} className="relative">
+    <div ref={rootRef} className="relative">
       <ConnectionStatus
         status={connection.status}
         attempt={

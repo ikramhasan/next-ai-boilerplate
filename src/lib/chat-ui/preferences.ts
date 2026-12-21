@@ -15,7 +15,7 @@ import {
  * validates the model again.
  */
 
-const MODEL_COOKIE = "chat_model";
+export const MODEL_COOKIE = "chat_model";
 export const TIME_ZONE_COOKIE = "tz";
 
 const YEAR = 60 * 60 * 24 * 365;
@@ -64,6 +64,17 @@ function writeCookie(name: string, value: string) {
     .catch(() => undefined);
 }
 
+/** The model cookie's raw (encoded) value → a choice (server and client). */
+export function modelChoiceFromCookie(raw: string | undefined): ModelChoice {
+  let value = "";
+  try {
+    value = decodeURIComponent(raw ?? "");
+  } catch {
+    // A malformed cookie: the default.
+  }
+  return parseModelChoice(value);
+}
+
 export function rememberModelChoice(choice: ModelChoice) {
   writeCookie(MODEL_COOKIE, `${choice.model}:${choice.effort}`);
 }
@@ -89,13 +100,7 @@ export function readModelChoiceCookie(): ModelChoice {
       .find((part) => part.startsWith(prefix))
       ?.slice(prefix.length) ?? "";
   if (lastCookie?.raw !== raw) {
-    let value = "";
-    try {
-      value = decodeURIComponent(raw);
-    } catch {
-      // A malformed cookie: the default.
-    }
-    lastCookie = { raw, choice: parseModelChoice(value) };
+    lastCookie = { raw, choice: modelChoiceFromCookie(raw) };
   }
   return lastCookie.choice;
 }

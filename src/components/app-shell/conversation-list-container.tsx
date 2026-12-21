@@ -2,12 +2,17 @@
 
 import { usePathname } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { useState, useSyncExternalStore } from "react";
+import { useLayoutEffect, useState, useSyncExternalStore } from "react";
 import { useChatApp } from "@/components/chat/chat-app-provider";
 import { useSidebar } from "@/components/ui/sidebar";
 import { toast } from "@/components/ui/toast";
-import { chatIdFromPath, EMPTY_LIST } from "@/lib/chat-ui/chat-list";
+import {
+  type ChatListSnapshot,
+  chatIdFromPath,
+  LIST_PAGE_SIZE,
+} from "@/lib/chat-ui/chat-list";
 import { ChatExportError, downloadChatExport } from "@/lib/chat-ui/export-chat";
+import type { SyncChat } from "@/lib/sync/protocol";
 import {
   ConversationList,
   type ConversationListActions,
@@ -17,13 +22,15 @@ import { DeleteChatDialog } from "./delete-chat-dialog";
 import { useShell } from "./shell-context";
 
 /*
- * The sidebar's conversation list wired to the app: it renders from this
- * browser's local replica (a skeleton until it has rows, so the server's
- * HTML and the hydrated list agree). Every change goes through the
- * replica's queue (`sync.mutate`): shown at once, sent when online, and a
- * refusal puts the server's value back with a toast (`ChatAppProvider`).
- * Archive can be undone from its toast; delete asks first. Opening a chat
- * is a shallow switch (`openChat`).
+ * The sidebar's conversation list wired to the app. The server renders its
+ * first page (`SidebarConversations`), which hydrates as rendered (the
+ * server's rows, clock and time zone are the server snapshots) and seeds
+ * this browser's local replica before the replica's rows take over, in
+ * the same order, so nothing moves unless something changed. Every change
+ * goes through the replica's queue (`sync.mutate`): shown at once, sent
+ * when online, and a refusal puts the server's value back with a toast
+ * (`ChatAppProvider`). Archive can be undone from its toast; delete asks
+ * first. Opening a chat is a shallow switch (`openChat`).
  */
 
 const MINUTE = 60_000;
@@ -53,8 +60,13 @@ export function useConversationActions(): ConversationListActions & {
   const shell = useShell();
   const { setOpenMobile, isMobile } = useSidebar();
   const [deleting, setDeleting] = useState<string | null>(null);
-  const { sync } = app;
+  // The pieces used, not the app's value (which changes with every "New
+  // chat"): the actions stay the same object, so the list's rows do not
+  // render again.
+  const { sync, openChat, registry } = app;
 
+  // (No call to itself for the undo: the React Compiler cannot memoise a
+  // function that refers to itself, and the rows need these to stay put.)
   function setArchived(chatId: string, archived: boolean) {
     sync.mutate({ name: "chat.archive", args: { chatId, archived } });
     if (archived) {
@@ -62,7 +74,11 @@ export function useConversationActions(): ConversationListActions & {
         title: t("archived"),
         actionProps: {
           children: t("undo"),
-          onClick: () => setArchived(chatId, false),
+          onClick: () =>
+            sync.mutate({
+              name: "chat.archive",
+              args: { chatId, archived: false },
+            }),
         },
       });
     }
@@ -78,7 +94,7 @@ export function useConversationActions(): ConversationListActions & {
     deleting,
     onOpen: (chatId) => {
       closeMobile();
-      app.openChat(chatId);
+      openChat(chatId);
     },
     onPrefetch: (chatId) => sync.prefetchBody(chatId),
     onRename: (chatId, title) => {
@@ -127,31 +143,57 @@ export function useConversationActions(): ConversationListActions & {
         return;
       }
       sync.mutate({ name: "chat.delete", args: { chatId } });
-      app.registry.drop(chatId);
+      registry.drop(chatId);
       // Read at the moment of deleting (this hook lives outside Suspense).
       if (chatIdFromPath(window.location.pathname) === chatId) {
-        app.startNewChat();
+        openChat(null);
       }
       toast.add({ title: t("deleted") });
     },
   };
 }
 
-export function ConversationListContainer() {
+export function ConversationListContainer({
+  initial,
+  timeZone: serverTimeZone,
+  serverNow,
+}: {
+  /** The first page as the server rendered it (unarchived, in order). */
+  initial: SyncChat[];
+  /** The zone the server grouped by (the `tz` cookie, else UTC). */
+  timeZone: string;
+  serverNow: number;
+}) {
   const t = useTranslations("shell.list");
   const app = useChatApp();
-  const { list } = app;
+  const { list, sync } = app;
+  // Hydration renders exactly what the server rendered.
+  const [serverSnapshot] = useState<ChatListSnapshot>(() => ({
+    items: initial,
+    hasMore: initial.length >= LIST_PAGE_SIZE,
+    loadingMore: false,
+    ready: true,
+  }));
+  // Before the replica's rows are read (after hydration, in the commit
+  // that follows it): they include these, so the list never empties.
+  useLayoutEffect(() => {
+    sync.seed(initial);
+  }, [sync, initial]);
   const snapshot = useSyncExternalStore(
     list.subscribe,
     list.getSnapshot,
-    () => EMPTY_LIST,
+    () => serverSnapshot,
   );
-  // The browser's clock and zone: the list renders only after hydration.
-  const minute = useSyncExternalStore(subscribeMinute, currentMinute, () => 0);
+  // The server's clock and zone until hydrated, then the browser's.
+  const minute = useSyncExternalStore(
+    subscribeMinute,
+    currentMinute,
+    () => Math.floor(serverNow / MINUTE) * MINUTE,
+  );
   const timeZone = useSyncExternalStore(
     noSubscribe,
     browserTimeZone,
-    () => "UTC",
+    () => serverTimeZone,
   );
   const pathname = usePathname();
   const actions = useConversationActions();

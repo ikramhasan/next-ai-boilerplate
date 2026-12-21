@@ -18,7 +18,7 @@ import {
   UsersIcon,
 } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { memo, type ReactNode, useEffect, useRef, useState } from "react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -269,7 +269,13 @@ function RowMenu({
   );
 }
 
-function ConversationRow({
+/**
+ * Memoised: revealing 30 more rows, a switch (the active row) or one
+ * chat's change re-renders the list, and each row holds a menu; only the
+ * rows whose chat, active state or actions changed render again. (The
+ * list's rows keep their objects until their chat changes.)
+ */
+const ConversationRow = memo(function ConversationRow({
   item,
   active,
   actions,
@@ -339,7 +345,7 @@ function ConversationRow({
       />
     </SidebarMenuItem>
   );
-}
+});
 
 // Fixed widths: the skeleton is part of the prerendered shell.
 const SKELETON_WIDTHS = [72, 58, 84, 66, 77, 61, 89, 55, 70, 81];

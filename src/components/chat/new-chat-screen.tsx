@@ -1,8 +1,19 @@
 "use client";
 
+import { createContext, use } from "react";
 import type { Effort, ModelId } from "@/lib/ai/models";
 import type { PermissionModeSeed } from "@/lib/chat-ui/permission-mode-store";
 import { ChatScreen } from "./chat-screen";
+
+/**
+ * Set by the chat area around each of its screens: a new chat's screen
+ * reports its chat's id when the first message is sent, so the area keeps
+ * that screen for the chat (`ChatArea`). A server-rendered new chat has no
+ * other way to say it (a server render passes no functions).
+ */
+export const ScreenStartedContext = createContext<
+  ((chatId: string) => void) | null
+>(null);
 
 /**
  * A fresh conversation. The chat area keys it by each "New chat" (button,
@@ -16,7 +27,6 @@ export function NewChatScreen({
   showUsage,
   dictation,
   permissionMode,
-  onStarted,
 }: {
   model: ModelId;
   effort: Effort;
@@ -26,8 +36,8 @@ export function NewChatScreen({
   dictation?: boolean;
   /** The account's permission mode (see `ChatScreenProps`). */
   permissionMode: PermissionModeSeed | null;
-  onStarted?: (chatId: string) => void;
 }) {
+  const started = use(ScreenStartedContext);
   return (
     <ChatScreen
       chatId={null}
@@ -42,7 +52,7 @@ export function NewChatScreen({
       showUsage={showUsage}
       dictation={dictation}
       permissionMode={permissionMode}
-      onStarted={onStarted}
+      onStarted={started ?? undefined}
     />
   );
 }

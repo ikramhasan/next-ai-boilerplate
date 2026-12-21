@@ -16,6 +16,15 @@
 /test-results/
 /blob-report/
 /playwright/.cache/
+/perf/.tmp/
+# Benchmark runs stay local, except the ones the code and docs cite.
+/perf/results/*
+!/perf/results/baseline.*
+!/perf/results/noise.*
+!/perf/results/final-r4.*
+!/perf/results/w1-window.*
+!/perf/results/fo2-*
+!/perf/results/fo-w4.*
 
 # next.js
 /.next/

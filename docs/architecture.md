@@ -1384,19 +1384,139 @@ signing out wipes the device (`wipeLocalData`), and so does opening the
 sign-in, sign-up or email-verification page (`ForgetDevice`), because a
 session that merely expired never signed out.
 
-The chat area is one client component for `/` and `/chat/<id>`; opening a
-chat changes the URL with `history.pushState` and shows that chat from the
-replica, so a switch makes no server request and works offline. A chat's
-body comes from memory, else IndexedDB, else `/api/chats/<id>`; one whose
-`contentVersion` is behind its list row is fetched again in the
-background by the screen showing it (`ChatScreen`, which also follows the
-engine's `content-changed` for a run started on another device). Bodies are prefetched on hover and for the most recent chats;
-at most 200 (about 100 MB) are kept, least recently opened first out.
+The chat area (`chat-area.tsx`) is one client component for `/` and
+`/chat/<id>`; opening a chat changes the URL with `history.pushState` and
+shows that chat from the replica, so a switch makes no server request and
+works offline. A chat's body comes from memory, else IndexedDB, else
+`/api/chats/<id>`; one whose `contentVersion` is behind its list row is
+fetched again in the background by the screen showing it (`ChatScreen`,
+which also follows the engine's `content-changed` for a run started on
+another device). Bodies are prefetched on hover and for the most recent
+chats; at most 200 (about 100 MB) are kept, least recently opened first
+out.
 
-A hard load still runs on the server: each page checks the session
-(`requireUser`, with the return path), and seeds the replica through the
-HTML it streams (the first 30 chats, the opened chat's body, the session
-facts), so a new device waits for one response, as before.
+A hard load is rendered on the server, as HTML that shows before the
+app's scripts arrive: each page checks the session (`requireUser`, with
+the return path) and renders its own screen into the chat area's `server`
+slot (the conversation, or the new chat with the session's facts), and
+the app layout renders the list's first 30 chats (`SidebarConversations`).
+The sidebar hands its rows (with their versions) to the replica as it
+hydrates. The conversation sends only what its list opens with (`seedOf`,
+`src/lib/chat-ui/chat-seed.ts`: the message window below, with `branches`
+and ratings cut to those messages, and how many messages come before):
+the whole of a 1,000-message chat made the page 2.8 MB and its reload
+slower than a short chat's. A chat whose earlier messages weigh under
+64 kB is sent whole, so a window of short messages still fills the screen
+before its first paint. After hydration, when the browser is idle, the
+screen gets the whole chat (`useWhole` in `chat-area.tsx`): the device's
+copy when it is as new as the list row and the seed, else
+`/api/chats/<id>`. It is joined above what the screen shows
+(`adoption` in `chat-session.ts`: what this tab sent or streamed
+meanwhile stays), in the same mounted screen, so the window (kept by its
+first message's id) does not move. Reaching the top of the list, Home,
+or a search result not among the messages shown asks for it at once. While
+this tab streams an answer it waits, like any newer copy; offline or on a
+failure the screen keeps working with the end it has and tries again
+(backing off, and when the browser is back online).
+
+A seed is a `ChatBodySeed`, which has no `messages` and is not a
+`ChatBody`: the replica keeps whole bodies only (`putBody`), since a
+partial one would be served later as the whole conversation, offline
+included. For the same reason a session that holds only the end
+(`ChatSession.holdsAll`) is never checkpointed into the replica. A seed
+that holds everything becomes a body (`wholeOfSeed`) and goes into the
+replica as before. Two rules keep the hand-over invisible:
+
+- Hydration renders exactly the server's HTML: the list from its server
+  snapshot (the server's rows, clock and time zone, the `tz` cookie), the
+  conversation from the server's copy. The replica's rows replace the list
+  in the commit after hydration, in the same order, so nothing moves
+  unless something changed.
+- Nothing above the chat area changes a context value while the page
+  streams in. React renders a Suspense boundary whose HTML has not arrived
+  on the client if a context above it changes before it hydrates, and
+  throws the server's HTML away (warm reloads did, on every load:
+  `e2e/chat-seed.spec.ts` checks the conversation is the parsed HTML). So
+  context values there are stable objects (`ChatAppProvider`'s, the
+  credit offer's store, the sidebar's without its phone flag, which each
+  caller reads with `useSidebar`), and what changes is read from a store.
+- A screen never changes where it came from. The page's own screen is the
+  server's for as long as it is mounted (a newer copy arriving later is
+  adopted by it, as props, not by swapping in a screen rendered from the
+  device); every chat opened afterwards, and the first one again once its
+  screen was dropped, renders from the replica.
+
+#### The message window
+
+A conversation mounts only its recent end (`MessageList` in
+`conversation.tsx`, the rules in `message-window.ts`): rendering a message
+costs a few milliseconds (its Markdown is parsed then), so a chat that
+mounted everything cost in proportion to its length to open (about 3.5 s
+for 1,000 messages), to keep hidden (175 MB) and to scroll (the scroller
+measures every mounted item on each scroll event). The window:
+
+- opens with the last `OPEN_WINDOW_MESSAGES` (10) messages, or the last 6
+  when those hold 3,000 characters of text or more (long answers: fewer
+  turns already fill several screens), from the start of the turn the
+  count lands in, or from the turn of a message to show
+  (`?m=`, a search result) when that is earlier. It is computed from the
+  messages alone, so the server renders the same window the browser
+  hydrates (the server slot passes that window, `seedOf`, and the browser
+  opens it whole; there is no second render after hydration). A chat of short messages that does not fill
+  one and a half screens takes earlier turns at once, before its first
+  paint;
+- grows upward a turn at a time, one per frame, while its first message is
+  within two screen heights above the view (an `IntersectionObserver`).
+  The scroller keeps the message in view where it is when items are added
+  above (`preserveScrollOnPrepend`, and the browser's scroll anchoring), so
+  scrolling up never moves the view and never reaches a hard stop. The
+  browser's anchoring skips the frames after a script moved the view (a
+  jump to a search result), so the list measures the message that was
+  first before and after the turns above it reach the DOM and moves the
+  view by what is left (`HoldView`);
+- is kept by the id of its first message: new messages join at the end as
+  before, and a newer copy of the chat keeps it in place (when that message
+  is gone, a version switched before it, the turn at the same index);
+- mounts everything from a message at once (in a transition) when
+  something asks for it: a search result's `?m=` (then the view goes
+  there) and the Home key (then the view goes to the start; any other
+  scrolling meanwhile cancels the trip).
+
+The scroller primitive is patched (`patches/@shadcn__react@0.3.1.patch`) in
+two places. It leaves its state alone while React has detached its refs, as
+it does for a hidden screen: it took that for "scrolled to the end" and
+scrolled a kept screen to its end when it showed again. And it leaves items
+added above to the browser's scroll anchoring where there is one (and the
+view is not at the very top): its own correction used the position measured
+at the last scroll event, so during a smooth scroll (Page Up) the view
+stepped back by a frame's worth each time a turn was added.
+
+Anything that addresses a message by id goes through the list, which mounts
+it first: never look a message's element up from outside the list. The
+browser's find-in-page sees only mounted messages; the app's own search
+(Ctrl/⌘K) searches every message on the server and opens the chat at the
+match. Mounted messages are never dropped again: following the end works as
+before, and a screen scrolled far up weighs what it mounted (below). The
+admin's read-only chat view and a shared chat's page render the whole
+conversation (page-scrolled documents, without the chat screen's scroller).
+
+The last screens shown stay mounted, hidden with React's `<Activity>`
+(`kept-screens.ts`): coming back to one is a visibility flip, with its
+scroll position, draft and live answer as they were. A hidden screen runs
+no effects (no subscriptions, timers, read marks, document title) and its
+state updates wait until it shows again, when its effects run again and it
+catches up (a newer copy of its chat, a stale check). Something that ended
+meanwhile must not look as if it happened at that moment: an answer that
+ended out of view is not announced, a thinking time it did not watch is
+not measured (`useLastShown`), a search result's tint does not come back,
+uploads go on, and a dictation ends (the microphone never stays on for a
+screen out of view). At most four are kept, and the hidden ones together
+hold at most 600 mounted messages: hidden DOM still costs memory and every
+later style change pays for it (`:has()` selectors match inside `display:
+none`), so a chat scrolled up past that on its own is dropped once hidden.
+Screens are dropped when the browser is idle after a switch, never during
+it: unmounting a long chat costs as much as rendering it. A chat answering
+in this tab is never dropped.
 
 ### What it does not do
 

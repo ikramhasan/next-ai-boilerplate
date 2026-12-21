@@ -7,8 +7,8 @@ import {
   use,
   useEffect,
   useEffectEvent,
+  useLayoutEffect,
   useState,
-  useSyncExternalStore,
 } from "react";
 import { toast } from "@/components/ui/toast";
 import type { AppHref } from "@/i18n/navigation";
@@ -16,11 +16,7 @@ import { useAppRouter } from "@/i18n/use-app-router";
 import type { ChatUIMessage } from "@/lib/ai/chat/types";
 import { SIGN_IN_PATH } from "@/lib/auth/config";
 import { returnPathFrom, withReturnPath } from "@/lib/auth/return-path";
-import {
-  type ChatListItem,
-  ChatListView,
-  chatIdFromPath,
-} from "@/lib/chat-ui/chat-list";
+import { type ChatListItem, ChatListView } from "@/lib/chat-ui/chat-list";
 import { ChatRegistry, type ChatSession } from "@/lib/chat-ui/chat-session";
 import { PermissionModeStore } from "@/lib/chat-ui/permission-mode-store";
 import { rememberTimeZone } from "@/lib/chat-ui/preferences";
@@ -35,7 +31,7 @@ import {
   type RefusalCode,
   type SyncEngine,
 } from "@/lib/sync/client/sync-engine";
-import type { ChatBody, SyncChat, SyncMutation } from "@/lib/sync/protocol";
+import type { SyncChat, SyncMutation } from "@/lib/sync/protocol";
 import { CreditOfferContext } from "./credit-offer";
 
 /*
@@ -78,8 +74,6 @@ interface ChatAppValue {
   findChat(chatId: string): SyncChat | undefined;
   facts: SessionFactsStore;
   mock: boolean;
-  /** Changes whenever the user asks for a new chat (keys the new-chat view). */
-  newChatKey: number;
   startNewChat(): void;
   /** Opens a chat (null: a new chat); `search` like `?m=<messageId>`. */
   openChat(chatId: string | null, search?: string): void;
@@ -87,12 +81,6 @@ interface ChatAppValue {
   registerChatArea(): () => void;
   /** Resolves once local data is in memory (never in the storyboard). */
   syncReady: Promise<void>;
-  /** The chat page's server render: its copy of the chat it loaded. */
-  receiveSeedBody(body: ChatBody): void;
-  /** The hard load opened this chat and its server copy has not come yet. */
-  seedPending(chatId: string): boolean;
-  /** Listens to server copies as they come; returns the unsubscribe. */
-  onSeedBody(listener: (body: ChatBody) => void): () => void;
   /** Tell other tabs something changed (credits, permission mode). */
   broadcast(event: Broadcast): void;
   /** The chat on screen (its answers are read, not unread). */
@@ -107,6 +95,16 @@ interface ChatAppValue {
 }
 
 const ChatAppContext = createContext<ChatAppValue | null>(null);
+/**
+ * Changes whenever the user asks for a new chat (keys the new-chat view).
+ * Apart from the app's value, which then stays the same object: every
+ * consumer (each chat screen) would render again for it.
+ */
+const NewChatKeyContext = createContext(0);
+
+export function useNewChatKey(): number {
+  return use(NewChatKeyContext);
+}
 
 export function useChatApp(): ChatAppValue {
   const value = use(ChatAppContext);
@@ -195,8 +193,6 @@ interface Machinery {
   resolveReady: () => void;
   /** Mounted chat areas. */
   areas: { count: number };
-  /** The chat the hard load opened, until its seed is taken. */
-  seed: { chatId: string | null; listeners: Set<(body: ChatBody) => void> };
   /** A strict-mode remount cancels the unmount's stop. */
   stopTimer: { current: ReturnType<typeof setTimeout> | null };
   watched: Watched;
@@ -235,10 +231,6 @@ function createMachinery(): Machinery {
     ready,
     resolveReady,
     areas: { count: 0 },
-    seed: {
-      chatId: browser ? chatIdFromPath(window.location.pathname) : null,
-      listeners: new Set(),
-    },
     stopTimer: { current: null },
     watched: {
       marked: null,
@@ -247,6 +239,46 @@ function createMachinery(): Machinery {
       cancels: new Set(),
     },
   };
+}
+
+/*
+ * The provider's writes to its machinery, kept out of the component: the
+ * React Compiler does not memoise a component that writes to a value from
+ * `useState`, and the context value must stay the same object between
+ * renders (every consumer, each chat screen included, renders again when
+ * it changes).
+ */
+function wire(
+  machinery: Machinery,
+  handlers: {
+    post: Machinery["post"]["current"];
+    onTurnEnd: Machinery["onTurnEnd"]["current"];
+  },
+) {
+  machinery.post.current = handlers.post;
+  machinery.onTurnEnd.current = handlers.onTurnEnd;
+}
+
+function cancelStop(machinery: Machinery) {
+  if (machinery.stopTimer.current) {
+    clearTimeout(machinery.stopTimer.current);
+    machinery.stopTimer.current = null;
+  }
+}
+
+function scheduleStop(machinery: Machinery) {
+  machinery.stopTimer.current = setTimeout(() => machinery.sync.stop(), 0);
+}
+
+function registerArea(machinery: Machinery): () => void {
+  machinery.areas.count += 1;
+  return () => {
+    machinery.areas.count -= 1;
+  };
+}
+
+function setViewed(machinery: Machinery, chatId: string | null) {
+  machinery.viewed.current = chatId;
 }
 
 /** Runs `run` when the browser is idle (cancelled with the provider). */
@@ -336,13 +368,12 @@ export function ChatAppProvider({
   const { registry, sync, viewed, credits, permissions, watched } = machinery;
   const [newChatKey, setNewChatKey] = useState(0);
   const [announcement, setAnnouncement] = useState("");
-  const [channel, setChannel] = useState<BroadcastChannel | null>(null);
-  // Said by the credit meter's server render (`seedOffer`).
-  const creditOffer = useSyncExternalStore(
-    credits.subscribe,
-    credits.creditOffer,
-    () => null,
-  );
+  // Not state: a context value that changes while the page's streamed
+  // conversation is still on its way makes React render that boundary on
+  // the client and throw the server's HTML away. The value stays the same.
+  const [channel] = useState<{ current: BroadcastChannel | null }>(() => ({
+    current: null,
+  }));
 
   function findChat(chatId: string): SyncChat | undefined {
     return sync.getSnapshot().chats.find((chat) => chat.id === chatId);
@@ -355,9 +386,8 @@ export function ChatAppProvider({
   }
 
   function broadcast(event: Broadcast) {
-    channel?.postMessage(event);
+    channel.current?.postMessage(event);
   }
-  machinery.post.current = broadcast;
 
   /** A turn ended somewhere: what it used is charged by now. */
   function creditsChanged() {
@@ -376,8 +406,8 @@ export function ChatAppProvider({
         window.history.pushState(null, "", url);
       }
     } else {
-      // The page's server render brings this chat's copy: wait for it.
-      machinery.seed.chatId = chatId;
+      // No chat area here (a settings page): the chat page's server render
+      // brings the chat.
       router.push(url as AppHref);
     }
   }
@@ -404,8 +434,17 @@ export function ChatAppProvider({
     },
   );
 
-  machinery.onTurnEnd.current = (session, message) =>
-    turnEnded(session, message);
+  // Wired in an effect, never during render: a render that writes to
+  // `machinery` is one the React Compiler cannot memoise, and then the
+  // context value below changes on every render, re-rendering every
+  // consumer (each chat screen, kept ones included).
+  const post = useEffectEvent((event: Broadcast) => broadcast(event));
+  useLayoutEffect(() => {
+    wire(machinery, {
+      post: (event) => post(event),
+      onTurnEnd: (session, message) => turnEnded(session, message),
+    });
+  }, [machinery]);
 
   const onBroadcast = useEffectEvent((event: Broadcast) => {
     if (event.type === "permission-mode") {
@@ -428,9 +467,12 @@ export function ChatAppProvider({
     const next = new BroadcastChannel("chat-app");
     next.onmessage = (event: MessageEvent<Broadcast>) =>
       onBroadcast(event.data);
-    setChannel(next);
-    return () => next.close();
-  }, []);
+    channel.current = next;
+    return () => {
+      channel.current = null;
+      next.close();
+    };
+  }, [channel]);
 
   const onVisible = useEffectEvent(() => {
     if (document.visibilityState !== "visible") {
@@ -491,10 +533,7 @@ export function ChatAppProvider({
     if (!startSync) {
       return;
     }
-    if (machinery.stopTimer.current) {
-      clearTimeout(machinery.stopTimer.current);
-      machinery.stopTimer.current = null;
-    }
+    cancelStop(machinery);
     void sync.start().then(machinery.resolveReady);
     const offline = () => void sync.requestPull("offline");
     window.addEventListener("offline", offline);
@@ -515,7 +554,7 @@ export function ChatAppProvider({
       }
       watched.cancels.clear();
       // Deferred: a strict-mode remount runs the effect again at once.
-      machinery.stopTimer.current = setTimeout(() => sync.stop(), 0);
+      scheduleStop(machinery);
     };
   }, [machinery, startSync, sync, watched]);
 
@@ -527,35 +566,13 @@ export function ChatAppProvider({
     findChat,
     facts: machinery.facts,
     mock,
-    newChatKey,
     startNewChat: () => openChat(null),
     openChat,
-    registerChatArea: () => {
-      machinery.areas.count += 1;
-      return () => {
-        machinery.areas.count -= 1;
-      };
-    },
+    registerChatArea: () => registerArea(machinery),
     syncReady: machinery.ready,
-    receiveSeedBody: (body) => {
-      sync.putBody(body);
-      if (machinery.seed.chatId === body.chat.id) {
-        machinery.seed.chatId = null;
-      }
-      for (const listener of machinery.seed.listeners) {
-        listener(body);
-      }
-    },
-    seedPending: (chatId) => machinery.seed.chatId === chatId,
-    onSeedBody: (listener) => {
-      machinery.seed.listeners.add(listener);
-      return () => {
-        machinery.seed.listeners.delete(listener);
-      };
-    },
     broadcast,
     setViewedChat: (chatId) => {
-      viewed.current = chatId;
+      setViewed(machinery, chatId);
       if (chatId) {
         watch();
       }
@@ -572,7 +589,9 @@ export function ChatAppProvider({
 
   return (
     <ChatAppContext value={value}>
-      <CreditOfferContext value={creditOffer}>{children}</CreditOfferContext>
+      <NewChatKeyContext value={newChatKey}>
+        <CreditOfferContext value={credits}>{children}</CreditOfferContext>
+      </NewChatKeyContext>
       <div aria-live="polite" aria-atomic="true" className="sr-only">
         {announcement}
       </div>

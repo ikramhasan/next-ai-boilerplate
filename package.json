@@ -18,6 +18,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "playwright test",
+    "perf": "node perf/run.mts",
+    "perf:compare": "node perf/compare.mts",
     "knip": "SKIP_ENV_VALIDATION=true knip",
     "check": "pnpm lint && pnpm typecheck && pnpm knip && pnpm test",
     "ui:add": "shadcn add",

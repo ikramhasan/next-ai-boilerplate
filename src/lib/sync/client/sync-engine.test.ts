@@ -507,6 +507,30 @@ describe("sync engine", () => {
     second.stop();
   });
 
+  it("fetches ahead only chats the server has listed", async () => {
+    const w = world();
+    seedServer(w.server, 1);
+    const asked: string[] = [];
+    const e = engine(w, {
+      fetch: (input, init) => {
+        const url = String(input);
+        if (url.includes("/api/chats/")) {
+          asked.push(url.slice(url.lastIndexOf("/") + 1));
+        }
+        return w.server.fetch(input, init);
+      },
+    });
+    await e.start();
+    await until(() => e.getSnapshot().synced);
+    // Started in this tab, its first message not saved yet.
+    e.addLocalChat(chat(7));
+    e.prefetchBody(uuid(7));
+    e.prefetchBody(uuid(1));
+    await until(() => e.peekBody(uuid(1)) !== undefined);
+    expect(asked).toEqual([uuid(1)]);
+    e.stop();
+  });
+
   it("drops a deleted chat's body and reports ended runs", async () => {
     const w = world();
     seedServer(w.server, 2);

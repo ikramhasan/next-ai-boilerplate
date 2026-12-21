@@ -77,7 +77,9 @@ function MarkdownCodeBlock({
   code: string;
   language: string;
 }) {
-  const lines = useHighlightedCode(code, language);
+  // An unclosed fence is still streaming: it is highlighted as it grows.
+  const streaming = useIsCodeFenceIncomplete();
+  const lines = useHighlightedCode(code, language, { streaming });
 
   return (
     <CodeBlock>
@@ -293,7 +295,9 @@ function Markdown({
       data-caret={isAnimating ? caret : undefined}
       // `space-y-0` replaces Streamdown's default block spacing.
       className={cn("markdown space-y-0", className)}
-      components={{ ...defaultComponents, ...components }}
+      components={
+        components ? { ...defaultComponents, ...components } : defaultComponents
+      }
       BlockComponent={MarkdownBlock}
       isAnimating={isAnimating}
       plugins={{ math }}

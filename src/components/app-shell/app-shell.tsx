@@ -1,25 +1,81 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import {
   type ReactNode,
+  Suspense,
   useEffect,
   useState,
   useSyncExternalStore,
 } from "react";
 import { useChatApp } from "@/components/chat/chat-app-provider";
-import { ShareDialog } from "@/components/share/share-dialog";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { EMPTY_LIST } from "@/lib/chat-ui/chat-list";
 import { FOCUS_MESSAGE_PARAM } from "@/lib/chat-ui/focus-message";
 import { AnnouncementSlot } from "./announcement-banner";
 import { AppSidebar } from "./app-sidebar";
-import { ArchivedDialog } from "./archived-dialog";
 import { useConversationActions } from "./conversation-list-container";
 import { DeleteChatDialog } from "./delete-chat-dialog";
-import { SearchDialog } from "./search-dialog";
 import { type ShellActions, ShellContext } from "./shell-context";
 import { ShortcutsDialog, useAppShortcuts } from "./shortcuts";
 import { sidebarCookieOpen } from "./sidebar-state";
+
+/*
+ * Dialogs no first paint shows (search brings `cmdk`, sharing its whole
+ * screen): loaded once the page has settled, or when first opened if that
+ * comes sooner. Until then nothing of them renders.
+ */
+const loadSearch = () => import("./search-dialog");
+const loadArchived = () => import("./archived-dialog");
+const loadShare = () => import("@/components/share/share-dialog");
+const SearchDialog = dynamic(() => loadSearch().then((m) => m.SearchDialog));
+const ArchivedDialog = dynamic(() =>
+  loadArchived().then((m) => m.ArchivedDialog),
+);
+const ShareDialog = dynamic(() => loadShare().then((m) => m.ShareDialog));
+/** After load, the dialogs' code is fetched once the page is idle. */
+const WARM_DIALOGS_AFTER_MS = 3000;
+
+/** True once the browser has fetched the dialogs' code (or was asked to). */
+function useDialogsWarm(): boolean {
+  const [warm, setWarm] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    let idle: number | undefined;
+    const timer = setTimeout(() => {
+      const fetchCode = () =>
+        Promise.all([loadSearch(), loadArchived(), loadShare()])
+          .then(() => {
+            if (!cancelled) {
+              setWarm(true);
+            }
+          })
+          .catch(() => undefined);
+      if (typeof window.requestIdleCallback === "function") {
+        idle = window.requestIdleCallback(fetchCode, { timeout: 5000 });
+      } else {
+        void fetchCode();
+      }
+    }, WARM_DIALOGS_AFTER_MS);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+      if (idle !== undefined) {
+        window.cancelIdleCallback(idle);
+      }
+    };
+  }, []);
+  return warm;
+}
+
+/** Mounted from its first opening (or warm-up) on, so it can animate out. */
+function useMountedFrom(open: boolean, warm: boolean): boolean {
+  const [mounted, setMounted] = useState(false);
+  if ((open || warm) && !mounted) {
+    setMounted(true);
+  }
+  return mounted || open || warm;
+}
 
 /*
  * The signed-in app's frame, shared by chat, usage and settings: the
@@ -62,32 +118,51 @@ function ShellDialogs({
     app.archived.getSnapshot,
     () => EMPTY_LIST,
   ).items.find((item) => item.id === actions.deleting);
+  const warm = useDialogsWarm();
+  const searchMounted = useMountedFrom(search, warm);
+  const archivedMounted = useMountedFrom(archived, warm);
+  const shareMounted = useMountedFrom(share.open, warm);
   return (
     <>
-      <SearchDialog
-        open={search}
-        onOpenChange={setSearch}
-        recent={recent}
-        onSelect={(id, messageId) =>
-          app.openChat(
-            id,
-            messageId
-              ? `?${new URLSearchParams({ [FOCUS_MESSAGE_PARAM]: messageId })}`
-              : "",
-          )
-        }
-        onNewChat={app.startNewChat}
-      />
-      <ArchivedDialog
-        open={archived}
-        onOpenChange={setArchived}
-        onOpen={(id) => {
-          setArchived(false);
-          actions.onOpen?.(id);
-        }}
-        onUnarchive={(id) => actions.onArchive(id, false)}
-        onDelete={actions.onDelete}
-      />
+      {/* Its own boundary: a dialog's code loading never hides the app. */}
+      <Suspense fallback={null}>
+        {searchMounted ? (
+          <SearchDialog
+            open={search}
+            onOpenChange={setSearch}
+            recent={recent}
+            onSelect={(id, messageId) =>
+              app.openChat(
+                id,
+                messageId
+                  ? `?${new URLSearchParams({ [FOCUS_MESSAGE_PARAM]: messageId })}`
+                  : "",
+              )
+            }
+            onNewChat={app.startNewChat}
+          />
+        ) : null}
+        {archivedMounted ? (
+          <ArchivedDialog
+            open={archived}
+            onOpenChange={setArchived}
+            onOpen={(id) => {
+              setArchived(false);
+              actions.onOpen?.(id);
+            }}
+            onUnarchive={(id) => actions.onArchive(id, false)}
+            onDelete={actions.onDelete}
+          />
+        ) : null}
+        {shareMounted ? (
+          <ShareDialog
+            chatId={share.chatId}
+            open={share.open}
+            // The chat stays while the dialog closes, so its content holds.
+            onOpenChange={(open) => setShare({ chatId: share.chatId, open })}
+          />
+        ) : null}
+      </Suspense>
       <DeleteChatDialog
         open={actions.deleting !== null}
         title={deleting?.title ?? null}
@@ -95,12 +170,6 @@ function ShellDialogs({
         onCancel={actions.cancelDelete}
       />
       <ShortcutsDialog open={shortcuts} onOpenChange={setShortcuts} />
-      <ShareDialog
-        chatId={share.chatId}
-        open={share.open}
-        // The chat stays while the dialog closes, so its content holds.
-        onOpenChange={(open) => setShare({ chatId: share.chatId, open })}
-      />
     </>
   );
 }

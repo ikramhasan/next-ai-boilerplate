@@ -131,6 +131,12 @@ test("sign in, send a first message, and see the chat get its title", async ({
     page.getByRole("heading", { name: /What's on your mind/ }),
   ).toBeVisible();
   // Mark the field: if the page remounted on the URL change, the mark goes.
+  // Only once hydrated (the page shows from its HTML first): an attribute
+  // React did not render is a hydration warning.
+  await composer(page).fill("Hello there");
+  await expect(
+    page.getByRole("button", { name: "Send message" }),
+  ).toBeEnabled();
   await composer(page).evaluate((element) => {
     element.dataset.mark = "kept";
   });

@@ -9,6 +9,9 @@ overrides:
   minimatch@>=7.0.0 <11.0.8: 11.0.12
   esbuild@<0.24.3: 0.25.12
 
+patchedDependencies:
+  '@shadcn/react@0.3.1': f5761f6c12870831251ed4163fcc328748f32b7059d314b2643e1ceb2059ffbe
+
 importers:
 
   .:
@@ -39,7 +42,7 @@ importers:
         version: 2.6.0
       '@shadcn/react':
         specifier: ^0.3.1
-        version: 0.3.1(@types/react@19.3.3)(react@19.3.1)
+        version: 0.3.1(patch_hash=f5761f6c12870831251ed4163fcc328748f32b7059d314b2643e1ceb2059ffbe)(@types/react@19.3.3)(react@19.3.1)
       '@streamdown/math':
         specifier: 1.1.0
         version: 1.1.0(react@19.3.1)
@@ -7208,7 +7211,7 @@ snapshots:
 
   '@sec-ant/readable-stream@0.4.1': {}
 
-  '@shadcn/react@0.3.1(@types/react@19.3.3)(react@19.3.1)':
+  '@shadcn/react@0.3.1(patch_hash=f5761f6c12870831251ed4163fcc328748f32b7059d314b2643e1ceb2059ffbe)(@types/react@19.3.3)(react@19.3.1)':
     optionalDependencies:
       '@types/react': 19.3.3
       react: 19.3.1

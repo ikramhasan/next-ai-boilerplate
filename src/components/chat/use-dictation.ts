@@ -322,6 +322,12 @@ export function useDictation(options: UseDictationOptions) {
     }
   }
 
+  function hideNudge(active: Active) {
+    clearTimeout(active.nudge);
+    active.nudge = undefined;
+    setNudge(false);
+  }
+
   /**
    * Stops everything the session holds and ends it on the server. After a
    * finish the mirror stays (`keepView`) until the field is back, so the
@@ -346,12 +352,6 @@ export function useDictation(options: UseDictationOptions) {
       }
       setMaxDuration(undefined);
     }
-  }
-
-  function hideNudge(active: Active) {
-    clearTimeout(active.nudge);
-    active.nudge = undefined;
-    setNudge(false);
   }
 
   // Once, at the start: nothing heard since the stream opened.
@@ -661,9 +661,18 @@ export function useDictation(options: UseDictationOptions) {
     return () => window.removeEventListener("pagehide", hide);
   }, []);
 
+  // Unmounted, or hidden by the chat area (`<Activity>`, a kept screen):
+  // the microphone stops. Through the controls when there are any, as when
+  // the page is left, so the input's own state ends too: hidden, it would
+  // otherwise show as still recording when the screen comes back.
   const unmount = useEffectEvent(() => {
     const active = activeRef.current;
-    if (active) {
+    if (!active) {
+      return;
+    }
+    if (active.controls) {
+      active.controls.fail(new PageHiddenError());
+    } else {
       active.settled = true;
       teardown(active);
     }
