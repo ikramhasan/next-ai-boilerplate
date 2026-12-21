@@ -10,7 +10,10 @@ export default defineConfig({
   fullyParallel: true,
   forbidOnly: isCI,
   retries: isCI ? 2 : 0,
-  reporter: isCI ? [["github"], ["html", { open: "never" }]] : "list",
+  // CI runs the suite in shards: each writes a blob report, and the
+  // "E2E report" job merges them into one HTML report
+  // (.github/workflows/ci.yml).
+  reporter: isCI ? [["github"], ["list"], ["blob"]] : "list",
   use: {
     baseURL: `http://localhost:${PORT}`,
     trace: "on-first-retry",

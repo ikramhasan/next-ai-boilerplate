@@ -1,0 +1,80 @@
+# Dependency updates as pull requests, each checked by the full CI like any
+# other change. https://docs.github.com/code-security/dependabot
+#
+# Weekly, grouped so a week's minor and patch updates arrive as one pull
+# request per ecosystem; a major version is its own pull request (read its
+# changelog). Security updates come as soon as an advisory is published
+# (turn on "Dependabot security updates" in the repository settings).
+#
+# `cooldown` waits a week after a release before proposing it (two for a
+# major): most compromised packages are caught and pulled within that window.
+# Security updates do not wait.
+version: 2
+
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "05:00"
+    cooldown:
+      default-days: 7
+      semver-major-days: 14
+    open-pull-requests-limit: 10
+    versioning-strategy: increase
+    groups:
+      production:
+        dependency-type: production
+        update-types: [minor, patch]
+      development:
+        dependency-type: development
+        update-types: [minor, patch]
+    commit-message:
+      prefix: deps
+
+  - package-ecosystem: github-actions
+    directories:
+      - /
+      - /.github/actions/*
+    schedule:
+      interval: weekly
+      day: monday
+      time: "05:00"
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: ci
+
+  # The Dockerfile's base image digest.
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "05:00"
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: docker
+
+  # The images in docker-compose.yml (local services) and
+  # deploy/docker-compose.production.yml.
+  - package-ecosystem: docker-compose
+    directories:
+      - /
+      - /deploy
+    schedule:
+      interval: weekly
+      day: monday
+      time: "05:00"
+    cooldown:
+      default-days: 7
+    groups:
+      services:
+        patterns: ["*"]
+    commit-message:
+      prefix: docker

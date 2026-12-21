@@ -74,7 +74,7 @@ Admin power is the most valuable thing in the app to an attacker; AI agents prob
 
 - Tables live in `src/db/schema/<feature>.ts` (found by glob, no index file). User-owned rows reference `user.id` with `onDelete: "cascade"`. Use `primaryId()`, `timestamps()`, `timestamptz()` from `src/db/columns.ts`, and name constraints and indexes explicitly.
 - Composite unique keys: `uniqueIndex(name).on(a, b)`, never `unique().on(a, b)`. drizzle-kit reads composite constraint columns back in no fixed order and would drop and re-add them on every comparison.
-- To change the schema: edit `src/db/schema/`, run `pnpm db:generate --name <what-changed>`, read the SQL in `drizzle/`, run `pnpm db:migrate`, commit both. Never edit a migration that has been applied anywhere; add a new one. A second `pnpm db:generate` must produce nothing new (CI checks this, but CI only runs when started by hand).
+- To change the schema: edit `src/db/schema/`, run `pnpm db:generate --name <what-changed>`, read the SQL in `drizzle/`, run `pnpm db:migrate`, commit both. Never edit a migration that has been applied anywhere; add a new one. A second `pnpm db:generate` must produce nothing new, and `pnpm db:check` must pass (CI checks both on every pull request, and refuses an edited, renamed or re-dated migration from the base branch).
 - Migrations run before the new code starts and while the old code still runs: add columns as nullable or with defaults, and remove things in a later release.
 - No `drizzle-kit push`: migrations are the only way the schema changes.
 

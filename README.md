@@ -1,5 +1,10 @@
 # Next AI Boilerplate
 
+[![CI](https://github.com/ikramhasan/next-ai-boilerplate/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ikramhasan/next-ai-boilerplate/actions/workflows/ci.yml)
+[![CodeQL](https://github.com/ikramhasan/next-ai-boilerplate/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/ikramhasan/next-ai-boilerplate/actions/workflows/codeql.yml)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/ikramhasan/next-ai-boilerplate/badge)](https://scorecard.dev/viewer/?uri=github.com/ikramhasan/next-ai-boilerplate)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
+
 **A production-ready starting point for AI SaaS products.** Accounts, a
 durable Claude chat that survives reloads and server crashes, credits and
 metering, an admin area, file attachments, web search, voice dictation,
@@ -26,6 +31,7 @@ Drizzle + Postgres 18 · Better Auth · AI SDK 7 · Workflow SDK · Biome · Vit
 - [Deploying](#deploying)
 - [Starting a new project from this template](#starting-a-new-project-from-this-template)
 - [Documentation](#documentation)
+- [Contributing, security and license](#contributing-security-and-license)
 
 ## Features
 
@@ -266,12 +272,15 @@ constants in [`src/lib/ai/limits.ts`](./src/lib/ai/limits.ts) and
 | `pnpm format`                                | Format everything with Biome.                                                                 |
 | `pnpm typecheck`                             | Generate route types and run `tsc`.                                                           |
 | `pnpm knip`                                  | Find unused files, exports and dependencies.                                                  |
+| `pnpm licenses:check`                        | Check production dependencies against the license policy (`scripts/license-policy.mts`).      |
 | `pnpm test` / `test:watch`                   | Unit tests (Vitest).                                                                          |
+| `pnpm test:coverage`                         | Unit tests with coverage; fails below the thresholds in `vitest.config.mts`.                  |
 | `pnpm test:integration`                      | Integration tests against the compose services.                                               |
 | `pnpm test:e2e`                              | Build, start on port 3939, run Playwright (`pnpm exec playwright install chromium` once).     |
 | `pnpm services:up` / `down` / `reset`        | Start, stop, or delete (with data) the local services.                                        |
 | `pnpm db:setup` / `db:migrate`               | Apply pending migrations and the workflow tables bootstrap. Idempotent.                       |
 | `pnpm db:generate --name <change>`           | Write a migration for a schema change (AGENTS.md, "Database changes").                        |
+| `pnpm db:check [<base>]`                     | Check the migration journal; with a base commit, that its migrations are unchanged.           |
 | `pnpm db:studio`                             | Browse the database (Drizzle Studio).                                                         |
 | `pnpm prices:sync`                           | Refresh the bundled models.dev price snapshot.                                                |
 | `pnpm chat:crash-test [n]`                   | Kill a production server mid-answer `n` times and check each answer recovers (after `build`). |
@@ -314,11 +323,18 @@ deploy/ · docs/         Production Compose file and documentation
 - **On commit:** Lefthook runs Biome on the staged files (format and lint).
 - **On push:** typecheck, knip, and unit tests.
 - **Before pushing a change to routes, rendering, config or the schema:**
-  `pnpm build`, `pnpm test:e2e`, `pnpm test:integration`, and
-  `pnpm db:generate` (it must produce no new migration).
-- **CI (GitHub Actions)** runs all of the above, but only when started by
-  hand (Actions tab > CI > Run workflow, or `gh workflow run ci.yml`). It
-  does not run on pushes or pull requests.
+  `pnpm build`, `pnpm test:e2e`, `pnpm test:integration`, `pnpm db:check`
+  and `pnpm db:generate` (it must produce no new migration).
+- **CI** ([`.github/workflows/ci.yml`](./.github/workflows/ci.yml)) runs on
+  every pull request and push to `main`, and weekly: lint, typecheck, knip,
+  unit tests with coverage thresholds, dependency licenses and advisories,
+  secret scanning over the whole history, workflow and Dockerfile linting,
+  migrations against an empty database, integration tests, the production
+  build, the end-to-end suite in four shards, and the Docker images built,
+  booted, and scanned. CodeQL analyses every pull request. One check,
+  `CI passed`, gates merging and deploying
+  ([CONTRIBUTING.md](./CONTRIBUTING.md#what-ci-checks) lists what fails each
+  job).
 
 The bar is zero errors and zero warnings. Fix the cause; don't suppress the
 warning.
@@ -344,7 +360,11 @@ checklist.
 4. Replace or remove the example tools in `src/lib/ai/tools/`.
 5. Add each new environment variable to `src/env.ts` and `.env.example`.
 6. Keep `drizzle/` as it is: new tables go in new migrations on top.
-7. Deploy with `docs/deployment.md`.
+7. Make the repository yours: the copyright line in `LICENSE` (or another
+   license), `.github/CODEOWNERS`, the repository links in `SECURITY.md`,
+   `CODE_OF_CONDUCT.md`, `.github/ISSUE_TEMPLATE/config.yml` and the badges
+   above. Then run `scripts/github-settings.sh` once to protect `main`.
+8. Deploy with `docs/deployment.md`.
 
 ## Documentation
 
@@ -354,3 +374,13 @@ checklist.
 - [`docs/deployment.md`](./docs/deployment.md): running it in production.
 - [`AGENTS.md`](./AGENTS.md): the rules for changing the code, for people
   and coding agents alike.
+
+## Contributing, security and license
+
+- [CONTRIBUTING.md](./CONTRIBUTING.md): setting up, the checks a pull request
+  must pass, and how changes are merged.
+- [SECURITY.md](./SECURITY.md): report vulnerabilities privately, never in a
+  public issue.
+- [CODE_OF_CONDUCT.md](./CODE_OF_CONDUCT.md).
+- Licensed under the [MIT License](./LICENSE). Third-party material and its
+  licenses: [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md).

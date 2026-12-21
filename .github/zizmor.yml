@@ -1,0 +1,10 @@
+# zizmor (GitHub Actions security audit), run by CI's "Workflows, Dockerfile
+# and shell scripts" job. https://docs.zizmor.sh/configuration/
+rules:
+  # GitHub's `uses: $/...` self-repository syntax is safer than `./...`, but
+  # actionlint (1.7.12, also run by CI) refuses it as a malformed reference.
+  # Every `./` here loads the action from the commit just checked out, before
+  # any step could change the workspace. Turn this back on once actionlint
+  # accepts `$/`.
+  self-repository:
+    disable: true
