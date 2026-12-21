@@ -8,20 +8,22 @@ import {
 } from "@/components/auth/avatar-picker";
 import { FormMessage, type SubmitResult } from "@/components/auth/form-parts";
 import { LanguageSelect } from "@/components/language-menu";
+import {
+  EmailChangeDialog,
+  type EmailChangeHandlers,
+} from "@/components/settings/email-change-dialog";
 import { PasswordDialog } from "@/components/settings/password-dialog";
 import { SettingsSection } from "@/components/settings/settings-section";
 import { Button } from "@/components/ui/button";
-import {
-  Field,
-  FieldDescription,
-  FieldError,
-  FieldLabel,
-} from "@/components/ui/field";
+import { Field, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 
 export type ProfileViewProps = {
   user: { name: string; email: string; image: string | null };
+  /** What the email change asks for besides the codes. */
+  security: { hasPassword: boolean; twoFactorEnabled: boolean };
+  emailChange: EmailChangeHandlers;
   onUploadPhoto: (file: File) => Promise<SubmitResult>;
   onRemovePhoto: () => Promise<SubmitResult>;
   onSaveName: (name: string) => Promise<SubmitResult>;
@@ -30,6 +32,8 @@ export type ProfileViewProps = {
 
 export function ProfileView({
   user,
+  security,
+  emailChange,
   onUploadPhoto,
   onRemovePhoto,
   onSaveName,
@@ -50,6 +54,7 @@ export function ProfileView({
   const [photoPending, setPhotoPending] = useState(false);
   const [photoError, setPhotoError] = useState<string | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [emailOpen, setEmailOpen] = useState(false);
 
   async function photoAction(action: () => Promise<SubmitResult>) {
     setPhotoPending(true);
@@ -149,14 +154,24 @@ export function ProfileView({
 
         <Field>
           <FieldLabel htmlFor="profile-email">{t("email")}</FieldLabel>
-          <Input
-            id="profile-email"
-            value={user.email}
-            readOnly
-            variant="secondary"
-            className="text-muted-foreground"
-          />
-          <FieldDescription>{t("emailDescription")}</FieldDescription>
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <Input
+              id="profile-email"
+              value={user.email}
+              readOnly
+              variant="secondary"
+              className="text-muted-foreground"
+            />
+            <Button
+              type="button"
+              variant="secondary"
+              className="sm:w-24"
+              aria-haspopup="dialog"
+              onClick={() => setEmailOpen(true)}
+            >
+              {t("changeEmail")}
+            </Button>
+          </div>
         </Field>
       </SettingsSection>
 
@@ -182,6 +197,15 @@ export function ProfileView({
             {tDelete("button")}
           </Button>
         }
+      />
+
+      <EmailChangeDialog
+        open={emailOpen}
+        onOpenChange={setEmailOpen}
+        email={user.email}
+        hasPassword={security.hasPassword}
+        twoFactorEnabled={security.twoFactorEnabled}
+        handlers={emailChange}
       />
 
       <PasswordDialog

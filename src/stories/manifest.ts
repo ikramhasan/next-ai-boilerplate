@@ -112,6 +112,11 @@ export const storyManifest = [
   { slug: "run-inspector", title: "Run Inspector", group: "AI" },
   { slug: "chat-message", title: "Chat Message", group: "AI" },
   { slug: "feedback-dialog", title: "Feedback Dialog", group: "AI" },
+  {
+    slug: "email-change-dialog",
+    title: "Email Change Dialog",
+    group: "Forms",
+  },
   { slug: "chat-composer", title: "Chat Composer", group: "AI" },
   { slug: "composer-dictation", title: "Composer Dictation", group: "AI" },
   { slug: "conversation-list", title: "Conversation List", group: "AI" },

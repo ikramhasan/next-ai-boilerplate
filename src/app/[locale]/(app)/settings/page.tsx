@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 import { SettingsPageSkeleton } from "@/components/settings/settings-page-skeleton";
+import { userHasPassword } from "@/lib/auth/data";
 import { requireUser } from "@/lib/auth/session";
 import { ProfileForm } from "./profile-form";
 
@@ -23,6 +24,10 @@ async function Profile() {
   return (
     <ProfileForm
       user={{ name: user.name, email: user.email, image: user.image }}
+      security={{
+        hasPassword: await userHasPassword(user.id),
+        twoFactorEnabled: user.twoFactorEnabled,
+      }}
     />
   );
 }

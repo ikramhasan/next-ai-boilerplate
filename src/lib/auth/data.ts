@@ -1,7 +1,7 @@
 import "server-only";
-import { and, desc, eq, gt, ne } from "drizzle-orm";
+import { and, desc, eq, gt, isNotNull, ne } from "drizzle-orm";
 import { db } from "@/db/client";
-import { passkey, session } from "@/db/schema/auth";
+import { account, passkey, session } from "@/db/schema/auth";
 
 /*
  * Data access for the signed-in user's own auth records. Every function
@@ -103,4 +103,20 @@ export async function listUserPasskeys(userId: string): Promise<UserPasskey[]> {
     .where(eq(passkey.userId, userId))
     .orderBy(desc(passkey.createdAt))
     .limit(50);
+}
+
+/** Whether the user can sign in with a password (a credential account). */
+export async function userHasPassword(userId: string): Promise<boolean> {
+  const [row] = await db
+    .select({ id: account.id })
+    .from(account)
+    .where(
+      and(
+        eq(account.userId, userId),
+        eq(account.providerId, "credential"),
+        isNotNull(account.password),
+      ),
+    )
+    .limit(1);
+  return Boolean(row);
 }

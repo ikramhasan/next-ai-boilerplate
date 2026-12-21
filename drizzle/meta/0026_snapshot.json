@@ -1,5 +1,5 @@
 {
-  "id": "29c929ec-a6a4-4e8d-8f97-09634c48e0e9",
+  "id": "4dacc285-5452-4a16-ab9f-95c0451cf342",
   "prevId": "f6561174-83e7-4371-a427-1b0983989f86",
   "version": "7",
   "dialect": "postgresql",
@@ -1820,36 +1820,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "interval": {
-          "name": "interval",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "mrr_cents": {
-          "name": "mrr_cents",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "upgraded_at": {
-          "name": "upgraded_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "upgraded_from_plan": {
-          "name": "upgraded_from_plan",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "upgraded_from_mrr_cents": {
-          "name": "upgraded_from_mrr_cents",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
         "settled_at": {
           "name": "settled_at",
           "type": "timestamp with time zone",
@@ -1920,27 +1890,6 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
-        },
-        "billing_allowance_user_period_idx": {
-          "name": "billing_allowance_user_period_idx",
-          "columns": [
-            {
-              "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "period_start",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
         }
       },
       "foreignKeys": {
@@ -1986,18 +1935,6 @@
         "billing_allowance_settled_check": {
           "name": "billing_allowance_settled_check",
           "value": "(\"billing_allowance\".\"settled_at\" is null) = (\"billing_allowance\".\"expired_micros\" is null)"
-        },
-        "billing_allowance_mrr_check": {
-          "name": "billing_allowance_mrr_check",
-          "value": "\"billing_allowance\".\"mrr_cents\" is null or \"billing_allowance\".\"mrr_cents\" >= 0"
-        },
-        "billing_allowance_interval_check": {
-          "name": "billing_allowance_interval_check",
-          "value": "\"billing_allowance\".\"interval\" is null or \"billing_allowance\".\"interval\" in ('month', 'year')"
-        },
-        "billing_allowance_upgrade_check": {
-          "name": "billing_allowance_upgrade_check",
-          "value": "(\"billing_allowance\".\"upgraded_at\" is null) = (\"billing_allowance\".\"upgraded_from_plan\" is null) and (\"billing_allowance\".\"upgraded_from_mrr_cents\" is null or \"billing_allowance\".\"upgraded_from_mrr_cents\" >= 0)"
         },
         "billing_allowance_expired_check": {
           "name": "billing_allowance_expired_check",
@@ -2451,12 +2388,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "price_cents": {
-          "name": "price_cents",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
         "status": {
           "name": "status",
           "type": "text",
@@ -2622,10 +2553,6 @@
         "credit_pack_order_credits_check": {
           "name": "credit_pack_order_credits_check",
           "value": "\"credit_pack_order\".\"credit_micros\" > 0"
-        },
-        "credit_pack_order_price_check": {
-          "name": "credit_pack_order_price_check",
-          "value": "\"credit_pack_order\".\"price_cents\" is null or \"credit_pack_order\".\"price_cents\" >= 0"
         },
         "credit_pack_order_paid_check": {
           "name": "credit_pack_order_paid_check",
@@ -5367,6 +5294,159 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.email_change": {
+      "name": "email_change",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "uuidv7()"
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "session_id": {
+          "name": "session_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "current_email": {
+          "name": "current_email",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "new_email": {
+          "name": "new_email",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "stage": {
+          "name": "stage",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "code_hash": {
+          "name": "code_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "attempts": {
+          "name": "attempts",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "sends": {
+          "name": "sends",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "email_change_user_id_key": {
+          "name": "email_change_user_id_key",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "email_change_session_id_idx": {
+          "name": "email_change_session_id_idx",
+          "columns": [
+            {
+              "expression": "session_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "email_change_user_id_user_id_fk": {
+          "name": "email_change_user_id_user_id_fk",
+          "tableFrom": "email_change",
+          "tableTo": "user",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "email_change_session_id_session_id_fk": {
+          "name": "email_change_session_id_session_id_fk",
+          "tableFrom": "email_change",
+          "tableTo": "session",
+          "columnsFrom": [
+            "session_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "email_change_stage_check": {
+          "name": "email_change_stage_check",
+          "value": "\"email_change\".\"stage\" in ('current', 'new')"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.message_feedback": {
       "name": "message_feedback",
       "schema": "",
@@ -5907,315 +5987,6 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.revenue_archive_account": {
-      "name": "revenue_archive_account",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "signed_up_at": {
-          "name": "signed_up_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "deleted_at": {
-          "name": "deleted_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {
-        "revenue_archive_account_signed_up_idx": {
-          "name": "revenue_archive_account_signed_up_idx",
-          "columns": [
-            {
-              "expression": "signed_up_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.revenue_archive_month": {
-      "name": "revenue_archive_month",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "uuidv7()"
-        },
-        "account_id": {
-          "name": "account_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "source": {
-          "name": "source",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "plan": {
-          "name": "plan",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "interval": {
-          "name": "interval",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "period_start": {
-          "name": "period_start",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "period_end": {
-          "name": "period_end",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "finish": {
-          "name": "finish",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "mrr_cents": {
-          "name": "mrr_cents",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "upgraded_at": {
-          "name": "upgraded_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "upgraded_from_plan": {
-          "name": "upgraded_from_plan",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "upgraded_from_mrr_cents": {
-          "name": "upgraded_from_mrr_cents",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {
-        "revenue_archive_month_account_period_idx": {
-          "name": "revenue_archive_month_account_period_idx",
-          "columns": [
-            {
-              "expression": "account_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "period_start",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "revenue_archive_month_source_idx": {
-          "name": "revenue_archive_month_source_idx",
-          "columns": [
-            {
-              "expression": "source",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "period_start",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "revenue_archive_month_account_id_revenue_archive_account_id_fk": {
-          "name": "revenue_archive_month_account_id_revenue_archive_account_id_fk",
-          "tableFrom": "revenue_archive_month",
-          "tableTo": "revenue_archive_account",
-          "columnsFrom": [
-            "account_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "revenue_archive_month_source_check": {
-          "name": "revenue_archive_month_source_check",
-          "value": "\"revenue_archive_month\".\"source\" in ('live', 'test', 'mock')"
-        },
-        "revenue_archive_month_period_check": {
-          "name": "revenue_archive_month_period_check",
-          "value": "\"revenue_archive_month\".\"period_end\" > \"revenue_archive_month\".\"period_start\""
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.revenue_archive_pack": {
-      "name": "revenue_archive_pack",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "uuidv7()"
-        },
-        "account_id": {
-          "name": "account_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "source": {
-          "name": "source",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "at": {
-          "name": "at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "cents": {
-          "name": "cents",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "orders": {
-          "name": "orders",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {
-        "revenue_archive_pack_source_at_idx": {
-          "name": "revenue_archive_pack_source_at_idx",
-          "columns": [
-            {
-              "expression": "source",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "revenue_archive_pack_account_id_idx": {
-          "name": "revenue_archive_pack_account_id_idx",
-          "columns": [
-            {
-              "expression": "account_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "revenue_archive_pack_account_id_revenue_archive_account_id_fk": {
-          "name": "revenue_archive_pack_account_id_revenue_archive_account_id_fk",
-          "tableFrom": "revenue_archive_pack",
-          "tableTo": "revenue_archive_account",
-          "columnsFrom": [
-            "account_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "revenue_archive_pack_source_check": {
-          "name": "revenue_archive_pack_source_check",
-          "value": "\"revenue_archive_pack\".\"source\" in ('live', 'test', 'mock')"
-        },
-        "revenue_archive_pack_orders_check": {
-          "name": "revenue_archive_pack_orders_check",
-          "value": "\"revenue_archive_pack\".\"orders\" in (0, 1)"
-        }
-      },
       "isRLSEnabled": false
     },
     "public.scheduled_task": {

@@ -187,15 +187,22 @@
     {
       "idx": 26,
       "version": "7",
-      "when": 1797857948452,
-      "tag": "0026_revenue-figures",
+      "when": 1797858423799,
+      "tag": "0026_add-email-change",
       "breakpoints": true
     },
     {
       "idx": 27,
       "version": "7",
-      "when": 1797857966955,
-      "tag": "0027_revenue-archive",
+      "when": 1797859842091,
+      "tag": "0027_revenue-figures",
+      "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1797859843224,
+      "tag": "0028_revenue-archive",
       "breakpoints": true
     }
   ]

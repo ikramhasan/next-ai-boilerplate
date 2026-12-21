@@ -25,7 +25,7 @@ import { primaryId, timestamptz } from "../columns";
  * and list prices only, like the `charge` rows that outlive their user.
  *
  * Written only by the `revenue_archive_account` trigger on `user` (the
- * migration `0027_revenue-archive.sql`), in the transaction that deletes
+ * migration `0028_revenue-archive.sql`), in the transaction that deletes
  * the account, whatever deletes it. Nothing in the app writes or deletes
  * these rows.
  */

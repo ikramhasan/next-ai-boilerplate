@@ -56,6 +56,7 @@ import { stories as dialogStories } from "@/stories/components/dialog.stories";
 import { stories as drawerStories } from "@/stories/components/drawer.stories";
 import { stories as dropZoneStories } from "@/stories/components/drop-zone.stories";
 import { stories as dropdownMenuStories } from "@/stories/components/dropdown-menu.stories";
+import { stories as emailChangeDialogStories } from "@/stories/components/email-change-dialog.stories";
 import { stories as emptyStories } from "@/stories/components/empty.stories";
 import { stories as feedbackDialogStories } from "@/stories/components/feedback-dialog.stories";
 import { stories as fieldStories } from "@/stories/components/field.stories";
@@ -259,6 +260,7 @@ export const storyFiles: Record<StorySlug, StoryFile> = {
   "message-usage": messageUsageStories,
   "run-inspector": runInspectorStories,
   "chat-message": chatMessageStories,
+  "email-change-dialog": emailChangeDialogStories,
   "feedback-dialog": feedbackDialogStories,
   "chat-composer": chatComposerStories,
   "composer-dictation": composerDictationStories,
