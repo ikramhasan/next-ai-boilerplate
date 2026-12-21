@@ -114,8 +114,7 @@ export interface QueuedPrompt {
 }
 
 export type ComposerContext =
-  | { used: number; limit: number }
-  | { percent: number };
+  { used: number; limit: number } | { percent: number };
 
 export interface ComposerProps {
   value: string;

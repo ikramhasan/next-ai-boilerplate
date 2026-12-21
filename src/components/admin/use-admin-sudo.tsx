@@ -16,8 +16,7 @@ import { confirmPassword } from "@/lib/auth/actions";
  */
 
 export type SudoResult<T> =
-  | ActionResult<T>
-  | { ok: false; cancelled: true; error: string };
+  ActionResult<T> | { ok: false; cancelled: true; error: string };
 
 export type ConfirmPassword = (input: {
   password: string;

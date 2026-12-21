@@ -104,9 +104,9 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.6.10",
+    "@biomejs/biome": "2.6.11",
     "@playwright/test": "^1.66.0",
-    "@tailwindcss/turbopack": "4.3.3",
+    "@tailwindcss/turbopack": "4.3.5",
     "@testing-library/dom": "^10.4.2",
     "@testing-library/jest-dom": "^8.0.0",
     "@testing-library/react": "^16.3.3",
@@ -121,11 +121,11 @@
     "babel-plugin-react-compiler": "1.0.0",
     "drizzle-kit": "0.31.11",
     "fake-indexeddb": "^6.2.9",
-    "jsdom": "^31.2.0",
-    "knip": "^6.55.0",
-    "lefthook": "^2.3.2",
+    "jsdom": "^31.3.0",
+    "knip": "^6.56.0",
+    "lefthook": "^2.3.3",
     "shadcn": "^4.24.1",
-    "tailwindcss": "4.3.3",
+    "tailwindcss": "4.3.5",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2"
   }

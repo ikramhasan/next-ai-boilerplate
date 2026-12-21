@@ -83,8 +83,7 @@ interface MicSelectorDevice {
 }
 
 type MicSelectorAnnouncement =
-  | { status: MicSelectorState }
-  | { switchedTo: MicSelectorDevice };
+  { status: MicSelectorState } | { switchedTo: MicSelectorDevice };
 
 type MicSelectorVariant = "split" | "select" | "icon";
 type MicSelectorColor = "accent" | "default" | "current";

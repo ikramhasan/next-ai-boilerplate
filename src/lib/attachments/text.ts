@@ -7,8 +7,7 @@ import { MAX_TEXT_BYTES } from "@/lib/attachments/limits";
  */
 
 export type DecodedText =
-  | { ok: true; text: string }
-  | { ok: false; code: "not_text" | "empty" };
+  { ok: true; text: string } | { ok: false; code: "not_text" | "empty" };
 
 const UTF8_BOM = [0xef, 0xbb, 0xbf] as const;
 

@@ -135,9 +135,7 @@ export interface AppliedPrice {
 }
 
 export type UnpricedReason =
-  | "unknown-model"
-  | "fast-price-unknown"
-  | "price-model-mismatch";
+  "unknown-model" | "fast-price-unknown" | "price-model-mismatch";
 
 export type CostWarning =
   /** A token count was negative or not an integer; counted as zero. */
