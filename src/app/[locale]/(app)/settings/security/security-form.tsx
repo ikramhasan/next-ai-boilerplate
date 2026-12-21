@@ -15,6 +15,10 @@ import {
 } from "@/lib/auth/actions";
 import { authClient } from "@/lib/auth/client";
 import { describeAuthError } from "@/lib/auth/errors";
+import {
+  disableTwoFactorAction,
+  regenerateBackupCodesAction,
+} from "@/lib/auth/two-factor-actions";
 
 type Props = Pick<
   SecurityViewProps,
@@ -80,17 +84,15 @@ export function SecurityForm(props: Props) {
           const { error } = await authClient.twoFactor.verifyTotp({ code });
           return error ? failure(error) : done();
         },
-        onDisable: async (password) => {
-          const { error } = await authClient.twoFactor.disable({ password });
-          return error ? failure(error) : done();
+        onDisable: async (password, code) => {
+          const result = await disableTwoFactorAction({ password, code });
+          return result.ok ? done() : { ok: false, error: result.error };
         },
-        onRegenerateBackupCodes: async (password) => {
-          const { data, error } =
-            await authClient.twoFactor.generateBackupCodes({ password });
-          if (error || !data) {
-            return { ok: false, ...describeAuthError(error ?? null, tAuth) };
-          }
-          return { ok: true, backupCodes: data.backupCodes };
+        onRegenerateBackupCodes: async (password, code) => {
+          const result = await regenerateBackupCodesAction({ password, code });
+          return result.ok
+            ? { ok: true, backupCodes: result.data.backupCodes }
+            : { ok: false, error: result.error };
         },
       }}
       onAddPasskey={async () => {

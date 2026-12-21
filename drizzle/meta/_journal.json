@@ -169,6 +169,13 @@
       "when": 1797789843029,
       "tag": "0023_chat-compaction",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1797846375328,
+      "tag": "0024_add-email-change",
+      "breakpoints": true
     }
   ]
 }

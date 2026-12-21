@@ -1263,6 +1263,78 @@ deliberately leaves out: invitation expiry (a link is useless without the
 address), referral or position-in-line numbers, and any email to an
 address that has not been invited.
 
+## Changing the email
+
+The address is how an account is recovered (password reset) and how shares
+find their recipients, so moving it is how accounts are taken over. Settings
+→ Profile → Change opens one dialog (`EmailChangeDialog`); the server side is
+`src/lib/auth/email-change.ts` and its actions in `email-change-actions.ts`.
+
+1. **Proof it's you.** The new address, and the password (an account without
+   one, Google or passkey only, needs a sign-in in the last 10 minutes
+   instead: `isSessionFresh`), and with two-factor on an authenticator or
+   backup code as well (`step-up.ts`). The refusals that need no proof (same
+   address, the cooldown) come first, so no backup code is spent on them.
+   Five tries an hour; five requests a day.
+2. **A code to the current address,** then **a code to the new one.** Six
+   digits, 15 minutes, five wrong tries per stage end the request, a resend
+   (three per stage) replaces the code but not the count of tries. With five
+   requests a day, guessing the current address's code is about 25 in a
+   million a day, and each try mails its owner a code. The new address's
+   email does not carry the account's name (free text, someone else's words
+   in our email) and says not to share the code. Every email is sent after
+   the write that makes its code the one in force. Only a salted HMAC is stored (`email_change.code_hash`), bound
+   to the user, the session, the stage and both addresses
+   (`email-change-code.ts`). The row belongs to the session that started it
+   (`session_id`, cascade), so another session of the same user cannot
+   finish it and signing out cancels it. Codes, not links: a link can be
+   opened by a mail scanner, and the owner of a mailbox an attacker named
+   could be talked into "confirming" it, which would attach that mailbox,
+   and every chat shared with it, to the attacker's account.
+3. **The move,** in one transaction with the user row locked: the address
+   (still verified), every other session deleted, every Better Auth token of
+   the user deleted (reset links, sign-in challenges), the waitlist entries
+   of both addresses deleted, the request deleted, and the `email_changed`
+   audit row the cooldown reads. Then the user's tokens are deleted once
+   more (a reset link for the old address written while the move committed)
+   and the old address gets a notice.
+
+The new address is reserved by nothing: it is checked when its code is sent
+and again inside the transaction (the unique index on `user.email` has the
+last word). An address that has an account gets a notice instead of a code,
+and the requester sees the same screen, so the dialog never says whether an
+address is registered; any code then fails. One address is sent at most five
+codes or notices a day across all accounts (counted when they are sent), and
+an account changes its address at most once a day (from `auth_event`).
+
+**The second factor holds only if it cannot be undone with the password.**
+Better Auth turns two-factor off and makes new backup codes with the password
+alone, and checks codes over HTTP on a signed-in session with only its per-IP
+limit. So `/two-factor/disable` and `/two-factor/generate-backup-codes` are
+not served (allowlist and `security-plugin.ts`); Settings → Security calls
+`two-factor-actions.ts`, which asks for the password and a code. A code
+checked over HTTP on a session with two-factor on is refused
+(`STEP_UP_NOT_ALLOWED`): step-up checks come only from server actions, under
+their rate limits, and a failed one is logged as `two_factor_failed` with
+`stepUp`. Sign-in (no session yet) and enrollment (two-factor still off) are
+unaffected.
+
+Better Auth's own `/change-email` is off in `auth.ts`, missing from the auth
+route's allowlist, and refused in `security-plugin.ts`; `/update-user` refuses
+an `email`. Sign-up credits are unaffected: they are claimed per mailbox at the
+grant, so a move frees nothing. Billing and connections are keyed by the user
+id. Shares follow the verified address: chats shared with the old address stop
+appearing, those shared with the new one appear.
+
+What it does not protect: someone holding both the password and the current
+mailbox of an account without two-factor owns it already, through the
+password reset. A lost current mailbox cannot be replaced in the app, by the
+user or an admin (an admin able to set addresses could take over any
+account). A linked Google account stays linked and still signs in: whoever
+controls that Google identity (a former employer's workspace) keeps access,
+and there is no way to unlink it in the app yet. The billing provider keeps
+the old address for receipts.
+
 ## Search
 
 The search dialog (⌘K / Ctrl+K, `search-dialog.tsx`) asks

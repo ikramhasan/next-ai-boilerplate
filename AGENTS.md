@@ -228,6 +228,16 @@ One line an admin shows every signed-in user at the top of the app. Read "Announ
 - Users read it per request in the app layout (`AppAnnouncement`, `getAnnouncementForUser`), never cached; dismissing writes `announcement_dismissal` for the session's user (`dismissAnnouncementAction`). It renders inside `AppHeader`, so a page outside the app shell or without that header shows none.
 - `e2e/announcements.spec.ts` runs in its own Playwright project after the app switches: an announcement shows on every page.
 
+## Email changes
+
+The address recovers the account and decides who sees a share: moving it is how accounts are taken over. Read "Changing the email" in `docs/architecture.md` first.
+
+- The address changes only through `src/lib/auth/email-change.ts`: proof (password, or a sign-in in the last 10 minutes without one; plus the two-factor code when it is on), then a code to the current address, then a code to the new one, typed into the session that asked (`email_change.session_id`). Never confirm by link, never skip the current address, and never add a route, action, admin tool or Better Auth option (`changeEmail`, `/change-email`, an `email` in `/update-user`) that writes `user.email` another way.
+- Codes are stored only as the salted HMAC bound to user, session, stage and both addresses; five tries per stage (a resend replaces the code, not the count), 15 minutes, five requests per account a day. Emails go out after the write that makes their code valid.
+- Proof again on a signed-in session goes through `src/lib/auth/step-up.ts`, from server actions only. Never serve Better Auth's password-only `/two-factor/disable` or `/two-factor/generate-backup-codes` (`two-factor-actions.ts` also asks for a code), and keep refusing second-factor checks over HTTP on a session with two-factor on (`security-plugin.ts`): either would let the password alone get past the second factor.
+- Never say whether an address has an account: an address in use gets a notice instead of a code, and the requester sees the same answers.
+- The move is one transaction with the user row locked: the address checked free again, other sessions deleted, the user's Better Auth tokens deleted, both addresses' waitlist entries deleted. Anything new that keys on an email address (an invitation, a claim, a grant) must decide what a move does to it here.
+
 ## Waitlist
 
 While an admin has closed sign-ups, the sign-up page is a waitlist; admins invite people from `/admin/waitlist`. Read "Waitlist" in `docs/architecture.md`.

@@ -215,6 +215,129 @@ export function passwordChangedTemplate(input: {
   };
 }
 
+/** A one-time code, large and spaced, for typing it in. Digits only. */
+function codeBlock(code: string): string {
+  return `<span style="display:inline-block;font-size:28px;line-height:36px;font-weight:600;letter-spacing:6px;color:#18181b;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace">${escapeHtml(code)}</span>`;
+}
+
+/**
+ * A code of an email change (`src/lib/auth/email-change.ts`): first to the
+ * account's current address, then to the new one. No link: the code is
+ * typed into the session that asked.
+ */
+export function emailChangeCodeTemplate(input: {
+  locale: Locale;
+  name: string;
+  code: string;
+  /** Which address this goes to. */
+  stage: "current" | "new";
+  newEmail: string;
+  expiresInMinutes: number;
+}): EmailContent {
+  const { locale, code, stage } = input;
+  const t = getServerTranslator(locale, "email");
+  const name = displayName(input.name);
+  const minutes = input.expiresInMinutes;
+  const current = stage === "current";
+  const intro = current
+    ? t("emailChangeCode.introCurrent", { name, newEmail: input.newEmail })
+    : // Goes to an address not yet proven to be the account's: no name
+      // (free text, someone else's words in our email), and a warning not
+      // to read the code out to anyone.
+      t("emailChangeCode.introNew", { appName });
+  const footnote = current
+    ? t("emailChangeCode.footnoteCurrent")
+    : t("emailChangeCode.footnoteNew");
+  return {
+    subject: current
+      ? t("emailChangeCode.subjectCurrent", { appName })
+      : t("emailChangeCode.subjectNew", { appName }),
+    html: layout({
+      locale,
+      t,
+      preheader: t("emailChangeCode.preheader", { appName }),
+      heading: current
+        ? t("emailChangeCode.headingCurrent")
+        : t("emailChangeCode.headingNew"),
+      paragraphs: [
+        escapeHtml(intro),
+        codeBlock(code),
+        escapeHtml(t("emailChangeCode.expiry", { minutes })),
+      ],
+      footnote,
+    }),
+    text: [
+      intro,
+      "",
+      code,
+      "",
+      t("emailChangeCode.expiry", { minutes }),
+      "",
+      footnote,
+    ].join("\n"),
+  };
+}
+
+/**
+ * To an address someone asked to move another account to, which has an
+ * account already: no code, and nothing changes. The requester sees the
+ * same screen as for a free address.
+ */
+export function emailInUseTemplate(input: { locale: Locale }): EmailContent {
+  const { locale } = input;
+  const t = getServerTranslator(locale, "email");
+  const footnote = t("emailInUse.footnote");
+  return {
+    subject: t("emailInUse.subject", { appName }),
+    html: layout({
+      locale,
+      t,
+      preheader: t("emailInUse.preheader"),
+      heading: t("emailInUse.heading"),
+      paragraphs: [escapeHtml(t("emailInUse.intro"))],
+      footnote,
+    }),
+    text: [t("emailInUse.intro"), "", footnote].join("\n"),
+  };
+}
+
+/** "Your email was changed", to the old address. Fire and forget. */
+export function emailChangedTemplate(input: {
+  locale: Locale;
+  name: string;
+  newEmail: string;
+  changedAt: Date;
+}): EmailContent {
+  const { locale, newEmail } = input;
+  const t = getServerTranslator(locale, "email");
+  const name = displayName(input.name);
+  const when = formatWhen(input.changedAt, locale, t);
+  const footnote = t("passwordChanged.footnote");
+  return {
+    subject: t("emailChanged.subject", { appName }),
+    html: layout({
+      locale,
+      t,
+      preheader: t("emailChanged.preheader", { when }),
+      heading: t("emailChanged.heading"),
+      paragraphs: [
+        escapeHtml(t("emailChanged.intro", { name, newEmail, when })),
+        escapeHtml(t("emailChanged.advice")),
+      ],
+      footnote,
+    }),
+    text: [
+      t("greeting", { name }),
+      "",
+      t("emailChanged.introText", { newEmail, when }),
+      "",
+      t("emailChanged.advice"),
+      "",
+      footnote,
+    ].join("\n"),
+  };
+}
+
 /**
  * The chat's `sendNoteToSelf` tool: a note the user asked Claude to send.
  * The subject and body are the user's own; only the footnote is ours.

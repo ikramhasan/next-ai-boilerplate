@@ -16,8 +16,8 @@
     "name": "Name",
     "nameSaved": "Name saved.",
     "email": "Email",
-    "emailDescription": "Your sign-in address. It cannot be changed here.",
-    "photoFailed": "That photo could not be saved."
+    "photoFailed": "That photo could not be saved.",
+    "changeEmail": "Change"
   },
   "deleteAccount": {
     "title": "Delete account",
@@ -28,7 +28,8 @@
     "confirm": "Delete account"
   },
   "passwordDialog": {
-    "password": "Password"
+    "password": "Password",
+    "twoFactorCode": "Authentication code"
   },
   "password": {
     "title": "Password",
@@ -119,7 +120,9 @@
     "enterPassword": "Enter your password.",
     "wrongPassword": "That password is not correct.",
     "useSignOut": "Use Sign out to end this session.",
-    "sessionAlreadyEnded": "That session has already ended."
+    "sessionAlreadyEnded": "That session has already ended.",
+    "enterTwoFactor": "Enter your authentication code.",
+    "wrongTwoFactor": "That authentication code isn't right."
   },
   "permissions": {
     "pageTitle": "Permissions",
@@ -231,6 +234,28 @@
       "pay": "Pay {price}",
       "missing": "This checkout isn't available.",
       "pack": "{credits} credits"
+    }
+  },
+  "emailChange": {
+    "title": "Change email",
+    "description": "Other devices will be signed out.",
+    "newEmail": "New email",
+    "codeSent": "Enter the code sent to <strong>{email}</strong>.",
+    "code": "Code",
+    "continue": "Continue",
+    "confirm": "Change email",
+    "resend": "Send a new code",
+    "resent": "New code sent",
+    "errors": {
+      "sameEmail": "That's already your email.",
+      "cooldown": "You changed your email recently. Try again tomorrow.",
+      "dailyLimit": "Too many requests today. Try again tomorrow.",
+      "expired": "This request expired. Start again.",
+      "wrongCode": "That code isn't right.",
+      "tooManyAttempts": "Too many wrong codes. Start again.",
+      "unavailable": "That email can't be used. Try another.",
+      "signInAgain": "Sign in again to change your email.",
+      "enterCode": "Enter the 6-digit code."
     }
   }
 }
