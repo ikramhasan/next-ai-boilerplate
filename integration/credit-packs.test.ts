@@ -549,6 +549,8 @@ describe("what the provider's answer cannot settle", () => {
       ["subscription", 2000],
       ["credit_pack", 3000],
     ]);
+    // The list price of all three ($10 each), for the revenue figures.
+    expect((await order(checkoutId))?.priceCents).toBe(3000);
   });
 
   it("grants a paid checkout we lost the row of, to the user our checkout named", async () => {

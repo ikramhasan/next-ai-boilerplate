@@ -12,9 +12,13 @@ import {
   formatDate,
   formatDateTime,
   formatDayParam,
+  formatDayRange,
   formatDelta,
   formatDuration,
   formatMarkup,
+  formatMoney,
+  formatMoneyShort,
+  formatMonth,
   formatPercent,
   formatRelative,
 } from "./admin-format";
@@ -34,6 +38,8 @@ export function useAdminFormat() {
       formatDateTime(value, locale, t),
     date: (value: Date | string | number) => formatDate(value, locale),
     dayParam: (day: string) => formatDayParam(day, locale),
+    dayRange: (first: string, last: string) =>
+      formatDayRange(first, last, locale),
     relative: (value: Date | string | number, now: Date | number) =>
       formatRelative(value, now, locale, t),
     duration: (ms: number | null | undefined) => formatDuration(ms, locale, t),
@@ -49,6 +55,10 @@ export function useAdminFormat() {
     costTick: (usd: number) => formatCostTick(usd, locale),
     tokens: (count: number) => formatTokens(count, tag),
     credits: (micros: number) => formatCredits(micros, locale),
+    money: (cents: number) => formatMoney(cents, locale),
+    moneyShort: (cents: number) => formatMoneyShort(cents, locale),
+    month: (month: string) => formatMonth(month, locale),
+    shortMonth: (month: string) => formatMonth(month, locale, true),
   };
 }
 

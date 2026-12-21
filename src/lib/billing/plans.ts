@@ -141,3 +141,14 @@ export function isUpgrade(from: PlanChoice, to: PlanChoice): boolean {
     (from.interval === "month" && to.interval === "year");
   return up && longerOrSame;
 }
+
+/**
+ * What a plan at an interval is worth in recurring revenue a month, in US
+ * cents: the monthly price, or the yearly price over twelve (rounded).
+ * The list price, before tax: the admin revenue figures (MRR) are made of
+ * it, frozen on each paid month (`billing_allowance.mrr_cents`).
+ */
+export function monthlyRecurringCents(choice: PlanChoice): number {
+  const price = PLANS[choice.plan].priceCents[choice.interval];
+  return choice.interval === "year" ? Math.round(price / 12) : price;
+}

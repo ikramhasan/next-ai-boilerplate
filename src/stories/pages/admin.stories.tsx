@@ -5,12 +5,15 @@ import { AdminFeedback } from "@/components/admin/admin-feedback";
 import { AdminNeedsTwoFactor } from "@/components/admin/admin-needs-two-factor";
 import { AdminOverviewView } from "@/components/admin/admin-overview";
 import { AdminPage, AdminSection } from "@/components/admin/admin-page";
+import { AdminRevenueView } from "@/components/admin/admin-revenue";
+import { AdminRevenueRange } from "@/components/admin/admin-revenue-range";
 import { AdminLimits, AdminList } from "@/components/admin/admin-settings";
 import { AdminShell } from "@/components/admin/admin-shell";
 import {
   AdminAuditSkeleton,
   AdminFeedbackSkeleton,
   AdminOverviewSkeleton,
+  AdminRevenueSkeleton,
   AdminSettingsSkeleton,
   AdminUserSkeleton,
   AdminUsersSkeleton,
@@ -50,6 +53,11 @@ import {
   worstOverview,
   worstRows,
 } from "@/stories/admin-fixtures";
+import {
+  demoRevenue,
+  demoRevenueHeadline,
+  emptyRevenue,
+} from "@/stories/revenue-fixtures";
 import { typicalMonth } from "@/stories/usage-fixtures";
 
 const ADMIN = {
@@ -68,6 +76,7 @@ function Shell({
   return (
     <AdminShell
       user={ADMIN}
+      billing
       activeHref={href}
       onSignOut={() => Promise.resolve()}
       prefetch={false}
@@ -81,10 +90,12 @@ function Overview({
   overview = demoOverview,
   switches = { signupsEnabled: true, chatEnabled: true },
   events = demoEvents,
+  revenue = demoRevenueHeadline,
 }: {
   overview?: typeof demoOverview;
   switches?: { signupsEnabled: boolean; chatEnabled: boolean };
   events?: typeof demoEvents;
+  revenue?: typeof demoRevenueHeadline | null;
 }) {
   return (
     <Shell href="/admin">
@@ -101,8 +112,28 @@ function Overview({
             liveChatId: event.liveChatId ?? null,
           }))}
           switches={switches}
+          revenue={revenue}
           now={ADMIN_NOW}
         />
+      </AdminPage>
+    </Shell>
+  );
+}
+
+function Revenue({ revenue = demoRevenue }: { revenue?: typeof demoRevenue }) {
+  return (
+    <Shell href="/admin/revenue">
+      <AdminPage
+        title="Revenue"
+        actions={
+          <AdminRevenueRange
+            range={{ preset: "12m" }}
+            firstDay={revenue.window.firstDay}
+            lastDay={revenue.window.lastDay}
+          />
+        }
+      >
+        <AdminRevenueView revenue={revenue} />
       </AdminPage>
     </Shell>
   );
@@ -352,10 +383,17 @@ export const stories: StoryFile = {
     },
     {
       name: "Overview, brand new app",
-      render: () => <Overview overview={emptyOverview} events={[]} />,
+      render: () => (
+        <Overview overview={emptyOverview} events={[]} revenue={null} />
+      ),
     },
     { name: "Users", render: Users },
     { name: "Usage", render: Usage },
+    { name: "Revenue", render: () => <Revenue /> },
+    {
+      name: "Revenue, nobody paying yet",
+      render: () => <Revenue revenue={emptyRevenue} />,
+    },
     { name: "User", render: () => <User /> },
     { name: "User, worst case", render: () => <User worst /> },
     { name: "User credits", render: () => <User tab="credits" /> },
@@ -372,6 +410,14 @@ export const stories: StoryFile = {
       render: () => (
         <Shell href="/admin">
           <AdminOverviewSkeleton />
+        </Shell>
+      ),
+    },
+    {
+      name: "Loading revenue",
+      render: () => (
+        <Shell href="/admin/revenue">
+          <AdminRevenueSkeleton />
         </Shell>
       ),
     },

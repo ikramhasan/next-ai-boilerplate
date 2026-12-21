@@ -209,7 +209,10 @@ describe("a paid month", () => {
     await settleUserAllowances(userId, later(START, 6 * DAY));
 
     expect(await ledger(userId)).toEqual([["subscription", 2000]]);
-    expect(await months(userId)).toHaveLength(1);
+    const granted = await months(userId);
+    expect(granted).toHaveLength(1);
+    // The month's recurring revenue, frozen with it: Plus is $20 a month.
+    expect(granted[0]?.mrrCents).toBe(2000);
     expect(await remaining(userId)).toBe(2000);
     const row = await subscriptionRow(snap.id);
     expect(row).toMatchObject({ plan: "plus", interval: "month", userId });
@@ -430,6 +433,8 @@ describe("a yearly subscription", () => {
     const rows = await months(userId);
     expect(rows).toHaveLength(12);
     expect(rows.every((row) => row.settledAt !== null)).toBe(true);
+    // Each month is worth a twelfth of the yearly price ($200).
+    expect(rows.every((row) => row.mrrCents === 1667)).toBe(true);
     const entries = await ledger(userId);
     expect(entries.filter(([kind]) => kind === "subscription")).toHaveLength(
       12,
@@ -490,6 +495,8 @@ describe("changing plan", () => {
     expect(month).toMatchObject({
       plan: "pro",
       rateMicros: 10_000 * C,
+      // Raised with the plan: Pro is $100 a month.
+      mrrCents: 10_000,
       grantedMicros: 6000 * C,
       expiredMicros: 4100 * C,
     });

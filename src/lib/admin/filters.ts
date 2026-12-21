@@ -447,6 +447,47 @@ export function parseAdminRange(input: SearchParamsInput): UsageRange {
   return parseUsageRange(toRecord(input).range ?? DEFAULT_USAGE_RANGE);
 }
 
+/** The revenue page's preset ranges; `12m` is the default. */
+export const REVENUE_PRESETS = ["30d", "90d", "12m", "ytd", "all"] as const;
+export type RevenuePreset = (typeof REVENUE_PRESETS)[number];
+export const DEFAULT_REVENUE_PRESET: RevenuePreset = "12m";
+
+/**
+ * The revenue page's range: a preset (`?range=90d`), or inclusive UTC days
+ * (`?from=2026-01-01&to=2026-03-31`). A custom range needs both days in
+ * order; anything else is the default preset. How far it may reach is
+ * decided when it is resolved (`revenueWindow`).
+ */
+export type RevenueRange =
+  | { preset: RevenuePreset }
+  | { from: string; to: string };
+
+export function parseRevenueRange(input: SearchParamsInput): RevenueRange {
+  const record = toRecord(input);
+  const from = day.safeParse(record.from);
+  const to = day.safeParse(record.to);
+  if (from.success && to.success && from.data <= to.data) {
+    return { from: from.data, to: to.data };
+  }
+  const preset = REVENUE_PRESETS.find((value) => value === record.range);
+  return { preset: preset ?? DEFAULT_REVENUE_PRESET };
+}
+
+/** The revenue range's URL query: the inverse of `parseRevenueRange`. */
+export function revenueRangeToParams(range: RevenueRange): URLSearchParams {
+  const params = new URLSearchParams();
+  if ("from" in range) {
+    params.set("from", range.from);
+    params.set("to", range.to);
+  } else if (range.preset !== DEFAULT_REVENUE_PRESET) {
+    params.set("range", range.preset);
+  }
+  return params;
+}
+
+/** The query keys the revenue range owns (`useAdminUrl`). */
+export const REVENUE_RANGE_KEYS = ["range", "from", "to"] as const;
+
 /** Inclusive UTC days to `[from, to)` bounds; either may be open. */
 export function dayBounds(
   from: string | undefined,

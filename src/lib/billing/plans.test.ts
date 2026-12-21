@@ -5,6 +5,7 @@ import {
   catalogueProducts,
   externalIdOf,
   isUpgrade,
+  monthlyRecurringCents,
   PLAN_IDS,
   PLANS,
   type PlanChoice,
@@ -20,6 +21,18 @@ describe("the plans", () => {
     expect(PLAN_IDS.map((id) => PLANS[id].priceCents.month)).toEqual([
       2000, 10_000, 20_000,
     ]);
+  });
+
+  it("are worth their monthly price, or a twelfth of the yearly one, a month", () => {
+    expect(monthlyRecurringCents({ plan: "plus", interval: "month" })).toBe(
+      2000,
+    );
+    expect(monthlyRecurringCents({ plan: "plus", interval: "year" })).toBe(
+      1667,
+    );
+    expect(monthlyRecurringCents({ plan: "max", interval: "year" })).toBe(
+      16_667,
+    );
   });
 
   it("cost ten months for a year: two months free", () => {

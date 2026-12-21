@@ -322,6 +322,8 @@ function writePaidPack(input: {
         .set({
           status: "paid",
           creditMicros,
+          // The list price of what was bought, for the revenue figures.
+          priceCents: pack.priceCents * checkout.units,
           orderId: checkout.order?.id ?? null,
           transactionId,
           paidAt: await databaseNow(tx),

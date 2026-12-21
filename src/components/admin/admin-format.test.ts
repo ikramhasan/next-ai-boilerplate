@@ -4,9 +4,13 @@ import { MESSAGES } from "@/i18n/messages";
 import {
   describeUserAgent,
   formatDateTime,
+  formatDayRange,
   formatDelta,
   formatDuration,
   formatMarkup,
+  formatMoney,
+  formatMoneyShort,
+  formatMonth,
   formatPercent,
   formatRelative,
   initialsOf,
@@ -205,5 +209,48 @@ describe("in Bengali", () => {
   it("reads Bengali digits typed into a field", () => {
     expect(toAsciiDigits("১২.৫")).toBe("12.5");
     expect(toAsciiDigits("$২৫")).toBe("$25");
+  });
+});
+
+describe("formatMoney", () => {
+  it("shows cents only on small amounts that have them", () => {
+    expect(formatMoney(2000, "en")).toBe("$20");
+    expect(formatMoney(1667, "en")).toBe("$16.67");
+    expect(formatMoney(1_234_567, "en")).toBe("$12,346");
+    expect(formatMoney(-33_300, "en")).toBe("-$333");
+    expect(formatMoney(0, "en")).toBe("$0");
+  });
+
+  it("uses the locale's digits", () => {
+    expect(toAsciiDigits(formatMoney(2000, "bn"))).toContain("20");
+  });
+});
+
+describe("formatMonth", () => {
+  it("names a UTC month", () => {
+    expect(formatMonth("2031-07", "en")).toBe("Jul 2031");
+    expect(formatMonth("2031-01", "en", true)).toBe("Jan");
+  });
+});
+
+describe("formatMoneyShort", () => {
+  it("is compact from $100,000 on", () => {
+    expect(formatMoneyShort(9_999_900, "en")).toBe("$99,999");
+    expect(formatMoneyShort(169_700_000, "en")).toBe("$1.7M");
+    expect(formatMoneyShort(-11_350_000, "en")).toBe("-$113.5K");
+  });
+});
+
+describe("formatDayRange", () => {
+  // Intl puts thin spaces around the dash.
+  const range = (first: string, last: string) =>
+    formatDayRange(first, last, "en").replace(/\s/g, " ");
+
+  it("joins two UTC days, and names one day once", () => {
+    expect(range("2026-01-01", "2026-03-31")).toBe("Jan 1 – Mar 31, 2026");
+    expect(range("2025-12-01", "2026-01-31")).toBe(
+      "Dec 1, 2025 – Jan 31, 2026",
+    );
+    expect(range("2026-02-14", "2026-02-14")).toBe("Feb 14, 2026");
   });
 });

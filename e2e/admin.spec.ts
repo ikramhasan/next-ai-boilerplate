@@ -37,6 +37,8 @@ const ADMIN_PAGES = [
   "/admin",
   "/admin/users",
   "/admin/usage",
+  // Paid plans are on in e2e (the mock provider).
+  "/admin/revenue",
   "/admin/audit",
   "/admin/settings",
 ];

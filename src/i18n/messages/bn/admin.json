@@ -6,6 +6,7 @@
       "overview": "সারসংক্ষেপ",
       "users": "ব্যবহারকারী",
       "usage": "ব্যবহার",
+      "revenue": "আয়",
       "audit": "অডিট লগ",
       "settings": "সেটিংস",
       "feedback": "মতামত",
@@ -98,6 +99,9 @@
       "byUserDescription": "আপনার বেছে নেওয়া সময়ে প্রত্যেকের টার্ন, টোকেন ও খরচ।",
       "byUserEmpty": "মানুষ চ্যাট শুরু করলে প্রত্যেকের ব্যবহার এখানে দেখা যাবে।"
     },
+    "revenue": {
+      "title": "আয়"
+    },
     "feedback": {
       "title": "মতামত",
       "description": "উত্তরে থাম্বস আপ আর ডাউন, ব্যবহারকারীদের লেখা নোটসহ, নতুনগুলো আগে। কোনোটি খুললে সেই উত্তরে চ্যাটটি পড়া যায়; তা অডিট লগে লেখা থাকে।"
@@ -179,6 +183,13 @@
       "emptyTitle": "এই সময়ে কোনো খরচ নেই",
       "emptyDescription": "শেষ {days, plural, other {# দিনে}} কেউ মডেল ব্যবহার করেননি।",
       "footer": "শেষ {days, plural, other {# দিনের}} খরচ অনুযায়ী"
+    },
+    "revenue": {
+      "title": "আয়",
+      "details": "বিস্তারিত",
+      "mrr": "MRR",
+      "subscribers": "গ্রাহক",
+      "thirtyDaysAgo": "৩০ দিন আগে"
     }
   },
   "trends": {
@@ -199,6 +210,95 @@
       "label": "খরচ",
       "series": "খরচ",
       "caption": "দিনপ্রতি মডেলের খরচ, USD · UTC"
+    }
+  },
+  "revenue": {
+    "keyFigures": "মূল সংখ্যা",
+    "mrr": "MRR",
+    "arr": "ARR {arr}",
+    "subscribers": "গ্রাহক",
+    "perSubscriber": "গ্রাহকপ্রতি {amount}",
+    "netNew": "নিট নতুন MRR",
+    "newAndChurned": "নতুন {new, number} · চলে গেছেন {churned, number}",
+    "churn": "মাসিক চার্ন",
+    "revenueChurn": "আয়ের চার্ন {rate}",
+    "conversion": "ফ্রি → পেইড · ৩০ দিন",
+    "conversionOf": "{count, plural, other {#টি সাইন-আপের}} মধ্যে {paid}",
+    "netRetention": "নিট ধরে রাখা",
+    "grossRetention": "গ্রস {rate}",
+    "margin": "গ্রস মার্জিন",
+    "costOfRevenue": "{revenue} আয়ে AI খরচ {cost}",
+    "packs": "ক্রেডিট প্যাক",
+    "packsSold": "{count, plural, other {#টি বিক্রি}}",
+    "chart": {
+      "title": "MRR",
+      "view": "চার্টের ধরন",
+      "mrr": "MRR",
+      "views": {
+        "mrr": "MRR",
+        "movements": "পরিবর্তন"
+      },
+      "movements": {
+        "new": "নতুন",
+        "expansion": "বৃদ্ধি",
+        "reactivation": "ফিরে আসা",
+        "contraction": "হ্রাস",
+        "churn": "চার্ন"
+      },
+      "weekOf": "{day} থেকে সপ্তাহ"
+    },
+    "plans": {
+      "title": "প্ল্যান",
+      "empty": "এখনো কোনো গ্রাহক নেই",
+      "plan": "প্ল্যান",
+      "subscribers": "গ্রাহক",
+      "mrr": "MRR",
+      "cost": "AI খরচ",
+      "perSubscriber": "গ্রাহকপ্রতি {cost}",
+      "planName": "{plan} · {interval, select, year {বার্ষিক} other {মাসিক}}",
+      "free": "ফ্রি"
+    },
+    "atRisk": {
+      "title": "ঝুঁকিতে",
+      "canceling": "বাতিল হচ্ছে",
+      "paymentFailing": "পেমেন্ট ব্যর্থ",
+      "pendingChanges": "প্ল্যান বদল বাকি",
+      "perMonth": "{amount}/মাস"
+    },
+    "conversionTable": {
+      "title": "ফ্রি → পেইড",
+      "empty": "এখনো কোনো সাইন-আপ নেই",
+      "month": "সাইন-আপ",
+      "signups": "সংখ্যা",
+      "within30d": "৩০ দিনে",
+      "soFar": "এখন পর্যন্ত"
+    },
+    "retention": {
+      "title": "ধরে রাখা",
+      "view": "ধরে রাখার মাপ",
+      "views": {
+        "subscribers": "গ্রাহক",
+        "revenue": "আয়"
+      },
+      "empty": "এখনো কোনো গ্রাহক নেই",
+      "cohort": "প্রথম পেমেন্ট",
+      "size": "শুরুতে",
+      "offset": "মাস {offset, number}",
+      "offsetLong": "মাস {offset, number}",
+      "cellSubscribers": "{size, number} জনের মধ্যে {count, number} জন এখনো পেমেন্ট করছেন",
+      "cellRevenue": "মাসে {mrr}"
+    },
+    "rangeStart": "সীমার শুরু",
+    "grossRetentionSince": "গ্রস {rate} · {date} থেকে",
+    "range": {
+      "label": "তারিখের সীমা: {range}",
+      "presets": {
+        "30d": "শেষ ৩০ দিন",
+        "90d": "শেষ ৯০ দিন",
+        "12m": "শেষ ১২ মাস",
+        "ytd": "এ বছর এখন পর্যন্ত",
+        "all": "সব সময়"
+      }
     }
   },
   "stat": {
