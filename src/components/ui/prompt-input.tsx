@@ -168,7 +168,14 @@ function PromptInput({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const value = valueProp ?? uncontrolledValue;
   const running = isRunning(status);
+  const expandedShown = layout !== "stacked" && expanded;
+  const addFiles = (files: File[]) => {
+    if (files.length > 0) onFilesAdded?.(files);
+  };
 
+  // Read in render as these locals, never as `context.*`: the context holds
+  // refs, and the React Compiler does not compile a render that reads an
+  // object holding refs.
   const context: PromptInputContextValue = {
     value,
     setValue: (next) => {
@@ -186,15 +193,13 @@ function PromptInput({
     size,
     variant,
     layout,
-    expanded: layout !== "stacked" && expanded,
+    expanded: expandedShown,
     setExpanded,
     hasAttachments,
     setHasAttachments,
     inputRef,
     filesEnabled: onFilesAdded !== undefined,
-    addFiles: (files) => {
-      if (files.length > 0) onFilesAdded?.(files);
-    },
+    addFiles,
     openFilePicker: () => fileInputRef.current?.click(),
   };
 
@@ -206,7 +211,7 @@ function PromptInput({
         data-size={size}
         data-status={status}
         data-variant={variant}
-        data-expanded={context.expanded || undefined}
+        data-expanded={expandedShown || undefined}
         data-disabled={disabled || undefined}
         data-pending={running || undefined}
         style={
@@ -232,7 +237,7 @@ function PromptInput({
             aria-hidden
             className="hidden"
             onChange={(event) => {
-              context.addFiles(Array.from(event.currentTarget.files ?? []));
+              addFiles(Array.from(event.currentTarget.files ?? []));
               event.currentTarget.value = "";
             }}
           />
@@ -463,7 +468,8 @@ function PromptInputTextarea({
   const ariaLabel = ariaLabelProp ?? t("messageInput");
   const context = usePromptInput();
   const ref = useRef<HTMLTextAreaElement>(null);
-  const { value, layout, expanded, hasAttachments, maxHeight } = context;
+  const { value, layout, expanded, hasAttachments, maxHeight, inputRef } =
+    context;
   const isDisabled =
     disabled ??
     (context.disabled || (context.lockInputOnRun && context.running));
@@ -474,6 +480,11 @@ function PromptInputTextarea({
 
   // Autosize like HeroUI: measure the text and set an explicit height, so the
   // 100ms height transition runs. A collapsed compact field stays one row.
+  // Measuring collapses the field for a moment, which lays out the page
+  // around it again (~2.7 ms of layout a keystroke in a long chat): text
+  // only added at the end can only grow the field, so while it still fits
+  // nothing is measured.
+  const sized = useRef<{ text: string; key: string } | null>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: re-measure whenever the text or layout state changes.
   useLayoutEffect(() => {
     const element = ref.current;
@@ -484,6 +495,18 @@ function PromptInputTextarea({
         element.style.height = `${Math.max(48, lineHeight(element) + paddingBlock(element))}px`;
         return;
       }
+    }
+    const text = element.value;
+    const key = `${layout}|${expanded}|${hasAttachments}|${maxHeight}|${element.clientWidth}`;
+    const last = sized.current;
+    sized.current = { text, key };
+    if (
+      layout === "stacked" &&
+      last?.key === key &&
+      text.startsWith(last.text) &&
+      element.scrollHeight <= element.clientHeight
+    ) {
+      return;
     }
     const height = contentHeight(element);
     element.style.height =
@@ -496,7 +519,7 @@ function PromptInputTextarea({
     <textarea
       ref={(element) => {
         ref.current = element;
-        context.inputRef.current = element;
+        inputRef.current = element;
       }}
       data-slot="prompt-input-textarea"
       aria-label={ariaLabel}

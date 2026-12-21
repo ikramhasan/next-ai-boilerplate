@@ -16,6 +16,8 @@ coverage
 playwright-report
 test-results
 blob-report
+perf/.tmp
+perf/results
 src/app/.well-known/workflow
 
 # Sample files for the tests (documents, some built to be refused).

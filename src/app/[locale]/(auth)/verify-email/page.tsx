@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 import { AuthCardSkeleton } from "@/components/auth/auth-card-skeleton";
+import { ForgetDevice } from "@/components/auth/forget-device";
 import {
   type VerifyEmailStatus,
   VerifyEmailView,
@@ -44,8 +45,11 @@ export default function VerifyEmailPage({
   searchParams,
 }: PageProps<"/[locale]/verify-email">) {
   return (
-    <Suspense fallback={<AuthCardSkeleton rows={0} />}>
-      <VerifyResult searchParams={searchParams} />
-    </Suspense>
+    <>
+      <ForgetDevice />
+      <Suspense fallback={<AuthCardSkeleton rows={0} />}>
+        <VerifyResult searchParams={searchParams} />
+      </Suspense>
+    </>
   );
 }

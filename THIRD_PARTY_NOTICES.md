@@ -82,7 +82,9 @@ SOFTWARE.
 ## shadcn/ui
 
 The components in `src/components/ui/` started as shadcn/ui components
-(`pnpm ui:add`) and were restyled by hand.
+(`pnpm ui:add`) and were restyled by hand. `patches/@shadcn__react@0.3.1.patch`
+changes the built code of the `@shadcn/react` package (the message scroller),
+from the same project under the same license, and quotes parts of it.
 
 ```
 MIT License

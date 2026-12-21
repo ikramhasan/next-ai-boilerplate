@@ -1,7 +1,7 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { useEffect, useRef, useState } from "react";
+import { type RefObject, useEffect, useRef, useState } from "react";
 import { MAX_CONCURRENT_UPLOADS } from "@/lib/attachments/limits";
 import {
   deleteUpload,
@@ -53,7 +53,11 @@ interface Pending {
   controller: AbortController;
 }
 
-export function useDraftAttachments() {
+/**
+ * `alive` is an element of the composer's screen: its uploads are stopped
+ * when the screen unmounts, not while the chat area keeps it hidden.
+ */
+export function useDraftAttachments(alive: RefObject<HTMLElement | null>) {
   const t = useTranslations("chat");
   const tErrors = useTranslations("chat.uploadErrors");
   const [items, setItems] = useState<DraftAttachment[]>([]);
@@ -64,12 +68,21 @@ export function useDraftAttachments() {
 
   useEffect(() => {
     const uploads = pending.current;
+    // Hidden (`<Activity>`), the screen's elements stay in the document and
+    // its uploads go on; unmounted, they leave it. Checked once the commit
+    // that hid or removed it is done.
+    const element = alive.current;
     return () => {
-      for (const upload of uploads.values()) {
-        upload.controller.abort();
-      }
+      setTimeout(() => {
+        if (element?.isConnected) {
+          return;
+        }
+        for (const upload of uploads.values()) {
+          upload.controller.abort();
+        }
+      }, 0);
     };
-  }, []);
+  }, [alive]);
 
   function update(localId: string, patch: Partial<DraftAttachment>) {
     setItems((current) =>

@@ -2,12 +2,7 @@
 
 import { ArchiveIcon, ArchiveRestoreIcon, Trash2Icon } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
-import {
-  useEffect,
-  useEffectEvent,
-  useState,
-  useSyncExternalStore,
-} from "react";
+import { useSyncExternalStore } from "react";
 import { useChatApp } from "@/components/chat/chat-app-provider";
 import { Button } from "@/components/ui/button";
 import {
@@ -28,7 +23,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { intlLocale } from "@/i18n/config";
 import { Link } from "@/i18n/navigation";
-import type { ChatListItem } from "@/lib/chat-ui/list-store";
+import { type ChatListItem, EMPTY_LIST } from "@/lib/chat-ui/chat-list";
 import { useChatTitle } from "./conversation-list";
 
 /*
@@ -47,7 +42,8 @@ export function ArchivedList({
 }: {
   items: readonly ChatListItem[];
   loading: boolean;
-  onOpen: () => void;
+  /** A plain click on a chat (other clicks follow its link). */
+  onOpen: (id: string) => void;
   onUnarchive: (id: string) => void;
   onDelete: (id: string) => void;
   hasMore: boolean;
@@ -92,7 +88,11 @@ export function ArchivedList({
         >
           <Link
             href={`/chat/${item.id}`}
-            onNavigate={onOpen}
+            prefetch={false}
+            onNavigate={(event) => {
+              event.preventDefault();
+              onOpen(item.id);
+            }}
             className="flex min-w-0 flex-1 flex-col rounded-lg px-1 py-1.5 outline-none focus-visible:focus-ring"
           >
             <span className="truncate text-sm font-medium text-foreground">
@@ -135,11 +135,13 @@ export function ArchivedList({
 export function ArchivedDialog({
   open,
   onOpenChange,
+  onOpen,
   onUnarchive,
   onDelete,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  onOpen: (id: string) => void;
   onUnarchive: (id: string) => void;
   onDelete: (id: string) => void;
 }) {
@@ -148,21 +150,8 @@ export function ArchivedDialog({
   const snapshot = useSyncExternalStore(
     app.archived.subscribe,
     app.archived.getSnapshot,
-    app.archived.getSnapshot,
+    () => EMPTY_LIST,
   );
-  const [loading, setLoading] = useState(false);
-  const load = useEffectEvent(() => {
-    setLoading(true);
-    app
-      .refreshArchived()
-      .catch(() => undefined)
-      .finally(() => setLoading(false));
-  });
-  useEffect(() => {
-    if (open) {
-      load();
-    }
-  }, [open]);
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent size="md">
@@ -173,14 +162,12 @@ export function ArchivedDialog({
         <DialogBody>
           <ArchivedList
             items={snapshot.items}
-            loading={loading || !snapshot.ready}
-            onOpen={() => onOpenChange(false)}
+            loading={!snapshot.ready}
+            onOpen={onOpen}
             onUnarchive={onUnarchive}
             onDelete={onDelete}
-            hasMore={snapshot.nextCursor !== null}
-            onLoadMore={() => {
-              app.loadMoreArchived().catch(() => undefined);
-            }}
+            hasMore={snapshot.hasMore && !snapshot.loadingMore}
+            onLoadMore={() => app.archived.showMore()}
           />
         </DialogBody>
       </DialogContent>

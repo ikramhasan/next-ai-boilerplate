@@ -62,17 +62,27 @@ export function calendarDay(date: Date, timeZone: string): number {
   );
 }
 
-export function groupKeyOf(
-  item: { pinned: boolean; lastMessageAt: string },
-  now: Date,
-  timeZone: string,
-): ChatGroupKey {
-  if (item.pinned) {
-    return "pinned";
+/**
+ * The calendar day of a stored timestamp, remembered: the list groups
+ * every row on each change, and the same rows come back each time.
+ */
+const days = new Map<string, number>();
+const MAX_REMEMBERED_DAYS = 10_000;
+
+function dayOf(timestamp: string, timeZone: string): number {
+  const key = `${timeZone}|${timestamp}`;
+  let day = days.get(key);
+  if (day === undefined) {
+    day = calendarDay(new Date(timestamp), timeZone);
+    if (days.size >= MAX_REMEMBERED_DAYS) {
+      days.clear();
+    }
+    days.set(key, day);
   }
-  const age =
-    calendarDay(now, timeZone) -
-    calendarDay(new Date(item.lastMessageAt), timeZone);
+  return day;
+}
+
+function keyForAge(age: number): ChatGroupKey {
   if (age <= 0) {
     return "today";
   }
@@ -88,6 +98,19 @@ export function groupKeyOf(
   return "older";
 }
 
+export function groupKeyOf(
+  item: { pinned: boolean; lastMessageAt: string },
+  now: Date,
+  timeZone: string,
+): ChatGroupKey {
+  if (item.pinned) {
+    return "pinned";
+  }
+  return keyForAge(
+    calendarDay(now, timeZone) - dayOf(item.lastMessageAt, timeZone),
+  );
+}
+
 export interface ChatGroup<T> {
   key: ChatGroupKey;
   items: T[];
@@ -98,8 +121,11 @@ export function groupChats<
   T extends { pinned: boolean; lastMessageAt: string },
 >(items: readonly T[], now: Date, timeZone: string): ChatGroup<T>[] {
   const buckets = new Map<ChatGroupKey, T[]>();
+  const today = calendarDay(now, timeZone);
   for (const item of items) {
-    const key = groupKeyOf(item, now, timeZone);
+    const key = item.pinned
+      ? "pinned"
+      : keyForAge(today - dayOf(item.lastMessageAt, timeZone));
     const bucket = buckets.get(key) ?? [];
     bucket.push(item);
     buckets.set(key, bucket);

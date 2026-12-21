@@ -1,12 +1,17 @@
 "use client";
 
 import { useLocale, useTranslations } from "next-intl";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useEffectEvent, useState } from "react";
+import { useLastShown } from "@/hooks/use-last-shown";
 import { useChatAudience } from "./chat-audience";
-import { type ReasoningTimes, useReasoningTimes } from "./message-parts";
+import { useReasoningTimes } from "./message-parts";
 import { SiteIcon } from "./message-sources";
 import { sourcesOf } from "./sources";
-import { formatThinkingDuration } from "./thinking-duration";
+import {
+  formatThinkingDuration,
+  markTimes,
+  sumMeasured,
+} from "./thinking-duration";
 import type { ToolPartData } from "./tool-part";
 import {
   type ChatAudience,
@@ -48,40 +53,6 @@ type ReasoningItem = Extract<ActivityItem, { kind: "reasoning" }>;
 
 const WEB_TOOLS: ReadonlySet<string> = new Set(["searchWeb", "readWebPage"]);
 
-function sumMeasured(
-  times: ReasoningTimes["times"] | undefined,
-  reasoning: readonly ReasoningItem[],
-): number | undefined {
-  let total = 0;
-  let known = false;
-  for (const item of reasoning) {
-    const entry = times?.get(item.key);
-    if (entry?.end) {
-      total += entry.end - entry.start;
-      known = true;
-    }
-  }
-  return known ? total : undefined;
-}
-
-/** Start the clock on reasoning that streams, stop it on reasoning that ended. */
-function markTimes(
-  times: ReasoningTimes["times"],
-  reasoning: readonly ReasoningItem[],
-  measuring: boolean,
-) {
-  for (const item of reasoning) {
-    const entry = times.get(item.key);
-    if (item.streaming) {
-      if (!entry && measuring) {
-        times.set(item.key, { start: Date.now() });
-      }
-    } else if (entry && !entry.end) {
-      entry.end = Date.now();
-    }
-  }
-}
-
 /**
  * Total thinking time: the server's numbers once the turn has ended, else
  * what this tab measured while the reasoning streamed.
@@ -93,13 +64,15 @@ function useThinkingMs(
   const [measured, setMeasured] = useState(() =>
     sumMeasured(context?.times, reasoning),
   );
+  const lastShown = useLastShown();
+  const shownAt = useEffectEvent(() => lastShown.current);
 
   useEffect(() => {
     const times = context?.times;
     if (!times) {
       return;
     }
-    markTimes(times, reasoning, context.measuring());
+    markTimes(times, reasoning, context.measuring(), shownAt());
     setMeasured(sumMeasured(times, reasoning));
   }, [context, reasoning]);
 

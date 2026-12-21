@@ -13,7 +13,7 @@ import {
   ZapIcon,
 } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
-import { intlLocale, type Locale } from "@/i18n/config";
+import type { Locale } from "@/i18n/config";
 import type { AppHref } from "@/i18n/navigation";
 import type {
   ChatToolName,
@@ -27,6 +27,7 @@ import type {
   SharedMultiExecuteOutput,
   SharedToolSchemas,
 } from "@/lib/sharing/types";
+import { clockFormat, listFormat } from "./intl-formats";
 import { type ArgumentLine, summarizeArguments } from "./tool-arguments";
 
 /*
@@ -229,12 +230,7 @@ function clockOf(
   const instant = new Date(output.iso);
   if (!Number.isNaN(instant.getTime())) {
     try {
-      return new Intl.DateTimeFormat(intlLocale(locale), {
-        hour: "2-digit",
-        minute: "2-digit",
-        hourCycle: "h23",
-        timeZone: output.timeZone,
-      }).format(instant);
+      return clockFormat(locale, output.timeZone).format(instant);
     } catch {
       // An unknown zone: the tool's own text below.
     }
@@ -254,12 +250,7 @@ function utcClockOf(
   if (!instant || Number.isNaN(instant.getTime())) {
     return;
   }
-  const time = new Intl.DateTimeFormat(intlLocale(locale), {
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-    timeZone: "UTC",
-  }).format(instant);
+  const time = clockFormat(locale, "UTC").format(instant);
   return t("clockUtc", { time });
 }
 
@@ -348,9 +339,9 @@ export function toolkitDisplayName(slug: string): string {
  * "Gmail, Slack and Notion" (each name once).
  */
 export function listOf(names: readonly string[], locale: Locale): string {
-  return new Intl.ListFormat(intlLocale(locale), {
-    type: "conjunction",
-  }).format([...new Set(names)]);
+  return listFormat(locale, { type: "conjunction" }).format([
+    ...new Set(names),
+  ]);
 }
 
 /** The actions of a multi-execute input that have a slug so far. */

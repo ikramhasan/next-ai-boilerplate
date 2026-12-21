@@ -13,6 +13,8 @@
       "!**/.next",
       "!**/next-env.d.ts",
       "!**/playwright-report",
+      "!perf/results",
+      "!perf/.tmp",
       "!**/test-results",
       "!**/coverage",
       "!drizzle/meta",
@@ -113,7 +115,8 @@
         "src/app/**/{page,layout,template,default,loading,error,global-error,not-found,forbidden,unauthorized,route,opengraph-image,twitter-image,icon,apple-icon,sitemap,robots,manifest}.{ts,tsx}",
         "src/{instrumentation,instrumentation-client,proxy}.ts",
         "src/i18n/request.ts",
-        "*.config.{ts,mts}"
+        "*.config.{ts,mts}",
+        "perf/playwright.config.ts"
       ],
       "linter": {
         "rules": {
@@ -130,7 +133,8 @@
         "src/request-guard/guard.ts",
         "scripts/db-migrate.mts",
         "scripts/admin.mts",
-        "scripts/billing.mts"
+        "scripts/billing.mts",
+        "perf/**"
       ],
       "linter": {
         "rules": {

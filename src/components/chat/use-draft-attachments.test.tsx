@@ -42,8 +42,15 @@ function Messages({ children }: { children: ReactNode }) {
   );
 }
 
-const renderDraft = () =>
-  renderHook(() => useDraftAttachments(), { wrapper: Messages });
+/** An element of the composer's screen, in the document. */
+function screenElement() {
+  const element = document.createElement("div");
+  document.body.append(element);
+  return { current: element };
+}
+
+const renderDraft = (alive = screenElement()) =>
+  renderHook(() => useDraftAttachments(alive), { wrapper: Messages });
 
 const file = (name: string) =>
   new File(["x"], name, { type: "application/pdf" });
@@ -152,6 +159,34 @@ describe("useDraftAttachments", () => {
       expect(slow?.state).toBe("processing");
       expect(fast?.state).toBe("done");
       expect(result.current.uploading).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("goes on uploading while its screen is hidden, and stops once it is gone", async () => {
+    vi.useFakeTimers();
+    try {
+      // Hidden by the chat area: unmounted effects, elements still there.
+      const kept = screenElement();
+      const hidden = renderDraft(kept);
+      act(() => hidden.result.current.add([file("kept.pdf")]));
+      hidden.unmount();
+      await act(async () => {
+        vi.runAllTimers();
+      });
+      expect(upload("kept.pdf").options.signal?.aborted).toBe(false);
+
+      // Unmounted for good: its elements left the document.
+      const gone = screenElement();
+      const removed = renderDraft(gone);
+      act(() => removed.result.current.add([file("gone.pdf")]));
+      gone.current.remove();
+      removed.unmount();
+      await act(async () => {
+        vi.runAllTimers();
+      });
+      expect(upload("gone.pdf").options.signal?.aborted).toBe(true);
     } finally {
       vi.useRealTimers();
     }

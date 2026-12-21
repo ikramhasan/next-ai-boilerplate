@@ -48,3 +48,57 @@ export function formatThinkingDuration(
     seconds: padded.format(seconds % 60),
   });
 }
+
+/** When each reasoning part started and ended streaming, in this tab. */
+type ThinkingTimes = Map<string, { start: number; end?: number }>;
+
+/** A reasoning part as the clock sees it. */
+interface ThinkingItem {
+  key: string;
+  streaming: boolean;
+}
+
+export function sumMeasured(
+  times: ThinkingTimes | undefined,
+  reasoning: readonly ThinkingItem[],
+): number | undefined {
+  let total = 0;
+  let known = false;
+  for (const item of reasoning) {
+    const entry = times?.get(item.key);
+    if (entry?.end) {
+      total += entry.end - entry.start;
+      known = true;
+    }
+  }
+  return known ? total : undefined;
+}
+
+/**
+ * Start the clock on reasoning that streams, stop it on reasoning that
+ * ended. When the screen was out of view since the clock started (it was
+ * shown again after `start`, `lastShown`), the moment it ended is unknown:
+ * the clock is dropped, and the server's number shows once the turn's
+ * final copy arrives.
+ */
+export function markTimes(
+  times: ThinkingTimes,
+  reasoning: readonly ThinkingItem[],
+  measuring: boolean,
+  lastShown: number,
+) {
+  for (const item of reasoning) {
+    const entry = times.get(item.key);
+    if (item.streaming) {
+      if (!entry && measuring) {
+        times.set(item.key, { start: Date.now() });
+      }
+    } else if (entry && !entry.end) {
+      if (entry.start < lastShown) {
+        times.delete(item.key);
+      } else {
+        entry.end = Date.now();
+      }
+    }
+  }
+}

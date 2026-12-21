@@ -21,7 +21,7 @@ import {
 } from "@/components/ui/command";
 import { Spinner } from "@/components/ui/spinner";
 import type { SearchMatch } from "@/lib/ai/chat/search-query";
-import { type ChatListItem, toListItem } from "@/lib/chat-ui/list-store";
+import { type ChatListItem, toListItem } from "@/lib/chat-ui/chat-list";
 import { useChatTitle } from "./conversation-list";
 
 /*

@@ -173,8 +173,22 @@
     {
       "idx": 24,
       "version": "7",
-      "when": 1797846375328,
-      "tag": "0024_add-email-change",
+      "when": 1797793469060,
+      "tag": "0024_sync-feed",
+      "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1797793519949,
+      "tag": "0025_sync-triggers",
+      "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1797858423799,
+      "tag": "0026_add-email-change",
       "breakpoints": true
     }
   ]

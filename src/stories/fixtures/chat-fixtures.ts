@@ -1,6 +1,6 @@
 import type { ChatUIMessage } from "@/lib/ai/chat/types";
 import type { AskUserInput, AskUserOutput } from "@/lib/ai/tools/schemas";
-import type { ChatListItem } from "@/lib/chat-ui/list-store";
+import type { ChatListItem } from "@/lib/chat-ui/chat-list";
 import { creditsToMicros } from "@/lib/credits/math";
 
 /*

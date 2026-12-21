@@ -11,7 +11,7 @@
  * the numbers are in the viewer's language (`chat.tools.arguments`).
  */
 
-import { intlLocale } from "@/i18n/config";
+import { listFormat, numberFormat } from "./intl-formats";
 import type { ToolWords } from "./tool-presentation";
 
 export interface ArgumentLine {
@@ -156,10 +156,9 @@ function describeCollection(
     }
     return value.every(isPrimitive)
       ? truncate(
-          new Intl.ListFormat(intlLocale(locale), {
-            type: "unit",
-            style: "short",
-          }).format(value.map((item) => describeValue(item, maxValue, words))),
+          listFormat(locale, { type: "unit", style: "short" }).format(
+            value.map((item) => describeValue(item, maxValue, words)),
+          ),
           maxValue,
         )
       : t("arguments.items", { count: value.length });
@@ -180,7 +179,7 @@ function describeValue(
       return value ? t("arguments.yes") : t("arguments.no");
     case "number":
       return Number.isFinite(value)
-        ? new Intl.NumberFormat(intlLocale(locale)).format(value)
+        ? numberFormat(locale).format(value)
         : t("arguments.none");
     case "string": {
       const text = value.replace(/\s+/g, " ").trim();

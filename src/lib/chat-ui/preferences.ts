@@ -8,11 +8,11 @@ import {
 } from "@/lib/ai/models";
 
 /*
- * Small per-browser preferences in cookies, so the server renders the right
- * thing on the first paint (no flash of the default model or of UTC day
- * groups): the model and effort last picked (the default for a new chat)
- * and the browser's time zone (for "Today" / "Yesterday" in the list).
- * Not secret and not authority: the server validates the model again.
+ * Small per-browser preferences in cookies: the model and effort last
+ * picked (the default for a new chat, read in the browser) and the
+ * browser's time zone (for dates the server writes: usage, exports, the
+ * model's sense of "today"). Not secret and not authority: the server
+ * validates the model again.
  */
 
 export const MODEL_COOKIE = "chat_model";
@@ -33,7 +33,7 @@ function defaultModelChoice(): ModelChoice {
 }
 
 /** `claude-opus-5-5:high` → a choice the app offers, or the default. */
-export function parseModelChoice(value: string | undefined): ModelChoice {
+function parseModelChoice(value: string | undefined): ModelChoice {
   const [model, effort] = (value ?? "").split(":");
   if (!isModelId(model)) {
     return defaultModelChoice();
@@ -64,6 +64,17 @@ function writeCookie(name: string, value: string) {
     .catch(() => undefined);
 }
 
+/** The model cookie's raw (encoded) value → a choice (server and client). */
+export function modelChoiceFromCookie(raw: string | undefined): ModelChoice {
+  let value = "";
+  try {
+    value = decodeURIComponent(raw ?? "");
+  } catch {
+    // A malformed cookie: the default.
+  }
+  return parseModelChoice(value);
+}
+
 export function rememberModelChoice(choice: ModelChoice) {
   writeCookie(MODEL_COOKIE, `${choice.model}:${choice.effort}`);
 }
@@ -73,4 +84,23 @@ export function rememberTimeZone() {
   if (zone) {
     writeCookie(TIME_ZONE_COOKIE, zone);
   }
+}
+
+let lastCookie: { raw: string; choice: ModelChoice } | null = null;
+
+/**
+ * The model choice in this browser's cookie (client only), the same object
+ * until the cookie changes (for `useSyncExternalStore`).
+ */
+export function readModelChoiceCookie(): ModelChoice {
+  const prefix = `${MODEL_COOKIE}=`;
+  const raw =
+    document.cookie
+      .split("; ")
+      .find((part) => part.startsWith(prefix))
+      ?.slice(prefix.length) ?? "";
+  if (lastCookie?.raw !== raw) {
+    lastCookie = { raw, choice: modelChoiceFromCookie(raw) };
+  }
+  return lastCookie.choice;
 }

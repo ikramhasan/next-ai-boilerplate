@@ -90,21 +90,19 @@ export function useLiveConnections(
     }
     const request = ++latest.current;
     setChecking(true);
-    try {
-      const next = await readStatuses(slugKey.split(","));
-      if (request === latest.current) {
-        setStatuses(next);
-        setFailed(false);
-      }
-    } catch {
-      if (request === latest.current) {
-        setFailed(true);
-      }
-    } finally {
-      if (request === latest.current) {
-        setChecking(false);
-      }
+    // No try/finally: the React Compiler cannot compile it yet, and this
+    // hook's result is read by every answer on screen.
+    const next = await readStatuses(slugKey.split(",")).catch(() => null);
+    if (request !== latest.current) {
+      return;
     }
+    if (next) {
+      setStatuses(next);
+      setFailed(false);
+    } else {
+      setFailed(true);
+    }
+    setChecking(false);
   }
   const read = useEffectEvent((slugKey: string, on: boolean) => {
     load(slugKey, on);

@@ -266,7 +266,8 @@ code does not charge), so they are not charged to anyone.
 
 **Connections.** Each app container holds up to: 10 (the app's pool) +
 `WORKFLOW_POSTGRES_MAX_POOL_SIZE` (22) + 1 to 2 dedicated LISTEN connections,
-so about 35. The migration job uses 2 briefly. Postgres' default
+and one more LISTEN for the local replica's hints (`user_sync`, opened with
+the first signed-in browser), so about 36. The migration job uses 2 briefly. Postgres' default
 `max_connections=100` fits two containers plus admin sessions; raise it
 before running a third (each connection costs Postgres a few MB). A pooler in
 transaction mode cannot carry the World's LISTEN; connect directly or through
@@ -282,6 +283,33 @@ profile they are in the `s3-data` volume instead: back it up with the
 database. Keep the workflow encryption
 keys with the backups' secrets: without them restored runs cannot be read.
 
+**The local replica** (docs/architecture.md, "Local replica"). Browsers keep
+a copy of their user's chats and follow it by a version the database stamps
+on every change.
+
+- **The migration that adds it** (`0025_sync-triggers`) locks `chat`,
+  `message`, `message_feedback` and `chat_share` against writes while it
+  gives every existing chat its first version: one pass over `chat`. Turns
+  saving at that moment wait for it. On a large database, deploy it at a
+  quiet time.
+- **After restoring a backup**, change `SYNC_EPOCH` (any new value) before
+  starting the app: browsers hold versions from the database's future, and
+  the new value makes each drop its copy and fetch again. A browser whose
+  cursor is above the restored counter resets by itself; one below it
+  would miss whatever the restore undid.
+- **`SYNC_EPOCH`** is also the way to make every browser start again after
+  a bug in what they stored. **`SYNC_PERSISTENCE=false`** tells them to
+  keep nothing on the device (they delete what they have on their next
+  pull) while everything else works as before.
+- **The hint stream** (`/api/sync/events`) is a long response: one per
+  signed-in browser, ended by the server after four to five minutes. It
+  passes through Cloudflare as it is (a comment every 25 s keeps it under
+  the idle timeout). A proxy of your own in front must not buffer it.
+- **Long-lived tabs.** A tab can now stay useful across many deploys, so
+  one on an old build is more likely to ask for chunks that no longer
+  exist. `deploymentId` (section 9) makes such a tab reload on its next
+  navigation; the Dockerfile does not set it yet.
+
 ## 8. Retention
 
 - **Workflow data.** The durable runs (inputs, streamed output, tool payloads,
@@ -290,6 +318,10 @@ keys with the backups' secrets: without them restored runs cannot be read.
   every instance enforces it every 5 minutes. Chats, messages and usage live
   in the app's tables and are not affected; deleting a chat deletes its runs
   at once.
+- **Deleted chats' markers** (`sync_state` rows with `deleted`), which tell
+  a user's other devices that a chat is gone, are removed after 30 days by
+  the daily `sync-prune` task. A browser that was away longer fetches its
+  list again.
 - **Unattached uploads** are deleted after a day by the hourly scheduled task
   (`src/lib/scheduler/tasks.ts`, `scheduled_task` table shows its last run
   and error).

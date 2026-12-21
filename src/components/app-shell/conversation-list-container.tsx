@@ -2,32 +2,35 @@
 
 import { usePathname } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useLayoutEffect, useState, useSyncExternalStore } from "react";
 import { useChatApp } from "@/components/chat/chat-app-provider";
 import { useSidebar } from "@/components/ui/sidebar";
 import { toast } from "@/components/ui/toast";
-import { useAppRouter } from "@/i18n/use-app-router";
 import {
-  archiveChatAction,
-  deleteChatAction,
-  pinChatAction,
-  renameChatAction,
-} from "@/lib/ai/chat/actions";
+  type ChatListSnapshot,
+  chatIdFromPath,
+  LIST_PAGE_SIZE,
+} from "@/lib/chat-ui/chat-list";
 import { ChatExportError, downloadChatExport } from "@/lib/chat-ui/export-chat";
-import type { ChatListPage } from "@/lib/chat-ui/list-store";
+import type { SyncChat } from "@/lib/sync/protocol";
 import {
   ConversationList,
   type ConversationListActions,
+  ConversationListSkeleton,
 } from "./conversation-list";
 import { DeleteChatDialog } from "./delete-chat-dialog";
 import { useShell } from "./shell-context";
 
 /*
- * The sidebar's conversation list wired to the app: the server-rendered
- * first page seeds the tab's list store (so the HTML and the hydrated list
- * match), then the store keeps it current. Every change is optimistic and
- * settles with the server's answer; archive can be undone from its toast,
- * delete asks first.
+ * The sidebar's conversation list wired to the app. The server renders its
+ * first page (`SidebarConversations`), which hydrates as rendered (the
+ * server's rows, clock and time zone are the server snapshots) and seeds
+ * this browser's local replica before the replica's rows take over, in
+ * the same order, so nothing moves unless something changed. Every change
+ * goes through the replica's queue (`sync.mutate`): shown at once, sent
+ * when online, and a refusal puts the server's value back with a toast
+ * (`ChatAppProvider`). Archive can be undone from its toast; delete asks
+ * first. Opening a chat is a shallow switch (`openChat`).
  */
 
 const MINUTE = 60_000;
@@ -41,22 +44,10 @@ function currentMinute() {
   return Math.floor(Date.now() / MINUTE) * MINUTE;
 }
 
-/** "Now" for day groups: the server's time until hydrated, then a clock. */
-function useNow(serverNow: number): Date {
-  const minute = useSyncExternalStore(
-    subscribeMinute,
-    currentMinute,
-    () => serverNow,
-  );
-  return new Date(minute);
-}
+const noSubscribe = () => () => undefined;
 
-function activeChatId(pathname: string | null): string | null {
-  return /^\/chat\/([0-9a-f-]{36})$/i.exec(pathname ?? "")?.[1] ?? null;
-}
-
-function failed(message: string) {
-  toast.add({ title: message, type: "error" });
+function browserTimeZone(): string {
+  return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
 }
 
 export function useConversationActions(): ConversationListActions & {
@@ -67,88 +58,55 @@ export function useConversationActions(): ConversationListActions & {
   const t = useTranslations("shell.listActions");
   const app = useChatApp();
   const shell = useShell();
-  const router = useAppRouter();
   const { setOpenMobile, isMobile } = useSidebar();
   const [deleting, setDeleting] = useState<string | null>(null);
-  const { list } = app;
+  // The pieces used, not the app's value (which changes with every "New
+  // chat"): the actions stay the same object, so the list's rows do not
+  // render again.
+  const { sync, openChat, registry } = app;
 
-  async function settle(
-    id: string,
-    keys: Parameters<typeof list.clearOverride>[1],
-    run: () => Promise<{ ok: boolean; error?: string }>,
-    message: string,
-  ) {
-    const result = await run().catch(() => ({ ok: false, error: message }));
-    if (result.ok) {
-      await app.refreshList();
-      app.broadcast({ type: "list-changed" });
-    } else {
-      failed(result.error ?? message);
+  // (No call to itself for the undo: the React Compiler cannot memoise a
+  // function that refers to itself, and the rows need these to stay put.)
+  function setArchived(chatId: string, archived: boolean) {
+    sync.mutate({ name: "chat.archive", args: { chatId, archived } });
+    if (archived) {
+      toast.add({
+        title: t("archived"),
+        actionProps: {
+          children: t("undo"),
+          onClick: () =>
+            sync.mutate({
+              name: "chat.archive",
+              args: { chatId, archived: false },
+            }),
+        },
+      });
     }
-    list.clearOverride(id, keys);
   }
 
-  function setArchived(id: string, archived: boolean) {
-    const store = archived ? list : app.archived;
-    store.hide(id);
-    list.override(id, { archived });
-    archiveChatAction({ chatId: id, archived })
-      .then(async (result) => {
-        if (!result.ok) {
-          failed(result.error);
-          return;
-        }
-        await Promise.all([
-          app.refreshList(),
-          app.refreshArchived().catch(() => undefined),
-        ]);
-        app.broadcast({ type: "list-changed" });
-        if (archived) {
-          toast.add({
-            title: t("archived"),
-            actionProps: {
-              children: t("undo"),
-              onClick: () => setArchived(id, false),
-            },
-          });
-        }
-      })
-      .catch(() => failed(t("archiveFailed")))
-      .finally(() => {
-        store.unhide(id);
-        list.clearOverride(id, ["archived"]);
-      });
+  function closeMobile() {
+    if (isMobile) {
+      setOpenMobile(false);
+    }
   }
 
   return {
     deleting,
-    onNavigate: () => {
-      if (isMobile) {
-        setOpenMobile(false);
-      }
+    onOpen: (chatId) => {
+      closeMobile();
+      openChat(chatId);
     },
-    onRename: (id, title) => {
-      list.override(id, { title: title.trim() || null });
-      settle(
-        id,
-        ["title"],
-        () => renameChatAction({ chatId: id, title }),
-        t("renameFailed"),
-      );
+    onPrefetch: (chatId) => sync.prefetchBody(chatId),
+    onRename: (chatId, title) => {
+      sync.mutate({ name: "chat.rename", args: { chatId, title } });
     },
-    onPin: (id, pinned) => {
-      list.override(id, { pinned });
-      settle(
-        id,
-        ["pinned"],
-        () => pinChatAction({ chatId: id, pinned }),
-        t("pinFailed"),
-      );
+    onPin: (chatId, pinned) => {
+      sync.mutate({ name: "chat.pin", args: { chatId, pinned } });
     },
     onArchive: setArchived,
-    onDelete: (id) => setDeleting(id),
-    onShare: (id) => shell.openShare(id),
-    onExport: (id, format) => {
+    onDelete: (chatId) => setDeleting(chatId),
+    onShare: (chatId) => shell.openShare(chatId),
+    onExport: (chatId, format) => {
       // PDF, Word and HTML files are made on the server and take a moment:
       // say so meanwhile.
       const pending =
@@ -159,7 +117,7 @@ export function useConversationActions(): ConversationListActions & {
               type: "loading",
               timeout: 0,
             });
-      downloadChatExport(id, format)
+      downloadChatExport(chatId, format)
         .then(() => {
           if (pending) {
             toast.close(pending);
@@ -173,87 +131,76 @@ export function useConversationActions(): ConversationListActions & {
           if (pending) {
             toast.update(pending, { title, type: "error", timeout: 5000 });
           } else {
-            failed(title);
+            toast.add({ title, type: "error" });
           }
         });
     },
     cancelDelete: () => setDeleting(null),
     confirmDelete: () => {
-      const id = deleting;
+      const chatId = deleting;
       setDeleting(null);
-      if (!id) {
+      if (!chatId) {
         return;
       }
-      list.hide(id);
-      app.archived.hide(id);
+      sync.mutate({ name: "chat.delete", args: { chatId } });
+      registry.drop(chatId);
       // Read at the moment of deleting (this hook lives outside Suspense).
-      if (activeChatId(window.location.pathname) === id) {
-        app.startNewChat();
+      if (chatIdFromPath(window.location.pathname) === chatId) {
+        openChat(null);
       }
-      deleteChatAction({ chatId: id })
-        .then((result) => {
-          if (result.ok) {
-            list.forget(id);
-            app.archived.forget(id);
-            app.registry.drop(id);
-            app.broadcast({ type: "list-changed" });
-            toast.add({ title: t("deleted") });
-            router.prefetch("/");
-          } else {
-            list.unhide(id);
-            app.archived.unhide(id);
-            failed(result.error);
-          }
-        })
-        .catch(() => {
-          list.unhide(id);
-          app.archived.unhide(id);
-          failed(t("deleteFailed"));
-        });
+      toast.add({ title: t("deleted") });
     },
   };
 }
 
 export function ConversationListContainer({
   initial,
-  timeZone,
+  timeZone: serverTimeZone,
   serverNow,
 }: {
-  initial: ChatListPage;
+  /** The first page as the server rendered it (unarchived, in order). */
+  initial: SyncChat[];
+  /** The zone the server grouped by (the `tz` cookie, else UTC). */
   timeZone: string;
   serverNow: number;
 }) {
   const t = useTranslations("shell.list");
   const app = useChatApp();
-  const { list } = app;
-  // Before anything subscribes: the server's page is the first state.
-  list.seed(initial);
-  // Hydration renders exactly what the server rendered, even if this tab
-  // already changed the list (a message sent before this part hydrated).
-  const [serverSnapshot] = useState(() => ({
-    items: initial.items,
-    nextCursor: initial.nextCursor,
+  const { list, sync } = app;
+  // Hydration renders exactly what the server rendered.
+  const [serverSnapshot] = useState<ChatListSnapshot>(() => ({
+    items: initial,
+    hasMore: initial.length >= LIST_PAGE_SIZE,
+    loadingMore: false,
     ready: true,
   }));
+  // Before the replica's rows are read (after hydration, in the commit
+  // that follows it): they include these, so the list never empties.
+  useLayoutEffect(() => {
+    sync.seed(initial);
+  }, [sync, initial]);
   const snapshot = useSyncExternalStore(
     list.subscribe,
     list.getSnapshot,
     () => serverSnapshot,
   );
-  const now = useNow(serverNow);
+  // The server's clock and zone until hydrated, then the browser's.
+  const minute = useSyncExternalStore(
+    subscribeMinute,
+    currentMinute,
+    () => Math.floor(serverNow / MINUTE) * MINUTE,
+  );
+  const timeZone = useSyncExternalStore(
+    noSubscribe,
+    browserTimeZone,
+    () => serverTimeZone,
+  );
   const pathname = usePathname();
   const actions = useConversationActions();
-  const [loadingMore, setLoadingMore] = useState(false);
 
-  // A newer server render (after a refresh) replaces the first page.
-  const [seen, setSeen] = useState(initial);
-  useEffect(() => {
-    if (seen !== initial) {
-      setSeen(initial);
-      list.setFirstPage(initial);
-    }
-  }, [seen, initial, list]);
-
+  if (!snapshot.ready) {
+    return <ConversationListSkeleton />;
+  }
   const items = snapshot.items;
   const deletingItem = items.find((item) => item.id === actions.deleting);
 
@@ -261,21 +208,12 @@ export function ConversationListContainer({
     <>
       <ConversationList
         items={items}
-        activeId={activeChatId(pathname)}
-        now={now}
+        activeId={chatIdFromPath(pathname)}
+        now={new Date(minute)}
         timeZone={timeZone}
-        hasMore={snapshot.nextCursor !== null}
-        loadingMore={loadingMore}
-        onLoadMore={() => {
-          if (loadingMore) {
-            return;
-          }
-          setLoadingMore(true);
-          app
-            .loadMore()
-            .catch(() => undefined)
-            .finally(() => setLoadingMore(false));
-        }}
+        hasMore={snapshot.hasMore}
+        loadingMore={snapshot.loadingMore}
+        onLoadMore={() => list.showMore()}
         actions={actions}
         empty={
           <p className="px-2 py-6 text-center text-xs text-pretty text-muted-foreground group-data-[collapsible=icon]:hidden">

@@ -11,7 +11,12 @@
     // Swapped in for the story registry by next.config.ts, not imported.
     "src/stories/registry-disabled.ts",
     // Run by the Dockerfile's build stage, not imported.
-    "scripts/bundle-migrate.mjs"
+    "scripts/bundle-migrate.mjs",
+    // The performance harness (perf/README.md): its own Playwright config
+    // (`pnpm perf` and `pnpm perf:compare` are found from package.json).
+    "perf/playwright.config.ts",
+    "perf/seed.setup.ts",
+    "perf/scenarios/*.spec.ts"
   ],
   // The export template's stylesheet, read from disk by
   // src/lib/chat-export/render.ts, not imported.

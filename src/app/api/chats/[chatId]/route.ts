@@ -1,32 +1,23 @@
-import { loadChat } from "@/lib/ai/chat/data";
 import { withUser } from "@/lib/auth/route";
-import { branchesOf, type ChatSnapshot } from "@/lib/chat-ui/chat-snapshot";
+import { loadChatBody } from "@/lib/sync/server/body";
 
 /*
- * The stored copy of one chat, for the open conversation to re-sync without
- * re-rendering the page: after a turn (versions, final save), after a
- * branch switch, and when a run started elsewhere. Someone else's chat is a
- * 404 like a missing one.
+ * The stored copy of one chat (`ChatBody`): for the open conversation to
+ * re-sync without re-rendering the page (after a turn, a branch switch, a
+ * run started elsewhere), and for the local replica to keep. Someone
+ * else's chat is a 404 like a missing one.
  */
+
 export const GET = withUser<RouteContext<"/api/chats/[chatId]">>(
   async (_request, { params, user }) => {
-    const { chatId } = await params;
-    const loaded = await loadChat(user.id, chatId, {
-      showUsage: user.isAdmin,
-    });
-    if (!loaded) {
+    const body = await loadChatBody(user, (await params).chatId);
+    if (!body) {
       return Response.json(
         { error: "not_found" },
         { status: 404, headers: { "Cache-Control": "no-store" } },
       );
     }
-    const snapshot: ChatSnapshot = {
-      messages: loaded.uiMessages,
-      activeRunId: loaded.activeRunId,
-      branches: branchesOf(loaded.messages),
-      title: loaded.chat.title,
-    };
-    return Response.json(snapshot, {
+    return Response.json(body, {
       headers: { "Cache-Control": "no-store" },
     });
   },

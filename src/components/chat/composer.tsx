@@ -157,6 +157,8 @@ export interface ComposerProps {
   rootRef?: RefObject<HTMLDivElement | null>;
   placeholder?: string;
   disabled?: boolean;
+  /** Typing works but nothing can be sent (offline). */
+  sendBlocked?: boolean;
   /**
    * What the chat's latest answer waits for (`chat-tray.tsx`), on the
    * composer: the decision sits where the user types.
@@ -579,7 +581,9 @@ function ComposerBody(
   },
 ) {
   const t = useTranslations("chat.composer");
-  const { speech } = props;
+  // The refs come out of `props` first: the React Compiler treats an object
+  // it reads a ref from as a ref, and would not compile the rest.
+  const { speech, rootRef, fieldRef } = props;
   const dictating = speech?.live ?? false;
   const {
     value,
@@ -593,7 +597,7 @@ function ComposerBody(
   const uploading = attachments.some(isInFlight);
   const ready = attachments.some((item) => item.state === "done");
   const hasContent = value.trim().length > 0 || ready;
-  const canSubmit = hasContent && !uploading && !disabled;
+  const canSubmit = hasContent && !uploading && !disabled && !props.sendBlocked;
   const sendButton = sendState({
     dictating,
     running,
@@ -666,7 +670,7 @@ function ComposerBody(
   const shell = (
     <ComposerShell
       speech={speech}
-      fieldRef={props.fieldRef}
+      fieldRef={fieldRef}
       attachments={attachmentCards}
       textarea={textarea}
       toolbarStart={toolbarStart}
@@ -681,7 +685,7 @@ function ComposerBody(
   );
 
   return (
-    <div ref={props.rootRef} className="relative">
+    <div ref={rootRef} className="relative">
       <ConnectionStatus
         status={connection.status}
         attempt={

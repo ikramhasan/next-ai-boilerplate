@@ -620,6 +620,15 @@ function ContinueButton({
 }
 
 /**
+ * A copy of `record` without `key`. Outside the hook: the React Compiler
+ * cannot compile a computed key in a destructuring pattern yet.
+ */
+function withoutKey<T>(record: Record<string, T>, key: string) {
+  const { [key]: _removed, ...rest } = record;
+  return rest;
+}
+
+/**
  * Connect attempts in this tab, per app. A sign-in flow that ended in
  * another tab (connected, refused or failed) spends its link, so the row
  * offers Connect again.
@@ -635,8 +644,7 @@ function useConnectAttempts() {
           if (!(toolkit in current)) {
             return current;
           }
-          const { [toolkit]: _ended, ...rest } = current;
-          return rest;
+          return withoutKey(current, toolkit);
         }),
       ),
     [],
