@@ -5,7 +5,7 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { useChatApp } from "@/components/chat/chat-app-provider";
 import { toast } from "@/components/ui/toast";
 import type { ActionResult } from "@/lib/auth/action";
-import type { ChatListItem } from "@/lib/chat-ui/list-store";
+import type { ChatListItem } from "@/lib/chat-ui/chat-list";
 import {
   removeShareRecipientAction,
   setSharePublicAction,
@@ -78,8 +78,7 @@ export function ShareDialog({
 }) {
   const t = useTranslations("sharing.outcomes");
   const app = useChatApp();
-  const { list } = app;
-  const item = chatId ? list.find(chatId) : undefined;
+  const item = chatId ? app.findChat(chatId) : undefined;
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [busy, setBusy] = useState<ReadonlySet<string>>(() => new Set());
   const [inviteError, setInviteError] = useState<{
@@ -149,8 +148,9 @@ export function ShareDialog({
 
   /** The server's state after a change: the row, other tabs, the dialog. */
   function apply(share: ChatShareState | null) {
-    list.update(id, { sharing: sharingOf(share) });
-    app.broadcast({ type: "list-changed" });
+    // Shown at once; the replica's next pull brings the same row.
+    app.sync.overlay(id, { sharing: sharingOf(share) }, "listed", 10_000);
+    void app.sync.requestPull("share-changed");
     if (shown.current === id) {
       setLoaded({ chatId: id, load: { status: "ready", share } });
     }

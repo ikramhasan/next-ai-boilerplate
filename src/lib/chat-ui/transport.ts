@@ -16,6 +16,11 @@ import type { Effort, ModelId } from "@/lib/ai/models";
  *   with backoff for two minutes, reporting each attempt (the composer shows
  *   "Reconnecting · attempt 3"). A browser that comes back online retries
  *   at once.
+ * - A `POST /api/chat` that never got an answer (the fetch itself failed;
+ *   never an HTTP status) is sent twice more, at least 1.5 s apart. The
+ *   message keeps its id, so a first POST that did land is not a second
+ *   turn: the server answers with that turn's stream (or, once it ended,
+ *   `duplicate-message`, and the chat loads the server's copy).
  */
 
 interface ConnectionReporter {
@@ -33,6 +38,9 @@ export interface TransportBindings {
 }
 
 const RETRY_WINDOW_MS = 120_000;
+/** Times a chat POST is sent again after a network error. */
+const POST_RETRIES = 2;
+const POST_RETRY_MIN_MS = 1500;
 
 class RetryableStatus extends Error {}
 
@@ -41,7 +49,12 @@ function backoffMs(attempt: number): number {
   return base * (0.8 + Math.random() * 0.4);
 }
 
-function wait(ms: number, signal: AbortSignal | null | undefined) {
+/** `ms`, or less when the browser comes back online (unless `full`). */
+function wait(
+  ms: number,
+  signal: AbortSignal | null | undefined,
+  full = false,
+) {
   return new Promise<void>((resolve, reject) => {
     const done = () => {
       clearTimeout(timer);
@@ -54,8 +67,14 @@ function wait(ms: number, signal: AbortSignal | null | undefined) {
       window.removeEventListener("online", done);
       reject(new DOMException("Aborted", "AbortError"));
     };
+    if (signal?.aborted) {
+      abort();
+      return;
+    }
     const timer = setTimeout(done, ms);
-    window.addEventListener("online", done, { once: true });
+    if (!full) {
+      window.addEventListener("online", done, { once: true });
+    }
     signal?.addEventListener("abort", abort, { once: true });
   });
 }
@@ -76,31 +95,82 @@ function shouldRetry(init: RequestInit | undefined, deadline: number) {
   return !init?.signal?.aborted && Date.now() < deadline;
 }
 
-/** `fetch` that keeps retrying GETs (reconnects) through outages. */
+function pathOf(input: Parameters<typeof fetch>[0]): string {
+  if (typeof input === "string") {
+    return new URL(input, window.location.href).pathname;
+  }
+  return input instanceof URL ? input.pathname : new URL(input.url).pathname;
+}
+
+/** A chat POST, sent again only when the request never got an answer. */
+async function postWithRetries(
+  connection: ConnectionReporter,
+  input: Parameters<typeof fetch>[0],
+  init: RequestInit | undefined,
+): Promise<Response> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const response = await fetch(input, init);
+      if (attempt > 0) {
+        connection.recovered();
+      }
+      return response;
+    } catch (error) {
+      if (attempt >= POST_RETRIES || init?.signal?.aborted) {
+        throw error;
+      }
+      connection.retrying(attempt + 1, !navigator.onLine);
+      await wait(
+        Math.max(POST_RETRY_MIN_MS, backoffMs(attempt + 1)),
+        init?.signal,
+        true,
+      );
+    }
+  }
+}
+
+/** A GET (a reconnect), retried through network errors and 5xx. */
+async function getWithRetries(
+  connection: ConnectionReporter,
+  input: Parameters<typeof fetch>[0],
+  init: RequestInit | undefined,
+  windowMs: number,
+): Promise<Response> {
+  const deadline = Date.now() + windowMs;
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const response = await fetchOrRetryable(input, init, deadline);
+      if (attempt > 0) {
+        connection.recovered();
+      }
+      return response;
+    } catch (error) {
+      if (!shouldRetry(init, deadline)) {
+        throw error;
+      }
+      connection.retrying(attempt + 1, !navigator.onLine);
+      await wait(backoffMs(attempt + 1), init?.signal);
+    }
+  }
+}
+
+/**
+ * `fetch` that keeps retrying GETs (reconnects) through outages, and sends
+ * a chat POST again after a network error.
+ */
 export function resilientFetch(
   connection: ConnectionReporter,
   windowMs = RETRY_WINDOW_MS,
 ): typeof fetch {
-  return async (input, init) => {
-    if ((init?.method ?? "GET").toUpperCase() !== "GET") {
-      return fetch(input, init);
+  return (input, init) => {
+    const method = (init?.method ?? "GET").toUpperCase();
+    if (method === "GET") {
+      return getWithRetries(connection, input, init, windowMs);
     }
-    const deadline = Date.now() + windowMs;
-    for (let attempt = 0; ; attempt++) {
-      try {
-        const response = await fetchOrRetryable(input, init, deadline);
-        if (attempt > 0) {
-          connection.recovered();
-        }
-        return response;
-      } catch (error) {
-        if (!shouldRetry(init, deadline)) {
-          throw error;
-        }
-        connection.retrying(attempt + 1, !navigator.onLine);
-        await wait(backoffMs(attempt + 1), init?.signal);
-      }
+    if (method === "POST" && pathOf(input) === "/api/chat") {
+      return postWithRetries(connection, input, init);
     }
+    return fetch(input, init);
   };
 }
 

@@ -1,17 +1,27 @@
 import * as React from "react";
 
-import { loadHighlighter } from "@/lib/highlighter";
+import {
+  type Highlighter,
+  loadHighlighter,
+  peekHighlighter,
+} from "@/lib/highlighter";
 
-export function useHighlightedCode(value: string, language: string) {
-  // A trailing newline would render as an extra empty line.
-  const code = value.endsWith("\n") ? value.slice(0, -1) : value;
+/**
+ * The highlighter for `language`: at once when it is already loaded (no
+ * plain first render), else after it loads. Null for a language that is
+ * not listed, and while loading.
+ */
+function useHighlighter(language: string): Highlighter | null {
+  const now = peekHighlighter(language);
   const [loaded, setLoaded] = React.useState<{
     language: string;
-    highlighter: Awaited<ReturnType<typeof loadHighlighter>>;
+    highlighter: Highlighter | null;
   } | null>(null);
-  const highlighter = loaded?.language === language ? loaded.highlighter : null;
 
   React.useEffect(() => {
+    if (now !== undefined) {
+      return;
+    }
     let cancelled = false;
 
     loadHighlighter(language)
@@ -25,16 +35,46 @@ export function useHighlightedCode(value: string, language: string) {
     return () => {
       cancelled = true;
     };
-  }, [language]);
+  }, [language, now]);
 
-  // The complete lines, highlighted. While the code streams, only the new
-  // lines are tokenized, starting from the grammar state of the last one.
+  if (now !== undefined) {
+    return now;
+  }
+  return loaded?.language === language ? loaded.highlighter : null;
+}
+
+type GrammarState = Parameters<Highlighter["highlight"]>[1];
+
+/**
+ * One node per line of `value`, highlighted once the language has loaded.
+ * Finished code is highlighted in one pass and cached by its text, so the
+ * same block costs nothing the next time it mounts. Code that is still
+ * streaming (`streaming`, an unclosed fence) is tokenized as it grows: only
+ * the new complete lines, from the grammar state of the last one.
+ */
+export function useHighlightedCode(
+  value: string,
+  language: string,
+  { streaming = false }: { streaming?: boolean } = {},
+): readonly React.ReactNode[] {
+  // A trailing newline would render as an extra empty line.
+  const code = value.endsWith("\n") ? value.slice(0, -1) : value;
+  const highlighter = useHighlighter(language);
+
+  // The complete lines of streaming code, highlighted so far.
   const [done, setDone] = React.useState<{
-    highlighter: typeof highlighter;
+    highlighter: Highlighter | null;
     text: string;
     lines: React.ReactNode[];
-    state?: Parameters<NonNullable<typeof highlighter>["highlight"]>[1];
+    state?: GrammarState;
   }>({ highlighter: null, text: "", lines: [] });
+
+  if (!highlighter) {
+    return code.split("\n");
+  }
+  if (!streaming) {
+    return highlighter.lines(code);
+  }
 
   let next = done;
 
@@ -44,7 +84,7 @@ export function useHighlightedCode(value: string, language: string) {
 
   const end = code.lastIndexOf("\n") + 1;
 
-  if (highlighter && end > next.text.length) {
+  if (end > next.text.length) {
     const result = highlighter.highlight(
       code.slice(next.text.length, end - 1),
       next.state,
@@ -64,12 +104,5 @@ export function useHighlightedCode(value: string, language: string) {
 
   // The last line is still being written, so it is tokenized on every render.
   const tail = code.slice(end);
-
-  return React.useMemo(() => {
-    if (!highlighter) {
-      return code.split("\n");
-    }
-
-    return [...next.lines, highlighter.highlight(tail, next.state).lines[0]];
-  }, [code, highlighter, next, tail]);
+  return [...next.lines, highlighter.highlight(tail, next.state).lines[0]];
 }

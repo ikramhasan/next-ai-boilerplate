@@ -4,6 +4,7 @@ import { and, eq, inArray } from "drizzle-orm";
 import { cookies } from "next/headers";
 import { getRun, type Run, resumeHook, start } from "workflow/api";
 import { HookConflictError, WorkflowRunNotFoundError } from "workflow/errors";
+import { z } from "zod";
 import { db } from "@/db/client";
 import { chat, message, run, toolCall, turnStart } from "@/db/schema/chat";
 import { env } from "@/env";
@@ -74,6 +75,7 @@ import {
 import { type UsageSums, usageBaseOf } from "./metadata";
 import type { ChatModelSpec } from "./model";
 import { applyQuestionAnswers, readQuestionAnswers } from "./questions";
+import { streamRun } from "./reconnect";
 import {
   approvalMessageSchema,
   attachmentIdsInHistory,
@@ -856,9 +858,11 @@ async function startChatTurnOrRefuse(
   if (!selection.ok) {
     refuse("invalid-request", selection.error);
   }
-  const limited = await checkLimits(user);
-  if (limited) {
-    return limited;
+  // A retried message is answered only after every check a new turn passes.
+  const early =
+    (await checkLimits(user)) ?? (await retriedSubmit(user, body, found));
+  if (early) {
+    return early;
   }
   const { turn, memory } = await planTurn(user, body, found, selection.modelId);
   const assistantMessageId = turn.continueFrom
@@ -908,6 +912,46 @@ async function startChatTurnOrRefuse(
       await releaseTurnStart(claimId);
     }
   }
+}
+
+/**
+ * A message sent again whose first POST did start its turn (the browser
+ * lost the answer, not the request): the chat's active run answers this
+ * very message. Answered as a reconnect to that run from chunk 0, with its
+ * run id, exactly like the first response; nothing is started, claimed or
+ * written. Any other message already stored stays a `duplicate-message`
+ * (`planSubmit`).
+ */
+async function retriedSubmit(
+  user: SessionUser,
+  body: ChatRequest,
+  existing: Chat | null,
+): Promise<Response | null> {
+  const messageId = z.uuid().safeParse(body.message?.id);
+  if (
+    !existing ||
+    body.trigger !== "submit-message" ||
+    body.message?.role !== "user" ||
+    !messageId.success ||
+    !(existing.activeRunId && existing.activeMessageId)
+  ) {
+    return null;
+  }
+  const [answer] = await db
+    .select({ id: message.id })
+    .from(message)
+    .where(
+      and(
+        eq(message.id, existing.activeMessageId),
+        eq(message.chatId, existing.id),
+        eq(message.role, "assistant"),
+        eq(message.parentId, messageId.data.toLowerCase()),
+      ),
+    );
+  if (!answer) {
+    return null;
+  }
+  return streamRun(user, existing.id, existing.activeRunId);
 }
 
 async function turnInput(

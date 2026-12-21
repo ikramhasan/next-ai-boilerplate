@@ -12,6 +12,14 @@ import { useTranslations } from "next-intl";
 import * as React from "react";
 import { Button } from "@/components/ui/button";
 
+// The primitive is patched (`patches/@shadcn__react@0.3.1.patch`): with its
+// refs detached (React detaches them while `<Activity>` hides a kept chat
+// screen) it read the viewport as "scrolled to the end", switched to
+// following the end and scrolled the screen there when it showed again; it
+// now leaves its state alone until the refs are back. And items added above
+// the view are left to the browser's scroll anchoring where it exists (its
+// own correction lagged a frame behind a smooth scroll).
+//
 // HeroUI Pro ChatConversation: a scroll view whose top and bottom 32px fade
 // out under a static mask (the 10px scrollbar strip stays unmasked), a message
 // column with a 32px gap, and a surface-colored jump button pinned 16px above

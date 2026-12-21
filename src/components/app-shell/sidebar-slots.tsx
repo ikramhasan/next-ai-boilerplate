@@ -1,18 +1,25 @@
 import { PlugIcon, ShieldIcon } from "lucide-react";
 import { cookies } from "next/headers";
 import { getLocale, getTranslations } from "next-intl/server";
+import {
+  AdminMessagesSink,
+  SessionFactsSink,
+} from "@/components/chat/sync-sinks";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
+import { adminClientMessages } from "@/i18n/messages";
 import { Link } from "@/i18n/navigation";
-import { listChats } from "@/lib/ai/chat/data";
 import { getAnnouncementForUser } from "@/lib/announcements/store";
 import { requireUser } from "@/lib/auth/session";
+import { LIST_PAGE_SIZE } from "@/lib/chat-ui/chat-list";
 import { isTimeZone } from "@/lib/chat-ui/group-chats";
-import { toListItem } from "@/lib/chat-ui/list-store";
 import { TIME_ZONE_COOKIE } from "@/lib/chat-ui/preferences";
 import { connectionsEnabled } from "@/lib/connections/config";
+import { getToolPermissionMode } from "@/lib/connections/permission";
 import { getCreditBalance } from "@/lib/credits/balance";
 import { getUserPlan } from "@/lib/credits/user-plan";
+import { isDictationEnabled } from "@/lib/dictation/config";
 import { countNewSharedWithMe } from "@/lib/sharing/viewer";
+import { listSeedChats } from "@/lib/sync/server/feed";
 import { AnnouncementBanner } from "./announcement-banner";
 import { ConversationListContainer } from "./conversation-list-container";
 import { CreditMeterContainer } from "./credit-meter-container";
@@ -25,22 +32,55 @@ import { UserMenuContainer } from "./user-menu-container";
  * app layout (the layout itself never waits for the session).
  */
 
+/**
+ * The conversation list's first page, rendered here so it is in the HTML
+ * before any script runs, grouped by day in the user's time zone (the
+ * `tz` cookie) as the browser will. The rows carry their versions and
+ * seed this tab's replica, which renders the list from then on.
+ */
 export async function SidebarConversations() {
   const user = await requireUser();
-  const [page, jar] = await Promise.all([
-    listChats(user.id, { limit: 30 }),
+  const [chats, jar] = await Promise.all([
+    listSeedChats(user.id, LIST_PAGE_SIZE),
     cookies(),
   ]);
   const zone = decodeURIComponent(jar.get(TIME_ZONE_COOKIE)?.value ?? "");
   return (
     <ConversationListContainer
-      initial={{
-        items: page.items.map(toListItem),
-        nextCursor: page.nextCursor,
-      }}
+      initial={chats}
       timeZone={isTimeZone(zone) ? zone : "UTC"}
       serverNow={Date.now()}
     />
+  );
+}
+
+/**
+ * What the chat screen needs to know about the session, once per hard
+ * load (`SessionFactsStore`). Admin text comes with it for admins only:
+ * it is not in the messages every browser gets.
+ */
+export async function SessionFactsSlot() {
+  const user = await requireUser();
+  const [permissionMode, locale] = await Promise.all([
+    getToolPermissionMode(user.id),
+    getLocale(),
+  ]);
+  return (
+    <>
+      <SessionFactsSink
+        facts={{
+          userId: user.id,
+          firstName: user.name.trim().split(/\s+/)[0] ?? "",
+          isAdmin: user.isAdmin,
+          // Read per request, after the session: never in the static shell.
+          dictation: isDictationEnabled(),
+          permissionMode,
+        }}
+      />
+      {user.isAdmin ? (
+        <AdminMessagesSink messages={adminClientMessages(locale)} />
+      ) : null}
+    </>
   );
 }
 

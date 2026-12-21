@@ -146,7 +146,8 @@ export async function proxy(request: NextRequest) {
 export const config = {
   matcher: [
     // Everything but API routes, Next.js's own files, `/.well-known/`
-    // (the workflow routes) and the favicon.
-    "/((?!api/|_next/|\\.well-known/|favicon\\.ico$).*)",
+    // (the workflow routes), the favicon, and the install manifest with
+    // its icons (`src/app/manifest.ts`).
+    "/((?!api/|_next/|\\.well-known/|favicon\\.ico$|manifest\\.webmanifest$|(?:apple-)?icon\\d*\\.png$).*)",
   ],
 };

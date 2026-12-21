@@ -52,14 +52,22 @@ docker run --detach --name "$db" --network "$network" \
   --env POSTGRES_USER=app --env POSTGRES_PASSWORD=app --env POSTGRES_DB=app \
   postgres:18.7-alpine >/dev/null
 
+# Over TCP: while the image sets the database up it runs a temporary server
+# on its socket only, which answers pg_isready and then stops for the real
+# one. Asked on the socket, the first answer could come from that server and
+# the check after the loop land in the gap ("Postgres did not start").
+postgres_ready() {
+  docker exec "$db" pg_isready -h 127.0.0.1 -U app -d app >/dev/null 2>&1
+}
+
 echo "Waiting for Postgres"
 for _ in $(seq 1 60); do
-  if docker exec "$db" pg_isready -U app -d app >/dev/null 2>&1; then
+  if postgres_ready; then
     break
   fi
   sleep 1
 done
-docker exec "$db" pg_isready -U app -d app >/dev/null || fail "Postgres did not start"
+postgres_ready || fail "Postgres did not start"
 
 echo "Applying migrations with $migrate_image"
 docker run --rm --network "$network" \

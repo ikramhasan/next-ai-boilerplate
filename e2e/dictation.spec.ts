@@ -248,3 +248,68 @@ test("in Bengali, the microphone and a refusal speak Bengali", async ({
   await expect(alert).toHaveCount(0);
   expect(problems.filter((text) => !text.includes("402"))).toEqual([]);
 });
+
+/** A chat of one question and answer, for the sidebar. */
+async function seedChat(userId: string, title: string) {
+  const chatId = crypto.randomUUID();
+  const question = crypto.randomUUID();
+  const answer = crypto.randomUUID();
+  await db.query(
+    `insert into chat (id, user_id, title, model_id, effort)
+     values ($1, $2, $3, 'claude-opus-5-5', 'medium')`,
+    [chatId, userId, title],
+  );
+  await db.query(
+    `insert into message (id, chat_id, parent_id, role, parts, status)
+     values ($1, $3, null, 'user', $4, 'completed'),
+            ($2, $3, $1, 'assistant', $5, 'completed')`,
+    [
+      question,
+      answer,
+      chatId,
+      JSON.stringify([{ type: "text", text: `A question in ${title}` }]),
+      JSON.stringify([{ type: "text", text: `An answer in ${title}` }]),
+    ],
+  );
+  await db.query("update chat set selected_leaf_id = $1 where id = $2", [
+    answer,
+    chatId,
+  ]);
+  return chatId;
+}
+
+test("leaving a chat mid-dictation ends it, and the chat comes back ready", async ({
+  page,
+  baseURL,
+}) => {
+  const session = await signIn(db, baseURL ?? "", "dictation-leave");
+  const problems = watchConsole(page);
+  await addCookies(page.context(), session);
+  const first = await seedChat(session.userId, "Spoken here");
+  await seedChat(session.userId, "Somewhere else");
+  await page.goto(`/chat/${first}`, { waitUntil: "networkidle" });
+  const visible = (locator: ReturnType<typeof field>) =>
+    locator.filter({ visible: true });
+  await visible(dictate(page)).click();
+  await expect(visible(stop(page))).toBeVisible();
+  await expect(visible(mirror(page))).toContainText("Can you draft", {
+    timeout: 20_000,
+  });
+
+  // The chat's screen is kept, hidden, while another one shows.
+  const sidebar = page.getByRole("navigation", { name: "Conversations" });
+  await sidebar.getByRole("link", { name: "Somewhere else" }).click();
+  await expect(page.getByText("An answer in Somewhere else")).toBeVisible();
+  await expect.poll(() => openSessions(session.userId)).toBe(0);
+
+  // Back: the microphone is off and the field is the field again (words
+  // already settled stay in it, as when the page is left).
+  await sidebar.getByRole("link", { name: "Spoken here" }).click();
+  await expect(visible(dictate(page))).toBeVisible();
+  await expect(visible(stop(page))).toHaveCount(0);
+  await expect(visible(mirror(page))).toHaveCount(0);
+  await expect(visible(field(page))).not.toHaveAttribute("readonly", "");
+  await visible(field(page)).fill("Typed after");
+  await expect(visible(field(page))).toHaveValue("Typed after");
+  expect(problems).toEqual([]);
+});

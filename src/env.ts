@@ -229,6 +229,18 @@ export const env = createEnv({
     PORT: z.coerce.number().int().min(1).max(65_535).optional(),
 
     /**
+     * Part of every local replica's epoch (`src/lib/sync/`): change it and
+     * every browser drops its local copy of the chats and fetches them
+     * again (after restoring a backup, say).
+     */
+    SYNC_EPOCH: z
+      .string()
+      .regex(/^[A-Za-z0-9_-]{1,32}$/)
+      .default("1"),
+    /** False: browsers keep no copy of the chats on the device. */
+    SYNC_PERSISTENCE: z.stringbool().default(true),
+
+    /**
      * Next.js's own switch: when true it leaves SIGTERM/SIGINT to the app,
      * which shuts the workflow worker down in order and exits
      * (`src/server-startup.ts`). Set by the Dockerfile and `pnpm start`.

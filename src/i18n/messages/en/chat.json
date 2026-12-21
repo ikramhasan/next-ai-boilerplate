@@ -2,7 +2,8 @@
   "screen": {
     "untitled": "New chat",
     "answerComplete": "The answer is complete.",
-    "disclaimer": "AI can make mistakes. Check important information."
+    "disclaimer": "AI can make mistakes. Check important information.",
+    "offlineUnavailable": "Not available offline"
   },
   "welcome": {
     "greeting": "What's on your mind?",

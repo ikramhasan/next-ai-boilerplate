@@ -76,8 +76,8 @@ function ChatMessageAction({
 
 function ChatMessageCopyAction({
   value,
-  icon = <CopyIcon />,
-  copiedIcon = <CheckIcon />,
+  icon,
+  copiedIcon,
   "aria-label": ariaLabelProp,
   className,
   onClick,
@@ -121,11 +121,13 @@ function ChatMessageCopyAction({
         }}
         {...props}
       >
+        {/* Defaults here, not in the parameters: the React Compiler cannot
+            compile an element as a parameter's default yet. */}
         <span data-slot="chat-message-actions-copy-icon" aria-hidden="true">
-          {icon}
+          {icon === undefined ? <CopyIcon /> : icon}
         </span>
         <span data-slot="chat-message-actions-copied-icon" aria-hidden="true">
-          {copiedIcon}
+          {copiedIcon === undefined ? <CheckIcon /> : copiedIcon}
         </span>
       </ChatMessageAction>
       <span aria-live="polite" className="sr-only">

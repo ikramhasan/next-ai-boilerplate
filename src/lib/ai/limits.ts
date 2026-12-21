@@ -12,6 +12,12 @@ const USD = 1_000_000_000; // nano-dollars
 export const TURN_RATE_LIMIT = { window: 60, max: 20 } as const;
 
 /**
+ * Edits of the chat list (rename, pin, archive, delete, branch switch), per
+ * user: the local replica's queued edits (`src/lib/sync/server/mutations.ts`).
+ */
+export const CHAT_EDIT_RATE_LIMIT = { window: 60, max: 120 } as const;
+
+/**
  * Recorded model spend per user per UTC day, in nano-dollars. Checked before
  * each run against `model_call` costs (an interrupted call counts with its
  * known input); a run already going may finish over it.

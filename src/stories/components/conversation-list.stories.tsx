@@ -13,7 +13,7 @@ import type { StoryFile } from "@/components/storyboard/types";
 import { Command } from "@/components/ui/command";
 import { SidebarProvider } from "@/components/ui/sidebar";
 import type { SnippetSegment } from "@/lib/ai/chat/search-query";
-import type { ChatListItem } from "@/lib/chat-ui/list-store";
+import type { ChatListItem } from "@/lib/chat-ui/chat-list";
 import {
   ARCHIVED_ITEMS,
   FIXTURE_NOW,

@@ -6,6 +6,7 @@ import { env } from "@/env";
 import { chatTelemetry } from "@/lib/ai/chat/telemetry";
 import { startScheduler } from "@/lib/scheduler/scheduler";
 import { TASKS } from "@/lib/scheduler/tasks";
+import { closeSyncListener } from "@/lib/sync/server/listener";
 import { installedRequestGuard } from "@/request-guard/guard";
 
 /*
@@ -55,6 +56,9 @@ const SHUTDOWN_DEADLINE_MS = 20_000;
 /**
  * An orderly stop on SIGTERM/SIGINT:
  *
+ * 0. the local replicas' event streams and their listener
+ *    (`src/lib/sync/server/listener.ts`): they never end by themselves for
+ *    minutes, and their browsers reconnect to the next server;
  * 1. the scheduler, waiting for a task in progress;
  * 2. the World (WORKFLOW_POSTGRES_APPLICATION_MANAGED_SHUTDOWN=1 hands this
  *    to us): it stops taking jobs, lets running deliveries finish and
@@ -81,6 +85,11 @@ async function shutdown(signal: string) {
       console.error("[server] shutdown took too long, exiting");
       process.exit(1);
     }, SHUTDOWN_DEADLINE_MS).unref();
+  }
+  try {
+    await closeSyncListener();
+  } catch (error) {
+    console.error("[sync] listener shutdown failed", error);
   }
   try {
     await scheduler.stop();

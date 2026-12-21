@@ -51,6 +51,11 @@ export interface ChatSessionEvents {
 
 export interface ChatSessionInit {
   messages: ChatUIMessage[];
+  /**
+   * `messages` are the conversation's end only (a hard load's seed,
+   * `chat-seed.ts`): the earlier ones arrive later.
+   */
+  partial?: boolean;
   runId: string | null;
   model: ModelId;
   effort: Effort;
@@ -71,11 +76,28 @@ export class ChatSession {
   readonly reasoningTimes = new Map<string, { start: number; end?: number }>();
   /** The current turn is watched live (sent from this tab), not replayed. */
   live = false;
+  /**
+   * The reasoning timings as the messages read them (`ReasoningTimes` in
+   * `message-parts.tsx`): one object for the session's life, so the
+   * context that carries it never changes while an answer streams.
+   */
+  readonly reasoning = {
+    times: this.reasoningTimes,
+    measuring: () => this.live,
+  };
   /** When this tab last saw a turn end (ms), to tell its own run from others'. */
   endedAt = 0;
 
+  /**
+   * While the session holds only the conversation's end: the id of the
+   * first message it holds (the earlier ones are not here yet). Null once
+   * it holds everything. Never keep such messages as the chat's body.
+   */
+  partialHead: string | null;
+
   constructor(id: string, init: ChatSessionInit, events: ChatSessionEvents) {
     this.id = id;
+    this.partialHead = (init.partial && init.messages[0]?.id) || null;
     this.runId = init.runId;
     this.model = init.model;
     this.effort = init.effort;
@@ -112,6 +134,37 @@ export class ChatSession {
         events.onTurnEnd(this, message);
       },
     });
+  }
+
+  /** A turn starts from this tab: watch it live. */
+  markLive() {
+    this.live = true;
+  }
+
+  /** The model and effort the next turn uses. */
+  select(model: ModelId, effort: Effort) {
+    this.model = model;
+    this.effort = effort;
+  }
+
+  /** Show these messages instead (the server's copy, or one taken back). */
+  replaceMessages(messages: ChatUIMessage[]) {
+    this.chat.messages = messages;
+  }
+
+  /** Show what `adoption` decided (it says whether that is everything). */
+  adopt(next: Adoption) {
+    this.partialHead = next.whole ? null : (next.messages[0]?.id ?? null);
+    this.chat.messages = next.messages;
+  }
+
+  /**
+   * Whether `messages` (what the screen shows) are the whole conversation.
+   * Pure in its arguments' values: a render reads it with the messages it
+   * shows, which change whenever this does.
+   */
+  holdsAll(messages: readonly ChatUIMessage[]): boolean {
+    return this.partialHead === null || messages[0]?.id !== this.partialHead;
   }
 
   get busy(): boolean {
@@ -191,6 +244,54 @@ export function shouldAdopt(
   });
 }
 
+/** What a session shows after taking a copy (`adoption`). */
+export interface Adoption {
+  messages: ChatUIMessage[];
+  /** `messages` are the whole conversation. */
+  whole: boolean;
+}
+
+/**
+ * What the session shows once the server's copy is in, or null to keep
+ * what it has. Either side may hold the conversation's end only (a hard
+ * load's seed): `clientWhole`, `serverWhole`.
+ *
+ * The whole conversation arriving for a session that holds its end is
+ * added above it (what the session holds stays as it is: an answer this
+ * tab streamed or a question it sent since is newer than any copy); the
+ * result then follows the usual rule (`shouldAdopt`) against the copy. An
+ * end-only copy never replaces a whole session: it can only be older.
+ */
+export function adoption(
+  client: readonly ChatUIMessage[],
+  clientWhole: boolean,
+  server: readonly ChatUIMessage[],
+  serverWhole: boolean,
+): Adoption | null {
+  if (!serverWhole) {
+    return !clientWhole && shouldAdopt(client, server)
+      ? { messages: [...server], whole: false }
+      : null;
+  }
+  if (clientWhole) {
+    return shouldAdopt(client, server)
+      ? { messages: [...server], whole: true }
+      : null;
+  }
+  const head = client[0];
+  const at = head ? server.findIndex((message) => message.id === head.id) : -1;
+  if (at < 0) {
+    // What the session holds is not on the server's branch (switched
+    // since): the server's copy.
+    return { messages: [...server], whole: true };
+  }
+  const joined = [...server.slice(0, at), ...client];
+  return {
+    messages: shouldAdopt(joined, server) ? [...server] : joined,
+    whole: true,
+  };
+}
+
 export class ChatRegistry {
   private sessions = new Map<string, ChatSession>();
 
@@ -207,6 +308,16 @@ export class ChatRegistry {
       this.sessions.set(id, session);
     }
     return session;
+  }
+
+  /** Some answer is streaming in this tab. */
+  anyBusy(): boolean {
+    for (const session of this.sessions.values()) {
+      if (session.busy) {
+        return true;
+      }
+    }
+    return false;
   }
 
   drop(id: string) {

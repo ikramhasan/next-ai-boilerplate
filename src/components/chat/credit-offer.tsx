@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, use } from "react";
+import { createContext, use, useSyncExternalStore } from "react";
 import type { CreditOffer } from "@/lib/credits/plan";
 
 /*
@@ -12,9 +12,26 @@ import type { CreditOffer } from "@/lib/credits/plan";
  * machinery to ask. Null unless the app shell provides it
  * (`ChatAppProvider`): nobody is asked to buy anything in someone else's
  * view of a chat.
+ *
+ * The context holds the store, not the offer: its value never changes, so
+ * the offer arriving (the credit meter's server render seeds it as the page
+ * hydrates) never reaches a part of the page still streaming in, which
+ * React would then render on the client instead of hydrating.
  */
-export const CreditOfferContext = createContext<CreditOffer>(null);
+interface CreditOfferSource {
+  subscribe(listener: () => void): () => void;
+  creditOffer(): CreditOffer;
+}
+
+export const CreditOfferContext = createContext<CreditOfferSource | null>(null);
+
+const noSubscribe = () => () => undefined;
 
 export function useCreditOffer(): CreditOffer {
-  return use(CreditOfferContext);
+  const source = use(CreditOfferContext);
+  return useSyncExternalStore(
+    source?.subscribe ?? noSubscribe,
+    () => source?.creditOffer() ?? null,
+    () => null,
+  );
 }

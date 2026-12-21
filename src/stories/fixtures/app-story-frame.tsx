@@ -9,7 +9,7 @@ import {
 import { SidebarCreditMeter } from "@/components/app-shell/credit-meter-container";
 import { UserMenu } from "@/components/app-shell/user-menu";
 import { ChatAppProvider } from "@/components/chat/chat-app-provider";
-import type { ChatListItem } from "@/lib/chat-ui/list-store";
+import type { ChatListItem } from "@/lib/chat-ui/chat-list";
 import type { CreditMeterBalance } from "@/lib/credits/meter-state";
 import { FREE_PLAN } from "@/lib/credits/plan";
 import {
@@ -61,7 +61,7 @@ export function AppStoryFrame({
   mock?: boolean;
 }) {
   return (
-    <ChatAppProvider mock={mock}>
+    <ChatAppProvider mock={mock} startSync={false}>
       <AppShell
         list={
           <ConversationList

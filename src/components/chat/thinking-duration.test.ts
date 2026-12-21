@@ -1,7 +1,11 @@
 import { createTranslator } from "next-intl";
 import { describe, expect, it } from "vitest";
 import { MESSAGES } from "@/i18n/messages";
-import { formatThinkingDuration } from "./thinking-duration";
+import {
+  formatThinkingDuration,
+  markTimes,
+  sumMeasured,
+} from "./thinking-duration";
 
 const t = createTranslator({
   locale: "en",
@@ -39,5 +43,32 @@ describe("formatThinkingDuration", () => {
       namespace: "chat.thinking",
     });
     expect(formatThinkingDuration(125_000, bn, "bn")).toBe("২ মিনিট ০৫ সেকেন্ড");
+  });
+});
+
+describe("markTimes", () => {
+  const item = (streaming: boolean) => ({ key: "r1", streaming });
+
+  it("times reasoning watched from start to end", () => {
+    const times = new Map<string, { start: number; end?: number }>();
+    markTimes(times, [item(true)], true, 0);
+    const started = times.get("r1")?.start ?? 0;
+    markTimes(times, [item(false)], true, 0);
+    expect(times.get("r1")?.end).toBeGreaterThanOrEqual(started);
+    expect(sumMeasured(times, [item(false)])).toBeGreaterThanOrEqual(0);
+  });
+
+  it("drops the clock of reasoning that ended while the screen was away", () => {
+    const times = new Map([["r1", { start: 1000 }]]);
+    // Shown again (at 5000) after the clock started: the end is unknown.
+    markTimes(times, [item(false)], true, 5000);
+    expect(times.has("r1")).toBe(false);
+    expect(sumMeasured(times, [item(false)])).toBeUndefined();
+  });
+
+  it("starts no clock on reasoning it did not see begin", () => {
+    const times = new Map<string, { start: number; end?: number }>();
+    markTimes(times, [item(true)], false, 0);
+    expect(times.size).toBe(0);
   });
 });

@@ -72,7 +72,7 @@ function waitingPartOf(
 }
 
 /** What the latest answer's message reads of the tray. */
-interface ChatTrayValue {
+export interface ChatTrayValue {
   /** The message whose apps the tray holds. */
   messageId: string | null;
   connections: MessageConnections | null;
@@ -91,7 +91,8 @@ export function ChatTrayProvider({
   value,
   children,
 }: {
-  value: ChatTrayValue;
+  /** Null: no tray here (another message's row). */
+  value: ChatTrayValue | null;
   children: ReactNode;
 }) {
   return <ChatTrayContext value={value}>{children}</ChatTrayContext>;

@@ -3,9 +3,15 @@
 import { FlaskConicalIcon, ImageUpIcon } from "lucide-react";
 import { useTranslations } from "next-intl";
 import {
+  Component,
+  memo,
+  type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
+  type RefObject,
+  startTransition,
   useEffect,
   useEffectEvent,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -27,11 +33,21 @@ import type { RunData } from "@/components/ui/run-inspector";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { ChatUIMessage } from "@/lib/ai/chat/types";
 import type { RequestErrorInfo } from "@/lib/chat-ui/errors";
+import {
+  earlierOf,
+  earlierWindow,
+  heldWindow,
+  openWindow,
+  type WindowStart,
+  windowAt,
+  windowIndex,
+} from "@/lib/chat-ui/message-window";
 import type {
   MessageFeedbackRating,
   MessageFeedbackValue,
 } from "@/lib/feedback/types";
 import { AssistantMessage, type BranchInfo, TurnError } from "./chat-message";
+import { ChatTrayProvider, type ChatTrayValue } from "./chat-tray";
 import { CONTENT_WIDTH } from "./content-width";
 import { UserMessage } from "./message-body";
 
@@ -42,6 +58,12 @@ import { UserMessage } from "./message-body";
  * jump button brings it back), the new-chat welcome, the drop target for
  * files anywhere on the column, and the loading skeleton with the same
  * geometry. Presentational.
+ *
+ * The list mounts only the recent end of a long conversation, and earlier
+ * turns as the reader scrolls up (`useMessageWindow`, `message-window.ts`).
+ * Anything that addresses a message by id (a search result, the Home key)
+ * goes through the list, which mounts it first: never look a message's
+ * element up from outside.
  */
 
 export interface ConversationProps {
@@ -64,19 +86,56 @@ export interface ConversationProps {
   /** Shown instead of the list when there are no messages. */
   empty?: ReactNode;
   /**
+   * The messages the chat opened with. Only a question asked since then
+   * is a scroll anchor (see `isScrollAnchor`).
+   */
+  openedWith?: ReadonlySet<string>;
+  /**
+   * The first message the chat opened with: anything above it is history
+   * too (the rest of a partial conversation, joined later).
+   */
+  openedFrom?: string | null;
+  /**
+   * `messages` are the conversation's end only (a hard load's seed): the
+   * window keeps its first message by id, and reaching the top asks for
+   * the rest (`onNeedEarlier`) instead of mounting more.
+   */
+  partial?: boolean;
+  onNeedEarlier?: () => void;
+  /**
+   * What the latest answer waits for (`chat-tray.tsx`): only the message
+   * it belongs to reads it.
+   */
+  tray?: ChatTrayValue | null;
+  /**
    * Scroll to this message and highlight it briefly (a search result),
-   * then call `onFocusHandled`. A message not in the list is ignored.
+   * then call `onFocusHandled`. A message not in the list is ignored; one
+   * not mounted yet is mounted first (the list opens with it mounted).
    */
   focusMessageId?: string | null;
   onFocusHandled?: () => void;
+  /** How many messages are mounted (`message-window.ts`), as it changes. */
+  onWindowChange?: (mounted: number) => void;
 }
+
+// Every item has 8px of padding above and below: room for the search tint
+// (`content-visibility` clips painting at the padding box). The padding is
+// part of the layout, with the gap and the column's padding 16px and 8px
+// smaller, not cancelled by a negative margin: the scroller measures the
+// items' boxes, and a negative margin put its idea of where the content
+// ends 8px past the real end, so the view shook by 8px each time it
+// re-anchored a question while the answer grew. The scroller's margin
+// makes up for the column's smaller padding, so it scrolls to the same
+// places as before.
+const ITEM = "py-2";
+const COLUMN = "gap-2 pt-4 pb-8";
+const SCROLL_MARGIN = 8;
 
 // The tint of a message opened from search: on at once, then it fades
 // (opacity only, so it stays off the main thread). Behind the content
-// (`isolate`, `-z-10`), within the item's padding box: `content-visibility`
-// clips anything outside it.
+// (`isolate`, `-z-10`), within the item's padding box.
 const FOCUS_TINT =
-  "relative isolate -my-2 py-2 before:pointer-events-none before:absolute before:inset-0 before:-z-10 before:rounded-2xl before:bg-primary-soft before:opacity-0 before:transition-opacity before:duration-700 before:ease-out data-search-focus:before:opacity-100 data-search-focus:before:duration-0";
+  "relative isolate before:pointer-events-none before:absolute before:inset-0 before:-z-10 before:rounded-2xl before:bg-primary-soft before:opacity-0 before:transition-opacity before:duration-700 before:ease-out data-search-focus:before:opacity-100 data-search-focus:before:duration-0";
 function PendingAnswer() {
   return (
     <AssistantMessage
@@ -87,32 +146,51 @@ function PendingAnswer() {
   );
 }
 
+/**
+ * Whether a message anchors the view when it appears: a question asked
+ * while the chat is open, never one it opened with.
+ *
+ * The scroller scrolls to an anchor once when it is added, and on any
+ * change that keeps the item count (the pending answer swapped for the
+ * streaming one, a version switch) to the first anchor it has not
+ * scrolled to yet. It never scrolled to the questions of a chat it opened
+ * at its end, so that swap took the view up to the first question of the
+ * thread. History is not an anchor; the scroller then finds none left.
+ */
+function isScrollAnchor(
+  message: ChatUIMessage,
+  openedWith: ReadonlySet<string> | undefined,
+): boolean {
+  return message.role === "user" && !openedWith?.has(message.id);
+}
+
 /** How long a message opened from search stays highlighted. */
 const FOCUS_HIGHLIGHT_MS = 1600;
 
 /**
  * Scrolls to `messageId` once (instantly: the user asked to go there) and
- * reports it for the highlight. Inside the scroller's provider.
+ * reports it for the highlight. Inside the scroller's provider. Rendered
+ * once the message is mounted (`present`) or known not to be in the chat.
  */
 function FocusMessage({
   messageId,
   present,
+  viewportRef,
   onFocus,
   onHandled,
 }: {
   messageId: string;
   present: boolean;
+  viewportRef: RefObject<HTMLDivElement | null>;
   onFocus: (messageId: string) => void;
   onHandled?: () => void;
 }) {
   const { scrollToMessage } = useMessageScroller();
   const focus = useEffectEvent((id: string) => {
     if (present) {
-      const element = document.querySelector(
+      const viewport = viewportRef.current;
+      const element = viewport?.querySelector(
         `[data-message-id="${CSS.escape(id)}"]`,
-      );
-      const viewport = element?.closest(
-        '[data-slot="message-scroller-viewport"]',
       );
       // A short message is centred; a long one shows from its start.
       const tall =
@@ -133,9 +211,484 @@ function FocusMessage({
   return null;
 }
 
+interface MessageRowProps {
+  message: ChatUIMessage;
+  streaming: boolean;
+  isLast: boolean;
+  busy: boolean;
+  /** A scroll anchor (`isScrollAnchor`). */
+  anchor: boolean;
+  /** Never skipped by `content-visibility`. */
+  visible: boolean;
+  /** Opened from search: tinted for a moment. */
+  highlighted: boolean;
+  branch: Omit<BranchInfo, "onIndexChange"> | undefined;
+  onBranchChange: ConversationProps["onBranchChange"];
+  onRegenerate: ConversationProps["onRegenerate"];
+  loadTrace: ConversationProps["loadTrace"];
+  /** The rating; undefined: ratings are not shown at all. */
+  feedback: MessageFeedbackValue | null | undefined;
+  onRate: ConversationProps["onRate"];
+  /** The composer's tray, for the message it belongs to (else null). */
+  tray: ChatTrayValue | null;
+}
+
+/**
+ * One message of the list. Its props are the message and plain values or
+ * handlers that take its id, the same from one render of the list to the
+ * next, so a streamed chunk or a keystroke re-renders only the rows whose
+ * message or state changed. `memo` because the profile showed every row
+ * rendering again on each chunk (3,183 ms of script while one answer
+ * streamed into the 200-message thread against 293 ms in an empty chat,
+ * perf/results/baseline.md); the compiler memoizes inside a component,
+ * not the rows of a list.
+ */
+const MessageRow = memo(function MessageRow({
+  message,
+  streaming,
+  isLast,
+  busy,
+  anchor,
+  visible,
+  highlighted,
+  branch,
+  onBranchChange,
+  onRegenerate,
+  loadTrace,
+  feedback,
+  onRate,
+  tray,
+}: MessageRowProps) {
+  const id = message.id;
+  return (
+    <MessageScrollerItem
+      messageId={id}
+      scrollAnchor={anchor}
+      data-search-focus={highlighted || undefined}
+      className={`${ITEM} ${FOCUS_TINT} ${
+        visible ? "[content-visibility:visible]" : ""
+      }`}
+    >
+      {message.role === "user" ? (
+        <UserMessage message={message} />
+      ) : (
+        // The tray reaches only the message it belongs to: a change to it
+        // re-renders that row alone.
+        <ChatTrayProvider value={tray}>
+          <AssistantMessage
+            message={message}
+            streaming={streaming}
+            isLast={isLast}
+            busy={busy}
+            branch={
+              branch && onBranchChange
+                ? {
+                    ...branch,
+                    onIndexChange: (next) => onBranchChange(id, next),
+                  }
+                : undefined
+            }
+            onRegenerate={onRegenerate ? () => onRegenerate(id) : undefined}
+            feedback={
+              feedback === undefined
+                ? undefined
+                : {
+                    value: feedback,
+                    onRate: onRate
+                      ? (rating: MessageFeedbackRating | null) =>
+                          onRate(id, rating)
+                      : undefined,
+                  }
+            }
+            loadTrace={loadTrace ? () => loadTrace(id) : undefined}
+          />
+        </ChatTrayProvider>
+      )}
+    </MessageScrollerItem>
+  );
+});
+
+/**
+ * How far above the view the window's first message may come before the
+ * turn before it is mounted, in screen heights: far enough that a steady
+ * scroll never reaches the top of what is mounted (one turn is mounted per
+ * frame while the first message stays that close).
+ */
+const EXTEND_AHEAD_SCREENS = 2;
+/**
+ * A chat that opens shorter than this (screen heights), a thread of short
+ * messages, takes earlier turns at once, before its first paint.
+ */
+const OPEN_FILL_SCREENS = 1.5;
+
+function isTextField(target: EventTarget | null): boolean {
+  return (
+    target instanceof HTMLTextAreaElement ||
+    (target instanceof HTMLInputElement && target.type !== "button") ||
+    (target instanceof HTMLElement && target.isContentEditable)
+  );
+}
+
+/**
+ * The part of the conversation the list mounts (`message-window.ts`): its
+ * last turns when it opens, earlier turns one per frame while the first
+ * mounted message is near the view, and everything from a message at
+ * once when something asks for it (`widen`, in a transition: a long
+ * thread renders without freezing the page).
+ */
+function useMessageWindow(
+  messages: readonly ChatUIMessage[],
+  focusId: string | null,
+  viewportRef: RefObject<HTMLDivElement | null>,
+  /** An answer is arriving (its chunks would keep interrupting a transition). */
+  live: boolean,
+  /** `messages` are the conversation's end only (`ConversationProps`). */
+  partial: boolean,
+  needEarlier: () => void,
+) {
+  const [anchor, setAnchor] = useState<WindowStart>(() =>
+    heldWindow(messages, openWindow(messages, focusId), partial),
+  );
+  const start = windowIndex(messages, anchor);
+  // Found elsewhere (the rest of the conversation joined above it): keep
+  // the index current, so a later fallback (`windowIndex`) starts there.
+  if (anchor.id !== null && start !== anchor.index) {
+    if (messages[start]?.id === anchor.id) {
+      setAnchor({ id: anchor.id, index: start });
+    }
+  }
+  const firstId = messages[start]?.id ?? null;
+  const more = start > 0 || partial;
+
+  // A turn renders in a transition, in slices between frames (a turn with
+  // highlighted code took one 67 ms frame at 1x and 130 ms ones at 4x when
+  // rendered at once). Not while an answer streams: each chunk would
+  // restart it, and the reader would reach the top of what is mounted.
+  // At the top of a partial conversation the rest is asked for; it joins
+  // above, and the watch below goes on from there.
+  const extend = useEffectEvent((now: boolean) => {
+    if (start === 0) {
+      if (partial) {
+        needEarlier();
+      }
+      return;
+    }
+    const next = earlierWindow(messages, start);
+    const grow = (current: WindowStart) => earlierOf(messages, current, next);
+    if (now || live) {
+      setAnchor(grow);
+    } else {
+      startTransition(() => setAnchor(grow));
+    }
+  });
+  const firstElement = (id: string) =>
+    viewportRef.current?.querySelector<HTMLElement>(
+      `[data-message-id="${CSS.escape(id)}"]`,
+    ) ?? null;
+
+  // Opening: fill the screen before the first paint (short messages). A
+  // partial conversation asks for the rest and fills when it is in.
+  const opening = useRef(true);
+  const fill = useEffectEvent((wantsMore: boolean) => {
+    if (!opening.current) {
+      return;
+    }
+    const viewport = viewportRef.current;
+    if (
+      wantsMore &&
+      viewport &&
+      viewport.clientHeight > 0 &&
+      viewport.scrollHeight < viewport.clientHeight * OPEN_FILL_SCREENS
+    ) {
+      extend(true);
+      return;
+    }
+    opening.current = false;
+  });
+  // `start` too: it moves when the rest of a partial conversation joins
+  // above (the first message stays the same).
+  useLayoutEffect(() => {
+    if (firstId !== null) {
+      fill(start > 0 || partial);
+    }
+  }, [firstId, start, partial]);
+
+  // Then a turn at a time while the first message is near the view. The
+  // view stays where it is when items are added above: the browser's
+  // scroll anchoring, or the scroller's `preserveScrollOnPrepend` where
+  // there is none (and at the very top).
+  const watch = useEffectEvent((id: string, wantsMore: boolean) => {
+    const viewport = viewportRef.current;
+    const first = firstElement(id);
+    if (!(wantsMore && viewport && first)) {
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          observer.disconnect();
+          extend(false);
+        }
+      },
+      {
+        root: viewport,
+        rootMargin: `${Math.ceil(viewport.clientHeight * EXTEND_AHEAD_SCREENS)}px 0px 0px 0px`,
+      },
+    );
+    observer.observe(first);
+    return () => observer.disconnect();
+  });
+  // Again once the rest of a partial conversation is in: what came near
+  // the view meanwhile is mounted then.
+  useEffect(
+    () => (firstId === null ? undefined : watch(firstId, start > 0 || partial)),
+    [firstId, start, partial],
+  );
+
+  return {
+    start,
+    more,
+    /**
+     * Mount everything from the turn of `index` on. Of a partial
+     * conversation, the rest is asked for first (widen again once in).
+     */
+    widen: (index: number) => {
+      if (index < start) {
+        const next = heldWindow(messages, windowAt(messages, index), partial);
+        startTransition(() =>
+          setAnchor((current) => earlierOf(messages, current, next)),
+        );
+      } else if (partial) {
+        needEarlier();
+      }
+    },
+  };
+}
+
+/**
+ * Home goes to the conversation's start, not the window's: everything is
+ * mounted, then the view goes up (`ScrollToStart`). Any other scrolling
+ * meanwhile cancels the trip.
+ */
+function useHomeKey(more: boolean, mountAll: () => void) {
+  const [toStart, setToStart] = useState(false);
+  const cancel = () => {
+    if (toStart) {
+      setToStart(false);
+    }
+  };
+  const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (event.key !== "Home") {
+      cancel();
+      return;
+    }
+    if (
+      !more ||
+      event.defaultPrevented ||
+      event.altKey ||
+      event.shiftKey ||
+      isTextField(event.target)
+    ) {
+      return;
+    }
+    event.preventDefault();
+    setToStart(true);
+    mountAll();
+  };
+  return {
+    /** Mounted to the start and waiting to scroll there. */
+    ready: toStart && !more,
+    /** Asked to go to the start, not mounted to it yet. */
+    waiting: toStart && more,
+    done: () => setToStart(false),
+    cancel,
+    onKeyDown,
+  };
+}
+
+/**
+ * What asks for an earlier message: a search result (`focusId`), mounted
+ * first, and the Home key. Of a partial conversation (its end only), a
+ * message not here may be in the rest: it is asked for, and the focus or
+ * the trip to the start goes on once it is in.
+ */
+function useReach(
+  messages: readonly ChatUIMessage[],
+  focusId: string | null,
+  list: { start: number; more: boolean; partial: boolean },
+  widen: (index: number) => void,
+  needEarlier: () => void,
+) {
+  const { start, more, partial } = list;
+  const focusIndex =
+    focusId === null
+      ? -1
+      : messages.findIndex((message) => message.id === focusId);
+  const widenTo = useEffectEvent((index: number) => widen(index));
+  useEffect(() => {
+    if (focusIndex >= 0 && focusIndex < start) {
+      widenTo(focusIndex);
+    }
+  }, [focusIndex, start]);
+  const focusPending = focusId !== null && focusIndex < 0 && partial;
+  const askEarlier = useEffectEvent(() => needEarlier());
+  useEffect(() => {
+    if (focusPending) {
+      askEarlier();
+    }
+  }, [focusPending]);
+
+  const home = useHomeKey(more, () => widen(0));
+  useEffect(() => {
+    if (home.waiting && start > 0) {
+      widenTo(0);
+    }
+  }, [home.waiting, start]);
+  return { focusIndex, focusPending, home };
+}
+
+/**
+ * The question asked since the chat opened, if it is the latest (never
+ * skipped by `content-visibility`), and where history ends: the messages
+ * above the first one the chat opened with (the rest of a partial
+ * conversation) are history too, never scroll anchors.
+ */
+function askedSinceOpen(
+  messages: readonly ChatUIMessage[],
+  openedWith: ReadonlySet<string> | undefined,
+  openedFrom: string | null | undefined,
+) {
+  const historyEnd = openedFrom
+    ? Math.max(
+        0,
+        messages.findIndex((message) => message.id === openedFrom),
+      )
+    : 0;
+  const index = messages.findLastIndex((message) => message.role === "user");
+  const latest = messages[index];
+  const askedId =
+    latest && index >= historyEnd && isScrollAnchor(latest, openedWith)
+      ? latest.id
+      : null;
+  return { historyEnd, askedId };
+}
+
+/** Scrolls to the start once the whole conversation is mounted. */
+function ScrollToStart({ onDone }: { onDone: () => void }) {
+  const { scrollToStart } = useMessageScroller();
+  const run = useEffectEvent(() => {
+    scrollToStart({ behavior: "instant" });
+    onDone();
+  });
+  useEffect(() => {
+    run();
+  }, []);
+  return null;
+}
+
+interface HoldViewProps {
+  /** The first mounted message. */
+  firstId: string | null;
+  viewportRef: RefObject<HTMLDivElement | null>;
+}
+
+interface HeldMessage {
+  id: string;
+  /** Its top, from the viewport's. */
+  top: number;
+}
+
+function topInViewport(
+  viewport: HTMLElement,
+  messageId: string,
+): number | null {
+  const element = viewport.querySelector(
+    `[data-message-id="${CSS.escape(messageId)}"]`,
+  );
+  return element
+    ? element.getBoundingClientRect().top - viewport.getBoundingClientRect().top
+    : null;
+}
+
+/**
+ * Turns mounted above the view must not move it. The browser's scroll
+ * anchoring does that, except in the frames after a script moved the view
+ * (a jump to a search result): a turn mounted then pushed the result a
+ * turn's height down, out of view half the time. So the message that was
+ * first is measured right before the turns above it reach the DOM and
+ * again right after, and the view is moved by what the browser left. A
+ * class because only `getSnapshotBeforeUpdate` runs before the DOM
+ * changes; reading the position first lets the browser apply its own
+ * correction, so the two never add up.
+ */
+class HoldView extends Component<HoldViewProps> {
+  override getSnapshotBeforeUpdate(
+    previous: HoldViewProps,
+  ): HeldMessage | null {
+    const viewport = this.props.viewportRef.current;
+    if (
+      !viewport ||
+      previous.firstId === null ||
+      previous.firstId === this.props.firstId
+    ) {
+      return null;
+    }
+    const top = topInViewport(viewport, previous.firstId);
+    return top === null ? null : { id: previous.firstId, top };
+  }
+
+  override componentDidUpdate(
+    _previous: HoldViewProps,
+    _state: unknown,
+    held: HeldMessage | null,
+  ) {
+    const viewport = this.props.viewportRef.current;
+    if (!(held && viewport)) {
+      return;
+    }
+    const top = topInViewport(viewport, held.id);
+    if (top !== null && Math.abs(top - held.top) >= 1) {
+      viewport.scrollTop += top - held.top;
+    }
+  }
+
+  override render() {
+    return null;
+  }
+}
+
 export function MessageList(props: ConversationProps) {
   const t = useTranslations("chat.conversation");
   const { messages, streamingId, submitted, busy } = props;
+  const viewportRef = useRef<HTMLDivElement>(null);
+  const focusId = props.focusMessageId ?? null;
+  const partial = props.partial ?? false;
+  const needEarlier = useEffectEvent(() => props.onNeedEarlier?.());
+  const { start, more, widen } = useMessageWindow(
+    messages,
+    focusId,
+    viewportRef,
+    streamingId !== null || submitted,
+    partial,
+    needEarlier,
+  );
+  const mounted = start === 0 ? messages : messages.slice(start);
+  const mountedCount = mounted.length;
+  const onWindowChange = useEffectEvent((count: number) => {
+    props.onWindowChange?.(count);
+  });
+  useEffect(() => {
+    onWindowChange(mountedCount);
+  }, [mountedCount]);
+
+  const { focusIndex, focusPending, home } = useReach(
+    messages,
+    focusId,
+    { start, more, partial },
+    widen,
+    needEarlier,
+  );
+
   const [highlighted, setHighlighted] = useState<string | null>(null);
   const highlight = (messageId: string) => {
     setHighlighted(messageId);
@@ -147,94 +700,92 @@ export function MessageList(props: ConversationProps) {
     const timer = setTimeout(() => setHighlighted(null), FOCUS_HIGHLIGHT_MS);
     return () => clearTimeout(timer);
   }, [highlighted]);
-  const branchFor = (id: string): BranchInfo | undefined => {
-    const info = props.branches?.[id];
-    const onChange = props.onBranchChange;
-    return info && onChange
-      ? { ...info, onIndexChange: (next) => onChange(id, next) }
-      : undefined;
-  };
-  const feedbackFor = (id: string) => {
-    const onRate = props.onRate;
-    if (!(props.feedback || onRate)) {
-      return undefined;
-    }
-    return {
-      value: props.feedback?.[id] ?? null,
-      onRate: onRate
-        ? (rating: MessageFeedbackRating | null) => onRate(id, rating)
-        : undefined,
-    };
-  };
+  // Out of view (a kept screen hidden), the moment passes: it is not
+  // tinted again when it shows.
+  useEffect(() => () => setHighlighted(null), []);
+  // Ratings show (read-only without `onRate`) when either is given.
+  const rated = props.feedback !== undefined || props.onRate !== undefined;
   const last = messages.at(-1);
   const waiting = submitted && last?.role === "user";
+  const { historyEnd, askedId } = askedSinceOpen(
+    messages,
+    props.openedWith,
+    props.openedFrom,
+  );
   return (
-    <MessageScrollerProvider autoScroll defaultScrollPosition="end">
+    <MessageScrollerProvider
+      autoScroll
+      defaultScrollPosition="end"
+      scrollMargin={SCROLL_MARGIN}
+    >
       <MessageScroller className="flex-1">
-        {props.focusMessageId ? (
+        {focusId !== null &&
+        !focusPending &&
+        (focusIndex < 0 || focusIndex >= start) ? (
           <FocusMessage
-            messageId={props.focusMessageId}
-            present={messages.some(
-              (message) => message.id === props.focusMessageId,
-            )}
+            messageId={focusId}
+            present={focusIndex >= 0}
+            viewportRef={viewportRef}
             onFocus={highlight}
             onHandled={props.onFocusHandled}
           />
         ) : null}
+        {home.ready ? <ScrollToStart onDone={home.done} /> : null}
+        <HoldView firstId={mounted[0]?.id ?? null} viewportRef={viewportRef} />
         <MessageScrollerViewport
+          ref={viewportRef}
           aria-label={t("label")}
           aria-busy={streamingId !== null || submitted}
           className="overscroll-y-contain"
+          onKeyDown={home.onKeyDown}
+          onWheel={home.cancel}
+          onTouchMove={home.cancel}
+          onPointerDown={home.cancel}
         >
           <MessageScrollerContent
             role="none"
-            className={`${CONTENT_WIDTH} gap-6 pt-6 pb-10`}
+            className={`${CONTENT_WIDTH} ${COLUMN}`}
           >
-            {messages.map((message, index) => (
-              <MessageScrollerItem
-                key={message.id}
-                messageId={message.id}
-                scrollAnchor={message.role === "user"}
-                data-search-focus={message.id === highlighted || undefined}
-                // The streaming answer must never be skipped by
-                // `content-visibility`, or its height jumps when it scrolls in.
-                className={`${FOCUS_TINT} ${
-                  message.id === streamingId
-                    ? "[content-visibility:visible]"
-                    : ""
-                }`}
-              >
-                {message.role === "user" ? (
-                  <UserMessage message={message} />
-                ) : (
-                  <AssistantMessage
-                    message={message}
-                    streaming={message.id === streamingId}
-                    isLast={index === messages.length - 1}
-                    busy={busy}
-                    branch={branchFor(message.id)}
-                    onRegenerate={
-                      props.onRegenerate
-                        ? () => props.onRegenerate?.(message.id)
-                        : undefined
-                    }
-                    feedback={feedbackFor(message.id)}
-                    loadTrace={
-                      props.loadTrace
-                        ? () =>
-                            props.loadTrace?.(message.id) ??
-                            Promise.resolve(null)
-                        : undefined
-                    }
-                  />
-                )}
-              </MessageScrollerItem>
-            ))}
+            {mounted.map((message, offset) => {
+              const isLast = start + offset === messages.length - 1;
+              return (
+                <MessageRow
+                  key={message.id}
+                  message={message}
+                  streaming={message.id === streamingId}
+                  isLast={isLast}
+                  // Only the latest answer offers retry and regenerate.
+                  busy={isLast && (busy ?? false)}
+                  anchor={
+                    start + offset >= historyEnd &&
+                    isScrollAnchor(message, props.openedWith)
+                  }
+                  // The streaming answer must never be skipped by
+                  // `content-visibility`, or its height jumps when it
+                  // scrolls in; nor the question just asked: added below
+                  // the view, it would be measured at the estimated height
+                  // when the scroller anchors it, then shrink.
+                  visible={message.id === streamingId || message.id === askedId}
+                  highlighted={message.id === highlighted}
+                  branch={props.branches?.[message.id]}
+                  onBranchChange={props.onBranchChange}
+                  onRegenerate={props.onRegenerate}
+                  loadTrace={props.loadTrace}
+                  feedback={
+                    rated ? (props.feedback?.[message.id] ?? null) : undefined
+                  }
+                  onRate={props.onRate}
+                  tray={
+                    props.tray?.messageId === message.id ? props.tray : null
+                  }
+                />
+              );
+            })}
             {waiting ? (
               <MessageScrollerItem
                 key="pending"
                 messageId="pending"
-                className="[content-visibility:visible]"
+                className={`${ITEM} [content-visibility:visible]`}
               >
                 <PendingAnswer />
               </MessageScrollerItem>
@@ -243,6 +794,7 @@ export function MessageList(props: ConversationProps) {
               <MessageScrollerItem
                 key="request-error"
                 messageId="request-error"
+                className={ITEM}
               >
                 <div className="sm:ps-11">
                   <TurnError

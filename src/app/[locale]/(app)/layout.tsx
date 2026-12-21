@@ -5,6 +5,7 @@ import { CreditMeterSlotSkeleton } from "@/components/app-shell/credit-meter-con
 import {
   AccountLocaleSync,
   AppAnnouncement,
+  SessionFactsSlot,
   SidebarAccount,
   SidebarConversations,
   SidebarCredits,
@@ -19,12 +20,16 @@ import { env } from "@/env";
  * The signed-in app's frame (chat, usage, settings). Reading the session is
  * request-time data, so the layout never awaits it: the frame (sidebar,
  * header, composer chrome) prerenders into the static shell, and only the
- * user's pieces (the conversation list, the account menu) wait for the
- * request, each behind its own <Suspense> with a skeleton of the same
- * size (the conversation list, the credit meter, the account menu). `{children}` is not held behind the session either; each page reads
- * the user inside its own <Suspense>. `requireUser()` is cached per request,
- * so all of them share one lookup. A layout check is never the only check:
- * every page, action and route verifies the user itself.
+ * user's pieces (the account menu, the credit meter) wait for the request,
+ * each behind its own <Suspense> with a skeleton of the same size. The
+ * conversation list's first page streams in as HTML and seeds this
+ * browser's local replica, which renders the list from then on
+ * (`SidebarConversations`); the session facts the chat screen reads come
+ * the same way (`SessionFactsSlot`). `{children}` is
+ * not held behind the session either; each page reads the user inside its
+ * own <Suspense>. `requireUser()` is cached per request, so all of them
+ * share one lookup. A layout check is never the only check: every page,
+ * action and route verifies the user itself.
  */
 export default function AppLayout({ children }: LayoutProps<"/[locale]">) {
   return (
@@ -55,6 +60,9 @@ export default function AppLayout({ children }: LayoutProps<"/[locale]">) {
       </AppShell>
       <Suspense fallback={null}>
         <AccountLocaleSync />
+      </Suspense>
+      <Suspense fallback={null}>
+        <SessionFactsSlot />
       </Suspense>
     </ChatAppProvider>
   );

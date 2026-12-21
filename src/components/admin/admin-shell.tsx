@@ -56,6 +56,7 @@ import type { AppHref } from "@/i18n/navigation";
 import { Link } from "@/i18n/navigation";
 import { signOut } from "@/lib/auth/actions";
 import { SIGN_IN_PATH } from "@/lib/auth/config";
+import { wipeDevice } from "@/lib/sync/client/wipe";
 import { isTheme } from "@/lib/theme";
 import { AdminShellMarker } from "./admin-fallback";
 import { initialsOf } from "./admin-format";
@@ -112,6 +113,8 @@ const THEMES = [
 
 async function signOutEverywhere() {
   try {
+    // Nothing of this account stays on the device (the app's replica).
+    await wipeDevice();
     await signOut();
   } finally {
     // A full load: nothing of the admin area stays in the router cache.

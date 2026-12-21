@@ -3,15 +3,16 @@ import { notFound } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 import { AdminMessagesProvider } from "@/components/admin-messages-provider";
+import { ChatArea, ServerChatScreen } from "@/components/chat/chat-area";
 import { ChatPageSkeleton } from "@/components/chat/chat-page-skeleton";
-import { ChatScreen } from "@/components/chat/chat-screen";
+import { chatPageTitles } from "@/components/chat/chat-page-titles";
 import { env } from "@/env";
-import { loadChat } from "@/lib/ai/chat/data";
 import { requireUser } from "@/lib/auth/session";
-import { branchesOf } from "@/lib/chat-ui/chat-snapshot";
+import { seedOf } from "@/lib/chat-ui/chat-seed";
+import { FOCUS_MESSAGE_PARAM } from "@/lib/chat-ui/focus-message";
 import { getToolPermissionMode } from "@/lib/connections/permission";
 import { isDictationEnabled } from "@/lib/dictation/config";
-import { getChatFeedback } from "@/lib/feedback/store";
+import { loadChatBody } from "@/lib/sync/server/body";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("metadata");
@@ -19,48 +20,59 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 /*
- * One conversation. The frame prerenders; the conversation (the session,
- * `params` and the database) streams into a skeleton of the same layout.
- * Someone else's chat is a not-found, exactly like a missing one.
+ * One conversation. The chat area is the static shell; the conversation
+ * (the session, `params` and the database) streams into it as HTML, shown
+ * before any script runs. Only the part the list opens with is sent (its
+ * last turns, or from the turn of `?m=`: `seedOf`), so a long chat loads
+ * as fast as a short one; the browser gets the rest afterwards
+ * (`ServerChatScreen`). Chats opened from here render from the replica
+ * (`ChatArea`). Someone else's chat is a not-found, exactly like a
+ * missing one.
  */
-export default function ChatPage({ params }: PageProps<"/[locale]/chat/[id]">) {
+export default async function ChatPage({
+  params,
+  searchParams,
+}: PageProps<"/[locale]/chat/[id]">) {
   return (
     <Suspense fallback={<ChatPageSkeleton mock={env.AI_MOCK} />}>
-      <Conversation params={params} />
+      <ChatArea
+        titles={await chatPageTitles()}
+        serverKind="chat"
+        server={
+          <Suspense fallback={<ChatPageSkeleton mock={env.AI_MOCK} />}>
+            <Conversation params={params} searchParams={searchParams} />
+          </Suspense>
+        }
+      />
     </Suspense>
   );
 }
 
 async function Conversation({
   params,
+  searchParams,
 }: {
   params: PageProps<"/[locale]/chat/[id]">["params"];
+  searchParams: PageProps<"/[locale]/chat/[id]">["searchParams"];
 }) {
   const { id } = await params;
   const user = await requireUser(`/chat/${id}`);
-  const [loaded, mode] = await Promise.all([
-    loadChat(user.id, id, { showUsage: user.isAdmin }),
+  const [body, mode, query] = await Promise.all([
+    loadChatBody(user, id),
     getToolPermissionMode(user.id),
+    searchParams,
   ]);
-  if (!loaded) {
+  if (!body) {
     notFound();
   }
-  const feedback = await getChatFeedback(user.id, loaded.chat.id);
+  // As the browser reads it (`useSearchParams().get`): the first value.
+  const focus = [query[FOCUS_MESSAGE_PARAM]].flat()[0] ?? null;
   const screen = (
-    <ChatScreen
-      key={loaded.chat.id}
-      chatId={loaded.chat.id}
-      initialMessages={loaded.uiMessages}
-      activeRunId={loaded.activeRunId}
-      model={loaded.chat.modelId}
-      effort={loaded.chat.effort}
-      title={loaded.chat.title}
-      unread={loaded.chat.unread}
-      branches={branchesOf(loaded.messages)}
+    <ServerChatScreen
+      seed={seedOf(body, focus)}
       showUsage={user.isAdmin}
       // Read per request, after the session: never in the static shell.
       dictation={isDictationEnabled()}
-      initialFeedback={feedback}
       permissionMode={{ mode }}
     />
   );
