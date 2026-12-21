@@ -29,8 +29,9 @@ import { HIDDEN_NOT_FOUND_PATH } from "@/request-guard/guard";
  *    / `requireApiUser()`, which check the session in the database.
  *
  * 3. Pages of an optional feature that is off (connections without a
- *    key or the mock, dictation settings without dictation, billing
- *    without a key or the mock) get the same 404 as an unknown URL.
+ *    key or the mock, dictation settings without dictation, billing and
+ *    admin revenue without a key or the mock) get the same 404 as an
+ *    unknown URL.
  *
  * 4. The admin area: anyone who may not enter it (anonymous, a normal
  *    user, banned, unverified) gets the app's ordinary 404, the very
@@ -84,7 +85,7 @@ function isSwitchedOff(pathname: string): boolean {
   if (pathname === "/settings/billing/mock-checkout") {
     return !billingMocked();
   }
-  if (pathname === "/settings/billing") {
+  if (pathname === "/settings/billing" || pathname === "/admin/revenue") {
     return !billingEnabled();
   }
   return isConnectionsPath(pathname) && !connectionsEnabled();

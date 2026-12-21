@@ -6,6 +6,7 @@
       "overview": "Overview",
       "users": "Users",
       "usage": "Usage",
+      "revenue": "Revenue",
       "audit": "Audit log",
       "settings": "Settings",
       "feedback": "Feedback",
@@ -98,6 +99,9 @@
       "byUserDescription": "Turns, tokens and spend per person over the period you pick.",
       "byUserEmpty": "Usage per person shows here once people chat."
     },
+    "revenue": {
+      "title": "Revenue"
+    },
     "feedback": {
       "title": "Feedback",
       "description": "Thumbs up and down on answers, with the notes users wrote, newest first. Open one to read the chat at that answer; that is recorded in the audit log."
@@ -179,6 +183,13 @@
       "emptyTitle": "No spend in this range",
       "emptyDescription": "Nobody has used the model in the last {days, plural, one {# day} other {# days}}.",
       "footer": "By spend over the last {days, plural, one {# day} other {# days}}"
+    },
+    "revenue": {
+      "title": "Revenue",
+      "details": "Details",
+      "mrr": "MRR",
+      "subscribers": "Subscribers",
+      "thirtyDaysAgo": "30 days ago"
     }
   },
   "trends": {
@@ -199,6 +210,95 @@
       "label": "Spend",
       "series": "Spend",
       "caption": "Model spend per day, USD · UTC"
+    }
+  },
+  "revenue": {
+    "keyFigures": "Key figures",
+    "mrr": "MRR",
+    "arr": "ARR {arr}",
+    "subscribers": "Subscribers",
+    "perSubscriber": "{amount} per subscriber",
+    "netNew": "Net new MRR",
+    "newAndChurned": "{new, number} new · {churned, number} churned",
+    "churn": "Monthly churn",
+    "revenueChurn": "Revenue churn {rate}",
+    "conversion": "Free → paid · 30d",
+    "conversionOf": "{paid} of {count, plural, one {# sign-up} other {# sign-ups}}",
+    "netRetention": "Net retention",
+    "grossRetention": "Gross {rate}",
+    "margin": "Gross margin",
+    "costOfRevenue": "AI cost {cost} of {revenue}",
+    "packs": "Credit packs",
+    "packsSold": "{count, plural, other {# sold}}",
+    "chart": {
+      "title": "MRR",
+      "view": "Chart view",
+      "mrr": "MRR",
+      "views": {
+        "mrr": "MRR",
+        "movements": "Movements"
+      },
+      "movements": {
+        "new": "New",
+        "expansion": "Expansion",
+        "reactivation": "Reactivation",
+        "contraction": "Contraction",
+        "churn": "Churn"
+      },
+      "weekOf": "Week of {day}"
+    },
+    "plans": {
+      "title": "Plans",
+      "empty": "No subscribers yet",
+      "plan": "Plan",
+      "subscribers": "Subscribers",
+      "mrr": "MRR",
+      "cost": "AI cost / mo",
+      "perSubscriber": "{cost} per subscriber",
+      "planName": "{plan} · {interval, select, year {Yearly} other {Monthly}}",
+      "free": "Free"
+    },
+    "atRisk": {
+      "title": "At risk",
+      "canceling": "Cancelling",
+      "paymentFailing": "Payment failing",
+      "pendingChanges": "Plan changes due",
+      "perMonth": "{amount}/mo"
+    },
+    "conversionTable": {
+      "title": "Free → paid",
+      "empty": "No sign-ups yet",
+      "month": "Signed up",
+      "signups": "Sign-ups",
+      "within30d": "In 30 days",
+      "soFar": "So far"
+    },
+    "retention": {
+      "title": "Retention",
+      "view": "Retention measure",
+      "views": {
+        "subscribers": "Subscribers",
+        "revenue": "Revenue"
+      },
+      "empty": "No subscribers yet",
+      "cohort": "First paid",
+      "size": "Start",
+      "offset": "M{offset, number}",
+      "offsetLong": "Month {offset, number}",
+      "cellSubscribers": "{count, number} of {size, number} still paying",
+      "cellRevenue": "{mrr} a month"
+    },
+    "rangeStart": "the start of the range",
+    "grossRetentionSince": "Gross {rate} · since {date}",
+    "range": {
+      "label": "Date range: {range}",
+      "presets": {
+        "30d": "Last 30 days",
+        "90d": "Last 90 days",
+        "12m": "Last 12 months",
+        "ytd": "Year to date",
+        "all": "All time"
+      }
     }
   },
   "stat": {

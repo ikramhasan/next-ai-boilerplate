@@ -209,7 +209,14 @@ describe("a paid month", () => {
     await settleUserAllowances(userId, later(START, 6 * DAY));
 
     expect(await ledger(userId)).toEqual([["subscription", 2000]]);
-    expect(await months(userId)).toHaveLength(1);
+    const granted = await months(userId);
+    expect(granted).toHaveLength(1);
+    // The month's recurring revenue, frozen with it: Plus is $20 a month.
+    expect(granted[0]).toMatchObject({
+      mrrCents: 2000,
+      interval: "month",
+      upgradedAt: null,
+    });
     expect(await remaining(userId)).toBe(2000);
     const row = await subscriptionRow(snap.id);
     expect(row).toMatchObject({ plan: "plus", interval: "month", userId });
@@ -430,6 +437,10 @@ describe("a yearly subscription", () => {
     const rows = await months(userId);
     expect(rows).toHaveLength(12);
     expect(rows.every((row) => row.settledAt !== null)).toBe(true);
+    // Each month is worth a twelfth of the yearly price ($200).
+    expect(
+      rows.every((row) => row.mrrCents === 1667 && row.interval === "year"),
+    ).toBe(true);
     const entries = await ledger(userId);
     expect(entries.filter(([kind]) => kind === "subscription")).toHaveLength(
       12,
@@ -490,6 +501,12 @@ describe("changing plan", () => {
     expect(month).toMatchObject({
       plan: "pro",
       rateMicros: 10_000 * C,
+      // Raised with the plan: Pro is $100 a month, from the upgrade on;
+      // Plus's $20 before it (the first `apply` that saw it).
+      mrrCents: 10_000,
+      upgradedAt: half,
+      upgradedFromPlan: "plus",
+      upgradedFromMrrCents: 2000,
       grantedMicros: 6000 * C,
       expiredMicros: 4100 * C,
     });
@@ -1667,11 +1684,36 @@ describe("the scheduler's passes", () => {
 });
 
 describe("deleting an account", () => {
-  it("takes its subscription rows, months and plan credits with it", async () => {
+  it("takes its subscription rows, months and plan credits with it, keeping its revenue history anonymously", async () => {
     const userId = await seedUser("cascade");
     const snap = snapshot(userId);
     await apply(snap, START);
-    await db.delete(user).where(eq(user.id, userId));
+    const archived = await db.transaction(async (tx) => {
+      await tx.delete(user).where(eq(user.id, userId));
+      // What the revenue figures keep (a trigger on `user`), made in the
+      // deletion's transaction (stamped with its time), anonymously; then
+      // removed, as test accounts are not history.
+      const result = await tx.execute<Record<string, unknown>>(sql`
+        select a.id, a.signed_up_at is not null as signed_up, m.source,
+          m.plan, m.interval, m.mrr_cents, m.period_start
+        from revenue_archive_account a
+        join revenue_archive_month m on m.account_id = a.id
+        where a.deleted_at = now()`);
+      await tx.execute(
+        sql`delete from revenue_archive_account where deleted_at = now()`,
+      );
+      return result.rows;
+    });
+    expect(archived).toHaveLength(1);
+    expect(archived[0]).toMatchObject({
+      signed_up: true,
+      source: "mock",
+      plan: "plus",
+      interval: "month",
+      mrr_cents: 2000,
+    });
+    expect(archived[0]?.id).not.toBe(userId);
+    expect(new Date(String(archived[0]?.period_start))).toEqual(START);
     expect(await subscriptionRow(snap.id)).toBeUndefined();
     expect(await months(userId)).toEqual([]);
     const grants = await db

@@ -65,6 +65,7 @@ export const storyManifest = [
   { slug: "admin-user-chats", title: "Admin User Chats", group: "Admin" },
   { slug: "admin-chat-view", title: "Admin Chat View", group: "Admin" },
   { slug: "admin-feedback", title: "Admin Feedback", group: "Admin" },
+  { slug: "admin-revenue", title: "Admin Revenue", group: "Admin" },
   { slug: "admin-waitlist", title: "Admin Waitlist", group: "Admin" },
   { slug: "admin-audit-log", title: "Admin Audit Log", group: "Admin" },
   { slug: "admin-settings", title: "Admin Settings", group: "Admin" },

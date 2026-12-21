@@ -168,6 +168,29 @@ export const billingAllowance = pgTable(
     baseMicros: bigint({ mode: "number" }).notNull(),
     /** The user's total credits used at that same moment. */
     usedBeforeMicros: bigint({ mode: "number" }).notNull(),
+    /**
+     * The term this month was sold on. The subscription's own changes
+     * with a later plan change; null on months granted before it was
+     * recorded (the figures use the subscription's then).
+     */
+    interval: text({ enum: BILLING_INTERVALS }),
+    /**
+     * What this month is worth in recurring revenue, in US cents: the
+     * plan's list price for a month (a yearly price over twelve), frozen
+     * when the month is granted and raised with the plan by an upgrade,
+     * so a later price change never rewrites history. The admin revenue
+     * figures read it (`src/lib/admin/revenue.ts`); null on months
+     * granted before it existed (the figures use the list price then).
+     */
+    mrrCents: integer(),
+    /**
+     * The month's first upgrade: when, and the plan and MRR before it, so
+     * the figures count the month at the earlier price until then (a
+     * second upgrade in the same month moves only `plan` and `mrrCents`).
+     */
+    upgradedAt: timestamptz(),
+    upgradedFromPlan: text({ enum: PLAN_IDS }),
+    upgradedFromMrrCents: integer(),
     /** Set once the month is over and its remainder taken back. */
     settledAt: timestamptz(),
     /** What was taken back (0 when everything was used). */
@@ -184,6 +207,11 @@ export const billingAllowance = pgTable(
     index("billing_allowance_user_open_idx")
       .on(table.userId, table.periodStart)
       .where(sql`${table.settledAt} is null`),
+    // Who was paying when (the admin revenue figures).
+    index("billing_allowance_user_period_idx").on(
+      table.userId,
+      table.periodStart,
+    ),
     check(
       "billing_allowance_period_check",
       sql`${table.periodEnd} > ${table.periodStart}`,
@@ -195,6 +223,18 @@ export const billingAllowance = pgTable(
     check(
       "billing_allowance_settled_check",
       sql`(${table.settledAt} is null) = (${table.expiredMicros} is null)`,
+    ),
+    check(
+      "billing_allowance_mrr_check",
+      sql`${table.mrrCents} is null or ${table.mrrCents} >= 0`,
+    ),
+    check(
+      "billing_allowance_interval_check",
+      sql`${table.interval} is null or ${table.interval} in (${quoted(BILLING_INTERVALS)})`,
+    ),
+    check(
+      "billing_allowance_upgrade_check",
+      sql`(${table.upgradedAt} is null) = (${table.upgradedFromPlan} is null) and (${table.upgradedFromMrrCents} is null or ${table.upgradedFromMrrCents} >= 0)`,
     ),
     check(
       "billing_allowance_expired_check",
@@ -295,6 +335,12 @@ export const creditPackOrder = pgTable(
     /** Micro-credits the pack adds, frozen at the checkout. */
     creditMicros: bigint({ mode: "number" }).notNull(),
     /**
+     * The list price of what was paid for (the pack's price times the
+     * units), in US cents before tax; set with `paid`. The admin revenue
+     * figures read it; null on orders paid before it existed.
+     */
+    priceCents: integer(),
+    /**
      * `pending`: not paid yet (as far as we know). `paid`: granted.
      * `abandoned`: never paid within `PACK_CHECKOUT_WATCH_MS`; a payment
      * that shows up later anyway (a webhook) still grants.
@@ -339,6 +385,10 @@ export const creditPackOrder = pgTable(
       sql`${table.status} in (${quoted(PACK_ORDER_STATUSES)})`,
     ),
     check("credit_pack_order_credits_check", sql`${table.creditMicros} > 0`),
+    check(
+      "credit_pack_order_price_check",
+      sql`${table.priceCents} is null or ${table.priceCents} >= 0`,
+    ),
     check(
       "credit_pack_order_paid_check",
       sql`(${table.status} = 'paid') = (${table.paidAt} is not null and ${table.transactionId} is not null)`,

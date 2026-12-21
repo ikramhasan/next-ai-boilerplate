@@ -4,6 +4,7 @@ import { AdminNeedsTwoFactor } from "@/components/admin/admin-needs-two-factor";
 import { AdminShell } from "@/components/admin/admin-shell";
 import { AdminMessagesProvider } from "@/components/admin-messages-provider";
 import { getAdminGate } from "@/lib/auth/session";
+import { billingEnabled } from "@/lib/billing/config";
 
 /*
  * The admin area's frame.
@@ -48,6 +49,7 @@ async function AdminGate({ children }: { children: React.ReactNode }) {
     <AdminMessagesProvider>
       <AdminShell
         user={{ name: user.name, email: user.email, image: user.image }}
+        billing={billingEnabled()}
         defaultOpen={jar.get("sidebar_state")?.value !== "false"}
       >
         {children}

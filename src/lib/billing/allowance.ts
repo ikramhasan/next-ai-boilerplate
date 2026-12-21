@@ -12,6 +12,7 @@ import { charge } from "@/db/schema/chat";
 import { creditGrant } from "@/db/schema/credit";
 import { billingSource } from "./config";
 import { ALLOWANCE_BATCH_SIZE, RENEWAL_GRACE_MS } from "./limits";
+import { monthlyRecurringCents } from "./plans";
 import {
   type AllowanceMonth,
   allowanceMonthAt,
@@ -224,6 +225,8 @@ async function grantMonth(
       periodEnd: month.end,
       plan: sub.plan,
       rateMicros: rate,
+      interval: sub.interval,
+      mrrCents: monthlyRecurringCents(sub),
       grantedMicros: amount,
       baseMicros: totals.grantedMicros - totals.usedMicros,
       usedBeforeMicros: totals.usedMicros,
@@ -266,7 +269,14 @@ async function topUpMonth(row: BillingAllowanceRow, pass: Pass): Promise<void> {
     .set({
       plan: sub.plan,
       rateMicros: rate,
+      mrrCents: monthlyRecurringCents(sub),
       grantedMicros: row.grantedMicros + add,
+      // The month's first upgrade: what it was worth until now (revenue).
+      ...(row.upgradedAt === null && {
+        upgradedAt: now,
+        upgradedFromPlan: row.plan,
+        upgradedFromMrrCents: row.mrrCents,
+      }),
     })
     .where(eq(billingAllowance.id, row.id));
   if (add > 0) {

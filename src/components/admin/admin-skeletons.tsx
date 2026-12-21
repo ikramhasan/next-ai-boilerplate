@@ -20,10 +20,13 @@ function Line({ className }: { className: string }) {
 function PageFrame({
   children,
   actions = false,
+  description = true,
   wide = true,
 }: {
   children: ReactNode;
   actions?: boolean;
+  /** The page has a line under its title. */
+  description?: boolean;
   wide?: boolean;
 }) {
   const t = useTranslations("admin.skeletons");
@@ -46,7 +49,9 @@ function PageFrame({
           <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
             <div className="flex flex-col gap-2">
               <Line className="my-0.5 h-7 w-44" />
-              <Line className="my-0.5 h-4 w-72 max-w-full" />
+              {description ? (
+                <Line className="my-0.5 h-4 w-72 max-w-full" />
+              ) : null}
             </div>
             {actions ? <Line className="h-9 w-56 rounded-3xl" /> : null}
           </div>
@@ -227,6 +232,53 @@ export function AdminUsageSkeleton() {
       <div className="flex flex-col gap-3">
         <Line className="h-5 w-24" />
         <AdminTableSkeleton rows={6} />
+      </div>
+    </PageFrame>
+  );
+}
+
+export function AdminRevenueSkeleton() {
+  return (
+    <PageFrame description={false} actions>
+      <div className="@container">
+        <div className="grid grid-cols-2 gap-3 @4xl:grid-cols-4">
+          {Array.from({ length: 8 }, (_, index) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: static placeholders.
+            <StatBlock key={index} />
+          ))}
+        </div>
+      </div>
+      <BlockWidget bodyClassName="flex flex-col gap-3">
+        <Line className="h-60 w-full rounded-lg" />
+      </BlockWidget>
+      <div className="@container">
+        <div className="grid grid-cols-1 gap-3 @4xl:grid-cols-3">
+          <BlockWidget className="@4xl:col-span-2">
+            <ListRows count={4} />
+          </BlockWidget>
+          <BlockWidget bodyClassName="flex flex-col gap-4">
+            {Array.from({ length: 3 }, (_, index) => (
+              // biome-ignore lint/suspicious/noArrayIndexKey: static placeholders.
+              <Line key={index} className="h-4 w-full" />
+            ))}
+          </BlockWidget>
+        </div>
+      </div>
+      <div className="@container">
+        <div className="grid grid-cols-1 gap-3 @4xl:grid-cols-3">
+          <BlockWidget>
+            <ListRows count={5} />
+          </BlockWidget>
+          <BlockWidget
+            className="@4xl:col-span-2"
+            bodyClassName="flex flex-col gap-2"
+          >
+            {Array.from({ length: 5 }, (_, index) => (
+              // biome-ignore lint/suspicious/noArrayIndexKey: static placeholders.
+              <Line key={index} className="h-7 w-full" />
+            ))}
+          </BlockWidget>
+        </div>
       </div>
     </PageFrame>
   );

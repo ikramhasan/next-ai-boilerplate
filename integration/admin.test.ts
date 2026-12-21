@@ -21,6 +21,7 @@ import {
   parseAdminUserFilters,
 } from "@/lib/admin/filters";
 import { getAdminOverview } from "@/lib/admin/overview";
+import { getAdminRevenue, getRevenueHeadline } from "@/lib/admin/revenue";
 import { getAppSettings } from "@/lib/admin/settings";
 import { getAdminUsage } from "@/lib/admin/usage";
 import { getAdminUser } from "@/lib/admin/user-detail";
@@ -401,6 +402,12 @@ describe("everyone but a full admin is refused", () => {
       getAdminUser(forged, other.id, parseAdminUserDetail({})),
     ).rejects.toBeInstanceOf(NotAdminError);
     await expect(getAdminUsage(forged, "7d")).rejects.toBeInstanceOf(
+      NotAdminError,
+    );
+    await expect(
+      getAdminRevenue(forged, { preset: "12m" }),
+    ).rejects.toBeInstanceOf(NotAdminError);
+    await expect(getRevenueHeadline(forged)).rejects.toBeInstanceOf(
       NotAdminError,
     );
     await expect(

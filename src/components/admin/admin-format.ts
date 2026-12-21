@@ -352,3 +352,80 @@ export function toAsciiDigits(value: string): string {
     String(digit.charCodeAt(0) - "০".charCodeAt(0)),
   );
 }
+
+function moneyFormat(locale: Locale, cents: boolean) {
+  return cached(
+    `money${cents ? "Cents" : "Whole"}:${locale}`,
+    () =>
+      new Intl.NumberFormat(intlLocale(locale), {
+        style: "currency",
+        currency: "USD",
+        minimumFractionDigits: cents ? 2 : 0,
+        maximumFractionDigits: cents ? 2 : 0,
+      }),
+  );
+}
+
+/**
+ * US cents as money: whole dollars from $1,000 on or when there are no
+ * cents (`$12,345`, `$20`), else to the cent (`$16.67`). Revenue figures
+ * are list prices: cents only matter on small amounts.
+ */
+export function formatMoney(cents: number, locale: Locale): string {
+  const value = Number.isFinite(cents) ? cents : 0;
+  const whole = Math.abs(value) >= 100_000 || value % 100 === 0;
+  return moneyFormat(locale, !whole).format(
+    whole ? Math.round(value / 100) : value / 100,
+  );
+}
+
+/** A `YYYY-MM` month as `Jul 2031`, or `Jul` when `short`. */
+export function formatMonth(
+  month: string,
+  locale: Locale,
+  short = false,
+): string {
+  return cached(
+    `month${short ? "Short" : "Long"}:${locale}`,
+    () =>
+      new Intl.DateTimeFormat(intlLocale(locale), {
+        month: "short",
+        ...(short ? {} : { year: "numeric" }),
+        timeZone: "UTC",
+      }),
+  ).format(new Date(`${month}-01T00:00:00Z`));
+}
+
+/**
+ * Money for a headline figure: as `formatMoney`, but compact from
+ * $100,000 on (`$1.7M`, `-$113.5K`), so a large number fits a card.
+ */
+export function formatMoneyShort(cents: number, locale: Locale): string {
+  if (!Number.isFinite(cents) || Math.abs(cents) < 10_000_000) {
+    return formatMoney(cents, locale);
+  }
+  return cached(
+    `moneyShort:${locale}`,
+    () =>
+      new Intl.NumberFormat(intlLocale(locale), {
+        style: "currency",
+        currency: "USD",
+        notation: "compact",
+        maximumFractionDigits: 1,
+      }),
+  ).format(cents / 100);
+}
+
+/** Two `YYYY-MM-DD` UTC days as one range: `Jan 1 – Mar 31, 2026`. */
+export function formatDayRange(
+  first: string,
+  last: string,
+  locale: Locale,
+): string {
+  const format = dateFormat(locale);
+  const from = new Date(`${first}T00:00:00Z`);
+  if (first === last) {
+    return format.format(from);
+  }
+  return format.formatRange(from, new Date(`${last}T00:00:00Z`));
+}

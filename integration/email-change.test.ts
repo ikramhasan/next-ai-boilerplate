@@ -469,7 +469,10 @@ describe("changing the email", () => {
     await authFetch(account.browser, "/two-factor/verify-totp", {
       body: { code: totp(secret) },
     });
-    const since = new Date();
+    // From the next millisecond: the database stamps events to the
+    // microsecond, so the enrollment just logged can fall inside this
+    // one (a fast machine) and would count as later.
+    const since = new Date(Date.now() + 1);
     const newEmail = uniqueEmail("totp-new");
     as(account.browser);
     expect(

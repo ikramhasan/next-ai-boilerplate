@@ -2,6 +2,7 @@
 
 import {
   ArrowLeftIcon,
+  BanknoteIcon,
   ChartColumnIcon,
   ChevronsUpDownIcon,
   LayoutDashboardIcon,
@@ -63,7 +64,8 @@ import { initialsOf } from "./admin-format";
 
 /*
  * The admin area's frame: its own sidebar (Overview, Users, Usage,
- * Feedback, Audit log, Settings), a way back to the chat, and the
+ * Revenue when paid plans are on, Feedback, Waitlist, Audit log,
+ * Settings), a way back to the chat, and the
  * signed-in admin with the theme and sign-out. Same look as the app shell: an icon rail when
  * collapsed on desktop (the collapsed state shares the app's cookie), a
  * sheet on phones opened from each page's header. Rendered only by the
@@ -80,6 +82,7 @@ const NAV = [
   { href: "/admin", label: "overview", icon: LayoutDashboardIcon },
   { href: "/admin/users", label: "users", icon: UsersIcon },
   { href: "/admin/usage", label: "usage", icon: ChartColumnIcon },
+  { href: "/admin/revenue", label: "revenue", icon: BanknoteIcon },
   { href: "/admin/feedback", label: "feedback", icon: MessageSquareHeartIcon },
   { href: "/admin/waitlist", label: "waitlist", icon: UserRoundPlusIcon },
   { href: "/admin/audit", label: "audit", icon: ScrollTextIcon },
@@ -124,6 +127,7 @@ async function signOutEverywhere() {
 
 export function AdminShell({
   user,
+  billing = false,
   defaultOpen = true,
   activeHref,
   onSignOut = signOutEverywhere,
@@ -131,6 +135,8 @@ export function AdminShell({
   children,
 }: {
   user: AdminShellUser;
+  /** Paid plans are on (`billingEnabled`): the Revenue page exists. */
+  billing?: boolean;
   /** Stories pass a no-op. */
   onSignOut?: () => Promise<void>;
   /**
@@ -149,6 +155,7 @@ export function AdminShell({
       <SidebarProvider defaultOpen={defaultOpen}>
         <AdminSidebar
           user={user}
+          billing={billing}
           activeHref={activeHref}
           onSignOut={onSignOut}
           prefetch={prefetch}
@@ -161,11 +168,13 @@ export function AdminShell({
 
 function AdminSidebar({
   user,
+  billing,
   activeHref,
   onSignOut,
   prefetch,
 }: {
   user: AdminShellUser;
+  billing: boolean;
   activeHref?: string;
   onSignOut: () => Promise<void>;
   prefetch?: boolean;
@@ -205,7 +214,9 @@ function AdminSidebar({
           <SidebarGroupContent>
             <nav aria-label={t("title")}>
               <SidebarMenu>
-                {NAV.map(({ href, label, icon: Icon }) => (
+                {NAV.filter(
+                  (item) => billing || item.href !== "/admin/revenue",
+                ).map(({ href, label, icon: Icon }) => (
                   <SidebarMenuItem key={href}>
                     <SidebarMenuButton
                       isActive={active === href}

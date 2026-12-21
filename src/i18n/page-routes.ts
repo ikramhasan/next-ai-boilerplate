@@ -15,6 +15,7 @@ const LISTED = [
   "/admin",
   "/admin/audit",
   "/admin/feedback",
+  "/admin/revenue",
   "/admin/settings",
   "/admin/usage",
   "/admin/users",

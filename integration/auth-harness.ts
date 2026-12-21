@@ -1,5 +1,5 @@
 import { createHmac } from "node:crypto";
-import { inArray, like, sql } from "drizzle-orm";
+import { inArray, like, type SQL, sql } from "drizzle-orm";
 import { db } from "@/db/client";
 import { user } from "@/db/schema/auth";
 import { modelCall, toolCharge } from "@/db/schema/chat";
@@ -225,7 +225,22 @@ export async function deleteTestUsers() {
   await db.execute(
     sql`delete from model_call where user_id in (select id from "user" where email like ${`%@${EMAIL_DOMAIN}`})`,
   );
-  await db.delete(user).where(like(user.email, `%@${EMAIL_DOMAIN}`));
+  await deleteUsersQuietly(like(user.email, `%@${EMAIL_DOMAIN}`));
+}
+
+/**
+ * Delete users without leaving revenue history: a deletion archives what
+ * an account contributed to the admin revenue figures (a trigger on
+ * `user`), and test accounts are not history. The archive rows this
+ * transaction made carry its time (`now()`), so only they go.
+ */
+async function deleteUsersQuietly(where: SQL) {
+  await db.transaction(async (tx) => {
+    await tx.delete(user).where(where);
+    await tx.execute(
+      sql`delete from revenue_archive_account where deleted_at = now()`,
+    );
+  });
 }
 
 /**
@@ -239,7 +254,7 @@ export async function deleteUsersAndCalls(ids: string[]) {
   }
   await db.delete(modelCall).where(inArray(modelCall.userId, ids));
   await db.delete(toolCharge).where(inArray(toolCharge.userId, ids));
-  await db.delete(user).where(inArray(user.id, ids));
+  await deleteUsersQuietly(inArray(user.id, ids));
 }
 
 /** RFC 6238 TOTP (SHA-1, 6 digits, 30 s) for a base32 secret. */

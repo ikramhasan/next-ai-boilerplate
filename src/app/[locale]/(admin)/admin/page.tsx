@@ -6,8 +6,10 @@ import { AdminOverviewSkeleton } from "@/components/admin/admin-skeletons";
 import { listAdminEvents } from "@/lib/admin/events";
 import { parseAdminEventFilters, parseAdminRange } from "@/lib/admin/filters";
 import { getAdminOverview } from "@/lib/admin/overview";
+import { getRevenueHeadline } from "@/lib/admin/revenue";
 import { getAppSettings } from "@/lib/admin/settings";
 import { requireAdmin } from "@/lib/auth/session";
+import { billingEnabled } from "@/lib/billing/config";
 
 /** The admin home (`getAdminOverview`). */
 export default function AdminOverviewPage(props: PageProps<"/[locale]/admin">) {
@@ -27,10 +29,11 @@ async function AdminOverviewPageContent({
   const t = await getTranslations("admin.pages.overview");
   const range = parseAdminRange(await searchParams);
   const now = new Date();
-  const [overview, events, settings] = await Promise.all([
+  const [overview, events, settings, revenue] = await Promise.all([
     getAdminOverview(admin, range, now),
     listAdminEvents(admin, parseAdminEventFilters({ pageSize: "6" })),
     getAppSettings(admin),
+    billingEnabled() ? getRevenueHeadline(admin, now) : null,
   ]);
   return (
     <AdminPage title={t("title")} description={t("description")}>
@@ -38,6 +41,7 @@ async function AdminOverviewPageContent({
         overview={overview}
         events={events.rows}
         switches={settings}
+        revenue={revenue}
         now={now}
       />
     </AdminPage>

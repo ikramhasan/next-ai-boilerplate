@@ -33,6 +33,7 @@ import type { AppHref } from "@/i18n/navigation";
 import { Link } from "@/i18n/navigation";
 import type { AdminEventRow } from "@/lib/admin/events";
 import type { AdminOverview } from "@/lib/admin/overview";
+import type { RevenueHeadline } from "@/lib/admin/revenue";
 import { AdminEventList } from "./admin-event";
 import { AdminDelta, AdminStat } from "./admin-stat";
 import { AdminTrendChart } from "./admin-trend-chart";
@@ -51,6 +52,8 @@ export interface AdminOverviewProps {
   /** The latest audit entries. */
   events: readonly AdminEventRow[];
   switches: { signupsEnabled: boolean; chatEnabled: boolean };
+  /** MRR and subscribers, when paid plans are on (`billingEnabled`). */
+  revenue?: RevenueHeadline | null;
   /** The render time (relative times). */
   now: Date | number;
 }
@@ -77,6 +80,7 @@ export function AdminOverviewView({
   overview,
   events,
   switches,
+  revenue = null,
   now,
 }: AdminOverviewProps) {
   const t = useTranslations("admin.overview");
@@ -191,6 +195,7 @@ export function AdminOverviewView({
             <div className="flex min-w-0 flex-col gap-3">
               <AccountsBreakdown users={users} />
               <ActivityTotals overview={overview} />
+              {revenue ? <RevenueSummary revenue={revenue} /> : null}
             </div>
           </UsageRangeBody>
         </section>
@@ -403,6 +408,62 @@ function ActivityTotals({ overview }: { overview: AdminOverview }) {
                 <span className="truncate text-muted-foreground text-xs">
                   {t("recent", { count: format.tokens(row.recent) })}
                 </span>
+              </dd>
+            </div>
+          ))}
+        </dl>
+      </WidgetContent>
+    </Widget>
+  );
+}
+
+/** MRR and subscribers against 30 days ago, and the way to the rest. */
+function RevenueSummary({ revenue }: { revenue: RevenueHeadline }) {
+  const t = useTranslations("admin.overview.revenue");
+  const format = useAdminFormat();
+  const rows = [
+    {
+      label: t("mrr"),
+      value: format.moneyShort(revenue.mrrCents),
+      current: revenue.mrrCents,
+      previous: revenue.previous.mrrCents,
+    },
+    {
+      label: t("subscribers"),
+      value: format.count(revenue.subscribers),
+      current: revenue.subscribers,
+      previous: revenue.previous.subscribers,
+    },
+  ];
+  return (
+    <Widget>
+      <WidgetHeader>
+        <WidgetTitle>{t("title")}</WidgetTitle>
+        <Link
+          href="/admin/revenue"
+          className="flex items-center gap-1 rounded-md text-muted-foreground text-xs outline-none hover:text-foreground focus-visible:focus-ring"
+        >
+          {t("details")}
+          <ArrowRightIcon aria-hidden className="size-3" />
+        </Link>
+      </WidgetHeader>
+      <WidgetContent className="p-0">
+        <dl className="grid grid-cols-2 divide-x divide-separator">
+          {rows.map((row) => (
+            <div
+              key={row.label}
+              className="flex min-w-0 flex-col gap-1 px-4 py-3"
+            >
+              <dt className="text-muted-foreground text-xs">{row.label}</dt>
+              <dd className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                <span className="truncate font-semibold text-foreground text-lg tabular-nums">
+                  {row.value}
+                </span>
+                <AdminDelta
+                  current={row.current}
+                  previous={row.previous}
+                  period={t("thirtyDaysAgo")}
+                />
               </dd>
             </div>
           ))}

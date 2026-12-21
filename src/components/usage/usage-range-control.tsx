@@ -38,6 +38,14 @@ export function UsageRangeProvider({ children }: { children: ReactNode }) {
   );
 }
 
+/**
+ * The shared range transition, for another range control on a page that
+ * uses `UsageRangeProvider` and `UsageRangeBody` (the admin revenue page).
+ */
+export function useUsageRangeTransition() {
+  return use(RangeTransition);
+}
+
 /** The figures a range switch replaces: dimmed while the next range loads. */
 export function UsageRangeBody({
   className,

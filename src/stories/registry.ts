@@ -3,6 +3,7 @@ import { stories as accordionStories } from "@/stories/components/accordion.stor
 import { stories as adminAuditLogStories } from "@/stories/components/admin-audit-log.stories";
 import { stories as adminChatViewStories } from "@/stories/components/admin-chat-view.stories";
 import { stories as adminFeedbackStories } from "@/stories/components/admin-feedback.stories";
+import { stories as adminRevenueStories } from "@/stories/components/admin-revenue.stories";
 import { stories as adminSettingsStories } from "@/stories/components/admin-settings.stories";
 import { stories as adminStatStories } from "@/stories/components/admin-stat.stories";
 import { stories as adminUserActionsStories } from "@/stories/components/admin-user-actions.stories";
@@ -162,6 +163,7 @@ export const storyFiles: Record<StorySlug, StoryFile> = {
   "admin-user-chats": adminUserChatsStories,
   "admin-chat-view": adminChatViewStories,
   "admin-feedback": adminFeedbackStories,
+  "admin-revenue": adminRevenueStories,
   "admin-waitlist": adminWaitlistStories,
   "admin-audit-log": adminAuditLogStories,
   "admin-settings": adminSettingsStories,

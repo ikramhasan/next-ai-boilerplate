@@ -19,6 +19,9 @@ import {
   parseAdminUserFilters,
   parseAdminUserTab,
   parseAdminWaitlistFilters,
+  parseRevenueRange,
+  type RevenueRange,
+  revenueRangeToParams,
 } from "@/lib/admin/filters";
 
 describe("parseAdminUserFilters", () => {
@@ -441,5 +444,43 @@ describe("the waitlist", () => {
         ).toString(),
       ).toBe(params.toString());
     }
+  });
+});
+
+describe("parseRevenueRange", () => {
+  it("is the last 12 months by default and for anything it cannot read", () => {
+    for (const input of [
+      {},
+      { range: "7y" },
+      { from: "2026-02-30", to: "2026-03-01" },
+      { from: "2026-03-01" },
+      // Backwards: not a range.
+      { from: "2026-03-02", to: "2026-03-01" },
+    ]) {
+      expect(parseRevenueRange(input)).toEqual({ preset: "12m" });
+    }
+  });
+
+  it("reads a preset, and days in order over a preset", () => {
+    expect(parseRevenueRange({ range: "ytd" })).toEqual({ preset: "ytd" });
+    expect(
+      parseRevenueRange({ range: "90d", from: "2026-01-01", to: "2026-01-01" }),
+    ).toEqual({ from: "2026-01-01", to: "2026-01-01" });
+  });
+
+  it("round-trips through the URL", () => {
+    const ranges: RevenueRange[] = [
+      { preset: "12m" },
+      { preset: "30d" },
+      { preset: "90d" },
+      { preset: "ytd" },
+      { preset: "all" },
+      { from: "2025-11-03", to: "2026-02-14" },
+    ];
+    for (const range of ranges) {
+      expect(parseRevenueRange(revenueRangeToParams(range))).toEqual(range);
+    }
+    // The default leaves the URL clean.
+    expect(revenueRangeToParams({ preset: "12m" }).toString()).toBe("");
   });
 });
