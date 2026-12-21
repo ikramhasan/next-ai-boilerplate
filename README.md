@@ -41,6 +41,11 @@ Drizzle + Postgres 18 · Better Auth · AI SDK 7 · Workflow SDK · Biome · Vit
   Postgres. It keeps going after a reload, a closed tab or a server crash,
   and the client reconnects to the stream where it left off. The stop button
   stops the run on the server.
+- **Instant, and readable offline.** Each browser keeps a copy of the user's
+  chats and renders from it: the list and an opened chat never wait for the
+  network, other tabs and devices catch up within a second, and edits made
+  offline are sent when the connection returns. A chat of a thousand
+  messages opens as fast as a short one.
 - **Claude models** (Opus, Fable, Sonnet, Haiku) with a model and effort
   picker, visible reasoning, branches, regenerate, generated titles and a
   run inspector.
@@ -284,6 +289,7 @@ constants in [`src/lib/ai/limits.ts`](./src/lib/ai/limits.ts) and
 | `pnpm db:studio`                             | Browse the database (Drizzle Studio).                                                         |
 | `pnpm prices:sync`                           | Refresh the bundled models.dev price snapshot.                                                |
 | `pnpm chat:crash-test [n]`                   | Kill a production server mid-answer `n` times and check each answer recovers (after `build`). |
+| `pnpm perf` / `perf:compare <a> <b>`         | Benchmark the chat on a production build; compare two runs (`perf/README.md`).                |
 | `pnpm usage:seed <email> [days \| --remove]` | Fill a user's usage with sample data.                                                         |
 | `pnpm admin:grant` / `revoke` / `list`       | Manage admins (docs/deployment.md, section 13).                                               |
 | `pnpm admin:seed [--users N \| --remove]`    | Seed the dev database with users, activity, bans and an admin.                                |
@@ -305,6 +311,7 @@ src/
 │  ├─ attachments/      Detection, conversion, limits
 │  ├─ connections/      Composio backend and catalogue
 │  ├─ dictation/        Soniox sessions and metering
+│  ├─ sync/             The browser's copy of the chats: change feed, queued edits, client engine
 │  └─ feedback/         Ratings store and actions
 ├─ components/          UI (ui/ is the design system), chat, admin, settings, …
 ├─ db/schema/           Drizzle tables, one file per feature
@@ -315,6 +322,8 @@ src/
 └─ proxy.ts             Locale rewrites, sign-in redirects, admin 404
 drizzle/                Generated migrations (committed)
 e2e/ · integration/     Playwright and integration suites
+perf/                   Benchmark harness for the chat UI (pnpm perf)
+patches/                Fixes applied to installed packages (pnpm patchedDependencies)
 deploy/ · docs/         Production Compose file and documentation
 ```
 
