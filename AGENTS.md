@@ -20,6 +20,7 @@ Upgrade reminders emitted by this project's installed Next.js CLI during `next d
 
 - **Make the best decision for the app, not just the literal request.** Treat the user's suggestions as input, not gospel. If you see a better approach, such as a different design, a library, or new infrastructure like Redis or a queue, recommend it and explain the tradeoff before building. Push back when you think the user is wrong. Then let them decide; don't silently substitute your plan for theirs.
 - **Verify your work in a real browser.** This is not optional. Passing tests and typechecks don't prove a change works. Run the app (`pnpm dev`), open the affected page or story, and use it: click through the flow, check light and dark mode and mobile and desktop widths, and watch the console for errors and warnings. If you can't verify in a browser for any reason (no browser tool, the app won't start, it needs credentials or a service you don't have), tell the user plainly what you couldn't check and why. Never imply something was verified when it wasn't.
+- **Show UI changes in the pull request.** A pull request that changes anything a user sees carries screenshots of each affected screen on desktop and on mobile (the template's "Screenshots" section). The `gh` CLI uploads them: `gh pr create` and `gh pr edit` take `--attach <path>` (alt text after `#`), and a body reference such as `![Desktop](./desktop.png)` is rewritten to the uploaded file.
 - **Zero errors, zero warnings.** Run `pnpm check` (lint, typecheck, knip, unit tests) before you're done. If you touched routes, rendering, or config, also run `pnpm build` and `pnpm test:e2e`. Fix the cause instead of suppressing it.
 
 ## Stack
@@ -74,7 +75,7 @@ Admin power is the most valuable thing in the app to an attacker; AI agents prob
 
 - Tables live in `src/db/schema/<feature>.ts` (found by glob, no index file). User-owned rows reference `user.id` with `onDelete: "cascade"`. Use `primaryId()`, `timestamps()`, `timestamptz()` from `src/db/columns.ts`, and name constraints and indexes explicitly.
 - Composite unique keys: `uniqueIndex(name).on(a, b)`, never `unique().on(a, b)`. drizzle-kit reads composite constraint columns back in no fixed order and would drop and re-add them on every comparison.
-- To change the schema: edit `src/db/schema/`, run `pnpm db:generate --name <what-changed>`, read the SQL in `drizzle/`, run `pnpm db:migrate`, commit both. Never edit a migration that has been applied anywhere; add a new one. A second `pnpm db:generate` must produce nothing new (CI checks this, but CI only runs when started by hand).
+- To change the schema: edit `src/db/schema/`, run `pnpm db:generate --name <what-changed>`, read the SQL in `drizzle/`, run `pnpm db:migrate`, commit both. Never edit a migration that has been applied anywhere; add a new one. A second `pnpm db:generate` must produce nothing new, and `pnpm db:check` must pass (CI checks both on every pull request, and refuses an edited, renamed or re-dated migration from the base branch).
 - Migrations run before the new code starts and while the old code still runs: add columns as nullable or with defaults, and remove things in a later release.
 - No `drizzle-kit push`: migrations are the only way the schema changes.
 

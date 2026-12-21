@@ -26,6 +26,8 @@ const valid: Record<string, string | undefined> = {
   WORKFLOW_POSTGRES_ENCRYPTION_KEYS: undefined,
   TRUST_CLOUDFLARE_PROXY: undefined,
   PORT: undefined,
+  S3_REGION: undefined,
+  S3_FORCE_PATH_STYLE: undefined,
 };
 
 async function loadEnv(overrides: Record<string, string | undefined>) {

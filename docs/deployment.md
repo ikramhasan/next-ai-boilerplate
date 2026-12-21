@@ -583,7 +583,8 @@ current period takes back its unused credits (docs/architecture.md,
 
 ## 17. Continuous deployment from GitHub (optional)
 
-`.github/workflows/deploy.yml` deploys every push to `main` to one VM. The
+`.github/workflows/deploy.yml` deploys every push to `main` to one VM, once
+CI has passed on it (CI calls the deploy as its last job). The
 images are built on GitHub's runners, never on the server (a Next.js build
 needs several GB of memory and every core for minutes): the workflow packs
 both images into one zstd archive and streams it to the VM over Tailscale,
@@ -619,7 +620,8 @@ restrict,command="/usr/local/bin/next-ai-boilerplate-deploy" ssh-ed25519 AAAA...
 
 The tailnet policy must let `tag:ci` reach the VM's port 22.
 
-**What a deploy does.** It checks the commit is on `main`, builds both images
+**What a deploy does.** It checks the commit is on `main` and that its
+`CI passed` check succeeded, builds both images
 for `linux/amd64` (layers cached in GitHub Actions' cache), then over SSH:
 `load <sha>` (the archive on stdin; refused unless it holds exactly
 `next-ai-boilerplate:<sha>` and `next-ai-boilerplate-migrate:<sha>`) and
@@ -633,12 +635,13 @@ GitHub and on the server (a lock), never overlap.
 **Rollback.** The five newest releases are kept with their images. On the
 VM: `sudo -u deploy next-ai-boilerplate-deploy deploy <sha> < /dev/null`.
 Or run the workflow by hand (Actions > Deploy > Run workflow) with an earlier
-commit of `main`, which rebuilds it.
+commit of `main` that passed CI, which rebuilds it.
 
-**Checks.** The workflow runs no tests: the pre-push hook runs typecheck,
-knip and the unit tests, and `CI` is run by hand (`.github/workflows/ci.yml`).
-On a private repository each deploy costs about ten minutes of the account's
-Actions minutes.
+**Checks.** Nothing deploys that did not pass CI
+(`.github/workflows/ci.yml`: every check in CONTRIBUTING.md, "What CI
+checks"), so a push to `main` reaches the server after the full suite, about
+twenty minutes. Standard runners are free for public repositories; on a
+private one, CI and the deploy count against the account's Actions minutes.
 
 ## Go-live checklist
 

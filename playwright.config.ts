@@ -3,6 +3,12 @@ import { defineConfig, devices } from "@playwright/test";
 // E2E_PORT: run beside another checkout's suite (each needs its own port).
 const PORT = Number(process.env.E2E_PORT ?? 3939);
 const isCI = Boolean(process.env.CI);
+// The projects that flip app-wide switches run after "chromium" so they never
+// run beside it on one server. CI shards "chromium" across machines and runs
+// these on a machine of their own (its own server and database) with
+// E2E_SWITCHES_ONLY set, where there is nothing to wait for: a dependency on
+// "chromium" would make Playwright run all of it there too, and shard nothing.
+const switchesAfterChromium = !process.env.E2E_SWITCHES_ONLY;
 
 /** End-to-end tests run against a production build, like real users see. */
 export default defineConfig({
@@ -10,7 +16,10 @@ export default defineConfig({
   fullyParallel: true,
   forbidOnly: isCI,
   retries: isCI ? 2 : 0,
-  reporter: isCI ? [["github"], ["html", { open: "never" }]] : "list",
+  // CI runs the suite in shards: each writes a blob report, and the
+  // "E2E report" job merges them into one HTML report
+  // (.github/workflows/ci.yml).
+  reporter: isCI ? [["github"], ["list"], ["blob"]] : "list",
   use: {
     baseURL: `http://localhost:${PORT}`,
     trace: "on-first-retry",
@@ -42,7 +51,7 @@ export default defineConfig({
       name: "app-switches",
       use: { ...devices["Desktop Chrome"] },
       testMatch: /admin-switches\.spec\.ts/,
-      dependencies: ["chromium"],
+      dependencies: switchesAfterChromium ? ["chromium"] : [],
     },
     {
       // The waitlist closes sign-ups too: after the switches, never beside.

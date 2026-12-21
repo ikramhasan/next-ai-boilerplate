@@ -12,9 +12,10 @@
 # secret is needed (or included) at build time. Every other variable is read
 # when the container starts. See docs/deployment.md.
 
-ARG NODE_VERSION=24
-
-FROM node:${NODE_VERSION}-alpine AS base
+# Node.js 24 on Alpine, pinned by digest so a rebuild of the same commit gets
+# the same base; Dependabot moves the digest (.github/dependabot.yml). The
+# build and runtime stages must name the same image.
+FROM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS base
 ENV PNPM_HOME=/pnpm \
     PATH=/pnpm:$PATH \
     NEXT_TELEMETRY_DISABLED=1 \
@@ -54,16 +55,30 @@ RUN --mount=type=cache,id=next-build-cache,target=/app/.next/cache \
     # The migration job's script, migrations and traced dependencies.
     && node scripts/bundle-migrate.mjs /app/.migrate
 
+# --- Runtime base -------------------------------------------------------------
+# What both shipped images start from. They run `node` and nothing else, so
+# the package managers the Node image bundles (npm, npx, corepack, yarn) are
+# removed, with the vulnerabilities their own dependencies bring; and Alpine's
+# security fixes published since the base image was built are applied. CI
+# scans both images (Trivy) and fails on a fixable high or critical one.
+FROM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS runtime
+RUN apk upgrade --no-cache \
+    && rm -rf /usr/local/lib/node_modules /opt/yarn-* \
+       /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack \
+       /usr/local/bin/yarn /usr/local/bin/yarnpkg
+
 # --- Migrations (one-shot) ---------------------------------------------------
-FROM node:${NODE_VERSION}-alpine AS migrate
+FROM runtime AS migrate
 WORKDIR /app
 ENV NODE_ENV=production
 COPY --from=build /app/.migrate ./
-USER node
+# The base image's `node` user, by number so a runtime can verify it is not
+# root (Kubernetes' runAsNonRoot) without reading /etc/passwd.
+USER 1000:1000
 CMD ["node", "scripts/db-migrate.mts"]
 
 # --- Server (default target) ------------------------------------------------
-FROM node:${NODE_VERSION}-alpine AS app
+FROM runtime AS app
 WORKDIR /app
 ENV NODE_ENV=production \
     NEXT_TELEMETRY_DISABLED=1 \
@@ -76,8 +91,9 @@ ENV NODE_ENV=production \
     # worker's deliveries to http://localhost:$PORT.
     HOSTNAME=0.0.0.0
 # `pnpm build` copies .next/static into the standalone output.
-COPY --from=build --chown=node:node /app/.next/standalone ./
-USER node
+COPY --from=build --chown=1000:1000 /app/.next/standalone ./
+# The base image's `node` user, by number (see the migrate stage).
+USER 1000:1000
 EXPOSE 3000
 # Liveness only (no database): a database outage must not restart the app.
 HEALTHCHECK --interval=15s --timeout=5s --start-period=30s --retries=3 \

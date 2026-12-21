@@ -3,11 +3,22 @@ name: Deploy
 # Builds the images on GitHub's runners and ships them to the VM over the
 # tailnet; the VM only loads and starts them (deploy/vm/deploy.sh,
 # docs/deployment.md "Continuous deployment"). Nothing runs until the
-# repository variable DEPLOY_HOST is set. Run it by hand with a commit SHA to
-# redeploy an earlier commit of main.
+# repository variable DEPLOY_HOST is set.
+#
+# Every push to main deploys from CI (.github/workflows/ci.yml calls this
+# workflow after `CI passed`), so a commit that failed any check never ships.
+# Run it by hand with a commit SHA to redeploy an earlier commit of main; that
+# commit's `CI passed` check must have succeeded too.
 on:
-  push:
-    branches: [main]
+  workflow_call:
+    inputs:
+      sha:
+        description: Full commit SHA to deploy; empty for the calling commit
+        type: string
+        required: false
+    secrets:
+      DEPLOY_SSH_KEY:
+        required: false
   workflow_dispatch:
     inputs:
       sha:
@@ -17,17 +28,19 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: deploy
-  cancel-in-progress: false
-
 jobs:
   deploy:
     if: vars.DEPLOY_HOST != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 40
+    # Deploys queue, never overlap (the server holds a lock as well).
+    concurrency:
+      group: deploy
+      cancel-in-progress: false
     permissions:
       contents: read
+      # Reads the commit's `CI passed` check.
+      checks: read
       # Joins the tailnet with Tailscale's federated identity: no Tailscale
       # secret is stored here.
       id-token: write
@@ -54,6 +67,18 @@ jobs:
           for name in NEXT_PUBLIC_APP_URL NEXT_PUBLIC_TURNSTILE_SITE_KEY; do
             [ -n "${!name}" ] || { echo "::error::Set the repository variable $name."; exit 1; }
           done
+
+      - name: Check the commit passed CI
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          passed=$(gh api "repos/$REPOSITORY/commits/$SHA/check-runs?check_name=CI%20passed&filter=latest" \
+            --jq '[.check_runs[] | select(.conclusion == "success")] | length')
+          if [ "$passed" -lt 1 ]; then
+            echo "::error::$SHA has no successful \"CI passed\" check. Only commits that passed CI are deployed."
+            exit 1
+          fi
 
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 

@@ -1,0 +1,14 @@
+# CodeQL scans the code that runs: the app, scripts and workflows. Generated
+# files, third-party material and test inputs are left out.
+paths-ignore:
+  - node_modules
+  - .next
+  - drizzle
+  - .agents
+  - .claude
+  - test-fixtures
+  - "**/*.test.ts"
+  - "**/*.test.tsx"
+  - "**/*.test.mts"
+  - e2e
+  - integration
