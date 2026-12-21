@@ -36,7 +36,6 @@ function monthsFrom(
     newSubscribers: number;
     churned?: number;
     reactivated?: number;
-    packs?: number;
   }[],
   start = { mrr: 0, subscribers: 0 },
 ): RevenuePeriod[] {
@@ -68,7 +67,6 @@ function monthsFrom(
       newSubscribers: move.newSubscribers,
       reactivatedSubscribers: move.reactivated ?? 0,
       churnedSubscribers: move.churned ?? 0,
-      packCents: move.packs ?? 0,
     };
   });
 }
@@ -86,7 +84,6 @@ const demoMonths = monthsFrom([
     contraction: 8000,
     churn: 6000,
     churned: 3,
-    packs: 3000,
   },
   {
     new: 64_000,
@@ -97,7 +94,6 @@ const demoMonths = monthsFrom([
     contraction: 10_000,
     churn: 12_000,
     churned: 5,
-    packs: 6000,
   },
   {
     new: 78_000,
@@ -108,7 +104,6 @@ const demoMonths = monthsFrom([
     contraction: 8000,
     churn: 14_000,
     churned: 6,
-    packs: 11_000,
   },
   {
     new: 70_000,
@@ -119,7 +114,6 @@ const demoMonths = monthsFrom([
     contraction: 12_000,
     churn: 22_000,
     churned: 8,
-    packs: 15_000,
   },
   {
     new: 96_000,
@@ -130,7 +124,6 @@ const demoMonths = monthsFrom([
     contraction: 16_000,
     churn: 20_000,
     churned: 7,
-    packs: 22_000,
   },
   {
     new: 110_000,
@@ -141,7 +134,6 @@ const demoMonths = monthsFrom([
     contraction: 18_000,
     churn: 26_000,
     churned: 9,
-    packs: 26_000,
   },
   {
     new: 52_000,
@@ -150,7 +142,6 @@ const demoMonths = monthsFrom([
     contraction: 6000,
     churn: 8000,
     churned: 3,
-    packs: 9000,
   },
 ]);
 
@@ -314,7 +305,6 @@ const worstMonths = monthsFrom(
     contraction: 3_900_000,
     churn: index === MONTHS.length - 1 ? 31_000_000 : 6_100_000,
     churned: index === MONTHS.length - 1 ? 15_000 : 3000,
-    packs: 4_400_000,
   })),
   { mrr: 98_000_000, subscribers: 48_000 },
 );
@@ -430,7 +420,6 @@ export const pastQuarterRevenue: AdminRevenue = (() => {
       newSubscribers: 4,
       reactivatedSubscribers: 0,
       churnedSubscribers: 2,
-      packCents: index % 2 === 0 ? 2000 : 0,
     };
     mrr = period.mrrCents;
     subscribers = period.subscribers;

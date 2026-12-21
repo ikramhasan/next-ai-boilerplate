@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { db } from "@/db/client";
 import { user } from "@/db/schema/auth";
@@ -33,12 +34,14 @@ vi.mock("@/lib/auth/session", async (original) => ({
 
 /*
  * The revenue figures from a known history of paid months. Time is far in
- * the future so that nothing else in the database falls in the window;
- * every additive figure is still compared with what was there before the
- * seed (`delta`), so a dev server sharing the database changes nothing.
+ * the future (2039 to 2041, which no other test uses) so that nothing else
+ * in the database falls in the window; every additive figure is still
+ * compared with what was there before the seed (`delta`), so a dev server
+ * sharing the database changes nothing. The account the test deletes
+ * leaves an archive (`revenue_archive_*`), removed at the end.
  */
 
-const NOW = new Date("2031-07-15T12:00:00Z");
+const NOW = new Date("2041-07-15T12:00:00Z");
 const admin = {} as AdminContext;
 const userIds: string[] = [];
 
@@ -53,6 +56,8 @@ interface Month {
   settled?: string | false;
   /** Leave `mrr_cents` empty, as on months granted before it existed. */
   noMrr?: boolean;
+  /** Upgraded in its course, as `topUpMonth` leaves the row. */
+  upgraded?: { at: string; from: PlanId };
 }
 
 async function seedUser(label: string, createdAt: string) {
@@ -109,30 +114,42 @@ async function subscribe(
     throw new Error("no subscription");
   }
   for (const month of months) {
-    const settledAt =
-      month.settled === false ? null : at(month.settled ?? month.end);
-    await db.insert(billingAllowance).values({
-      userId,
-      subscriptionId: row.id,
-      cycleStart: at(month.start),
-      periodStart: at(month.start),
-      periodEnd: at(month.end),
-      plan: month.plan,
-      rateMicros: 0,
-      grantedMicros: 0,
-      baseMicros: 0,
-      usedBeforeMicros: 0,
-      mrrCents: month.noMrr
-        ? null
-        : monthlyRecurringCents({
-            plan: month.plan,
-            interval: month.interval ?? "month",
-          }),
-      settledAt,
-      expiredMicros: settledAt ? 0 : null,
-    });
+    await db
+      .insert(billingAllowance)
+      .values(allowanceRow(userId, row.id, month));
     seeded.push({ userId, month });
   }
+}
+
+/** A month's row, as `allowance.ts` leaves it. */
+function allowanceRow(userId: string, subscriptionId: string, month: Month) {
+  const settledAt =
+    month.settled === false ? null : at(month.settled ?? month.end);
+  const interval = month.interval ?? "month";
+  const upgraded = month.upgraded;
+  return {
+    userId,
+    subscriptionId,
+    cycleStart: at(month.start),
+    periodStart: at(month.start),
+    periodEnd: at(month.end),
+    plan: month.plan,
+    rateMicros: 0,
+    grantedMicros: 0,
+    baseMicros: 0,
+    usedBeforeMicros: 0,
+    interval: month.noMrr ? null : interval,
+    mrrCents: month.noMrr
+      ? null
+      : monthlyRecurringCents({ plan: month.plan, interval }),
+    upgradedAt: upgraded ? at(upgraded.at) : null,
+    upgradedFromPlan: upgraded?.from ?? null,
+    upgradedFromMrrCents: upgraded
+      ? monthlyRecurringCents({ plan: upgraded.from, interval })
+      : null,
+    settledAt,
+    expiredMicros: settledAt ? 0 : null,
+  };
 }
 
 /** Monthly rows from `from` for `count` months, the last one open. */
@@ -164,9 +181,12 @@ function monthly(
 const RANGES = {
   year: { preset: "12m" },
   month: { preset: "30d" },
-  april: { from: "2031-04-01", to: "2031-04-30" },
+  april: { from: "2041-04-01", to: "2041-04-30" },
   // B (Max) leaves on Jun 10.
-  mayJune: { from: "2031-05-01", to: "2031-06-30" },
+  mayJune: { from: "2041-05-01", to: "2041-06-30" },
+  // I, before the year: Plus, upgraded to Pro on Apr 25, gone May 20.
+  upgradeApril: { from: "2040-04-01", to: "2040-04-30" },
+  spring: { from: "2040-03-01", to: "2040-05-31" },
 } satisfies Record<string, RevenueRange>;
 
 type Figures = Record<keyof typeof RANGES, AdminRevenue> & {
@@ -174,14 +194,17 @@ type Figures = Record<keyof typeof RANGES, AdminRevenue> & {
 };
 
 async function figures(): Promise<Figures> {
-  const [year, month, april, mayJune, headline] = await Promise.all([
-    getAdminRevenue(admin, RANGES.year, NOW),
-    getAdminRevenue(admin, RANGES.month, NOW),
-    getAdminRevenue(admin, RANGES.april, NOW),
-    getAdminRevenue(admin, RANGES.mayJune, NOW),
+  const ranges = Object.keys(RANGES) as (keyof typeof RANGES)[];
+  const [headline, ...revenue] = await Promise.all([
     getRevenueHeadline(admin, NOW),
+    ...ranges.map((key) => getAdminRevenue(admin, RANGES[key], NOW)),
   ]);
-  return { year, month, april, mayJune, headline };
+  return {
+    headline,
+    ...(Object.fromEntries(
+      ranges.map((key, index) => [key, revenue[index]]),
+    ) as Record<keyof typeof RANGES, AdminRevenue>),
+  };
 }
 
 let beforeAll_: Figures;
@@ -194,58 +217,76 @@ beforeAll(async () => {
   before = beforeAll_.year;
 
   // A: free on Dec 20, Plus from Jan 5 (within 30 days), still paying.
-  const a = await seedUser("revenue-a", "2030-12-20");
-  await subscribe(a, monthly("2031-01-05", 7, "plus"), {
+  const a = await seedUser("revenue-a", "2040-12-20");
+  await subscribe(a, monthly("2041-01-05", 7, "plus"), {
     status: "active",
     pending: { plan: "plus", interval: "year" },
   });
   // B: Pro from Feb 10 (71 days after signing up), Max from Apr 10,
   // cancelled: the last month ends Jun 10.
-  const b = await seedUser("revenue-b", "2030-12-01");
+  const b = await seedUser("revenue-b", "2040-12-01");
   await subscribe(
     b,
     [
-      ...monthly("2031-02-10", 2, "pro", {}, false),
-      ...monthly("2031-04-10", 2, "max", {}, false),
+      ...monthly("2041-02-10", 2, "pro", {}, false),
+      ...monthly("2041-04-10", 2, "max", {}, false),
     ],
     { status: "canceled" },
   );
   // C: Plus yearly from Jan 20, cancelled at the period's end; months
   // granted before `mrr_cents` existed.
-  const c = await seedUser("revenue-c", "2031-01-15");
+  const c = await seedUser("revenue-c", "2041-01-15");
   await subscribe(
     c,
-    monthly("2031-01-20", 6, "plus", { interval: "year", noMrr: true }),
+    monthly("2041-01-20", 6, "plus", { interval: "year", noMrr: true }),
     { status: "scheduled_cancel" },
   );
   // D: Plus Sep 5 to Nov 5, gone, back from Mar 5.
-  const d = await seedUser("revenue-d", "2030-09-01");
+  const d = await seedUser("revenue-d", "2040-09-01");
   await subscribe(
     d,
     [
-      ...monthly("2030-09-05", 2, "plus", {}, false),
-      ...monthly("2031-03-05", 5, "plus"),
+      ...monthly("2040-09-05", 2, "plus", {}, false),
+      ...monthly("2041-03-05", 5, "plus"),
     ],
     { status: "active" },
   );
   // E: Max from May 2 (31 days after signing up), Plus from Jun 2.
-  const e = await seedUser("revenue-e", "2031-04-01");
+  const e = await seedUser("revenue-e", "2041-04-01");
   await subscribe(
     e,
     [
-      ...monthly("2031-05-02", 1, "max", {}, false),
-      ...monthly("2031-06-02", 2, "plus"),
+      ...monthly("2041-05-02", 1, "max", {}, false),
+      ...monthly("2041-06-02", 2, "plus"),
     ],
     { status: "active" },
   );
   // F: free, signed up Jun 1. G: signed up Jul 1, too recent to judge.
-  const f = await seedUser("revenue-f", "2031-06-01");
-  await seedUser("revenue-g", "2031-07-01");
-  // H: signed up Jun 5, Plus from Jun 10, card failing now.
-  const h = await seedUser("revenue-h", "2031-06-05");
-  await subscribe(h, monthly("2031-06-10", 2, "plus"), {
+  const f = await seedUser("revenue-f", "2041-06-01");
+  await seedUser("revenue-g", "2041-07-01");
+  // H: signed up Jun 5, Plus from Jun 10; the renewal on Jul 10 failed
+  // and the provider is retrying. The month is closed, as the settle pass
+  // leaves it; H still counts until the provider gives up.
+  const h = await seedUser("revenue-h", "2041-06-05");
+  await subscribe(h, monthly("2041-06-10", 1, "plus", {}, false), {
     status: "past_due",
   });
+  // I, before the year: Plus from Mar 20, 2040, upgraded to Pro on Apr 25
+  // in the month from Apr 20, cancelled: gone May 20.
+  const i = await seedUser("revenue-i", "2040-01-01");
+  await subscribe(
+    i,
+    [
+      { start: "2040-03-20", end: "2040-04-20", plan: "plus" },
+      {
+        start: "2040-04-20",
+        end: "2040-05-20",
+        plan: "pro",
+        upgraded: { at: "2040-04-25", from: "plus" },
+      },
+    ],
+    { status: "canceled" },
+  );
 
   // AI cost: $1 by A (on Plus), $0.50 by F (free).
   for (const [userId, cost] of [
@@ -262,7 +303,7 @@ beforeAll(async () => {
       costNanoUsd: cost,
       creditMarkupBps: 0,
       creditMicros: 0,
-      createdAt: at("2031-07-01"),
+      createdAt: at("2041-07-01"),
     });
   }
 
@@ -278,7 +319,7 @@ beforeAll(async () => {
       priceCents: 1000,
       status: "paid",
       transactionId: "tran_revenue",
-      paidAt: at("2031-07-01"),
+      paidAt: at("2041-07-01"),
     })
     .returning({ id: creditPackOrder.id });
   await db.insert(creditGrant).values({
@@ -286,7 +327,7 @@ beforeAll(async () => {
     kind: "credit_pack_refund",
     amountMicros: -500_000_000,
     packOrderId: order?.id ?? null,
-    createdAt: at("2031-07-02"),
+    createdAt: at("2041-07-02"),
   });
 
   afterAll_ = await figures();
@@ -295,6 +336,14 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await deleteUsersAndCalls(userIds);
+  // The archive of K, deleted by the test itself: everything in 2039 on.
+  await db.execute(sql`
+    delete from revenue_archive_account
+    where signed_up_at >= '2039-01-01'
+      or id in (select account_id from revenue_archive_month
+        where period_start >= '2039-01-01')
+      or id in (select account_id from revenue_archive_pack
+        where at >= '2039-01-01')`);
 });
 
 const delta = (
@@ -318,8 +367,8 @@ describe("revenue figures", () => {
 
   it("covers a past range: its end against its start, nothing at risk", () => {
     expect(afterAll_.april.window).toMatchObject({
-      firstDay: "2031-04-01",
-      lastDay: "2031-04-30",
+      firstDay: "2041-04-01",
+      lastDay: "2041-04-30",
       bucket: "day",
       current: false,
     });
@@ -332,7 +381,7 @@ describe("revenue figures", () => {
     expect(delta((r) => r.mrrCents, "april")).toBe(2 * 2000 + 1667 + 20_000);
     // The upgrade, on the day it happened.
     const day = (r: AdminRevenue) =>
-      r.periods.find((p) => p.start === "2031-04-10")?.expansionCents ?? 0;
+      r.periods.find((p) => p.start === "2041-04-10")?.expansionCents ?? 0;
     expect(delta(day, "april")).toBe(10_000);
     expect(
       delta(
@@ -358,7 +407,6 @@ describe("revenue figures", () => {
         churn: now.churnCents - was.churnCents,
         newSubscribers: now.newSubscribers - was.newSubscribers,
         churned: now.churnedSubscribers - was.churnedSubscribers,
-        packs: now.packCents - was.packCents,
       };
     };
     const quiet = {
@@ -369,46 +417,45 @@ describe("revenue figures", () => {
       churn: 0,
       newSubscribers: 0,
       churned: 0,
-      packs: 0,
     };
     expect(after.periods.map((p) => p.start.slice(0, 7))).toEqual([
-      "2030-08",
-      "2030-09",
-      "2030-10",
-      "2030-11",
-      "2030-12",
-      "2031-01",
-      "2031-02",
-      "2031-03",
-      "2031-04",
-      "2031-05",
-      "2031-06",
-      "2031-07",
+      "2040-08",
+      "2040-09",
+      "2040-10",
+      "2040-11",
+      "2040-12",
+      "2041-01",
+      "2041-02",
+      "2041-03",
+      "2041-04",
+      "2041-05",
+      "2041-06",
+      "2041-07",
     ]);
-    expect(month("2030-09")).toEqual({
+    expect(month("2040-09")).toEqual({
       ...quiet,
       new: 2000,
       newSubscribers: 1,
     });
-    expect(month("2030-11")).toEqual({ ...quiet, churn: 2000, churned: 1 });
-    expect(month("2031-01")).toEqual({
+    expect(month("2040-11")).toEqual({ ...quiet, churn: 2000, churned: 1 });
+    expect(month("2041-01")).toEqual({
       ...quiet,
       new: 2000 + 1667,
       newSubscribers: 2,
     });
-    expect(month("2031-02")).toEqual({
+    expect(month("2041-02")).toEqual({
       ...quiet,
       new: 10_000,
       newSubscribers: 1,
     });
-    expect(month("2031-03")).toEqual({ ...quiet, reactivation: 2000 });
-    expect(month("2031-04")).toEqual({ ...quiet, expansion: 10_000 });
-    expect(month("2031-05")).toEqual({
+    expect(month("2041-03")).toEqual({ ...quiet, reactivation: 2000 });
+    expect(month("2041-04")).toEqual({ ...quiet, expansion: 10_000 });
+    expect(month("2041-05")).toEqual({
       ...quiet,
       new: 20_000,
       newSubscribers: 1,
     });
-    expect(month("2031-06")).toEqual({
+    expect(month("2041-06")).toEqual({
       ...quiet,
       new: 2000,
       newSubscribers: 1,
@@ -416,30 +463,31 @@ describe("revenue figures", () => {
       churn: 20_000,
       churned: 1,
     });
-    expect(month("2031-07")).toEqual({ ...quiet, packs: 500 });
+    // H's failed renewal on Jul 10 is not churn while the provider retries.
+    expect(month("2041-07")).toEqual(quiet);
   });
 
   it("follows each first-paid month's subscribers", () => {
     const cohort = (key: string) =>
       after.retentionCohorts.find((c) => c.month === key);
-    expect(cohort("2030-09")).toMatchObject({ size: 1, startMrrCents: 2000 });
+    expect(cohort("2040-09")).toMatchObject({ size: 1, startMrrCents: 2000 });
     // D: paying, paying, gone for four months, back from March.
-    expect(cohort("2030-09")?.cells.map((c) => c.subscribers)).toEqual([
+    expect(cohort("2040-09")?.cells.map((c) => c.subscribers)).toEqual([
       1, 1, 0, 0, 0, 0, 1, 1, 1, 1, 1,
     ]);
     // A and C: six offsets reached by both (C's seventh is after now).
-    expect(cohort("2031-01")).toMatchObject({ size: 2, startMrrCents: 3667 });
-    expect(cohort("2031-01")?.cells.map((c) => c.subscribers)).toEqual([
+    expect(cohort("2041-01")).toMatchObject({ size: 2, startMrrCents: 3667 });
+    expect(cohort("2041-01")?.cells.map((c) => c.subscribers)).toEqual([
       2, 2, 2, 2, 2, 2,
     ]);
     // B: Pro, Pro, Max, Max, gone.
-    expect(cohort("2031-02")?.cells.map((c) => c.mrrCents)).toEqual([
+    expect(cohort("2041-02")?.cells.map((c) => c.mrrCents)).toEqual([
       10_000, 10_000, 20_000, 20_000, 0, 0,
     ]);
-    expect(cohort("2031-05")?.cells.map((c) => c.mrrCents)).toEqual([
+    expect(cohort("2041-05")?.cells.map((c) => c.mrrCents)).toEqual([
       20_000, 2000, 2000,
     ]);
-    expect(cohort("2031-06")?.cells.map((c) => c.mrrCents)).toEqual([
+    expect(cohort("2041-06")?.cells.map((c) => c.mrrCents)).toEqual([
       2000, 2000,
     ]);
   });
@@ -455,31 +503,31 @@ describe("revenue figures", () => {
         paid: (now?.paid ?? 0) - (was?.paid ?? 0),
       };
     };
-    expect(cohort("2030-09")).toEqual({
+    expect(cohort("2040-09")).toEqual({
       signups: 1,
       matured: 1,
       paidWithin30d: 1,
       paid: 1,
     });
-    expect(cohort("2030-12")).toEqual({
+    expect(cohort("2040-12")).toEqual({
       signups: 2,
       matured: 2,
       paidWithin30d: 1,
       paid: 2,
     });
-    expect(cohort("2031-04")).toEqual({
+    expect(cohort("2041-04")).toEqual({
       signups: 1,
       matured: 1,
       paidWithin30d: 0,
       paid: 1,
     });
-    expect(cohort("2031-06")).toEqual({
+    expect(cohort("2041-06")).toEqual({
       signups: 2,
       matured: 2,
       paidWithin30d: 1,
       paid: 1,
     });
-    expect(cohort("2031-07")).toEqual({
+    expect(cohort("2041-07")).toEqual({
       signups: 1,
       matured: 0,
       paidWithin30d: 0,
@@ -489,11 +537,15 @@ describe("revenue figures", () => {
     // within them: A, C, D and H.
     expect(delta((r) => r.conversion.signups)).toBe(7);
     expect(delta((r) => r.conversion.paid)).toBe(4);
+    // The last 30 days: sign-ups whose 30 days ended in them (May 17 to
+    // Jun 15): F and H, of whom H paid.
+    expect(delta((r) => r.conversion.signups, "month")).toBe(2);
+    expect(delta((r) => r.conversion.paid, "month")).toBe(1);
   });
 
   it("weighs the last 30 days' revenue against AI cost", () => {
     // The 30 days are whole UTC days, today included: from Jun 16.
-    const from = at("2031-06-16").getTime();
+    const from = at("2041-06-16").getTime();
     // Each month counts for the share of it inside the window.
     let earned = 0;
     for (const { month } of seeded) {
@@ -503,7 +555,9 @@ describe("revenue figures", () => {
         month.settled === false
           ? Number.POSITIVE_INFINITY
           : Math.min(end, at(month.settled ?? month.end).getTime());
-      const overlap = Math.min(finish, NOW.getTime()) - Math.max(start, from);
+      // Revenue is earned up to the month's end, never beyond.
+      const overlap =
+        Math.min(finish, end, NOW.getTime()) - Math.max(start, from);
       if (overlap > 0) {
         earned +=
           (monthlyRecurringCents({
@@ -526,8 +580,39 @@ describe("revenue figures", () => {
     expect(last30((r) => plusMonthly(r)?.mrrCents ?? 0)).toBe(8000);
     expect(last30((r) => plusMonthly(r)?.subscribersInRange ?? 0)).toBe(4);
     expect(last30((r) => plusMonthly(r)?.costNanoUsd ?? 0)).toBe(1_000_000_000);
-    // The year's pack sales land in July's period.
-    expect(delta((r) => r.periods.at(-1)?.packCents ?? 0)).toBe(500);
+    expect(delta((r) => r.totals.packCents)).toBe(500);
+  });
+
+  it("dates an upgrade in the course of a month on its day", () => {
+    const on = (day: string) => (r: AdminRevenue) =>
+      r.periods.find((p) => p.start === day)?.expansionCents ?? 0;
+    // Apr 20 is the renewal, still on Plus; Pro from Apr 25.
+    expect(delta(on("2040-04-20"), "upgradeApril")).toBe(0);
+    expect(delta(on("2040-04-25"), "upgradeApril")).toBe(8000);
+    expect(delta((r) => r.start.mrrCents, "upgradeApril")).toBe(2000);
+    expect(delta((r) => r.mrrCents, "upgradeApril")).toBe(10_000);
+    // New at the price first paid, then the expansion, then the churn.
+    const sum = (pick: (p: AdminRevenue["periods"][number]) => number) =>
+      delta(
+        (r) => r.periods.reduce((total, p) => total + pick(p), 0),
+        "spring",
+      );
+    expect(sum((p) => p.newCents)).toBe(2000);
+    expect(sum((p) => p.expansionCents)).toBe(8000);
+    expect(sum((p) => p.churnCents)).toBe(10_000);
+    const cohort = afterAll_.spring.retentionCohorts.find(
+      (c) => c.month === "2040-03",
+    );
+    expect(cohort?.startMrrCents).toBe(2000);
+    expect(cohort?.cells.slice(0, 3).map((c) => c.mrrCents)).toEqual([
+      2000, 2000, 0,
+    ]);
+    // March's month for its 19 days in April, then Apr 20 to May 1 at
+    // Plus until Apr 25 and at Pro after.
+    expect(delta((r) => r.totals.revenueCents, "upgradeApril")).toBeCloseTo(
+      (19 * 2000) / 31 + (5 * 2000 + 6 * 10_000) / 30,
+      -1,
+    );
   });
 
   it("lists what is at risk", () => {
@@ -565,9 +650,66 @@ describe("revenue figures", () => {
       return;
     }
     expect(after.retention).toEqual({
-      since: "2030-10-01",
+      since: "2040-10-01",
       net: 1,
       gross: 1,
     });
+  });
+});
+
+describe("a deleted account", () => {
+  const range = { from: "2039-01-01", to: "2039-06-30" } satisfies RevenueRange;
+  const read = () => getAdminRevenue(admin, range, NOW);
+
+  it("keeps its revenue history, anonymously", async () => {
+    const base = await read();
+    // K: signed up Jan 1, Plus from Feb 1, Pro from Mar 10, gone Apr 1;
+    // a $10 pack on Feb 15, half refunded on Feb 20.
+    const k = await seedUser("revenue-k", "2039-01-01");
+    await subscribe(
+      k,
+      [
+        { start: "2039-02-01", end: "2039-03-01", plan: "plus" },
+        {
+          start: "2039-03-01",
+          end: "2039-04-01",
+          plan: "pro",
+          upgraded: { at: "2039-03-10", from: "plus" },
+        },
+      ],
+      { status: "canceled" },
+    );
+    const [order] = await db
+      .insert(creditPackOrder)
+      .values({
+        userId: k,
+        source: billingSource(),
+        checkoutId: `ch_revenue_${randomUUID()}`,
+        pack: "credits-1000",
+        creditMicros: 1_000_000_000,
+        priceCents: 1000,
+        status: "paid",
+        transactionId: "tran_revenue_k",
+        paidAt: at("2039-02-15"),
+      })
+      .returning({ id: creditPackOrder.id });
+    await db.insert(creditGrant).values({
+      userId: k,
+      kind: "credit_pack_refund",
+      amountMicros: -500_000_000,
+      packOrderId: order?.id ?? null,
+      createdAt: at("2039-02-20"),
+    });
+    const seen = await read();
+    expect(
+      seen.periods.reduce((sum, p) => sum + p.churnCents, 0) -
+        base.periods.reduce((sum, p) => sum + p.churnCents, 0),
+    ).toBe(10_000);
+    expect(seen.totals.packCents - base.totals.packCents).toBe(500);
+
+    await db.delete(user).where(eq(user.id, k));
+
+    // The same figures, to the cent, from the archive.
+    expect(await read()).toEqual(seen);
   });
 });

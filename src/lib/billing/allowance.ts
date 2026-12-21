@@ -225,6 +225,7 @@ async function grantMonth(
       periodEnd: month.end,
       plan: sub.plan,
       rateMicros: rate,
+      interval: sub.interval,
       mrrCents: monthlyRecurringCents(sub),
       grantedMicros: amount,
       baseMicros: totals.grantedMicros - totals.usedMicros,
@@ -270,6 +271,12 @@ async function topUpMonth(row: BillingAllowanceRow, pass: Pass): Promise<void> {
       rateMicros: rate,
       mrrCents: monthlyRecurringCents(sub),
       grantedMicros: row.grantedMicros + add,
+      // The month's first upgrade: what it was worth until now (revenue).
+      ...(row.upgradedAt === null && {
+        upgradedAt: now,
+        upgradedFromPlan: row.plan,
+        upgradedFromMrrCents: row.mrrCents,
+      }),
     })
     .where(eq(billingAllowance.id, row.id));
   if (add > 0) {

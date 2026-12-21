@@ -34,6 +34,7 @@ import {
   refundMockPack,
   stepMockSubscription,
 } from "@/lib/billing/mock-controls";
+import { CREDIT_PACKS } from "@/lib/billing/packs";
 import {
   canBuyPacks,
   checkDuePackOrders,
@@ -373,11 +374,27 @@ describe("the database itself refuses", () => {
     ).rejects.toThrow();
   });
 
-  it("keeps nothing of a deleted account's packs", async () => {
+  it("keeps nothing of a deleted account's packs but the anonymous sale", async () => {
     const who = await subscriber("pack-delete");
     const checkoutId = checkoutOf(await startPackCheckout(who, "credits-1000"));
     await payMockCheckout(who.id, checkoutId);
-    await db.delete(user).where(eq(user.id, who.id));
+    const archived = await db.transaction(async (tx) => {
+      await tx.delete(user).where(eq(user.id, who.id));
+      // The revenue figures keep the sale at its list price (a trigger on
+      // `user`), stamped with the deletion's time; test accounts are not
+      // history, so it goes again.
+      const result = await tx.execute<Record<string, unknown>>(sql`
+        select p.cents, p.orders from revenue_archive_pack p
+        join revenue_archive_account a on a.id = p.account_id
+        where a.deleted_at = now()`);
+      await tx.execute(
+        sql`delete from revenue_archive_account where deleted_at = now()`,
+      );
+      return result.rows;
+    });
+    expect(archived.map((row) => [Number(row.cents), row.orders])).toEqual([
+      [CREDIT_PACKS["credits-1000"].priceCents, 1],
+    ]);
     expect(await order(checkoutId)).toBeUndefined();
     expect(await ledger(who.id)).toEqual([]);
   });

@@ -6,7 +6,6 @@ import {
   monthlyChurn,
   netNewMrr,
   type PeriodMovements,
-  quickRatio,
   revenuePerSubscriber,
   revenueWindow,
   totalMovements,
@@ -129,13 +128,6 @@ describe("rates", () => {
       monthlyChurn([{ ...period, startSubscribers: 0, startMrrCents: 0 }], 30),
     ).toEqual({ subscribers: null, revenue: null });
     expect(monthlyChurn([], 30)).toEqual({ subscribers: null, revenue: null });
-  });
-
-  it("the quick ratio is gains over losses, unbounded without losses", () => {
-    expect(quickRatio(period)).toBe(18_000 / 8000);
-    expect(
-      quickRatio({ ...period, contractionCents: 0, churnCents: 0 }),
-    ).toBeNull();
   });
 
   it("revenue per subscriber needs subscribers", () => {

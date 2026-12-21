@@ -337,14 +337,14 @@ answered", which is what the model was told).
 
 **Revenue.** `/admin/revenue` (`src/lib/admin/revenue.ts`, the arithmetic
 in `revenue-math.ts`) shows the business: MRR and ARR, subscribers and
-revenue per subscriber (against 30 days ago), this month's net new MRR,
-last month's subscriber and revenue churn, free-to-paid conversion within
-30 days, net and gross revenue retention, gross margin after AI cost,
-credit pack sales, MRR month by month with its movements (new, expansion,
-reactivation, contraction, churn), the plans with what their people cost,
-what is at risk (cancelling, payment failing, downgrades due), and the
-conversion and retention cohorts. The overview shows MRR and subscribers
-with a link to it.
+revenue per subscriber, net new MRR, subscriber and revenue churn,
+free-to-paid conversion within 30 days, net and gross revenue retention,
+gross margin after AI cost, credit pack sales, MRR over time with its
+movements (new, expansion, reactivation, contraction, churn), the plans
+with what their people cost a month, what is at risk (cancelling, payment
+failing, changes due that lower MRR), and the conversion and retention
+cohorts. The overview shows MRR and subscribers against 30 days ago, with a
+link to it.
 
 The page covers a date range chosen beside its title: a preset (the last
 30 or 90 days, 12 months (the default), year to date, all time) or any
@@ -354,31 +354,51 @@ UTC days, never past now nor more than ten years back, drawn by day up to
 45 days, by week up to 200, else by month. MRR and subscribers are at the
 range's end against its start; movements, credit packs, revenue and AI
 cost are over it; churn is a monthly rate whatever the range (lost ÷ the
-average, scaled to 30 days); the cohorts are the people who signed up or
-first paid in it. What is at risk is about now, so only a range that
-reaches today shows it. A boundary takes the state just before it, so a
-month granted at midnight belongs to the period it starts. It exists only when paid plans are on (`billingEnabled`):
-otherwise the page is the ordinary 404 and the navigation has no entry.
+average, scaled to 30 days). Free-to-paid is for the sign-ups whose first
+30 days ended in the range, so every range has a final figure. The
+cohort tables are by month, from the month the range begins in. What is at
+risk is about now, so only a range that reaches today shows it. A boundary
+takes the state just before it, so a month granted at midnight belongs to
+the period it starts. It exists only when paid plans are on
+(`billingEnabled`): otherwise the page is the ordinary 404 (the proxy,
+then the page) and the navigation has no entry.
 
 Who paid when is not a new record: it is the credit ledger's
 `billing_allowance`, one row per paid month of a subscription, closed
 early by a cancellation, a refund or a restarted period. Each month
 carries `mrr_cents`, the plan's list price for a month (a yearly price
-over twelve), frozen when the month is granted and raised by an upgrade,
-so a later price change never rewrites history (months granted before the
-column existed fall back to today's list price). MRR at an instant is the
-sum of the months in force then; an open month counts until it is closed,
-which is how a renewal arriving minutes late leaves no gap. Movements
-compare each subscriber's MRR at each period's start: from nothing to
-something is new (first payment ever) or reactivation, more or less is
-expansion or contraction, to nothing is churn. Credit packs count at their
-list price (`credit_pack_order.price_cents`, the pack's price times the
-units, set when paid), less the refunded share. List prices are before tax
-and there are no discounts, so they are what the business earns; the
-provider's dashboard has the cash, fees and taxes. Free-to-paid counts
-non-admin accounts by sign-up month; the AI cost of each hour of use is
-counted on the plan the user was on then (none: free; deleted accounts
-included). Every figure reads this deployment's billing source only.
+over twelve), and `interval`, frozen when the month is granted, so a later
+price or plan change never rewrites history (months granted before the
+columns existed fall back to today's list price and the subscription's
+term). An upgrade in the course of a month raises `mrr_cents` and records
+its first time and what came before (`upgraded_at`, `upgraded_from_*`), so
+the month counts at the earlier price until then and the expansion is
+dated on its day. MRR at an instant is the sum of the months in force then;
+an open month counts until it is closed, which is how a renewal arriving
+minutes late leaves no gap. A failed renewal (`past_due`) keeps the last
+month counting while the provider retries the card: the subscriber is
+churned only when it gives up, back-dated to the month's end (the usual
+convention for dunning). Revenue earned is prorated up to a
+month's end, never past it. Movements compare each subscriber's MRR at
+each period's start: from nothing to something is new (first payment
+ever) or reactivation, more or less is expansion or contraction, to
+nothing is churn. Credit packs count at their list price
+(`credit_pack_order.price_cents`, the pack's price times the units, set
+when paid), less the refunded share. List prices are before tax and there
+are no discounts, so they are what the business earns; the provider's
+dashboard has the cash, fees and taxes. Free-to-paid counts non-admin
+accounts by sign-up; the AI cost of each hour of use is counted on the
+plan the user was on then (none: free; deleted accounts included). Every
+figure reads this deployment's billing source only.
+
+Deleting an account does not rewrite this history. A `BEFORE DELETE`
+trigger on `user` (`drizzle/0027_revenue-archive.sql`) copies the
+account's paid months, its pack sales and refunds, and when it signed up
+into `revenue_archive_*` (`src/db/schema/revenue-archive.ts`) in the
+deletion's transaction, under a new random id: no user id, email or
+provider id, only dates, plans and list prices. An open month is closed at
+the deletion. The figures read the archive with the live rows, so a
+subscriber who leaves and deletes the account still counts as churn.
 
 **The admin area is hidden.** `src/proxy.ts` asks `canEnterAdminArea`
 (`session.ts`: the same lookup and predicate as `getCurrentSession`) for

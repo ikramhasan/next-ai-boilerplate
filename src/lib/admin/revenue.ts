@@ -16,6 +16,7 @@ import {
   dayKey,
   type RevenueBucket,
   revenueWindow,
+  utcMonthStart,
   windowDays,
 } from "./revenue-math";
 import { DAY_MS } from "./windows";
@@ -44,30 +45,66 @@ import { DAY_MS } from "./windows";
  * test store or mock). All days are UTC.
  */
 
-/** A subscriber's month in force: `[start, finish)`, worth `mrr` cents. */
-function paidMonths(source: string): SQL {
-  const fallback = sql.join(
-    PLAN_IDS.flatMap((plan) =>
+/** A plan's list price for a month, in SQL, for months stored without one. */
+function listPrice(plan: SQL, interval: SQL): SQL {
+  const cases = sql.join(
+    PLAN_IDS.flatMap((id) =>
       BILLING_INTERVALS.map(
-        (interval) =>
-          sql`when a.plan = ${plan} and s.interval = ${interval} then ${monthlyRecurringCents({ plan, interval })}::int`,
+        (term) =>
+          sql`when ${plan} = ${id} and ${interval} = ${term} then ${monthlyRecurringCents({ plan: id, interval: term })}::int`,
       ),
     ),
     sql` `,
   );
-  // Not materialized: the planner reaches the table's indexes through it.
+  return sql`case ${cases} else 0 end`;
+}
+
+/**
+ * Who paid what when: `[start, finish)` at `mrr` cents a month on `plan`.
+ * One span per paid month, two for a month upgraded in its course (the
+ * earlier price until the upgrade). `month_start` and `period_end` are
+ * the month's own, for prorating.
+ *
+ * The months of deleted accounts come from their anonymous archive
+ * (`revenue_archive_month`), under a random id of their own, so deleting
+ * an account does not rewrite history.
+ */
+function paidMonths(source: string): SQL {
+  // Not materialized: the planner reaches the tables' indexes through it.
   // An open month counts until it is closed (a renewal closes it and opens
   // the next in one transaction, so months follow each other without a
   // gap); a closed one until its end, or until it was closed if earlier.
-  return sql`paid as not materialized (
-    select a.user_id, a.plan, s.interval, a.period_start as start,
-      a.period_end,
-      case when a.settled_at is null then 'infinity'::timestamptz
+  // A failed renewal (`past_due`) keeps the last month counting while the
+  // provider retries: the subscriber is lost only when it gives up.
+  return sql`months as not materialized (
+    select a.user_id, a.plan, coalesce(a.interval, s.interval) as interval,
+      a.period_start, a.period_end,
+      case
+        when a.settled_at is null then 'infinity'::timestamptz
+        when s.status = 'past_due' and a.cycle_start = s.current_period_start
+          and a.period_end = s.current_period_end then 'infinity'::timestamptz
         else least(a.period_end, a.settled_at) end as finish,
-      coalesce(a.mrr_cents, case ${fallback} else 0 end)::bigint as mrr
+      a.mrr_cents, a.upgraded_at, a.upgraded_from_plan,
+      a.upgraded_from_mrr_cents
     from billing_allowance a
     join billing_subscription s on s.id = a.subscription_id
     where s.source = ${source}
+    union all
+    select account_id, plan, interval, period_start, period_end, finish,
+      mrr_cents, upgraded_at, upgraded_from_plan, upgraded_from_mrr_cents
+    from revenue_archive_month where source = ${source}
+  ),
+  paid as not materialized (
+    select m.user_id, seg.plan, m.interval, seg.start, m.period_start as month_start,
+      m.period_end, seg.finish, seg.mrr
+    from months m cross join lateral (values
+      (m.upgraded_from_plan, m.period_start, least(m.finish, m.upgraded_at),
+        coalesce(m.upgraded_from_mrr_cents,
+          ${listPrice(sql`m.upgraded_from_plan`, sql`m.interval`)})::bigint),
+      (m.plan, coalesce(m.upgraded_at, m.period_start), m.finish,
+        coalesce(m.mrr_cents, ${listPrice(sql`m.plan`, sql`m.interval`)})::bigint)
+    ) seg(plan, start, finish, mrr)
+    where seg.plan is not null and seg.start < seg.finish
   )`;
 }
 
@@ -92,8 +129,6 @@ export interface RevenuePeriod {
   newSubscribers: number;
   reactivatedSubscribers: number;
   churnedSubscribers: number;
-  /** Credit packs sold in the period, less refunds. */
-  packCents: number;
 }
 
 export interface ConversionCohort {
@@ -159,11 +194,11 @@ export interface AdminRevenue {
    * without (gross). Null when nobody paid before its end.
    */
   retention: { since: string; net: number; gross: number } | null;
-  /** Free → paid within 30 days, of the range's sign-ups whose 30 days are over. */
+  /** Free → paid within 30 days, of the sign-ups whose 30 days ended in the range. */
   conversion: { signups: number; paid: number };
-  /** By sign-up month, for sign-ups in the range. */
+  /** By sign-up month, from the range's first month. */
   conversionCohorts: ConversionCohort[];
-  /** By first paid month, for first payments in the range. */
+  /** By first paid month, from the range's first month. */
   retentionCohorts: RetentionCohort[];
   /** Plans and intervals with anyone on them in the range. */
   plans: PlanMix[];
@@ -182,7 +217,7 @@ export interface AdminRevenue {
   atRisk: {
     /** Cancelled, running until the period ends. */
     canceling: { subscribers: number; mrrCents: number };
-    /** The provider is retrying the card (or gave up). */
+    /** The provider is retrying the card (still counted in MRR). */
     paymentFailing: { subscribers: number; mrrCents: number };
     /** A lower plan or a shorter term, waiting for the renewal. */
     pendingChanges: { subscribers: number; mrrChangeCents: number };
@@ -226,7 +261,7 @@ async function movements(source: string, points: readonly Date[]) {
     points (k, at) as (values ${pointValues(points)}),
     payers as (
       select user_id, min(start) as first_paid from paid group by user_id
-      having max(finish) > ${first} and min(start) <= ${last}
+      having max(finish) >= ${first} and min(start) <= ${last}
     ),
     grid as (
       select p.k, p.at, u.user_id, u.first_paid,
@@ -258,40 +293,36 @@ async function movements(source: string, points: readonly Date[]) {
 }
 
 /**
- * Of the subscribers paying at the first point with any, what they pay
- * at the last: net (with upgrades) and gross (each counted at most at
- * what they paid then).
+ * Of the subscribers paying at `since`, what they pay at `until`: net
+ * (with upgrades) and gross (each counted at most at what they paid then).
  */
-async function windowRetention(source: string, points: readonly Date[]) {
-  const last = points.length - 1;
+async function windowRetention(source: string, since: Date, until: Date) {
   const result = await db.execute<Row>(sql`
     with ${paidMonths(source)},
-    points (k, at) as (values ${pointValues(points)}),
+    points (k, at) as (values (0, ${since}::timestamptz), (1, ${until}::timestamptz)),
     grid as (
       select p.k, m.user_id, sum(m.mrr)::bigint as mrr
       from points p join paid m on m.start < p.at and m.finish >= p.at
       group by p.k, m.user_id
     )
-    select g.k, sum(g.mrr) as start_mrr,
+    select sum(g.mrr) as start_mrr,
       coalesce(sum(e.mrr), 0) as end_mrr,
       -- Gone by the end: nothing kept (least() would skip the null).
       coalesce(sum(least(coalesce(e.mrr, 0), g.mrr)), 0) as kept_mrr
-    from grid g left join grid e on e.user_id = g.user_id and e.k = ${last}
-    where g.k < ${last}
-    group by g.k order by g.k limit 1`);
+    from grid g left join grid e on e.user_id = g.user_id and e.k = 1
+    where g.k = 0`);
   const row = result.rows[0];
-  if (!row || num(row.start_mrr) <= 0) {
+  const start = num(row?.start_mrr);
+  if (!row || start <= 0) {
     return null;
   }
-  const start = num(row.start_mrr);
   return {
-    point: num(row.k),
     net: num(row.end_mrr) / start,
     gross: num(row.kept_mrr) / start,
   };
 }
 
-/** Credit pack sales less refunds in `[from, to)`, by UTC day. */
+/** Credit pack sales less refunds in `[from, to)`. */
 async function packSales(source: string, from: Date, to: Date) {
   // A refund takes back the paid share of the price, like the credits.
   const result = await db.execute<Row>(sql`
@@ -312,15 +343,15 @@ async function packSales(source: string, from: Date, to: Date) {
       join credit_pack_order o on o.id = g.pack_order_id
       where g.kind = 'credit_pack_refund' and o.source = ${source}
         and g.created_at >= ${from} and g.created_at < ${to}
+      union all
+      -- Deleted accounts' sales and refunds, worked out the same way.
+      select at, cents, orders from revenue_archive_pack
+      where source = ${source} and at >= ${from} and at < ${to}
     )
-    select to_char((at at time zone 'UTC')::date, 'YYYY-MM-DD') as day,
-      sum(cents) as cents, sum(orders) as orders
-    from sales group by 1`);
-  return result.rows.map((row) => ({
-    day: String(row.day),
-    cents: num(row.cents),
-    orders: num(row.orders),
-  }));
+    select coalesce(sum(cents), 0) as cents, coalesce(sum(orders), 0) as orders
+    from sales`);
+  const row = result.rows[0];
+  return { cents: num(row?.cents), orders: num(row?.orders) };
 }
 
 async function retentionCohorts(
@@ -383,45 +414,68 @@ async function retentionCohorts(
 }
 
 /**
- * Free → paid for the people who signed up in `[from, to)`: by sign-up
- * month, and overall for those whose first 30 days are over by now.
+ * Free → paid within 30 days. By sign-up month for the people who signed
+ * up in `[cohortFrom, to)`, and overall for those whose first 30 days
+ * ended in `[from, to)`: every range has a figure, all of it final.
+ * Deleted accounts count from their archive; admins are not sign-ups.
  */
-async function conversion(source: string, from: Date, to: Date, now: Date) {
+async function conversion(
+  source: string,
+  cohortFrom: Date,
+  from: Date,
+  to: Date,
+  now: Date,
+) {
+  const overallFrom = new Date(from.getTime() - 30 * DAY_MS);
+  const overallTo = new Date(to.getTime() - 30 * DAY_MS);
+  const lowest = overallFrom < cohortFrom ? overallFrom : cohortFrom;
   const result = await db.execute<Row>(sql`
-    with firsts as (
-      select a.user_id, min(a.period_start) as first_paid
-      from billing_allowance a
-      join billing_subscription s on s.id = a.subscription_id
-      where s.source = ${source}
-      group by a.user_id
+    with ${paidMonths(source)},
+    firsts as (select user_id, min(start) as first_paid from paid group by user_id),
+    signups as (
+      select u.id as user_id, u.created_at from "user" u
+      where u.created_at >= ${lowest} and u.created_at < ${to}
+        -- Admins are the people running the app, not customers.
+        and not exists (select 1 from admin where admin.user_id = u.id)
+      union all
+      select id, signed_up_at from revenue_archive_account
+      where signed_up_at >= ${lowest} and signed_up_at < ${to}
+    ),
+    marked as (
+      select s.created_at, f.first_paid,
+        s.created_at >= ${cohortFrom} as cohort,
+        s.created_at >= ${overallFrom} and s.created_at < ${overallTo} as overall,
+        f.first_paid < s.created_at + interval '30 days' as within_30d,
+        s.created_at + interval '30 days' <= ${now} as matured
+      from signups s left join firsts f on f.user_id = s.user_id
     )
-    select to_char(date_trunc('month', u.created_at at time zone 'UTC'), 'YYYY-MM') as month,
-      count(*) as signups,
-      count(*) filter (where u.created_at + interval '30 days' <= ${now}) as matured,
-      count(f.user_id) filter (
-        where u.created_at + interval '30 days' <= ${now}
-          and f.first_paid < u.created_at + interval '30 days'
-      ) as paid_30d,
-      count(f.user_id) as paid
-    from "user" u left join firsts f on f.user_id = u.id
-    where u.created_at >= ${from} and u.created_at < ${to}
-      -- Admins are the people running the app, not customers.
-      and not exists (select 1 from admin where admin.user_id = u.id)
-    group by 1 order by 1`);
-  const cohorts = result.rows.map(
-    (row): ConversionCohort => ({
-      month: String(row.month),
-      signups: num(row.signups),
-      matured: num(row.matured),
-      paidWithin30d: num(row.paid_30d),
-      paid: num(row.paid),
-    }),
-  );
+    select to_char(date_trunc('month', created_at at time zone 'UTC'), 'YYYY-MM') as month,
+      count(*) filter (where cohort) as signups,
+      count(*) filter (where cohort and matured) as matured,
+      count(*) filter (where cohort and matured and within_30d) as paid_30d,
+      count(first_paid) filter (where cohort) as paid,
+      count(*) filter (where overall) as overall_signups,
+      count(*) filter (where overall and within_30d) as overall_paid
+    from marked group by 1 order by 1`);
+  const cohorts = result.rows
+    .filter((row) => num(row.signups) > 0)
+    .map(
+      (row): ConversionCohort => ({
+        month: String(row.month),
+        signups: num(row.signups),
+        matured: num(row.matured),
+        paidWithin30d: num(row.paid_30d),
+        paid: num(row.paid),
+      }),
+    );
   return {
     cohorts,
     overall: {
-      signups: cohorts.reduce((sum, cohort) => sum + cohort.matured, 0),
-      paid: cohorts.reduce((sum, cohort) => sum + cohort.paidWithin30d, 0),
+      signups: result.rows.reduce(
+        (sum, row) => sum + num(row.overall_signups),
+        0,
+      ),
+      paid: result.rows.reduce((sum, row) => sum + num(row.overall_paid), 0),
     },
   };
 }
@@ -430,7 +484,8 @@ async function conversion(source: string, from: Date, to: Date, now: Date) {
  * The range by plan: who was on each at its end and at any time in it,
  * their MRR at its end and their AI cost (each hour of use counted on the
  * plan the user was on then; none: free), and the subscription revenue
- * earned in it, month by month in proportion to the time.
+ * earned in it, month by month in proportion to the time (up to a month's
+ * end: a renewal the provider is retrying has not been paid).
  */
 async function planEconomics(source: string, from: Date, to: Date) {
   const [current, inRange, costs, earned] = await Promise.all([
@@ -457,17 +512,19 @@ async function planEconomics(source: string, from: Date, to: Date) {
       )
       select m.plan, m.interval, coalesce(sum(u.cost), 0) as cost
       from used u left join lateral (
+        -- The plan in force during the hour (the later one at a change).
         select plan, interval from paid
-        where paid.user_id = u.user_id and paid.start <= u.hour
-          and paid.finish > u.hour
+        where paid.user_id = u.user_id
+          and paid.start < u.hour + interval '1 hour' and paid.finish > u.hour
+        order by paid.start desc
         limit 1
       ) m on true
       group by 1, 2`),
     db.execute<Row>(sql`
       with ${paidMonths(source)}
       select coalesce(sum(
-        mrr * extract(epoch from least(finish, ${to}) - greatest(start, ${from}))
-          / extract(epoch from period_end - start)
+        mrr * extract(epoch from least(finish, period_end, ${to}) - greatest(start, ${from}))
+          / extract(epoch from period_end - month_start)
       ), 0) as cents
       from paid where start < ${to} and finish > ${from}`),
   ]);
@@ -549,16 +606,24 @@ async function atRisk(source: string): Promise<AtRisk> {
     if (status === "scheduled_cancel") {
       risk.canceling.subscribers += n;
       risk.canceling.mrrCents += mrr;
-    } else if (!PAID_STATUSES.includes(status)) {
+    } else if (status === "past_due") {
       risk.paymentFailing.subscribers += n;
       risk.paymentFailing.mrrCents += mrr;
-    } else if (row.pending_plan && row.pending_interval) {
+    } else if (
+      PAID_STATUSES.includes(status) &&
+      row.pending_plan &&
+      row.pending_interval
+    ) {
       const next = monthlyRecurringCents({
         plan: row.pending_plan as PlanId,
         interval: row.pending_interval as BillingInterval,
       });
-      risk.pendingChanges.subscribers += n;
-      risk.pendingChanges.mrrChangeCents += next * n - mrr;
+      // Only a change that lowers MRR is a risk (Plus yearly → Pro
+      // monthly is not an upgrade, but pays more).
+      if (next * n < mrr) {
+        risk.pendingChanges.subscribers += n;
+        risk.pendingChanges.mrrChangeCents += next * n - mrr;
+      }
     }
   }
   return risk;
@@ -571,7 +636,10 @@ async function earliestData(source: string): Promise<Date | null> {
       (select min(a.period_start) from billing_allowance a
         join billing_subscription s on s.id = a.subscription_id
         where s.source = ${source}),
-      (select min(created_at) from "user")
+      (select min(period_start) from revenue_archive_month
+        where source = ${source}),
+      (select min(created_at) from "user"),
+      (select min(signed_up_at) from revenue_archive_account)
     ) as at`);
   const at = result.rows[0]?.at;
   return at ? new Date(at) : null;
@@ -608,33 +676,30 @@ export async function getAdminRevenue(
   const { from, to } = window;
   // Each period's start, then the range's end.
   const points = [...window.starts, to];
-  const [moves, retention, packs, cohorts, conversions, economics, risk] =
+  // Cohorts are by month: whole months, from the one the range begins in.
+  const cohortFrom = utcMonthStart(from);
+  const [moves, packs, cohorts, conversions, economics, risk] =
     await Promise.all([
       movements(source, points),
-      windowRetention(source, points),
       packSales(source, from, to),
-      retentionCohorts(source, from, to, now),
-      conversion(source, from, to, now),
+      retentionCohorts(source, cohortFrom, to, now),
+      conversion(source, cohortFrom, from, to, now),
       planEconomics(source, from, to),
       window.current ? atRisk(source) : null,
     ]);
+  // Retention from the range's start, or from the first period start with
+  // anyone paying when nobody paid at the start.
+  const retentionPoint = moves.findIndex(
+    (row, k) => k < points.length - 1 && num(row.mrr) > 0,
+  );
+  const retentionStart =
+    retentionPoint === -1 ? undefined : window.starts[retentionPoint];
+  const retention = retentionStart
+    ? await windowRetention(source, retentionStart, to)
+    : null;
   const starts = window.starts.map(dayKey);
-  // Each day's pack sales into the period it falls in.
-  const packCentsByPeriod = starts.map(() => 0);
-  let packOrders = 0;
-  for (const sale of packs) {
-    let index = starts.length - 1;
-    while (index > 0 && (starts[index] ?? "") > sale.day) {
-      index -= 1;
-    }
-    packCentsByPeriod[index] = (packCentsByPeriod[index] ?? 0) + sale.cents;
-    packOrders += sale.orders;
-  }
-  const packCents = packCentsByPeriod.reduce((sum, cents) => sum + cents, 0);
   const first = moves[0] ?? {};
   const last = moves.at(-1) ?? {};
-  const retentionStart =
-    retention === null ? undefined : window.starts[retention.point];
   return {
     window: {
       firstDay: window.firstDay,
@@ -663,7 +728,6 @@ export async function getAdminRevenue(
         newSubscribers: num(end.new_count),
         reactivatedSubscribers: num(end.back_count),
         churnedSubscribers: num(end.gone_count),
-        packCents: packCentsByPeriod[index] ?? 0,
       };
     }),
     retention:
@@ -679,9 +743,9 @@ export async function getAdminRevenue(
     retentionCohorts: cohorts,
     plans: economics.plans,
     totals: {
-      revenueCents: economics.earnedCents + packCents,
-      packCents,
-      packOrders,
+      revenueCents: economics.earnedCents + packs.cents,
+      packCents: packs.cents,
+      packOrders: packs.orders,
       costNanoUsd: economics.costNanoUsd,
       freeCostNanoUsd: economics.freeCostNanoUsd,
     },

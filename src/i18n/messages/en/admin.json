@@ -229,7 +229,7 @@
     "margin": "Gross margin",
     "costOfRevenue": "AI cost {cost} of {revenue}",
     "packs": "Credit packs",
-    "packsSold": "{count, plural, one {# sold} other {# sold}}",
+    "packsSold": "{count, plural, other {# sold}}",
     "chart": {
       "title": "MRR",
       "view": "Chart view",
@@ -253,7 +253,7 @@
       "plan": "Plan",
       "subscribers": "Subscribers",
       "mrr": "MRR",
-      "cost": "AI cost",
+      "cost": "AI cost / mo",
       "perSubscriber": "{cost} per subscriber",
       "planName": "{plan} · {interval, select, year {Yearly} other {Monthly}}",
       "free": "Free"

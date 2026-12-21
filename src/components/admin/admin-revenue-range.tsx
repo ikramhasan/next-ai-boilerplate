@@ -88,7 +88,8 @@ export function AdminRevenueRange({
     apply({ from: keyOf(from), to: keyOf(to) });
   }
 
-  const today = new Date();
+  // Ranges are UTC days: today is today in UTC, wherever the admin is.
+  const today = dateOf(new Date().toISOString().slice(0, 10));
   const selected: DateRange = draft ?? {
     from: dateOf(firstDay),
     to: dateOf(lastDay),

@@ -169,6 +169,12 @@ export const billingAllowance = pgTable(
     /** The user's total credits used at that same moment. */
     usedBeforeMicros: bigint({ mode: "number" }).notNull(),
     /**
+     * The term this month was sold on. The subscription's own changes
+     * with a later plan change; null on months granted before it was
+     * recorded (the figures use the subscription's then).
+     */
+    interval: text({ enum: BILLING_INTERVALS }),
+    /**
      * What this month is worth in recurring revenue, in US cents: the
      * plan's list price for a month (a yearly price over twelve), frozen
      * when the month is granted and raised with the plan by an upgrade,
@@ -177,6 +183,14 @@ export const billingAllowance = pgTable(
      * granted before it existed (the figures use the list price then).
      */
     mrrCents: integer(),
+    /**
+     * The month's first upgrade: when, and the plan and MRR before it, so
+     * the figures count the month at the earlier price until then (a
+     * second upgrade in the same month moves only `plan` and `mrrCents`).
+     */
+    upgradedAt: timestamptz(),
+    upgradedFromPlan: text({ enum: PLAN_IDS }),
+    upgradedFromMrrCents: integer(),
     /** Set once the month is over and its remainder taken back. */
     settledAt: timestamptz(),
     /** What was taken back (0 when everything was used). */
@@ -213,6 +227,14 @@ export const billingAllowance = pgTable(
     check(
       "billing_allowance_mrr_check",
       sql`${table.mrrCents} is null or ${table.mrrCents} >= 0`,
+    ),
+    check(
+      "billing_allowance_interval_check",
+      sql`${table.interval} is null or ${table.interval} in (${quoted(BILLING_INTERVALS)})`,
+    ),
+    check(
+      "billing_allowance_upgrade_check",
+      sql`(${table.upgradedAt} is null) = (${table.upgradedFromPlan} is null) and (${table.upgradedFromMrrCents} is null or ${table.upgradedFromMrrCents} >= 0)`,
     ),
     check(
       "billing_allowance_expired_check",

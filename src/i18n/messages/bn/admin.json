@@ -253,7 +253,7 @@
       "plan": "প্ল্যান",
       "subscribers": "গ্রাহক",
       "mrr": "MRR",
-      "cost": "AI খরচ",
+      "cost": "মাসিক AI খরচ",
       "perSubscriber": "গ্রাহকপ্রতি {cost}",
       "planName": "{plan} · {interval, select, year {বার্ষিক} other {মাসিক}}",
       "free": "ফ্রি"

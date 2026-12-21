@@ -71,7 +71,13 @@ for (const table of ["model_call", "tool_charge"]) {
     [pattern],
   );
 }
+// Deleting an account archives its revenue history (a trigger on "user",
+// the admin revenue figures); seeded accounts are not history, so the rows
+// this deletion archived (stamped with its transaction's time) go too.
+await db.query("begin");
 await db.query('delete from "user" where email like $1', [pattern]);
+await db.query("delete from revenue_archive_account where deleted_at = now()");
+await db.query("commit");
 if (remove) {
   console.info(`Removed every @${DOMAIN} account and what it owned.`);
   await db.end();

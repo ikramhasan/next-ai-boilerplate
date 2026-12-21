@@ -226,17 +226,6 @@ export function monthlyChurn(
   };
 }
 
-/** Null when nothing was lost (the ratio is unbounded). */
-export function quickRatio(period: PeriodMovements): number | null {
-  const lost = period.contractionCents + period.churnCents;
-  if (lost <= 0) {
-    return null;
-  }
-  return (
-    (period.newCents + period.expansionCents + period.reactivationCents) / lost
-  );
-}
-
 /** Average MRR per subscriber, in cents; null without subscribers. */
 export function revenuePerSubscriber(
   mrrCents: number,

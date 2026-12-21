@@ -212,8 +212,12 @@ function PlansTable({
   const t = useTranslations("admin.revenue.plans");
   const format = useAdminFormat();
   const { plans, totals } = revenue;
+  // A month's worth, beside MRR: the range's cost over its length.
+  const monthly = (cost: number) => (cost * 30) / revenue.window.days;
   const perPerson = (cost: number, people: number) =>
-    people > 0 ? t("perSubscriber", { cost: format.cost(cost / people) }) : "";
+    people > 0
+      ? t("perSubscriber", { cost: format.cost(monthly(cost) / people) })
+      : "";
   return (
     <Widget className={className}>
       <WidgetHeader>
@@ -253,7 +257,7 @@ function PlansTable({
                   </TableCell>
                   <TableCell className="text-end tabular-nums">
                     <span className="flex flex-col items-end">
-                      <span>{format.cost(item.costNanoUsd)}</span>
+                      <span>{format.cost(monthly(item.costNanoUsd))}</span>
                       <span className="text-muted-foreground text-xs max-sm:hidden">
                         {perPerson(item.costNanoUsd, item.subscribersInRange)}
                       </span>
@@ -270,7 +274,7 @@ function PlansTable({
                   —
                 </TableCell>
                 <TableCell className="text-end tabular-nums">
-                  {format.cost(totals.freeCostNanoUsd)}
+                  {format.cost(monthly(totals.freeCostNanoUsd))}
                 </TableCell>
               </TableRow>
             </TableBody>
