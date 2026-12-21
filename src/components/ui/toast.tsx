@@ -22,12 +22,7 @@ interface ToastData {
 const toast = ToastPrimitive.createToastManager<ToastData>();
 
 type ToastPlacement =
-  | "top-start"
-  | "top"
-  | "top-end"
-  | "bottom-start"
-  | "bottom"
-  | "bottom-end";
+  "top-start" | "top" | "top-end" | "bottom-start" | "bottom" | "bottom-end";
 
 function ToastProvider({ ...props }: ToastPrimitive.Provider.Props) {
   return <ToastPrimitive.Provider {...props} />;

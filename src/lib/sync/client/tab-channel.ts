@@ -14,9 +14,7 @@ export const SYNC_CHANNEL = "sync";
 export const ACTIVE_USER_KEY = "replica-user";
 
 export type TabMessage =
-  | { type: "poke" }
-  | { type: "outbox" }
-  | { type: "wiped" };
+  { type: "poke" } | { type: "outbox" } | { type: "wiped" };
 
 /** The part of BroadcastChannel the engine uses (injectable in tests). */
 export interface TabChannel {

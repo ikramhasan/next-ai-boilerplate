@@ -38,9 +38,7 @@ export interface ExportSource {
 }
 
 export type ExportEnding =
-  | { kind: "stopped" }
-  | { kind: "error"; text: string }
-  | null;
+  { kind: "stopped" } | { kind: "error"; text: string } | null;
 
 export interface ExportMessage {
   role: "user" | "assistant";

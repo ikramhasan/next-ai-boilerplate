@@ -8,12 +8,7 @@
  */
 
 export type ChatGroupKey =
-  | "pinned"
-  | "today"
-  | "yesterday"
-  | "week"
-  | "month"
-  | "older";
+  "pinned" | "today" | "yesterday" | "week" | "month" | "older";
 
 const ORDER: readonly ChatGroupKey[] = [
   "pinned",

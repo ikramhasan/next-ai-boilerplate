@@ -28,8 +28,7 @@ import type {
 } from "@/lib/auth/email-change-types";
 
 type Outcome =
-  | { ok: true; data: EmailChangeProgress }
-  | { ok: false; error: string };
+  { ok: true; data: EmailChangeProgress } | { ok: false; error: string };
 
 export type EmailChangeHandlers = {
   onStart: (input: {

@@ -255,8 +255,7 @@ export async function chatTurn(input: ChatTurnInput) {
       () => undefined,
     );
     type Raced =
-      | { stop: true }
-      | { stop: false; block: CompactionBlock | null };
+      { stop: true } | { stop: false; block: CompactionBlock | null };
     const summarized = summary.then((block): Raced => ({ stop: false, block }));
     const raced = await Promise.race([
       summarized,

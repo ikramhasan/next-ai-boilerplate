@@ -55,11 +55,7 @@ import { ChatMessageAction } from "@/components/ui/chat-message-actions";
 // `interrupted`: a model call cut off (stop, crash) before the provider
 // reported its usage. It was billed; its output tokens are unknown.
 type RunStepStatus =
-  | "running"
-  | "success"
-  | "error"
-  | "retried"
-  | "interrupted";
+  "running" | "success" | "error" | "retried" | "interrupted";
 
 interface RunModelStep {
   type: "model";

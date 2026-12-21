@@ -40,20 +40,10 @@ import { Loader } from "@/components/ui/loader";
 //   A complete plan collapses to its header and footer unless focus is in it.
 
 type AgentProgressStatus =
-  | "planning"
-  | "running"
-  | "awaiting-input"
-  | "complete"
-  | "stopped"
-  | "error";
+  "planning" | "running" | "awaiting-input" | "complete" | "stopped" | "error";
 
 type AgentProgressTaskStatus =
-  | "pending"
-  | "active"
-  | "complete"
-  | "error"
-  | "skipped"
-  | "requires-action";
+  "pending" | "active" | "complete" | "error" | "skipped" | "requires-action";
 
 /** A task's status as drawn: an active task of a stopped run is interrupted. */
 type AgentProgressTaskDisplayStatus = AgentProgressTaskStatus | "interrupted";

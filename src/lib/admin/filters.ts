@@ -17,8 +17,7 @@ import {
 
 /** What Next.js gives a page (`await searchParams`) or a `URLSearchParams`. */
 export type SearchParamsInput =
-  | URLSearchParams
-  | Record<string, string | string[] | undefined>;
+  URLSearchParams | Record<string, string | string[] | undefined>;
 
 function toRecord(input: SearchParamsInput): Record<string, string> {
   const record: Record<string, string> = {};
@@ -459,8 +458,7 @@ export const DEFAULT_REVENUE_PRESET: RevenuePreset = "12m";
  * decided when it is resolved (`revenueWindow`).
  */
 export type RevenueRange =
-  | { preset: RevenuePreset }
-  | { from: string; to: string };
+  { preset: RevenuePreset } | { from: string; to: string };
 
 export function parseRevenueRange(input: SearchParamsInput): RevenueRange {
   const record = toRecord(input);
