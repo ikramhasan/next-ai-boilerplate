@@ -4,6 +4,9 @@ vi.mock("server-only", () => ({}));
 
 const {
   chatSharedTemplate,
+  emailChangeCodeTemplate,
+  emailChangedTemplate,
+  emailInUseTemplate,
   noteToSelfTemplate,
   passwordChangedTemplate,
   resetPasswordTemplate,
@@ -218,5 +221,81 @@ describe("waitlistInviteTemplate", () => {
     const bn = waitlistInviteTemplate({ url, locale: "bn" });
     expect(bn.subject).toContain("আমন্ত্রণ");
     expect(bn.html).toContain('lang="bn"');
+  });
+});
+
+describe("email change templates", () => {
+  const code = "042917";
+
+  it("sends the current address the code, the new address and the name", () => {
+    const email = emailChangeCodeTemplate({
+      locale: "en",
+      name: hostile,
+      code,
+      stage: "current",
+      newEmail: "new@example.com",
+      expiresInMinutes: 15,
+    });
+    expect(email.subject).toBe(
+      "Your code to change your Next AI Boilerplate email",
+    );
+    expect(email.text).toMatch(new RegExp(`^${code}$`, "m"));
+    expect(email.html).toContain(code);
+    expect(email.text).toContain("new@example.com");
+    expect(email.html).toContain("&lt;img");
+    expect(email.html).not.toContain("<img src=x");
+    expect(email.text).toContain("15 minutes");
+  });
+
+  it("never puts the requester's name in the new address's email, and warns not to share", () => {
+    for (const locale of ["en", "bn"] as const) {
+      const email = emailChangeCodeTemplate({
+        locale,
+        name: "Click https://evil.example to claim a prize",
+        code,
+        stage: "new",
+        newEmail: "new@example.com",
+        expiresInMinutes: 15,
+      });
+      expect(email.text).not.toContain("evil.example");
+      expect(email.html).not.toContain("evil.example");
+      expect(email.text).toMatch(new RegExp(`^${code}$`, "m"));
+      expect(email.html).toContain(`<html lang="${locale}">`);
+    }
+    const en = emailChangeCodeTemplate({
+      locale: "en",
+      name: "Ada",
+      code,
+      stage: "new",
+      newEmail: "new@example.com",
+      expiresInMinutes: 15,
+    });
+    expect(en.text).toContain("Never share it");
+  });
+
+  it("tells an address with an account that someone tried it, with no code", () => {
+    for (const locale of ["en", "bn"] as const) {
+      const email = emailInUseTemplate({ locale });
+      expect(email.text).not.toMatch(/\d{6}/);
+      expect(email.html).toContain(`<html lang="${locale}">`);
+    }
+    const en = emailInUseTemplate({ locale: "en" });
+    expect(en.subject).toContain("tried to use this email");
+    expect(en.text).toContain("nothing changed");
+  });
+
+  it("tells the old address where the account went", () => {
+    for (const locale of ["en", "bn"] as const) {
+      const email = emailChangedTemplate({
+        locale,
+        name: hostile,
+        newEmail: "new@example.com",
+        changedAt,
+      });
+      expect(email.text).toContain("new@example.com");
+      expect(email.html).toContain("new@example.com");
+      expect(email.html).not.toContain("<img src=x");
+      expect(email.subject).not.toContain("<");
+    }
   });
 });

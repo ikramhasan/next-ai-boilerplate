@@ -6,12 +6,20 @@ import { useChatApp } from "@/components/chat/chat-app-provider";
 import { ProfileView } from "@/components/settings/profile-view";
 import { removeAvatar } from "@/lib/auth/actions";
 import { authClient } from "@/lib/auth/client";
+import {
+  cancelEmailChangeAction,
+  resendEmailChangeCodeAction,
+  startEmailChangeAction,
+  verifyEmailChangeCodeAction,
+} from "@/lib/auth/email-change-actions";
 import { describeAuthError } from "@/lib/auth/errors";
 
 export function ProfileForm({
   user,
+  security,
 }: {
   user: { name: string; email: string; image: string | null };
+  security: { hasPassword: boolean; twoFactorEnabled: boolean };
 }) {
   const t = useTranslations("settings.profile");
   const tAuth = useTranslations("auth.errors");
@@ -21,6 +29,15 @@ export function ProfileForm({
   return (
     <ProfileView
       user={user}
+      security={security}
+      emailChange={{
+        onStart: (input) => startEmailChangeAction(input),
+        onVerify: (code) => verifyEmailChangeCodeAction({ code }),
+        onResend: () => resendEmailChangeCodeAction({}),
+        onCancel: () => void cancelEmailChangeAction({}),
+        // Server-rendered pages show the old address until refreshed.
+        onChanged: () => router.refresh(),
+      }}
       onUploadPhoto={async (file) => {
         const form = new FormData();
         form.set("photo", file);

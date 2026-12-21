@@ -30,6 +30,8 @@ export function PasswordDialog({
   destructive = false,
   email,
   children,
+  after,
+  ready = true,
   onSubmit,
 }: {
   open: boolean;
@@ -41,6 +43,10 @@ export function PasswordDialog({
   /** Helps password managers pick the right entry. */
   email?: string;
   children?: ReactNode;
+  /** Fields after the password (a second-factor code). */
+  after?: ReactNode;
+  /** False while `after` still needs filling in. */
+  ready?: boolean;
   onSubmit: (password: string) => Promise<SubmitResult>;
 }) {
   const t = useTranslations("settings.passwordDialog");
@@ -117,6 +123,7 @@ export function PasswordDialog({
               />
               {error ? <FieldError>{error}</FieldError> : null}
             </Field>
+            {after}
           </DialogBody>
           <DialogFooter>
             <Button
@@ -130,7 +137,7 @@ export function PasswordDialog({
             <Button
               type="submit"
               variant={destructive ? "destructive" : "default"}
-              disabled={pending || password.length === 0}
+              disabled={pending || password.length === 0 || !ready}
             >
               {pending ? <Spinner /> : null}
               {confirmLabel}

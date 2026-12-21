@@ -2,7 +2,7 @@
 
 import { CheckIcon, CopyIcon, DownloadIcon } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useId, useState } from "react";
 import { FormMessage, type SubmitResult } from "@/components/auth/form-parts";
 import { PasswordDialog } from "@/components/settings/password-dialog";
 import { QrCode } from "@/components/settings/qr-code";
@@ -19,6 +19,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Field, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
 import {
   InputOTP,
   InputOTPGroup,
@@ -40,8 +41,12 @@ export type TwoFactorSectionProps = {
   email: string;
   onEnable: (password: string) => Promise<EnableTwoFactorResult>;
   onVerify: (code: string) => Promise<SubmitResult>;
-  onDisable: (password: string) => Promise<SubmitResult>;
-  onRegenerateBackupCodes: (password: string) => Promise<BackupCodesResult>;
+  /** Both take the password and a code from the app or a backup code. */
+  onDisable: (password: string, code: string) => Promise<SubmitResult>;
+  onRegenerateBackupCodes: (
+    password: string,
+    code: string,
+  ) => Promise<BackupCodesResult>;
 };
 
 type Step =
@@ -284,12 +289,21 @@ export function TwoFactorSection({
   onRegenerateBackupCodes,
 }: TwoFactorSectionProps) {
   const t = useTranslations("settings.twoFactor");
+  const tPassword = useTranslations("settings.passwordDialog");
+  const codeId = useId();
   const [step, setStep] = useState<Step>({ name: "idle" });
+  // Turning it off and new backup codes also take a code: the password
+  // alone (a stolen one, with a stolen session) must not undo two-factor.
+  const [code, setCode] = useState("");
   const purpose: Purpose = step.name === "password" ? step.purpose : "enable";
-  const close = () => setStep({ name: "idle" });
+  const needsCode = purpose !== "enable";
+  const close = () => {
+    setStep({ name: "idle" });
+    setCode("");
+  };
 
   async function disable(password: string): Promise<SubmitResult> {
-    const result = await onDisable(password);
+    const result = await onDisable(password, code.trim());
     if (result.ok) {
       close();
     }
@@ -297,10 +311,11 @@ export function TwoFactorSection({
   }
 
   async function regenerate(password: string): Promise<SubmitResult> {
-    const result = await onRegenerateBackupCodes(password);
+    const result = await onRegenerateBackupCodes(password, code.trim());
     if (!result.ok) {
       return result;
     }
+    setCode("");
     setStep({ name: "codes", backupCodes: result.backupCodes, fresh: false });
     return { ok: true };
   }
@@ -370,9 +385,30 @@ export function TwoFactorSection({
             setStep((current) =>
               current.name === "password" ? { name: "idle" } : current,
             );
+            setCode("");
           }
         }}
         email={email}
+        ready={!needsCode || code.trim().length > 0}
+        after={
+          needsCode ? (
+            <Field>
+              <FieldLabel htmlFor={codeId}>
+                {tPassword("twoFactorCode")}
+              </FieldLabel>
+              <Input
+                id={codeId}
+                name="totp"
+                autoComplete="one-time-code"
+                spellCheck={false}
+                autoCapitalize="off"
+                maxLength={64}
+                value={code}
+                onChange={(event) => setCode(event.target.value)}
+              />
+            </Field>
+          ) : null
+        }
         title={t(`${purpose}.title`)}
         description={t(`${purpose}.description`)}
         confirmLabel={t(`${purpose}.confirm`)}

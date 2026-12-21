@@ -226,6 +226,9 @@ function createAuth() {
       : {},
 
     user: {
+      // Off: the address moves only through `src/lib/auth/email-change.ts`
+      // (security-plugin.ts refuses `/change-email` as well).
+      changeEmail: { enabled: false },
       additionalFields: {
         avatarKey: {
           type: "string",

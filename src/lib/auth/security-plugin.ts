@@ -104,7 +104,12 @@ function errorCode(value: unknown): string | null {
 
 type Body = Record<string, unknown>;
 type SessionLookup = () => Promise<{
-  user: { id: string; email: string; name: string };
+  user: {
+    id: string;
+    email: string;
+    name: string;
+    twoFactorEnabled?: boolean | null;
+  };
   session: { createdAt: unknown; reauthenticatedAt?: unknown };
 } | null>;
 
@@ -132,6 +137,16 @@ function checkInput(path: string, body: Body, locale: Locale) {
   }
   if (profileWrite && body.name !== undefined) {
     checkName(body.name, locale);
+  }
+  // The address moves only through `email-change.ts` (codes to both
+  // addresses, typed into the session that asked). Better Auth's own
+  // `/change-email` confirms by link and trusts the session alone; it is
+  // off in `auth.ts`, and refused here so turning it on is not enough.
+  if (path === "/change-email") {
+    reject("CHANGE_EMAIL_DISABLED", "Change your email in Settings.");
+  }
+  if (path === "/update-user" && body.email !== undefined) {
+    reject("EMAIL_NOT_ALLOWED", "Change your email in Settings.");
   }
   // A trusted device skips the second factor for 30 days. Not offered: every
   // password sign-in of a 2FA user needs a code.
@@ -200,17 +215,46 @@ async function enforceEmailLimit(path: string, body: Body) {
   }
 }
 
-/** Sudo gate, sign-out audit, and enrollment detection. */
+/** Second-factor checks: a sign-in's, an enrollment's, or a step-up's. */
+const SECOND_FACTOR_PATHS = new Set([
+  "/two-factor/verify-totp",
+  "/two-factor/verify-backup-code",
+]);
+
+/**
+ * Better Auth asks only for the password here; the app's server actions
+ * (`two-factor-actions.ts`) also ask for a second-factor code, so these
+ * are never served over HTTP (also left out of the `route.ts` allowlist).
+ */
+const SERVER_ONLY_PATHS = new Set([
+  "/two-factor/disable",
+  "/two-factor/generate-backup-codes",
+]);
+
+function refuseServerOnly(path: string, http: boolean) {
+  if (http && SERVER_ONLY_PATHS.has(path)) {
+    throw APIError.from("NOT_FOUND", {
+      code: "NOT_FOUND",
+      message: "Not found.",
+    });
+  }
+}
+
+/** Sudo gate, sign-out audit, and enrollment and step-up detection. */
 async function sessionChecks(
   path: string,
   lookup: SessionLookup,
   headers: Headers | null,
-  enrollment: { set: (userId: string) => void },
+  http: boolean,
+  marks: {
+    enrollment: (userId: string) => void;
+    stepUp: () => void;
+  },
 ) {
   const needsSession =
     SUDO_PATHS.has(path) ||
     path === "/sign-out" ||
-    path === "/two-factor/verify-totp";
+    SECOND_FACTOR_PATHS.has(path);
   if (!needsSession) {
     return;
   }
@@ -231,9 +275,23 @@ async function sessionChecks(
       headers,
     });
   }
-  if (path === "/two-factor/verify-totp") {
-    // Signed in and verifying a code: this is enrollment, not sign-in.
-    enrollment.set(session.user.id);
+  if (SECOND_FACTOR_PATHS.has(path)) {
+    if (session.user.twoFactorEnabled === true) {
+      // Signed in with two-factor on: a code asked for again before a
+      // sensitive change (`step-up.ts`). Only server actions ask, under
+      // their own rate limits: over HTTP this would be an endless supply
+      // of guesses at the code, with nothing but Better Auth's per-IP limit.
+      if (http) {
+        throw APIError.from("FORBIDDEN", {
+          code: "STEP_UP_NOT_ALLOWED",
+          message: "Already signed in.",
+        });
+      }
+      marks.stepUp();
+    } else if (path === "/two-factor/verify-totp") {
+      // Signed in and verifying a code: this is enrollment, not sign-in.
+      marks.enrollment(session.user.id);
+    }
   }
 }
 
@@ -244,6 +302,7 @@ type Outcome = {
   headers: Headers | null;
   newUser: { id: string; email: string; name: string } | null;
   enrollingUserId: string | undefined;
+  stepUp: boolean;
 };
 
 async function auditSignIn(outcome: Outcome, method: string) {
@@ -269,6 +328,22 @@ async function auditSignIn(outcome: Outcome, method: string) {
 
 async function auditOutcome(outcome: Outcome, lookup: SessionLookup) {
   const { path, failed, headers } = outcome;
+  if (outcome.stepUp) {
+    // A success is logged by the caller, as what it was for.
+    if (failed) {
+      await recordAuthEvent({
+        type: "two_factor_failed",
+        userId: outcome.newUser?.id ?? null,
+        headers,
+        detail: {
+          method: SIGN_IN_METHOD[path] ?? null,
+          reason: errorCode(outcome.returned),
+          stepUp: true,
+        },
+      });
+    }
+    return;
+  }
   if (outcome.enrollingUserId) {
     if (!failed) {
       await recordAuthEvent({
@@ -399,6 +474,7 @@ async function settleLocale(ctx: HookContext) {
  * factor do not. Remembered per request between the before and after hooks.
  */
 const enrollingUser = new WeakMap<object, string>();
+const steppingUp = new WeakSet<object>();
 
 export const appSecurity = () =>
   ({
@@ -412,6 +488,7 @@ export const appSecurity = () =>
               startedAt.set(ctx.context, performance.now());
             }
             await refuseBannedSession(ctx);
+            refuseServerOnly(ctx.path, Boolean(ctx.request));
             const body = bodyOf(ctx);
             const headers = requestHeaders(ctx);
             checkInput(
@@ -425,7 +502,11 @@ export const appSecurity = () =>
               ctx.path,
               () => getSessionFromCtx(ctx),
               requestHeaders(ctx),
-              { set: (userId) => enrollingUser.set(ctx.context, userId) },
+              Boolean(ctx.request),
+              {
+                enrollment: (userId) => enrollingUser.set(ctx.context, userId),
+                stepUp: () => steppingUp.add(ctx.context),
+              },
             );
           }),
         },
@@ -450,6 +531,7 @@ export const appSecurity = () =>
                   ctx.context.session?.user ??
                   null,
                 enrollingUserId: enrollingUser.get(ctx.context),
+                stepUp: steppingUp.has(ctx.context),
               },
               () => getSessionFromCtx(ctx),
             );

@@ -12,6 +12,8 @@ export type AuthEventType =
   | "password_changed"
   | "password_reset"
   | "email_verified"
+  | "email_change_requested"
+  | "email_changed"
   | "two_factor_enabled"
   | "two_factor_disabled"
   | "backup_codes_regenerated"
@@ -31,21 +33,31 @@ type Detail = Record<string, string | number | boolean | null>;
  * sanitized client-IP header (see `client-ip.ts`), never from forwarded
  * headers. Never throws: a failed audit write is logged, not surfaced.
  */
-export async function recordAuthEvent(event: {
+type AuthEventInput = {
   type: AuthEventType;
   userId?: string | null;
   headers?: Headers | null;
   detail?: Detail;
-}): Promise<void> {
+};
+
+/**
+ * The row for an event, for a caller that must insert it in its own
+ * transaction (an event that decides something later, like the email
+ * change's cooldown, must not be lost).
+ */
+export function authEventValues(event: AuthEventInput) {
+  return {
+    type: event.type,
+    userId: event.userId ?? null,
+    ipAddress: event.headers?.get(CLIENT_IP_HEADER) ?? null,
+    userAgent: event.headers?.get("user-agent")?.slice(0, 512) ?? null,
+    detail: event.detail ?? null,
+  };
+}
+
+export async function recordAuthEvent(event: AuthEventInput): Promise<void> {
   try {
-    const userAgent = event.headers?.get("user-agent")?.slice(0, 512) ?? null;
-    await db.insert(authEvent).values({
-      type: event.type,
-      userId: event.userId ?? null,
-      ipAddress: event.headers?.get(CLIENT_IP_HEADER) ?? null,
-      userAgent,
-      detail: event.detail ?? null,
-    });
+    await db.insert(authEvent).values(authEventValues(event));
   } catch (error) {
     console.error(
       "[auth] failed to record audit event",
