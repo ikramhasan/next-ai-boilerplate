@@ -3,7 +3,7 @@ import type { ToolPermissionMode } from "@/lib/connections/types";
 /*
  * The signed-in user's permission mode on the client (whether the assistant
  * asks before acting), shared by every surface that shows or changes it:
- * the composer's picker in each chat and the settings page. Created per
+ * the composer's model picker in each chat and the settings page. Created per
  * `ChatAppProvider` mount, never module state, so a server render never
  * shares it between users.
  *

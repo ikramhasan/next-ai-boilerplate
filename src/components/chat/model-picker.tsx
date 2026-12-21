@@ -1,6 +1,8 @@
 "use client";
 
+import { cn } from "cn";
 import { useTranslations } from "next-intl";
+import { useRef, useState } from "react";
 import {
   ModelSelector,
   ModelSelectorDetail,
@@ -15,7 +17,6 @@ import {
   ModelSelectorEffort,
   ModelSelectorEffortEnds,
   ModelSelectorEffortHeader,
-  ModelSelectorEffortHint,
   ModelSelectorEffortLabel,
   type ModelSelectorEffortLevel,
   ModelSelectorEffortTrack,
@@ -32,6 +33,7 @@ import {
   ModelSelectorTriggerName,
   ModelSelectorValue,
 } from "@/components/ui/model-selector";
+import { Spinner } from "@/components/ui/spinner";
 import {
   type ChatModel,
   type Effort,
@@ -42,11 +44,22 @@ import {
   type ModelFamily,
   type ModelId,
 } from "@/lib/ai/models";
+import {
+  ConfirmBypassDialog,
+  PERMISSION_ICONS,
+  PermissionChoice,
+  type PermissionControl,
+} from "./permission-choice";
 
 /*
  * The composer's model and effort picker: the app's models (from the model
  * registry) with their effort levels on the slider. Controlled; the chat
  * remembers the choice per conversation and as the default for new ones.
+ *
+ * With `permission`, the popover also holds the account's permission mode
+ * under Effort (`PermissionChoice`). Picking Bypass closes the popover and
+ * asks first; while it is on, the trigger is tinted as a caution with the
+ * warning shield in place of the logo, and says so to screen readers.
  */
 
 /** The levels that spend credits faster, marked in the slider. */
@@ -146,74 +159,121 @@ export function ModelPicker({
   model,
   effort,
   onChange,
+  permission,
   disabled,
 }: {
   model: ModelId;
   effort: Effort;
   onChange: (next: { model: ModelId; effort: Effort }) => void;
+  /** The account's permission mode; without it the popover leaves it out. */
+  permission?: PermissionControl;
   disabled?: boolean;
 }) {
   const t = useTranslations("chat.models");
+  const tPermissions = useTranslations("chat.permissions");
+  const [open, setOpen] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const mode = permission?.mode ?? null;
+  const bypass = mode === "bypass";
+  const saving = permission?.saving ?? false;
+  const CautionIcon = PERMISSION_ICONS.bypass;
+  let triggerIcon = <ClaudeMark />;
+  if (saving) {
+    triggerIcon = <Spinner size="sm" />;
+  } else if (bypass) {
+    triggerIcon = <CautionIcon />;
+  }
   return (
-    <ModelSelector
-      value={model}
-      effort={effort}
-      disabled={disabled}
-      onValueChange={(next) => {
-        if (isModelId(next)) {
-          const config = MODELS[next];
-          onChange({
-            model: next,
-            effort: config.efforts.includes(effort)
-              ? effort
-              : config.defaultEffort,
-          });
-        }
-      }}
-      onEffortChange={(next) => {
-        if (isEffort(next)) {
-          onChange({ model, effort: next });
-        }
-      }}
-    >
-      <ModelSelectorTrigger size="sm">
-        <ModelSelectorValue>
-          {(value) => {
-            const current = isModelId(value) ? MODELS[value] : MODELS[model];
-            return (
-              <>
-                <ModelSelectorTriggerIcon>
-                  <ClaudeMark />
-                </ModelSelectorTriggerIcon>
-                <ModelSelectorTriggerName>
-                  {shortName(current)}
-                </ModelSelectorTriggerName>
-              </>
-            );
-          }}
-        </ModelSelectorValue>
-      </ModelSelectorTrigger>
-      <ModelSelectorPopover>
-        <ModelSelectorTitle>{t("title")}</ModelSelectorTitle>
-        <ModelSelectorList>
-          {MODEL_LIST.map((item) => (
-            <ModelRow key={item.id} model={item} />
-          ))}
-        </ModelSelectorList>
-        <ModelSelectorEffort>
-          <ModelSelectorEffortHeader>
-            <ModelSelectorEffortLabel>{t("effort")}</ModelSelectorEffortLabel>
-            <ModelSelectorEffortValue />
-          </ModelSelectorEffortHeader>
-          <ModelSelectorEffortTrack />
-          <ModelSelectorEffortEnds>
-            <span>{t("faster")}</span>
-            <span>{t("smarter")}</span>
-          </ModelSelectorEffortEnds>
-          <ModelSelectorEffortHint />
-        </ModelSelectorEffort>
-        <ModelSelectorDetail />
-      </ModelSelectorPopover>
-    </ModelSelector>
+    <>
+      <ModelSelector
+        value={model}
+        effort={effort}
+        open={open}
+        onOpenChange={setOpen}
+        disabled={disabled}
+        onValueChange={(next) => {
+          if (isModelId(next)) {
+            const config = MODELS[next];
+            onChange({
+              model: next,
+              effort: config.efforts.includes(effort)
+                ? effort
+                : config.defaultEffort,
+            });
+          }
+        }}
+        onEffortChange={(next) => {
+          if (isEffort(next)) {
+            onChange({ model, effort: next });
+          }
+        }}
+      >
+        <ModelSelectorTrigger
+          ref={triggerRef}
+          size="sm"
+          data-permission-mode={mode ?? undefined}
+          aria-busy={saving || undefined}
+          {...(bypass ? { "aria-label": tPermissions("bypassedTrigger") } : {})}
+          className={cn(
+            bypass &&
+              "bg-warning-soft text-warning-soft-foreground hover:bg-warning-soft-hover active:bg-warning-soft-hover aria-expanded:bg-warning-soft-hover [&_[data-slot=model-selector-trigger-indicator]]:text-warning-soft-foreground",
+          )}
+        >
+          <ModelSelectorValue>
+            {(value) => {
+              const current = isModelId(value) ? MODELS[value] : MODELS[model];
+              return (
+                <>
+                  <ModelSelectorTriggerIcon>
+                    {triggerIcon}
+                  </ModelSelectorTriggerIcon>
+                  <ModelSelectorTriggerName>
+                    {shortName(current)}
+                  </ModelSelectorTriggerName>
+                </>
+              );
+            }}
+          </ModelSelectorValue>
+        </ModelSelectorTrigger>
+        <ModelSelectorPopover>
+          <ModelSelectorTitle>{t("title")}</ModelSelectorTitle>
+          <ModelSelectorList>
+            {MODEL_LIST.map((item) => (
+              <ModelRow key={item.id} model={item} />
+            ))}
+          </ModelSelectorList>
+          <ModelSelectorEffort>
+            <ModelSelectorEffortHeader>
+              <ModelSelectorEffortLabel>{t("effort")}</ModelSelectorEffortLabel>
+              <ModelSelectorEffortValue />
+            </ModelSelectorEffortHeader>
+            <ModelSelectorEffortTrack />
+            <ModelSelectorEffortEnds>
+              <span>{t("faster")}</span>
+              <span>{t("smarter")}</span>
+            </ModelSelectorEffortEnds>
+          </ModelSelectorEffort>
+          {permission ? (
+            <PermissionChoice
+              {...permission}
+              onRequestBypass={() => {
+                setOpen(false);
+                setConfirming(true);
+              }}
+            />
+          ) : null}
+          <ModelSelectorDetail />
+        </ModelSelectorPopover>
+      </ModelSelector>
+      {permission ? (
+        <ConfirmBypassDialog
+          open={confirming}
+          onOpenChange={setConfirming}
+          onConfirm={() => permission.onChange("bypass")}
+          finalFocus={triggerRef}
+        />
+      ) : null}
+    </>
   );
 }

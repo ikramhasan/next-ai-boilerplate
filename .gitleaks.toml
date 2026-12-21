@@ -1,0 +1,32 @@
+# Secret scanning (gitleaks), run over the whole history by CI on every pull
+# request and push (.github/workflows/ci.yml, "Secrets"). Run it locally with:
+#
+#   gitleaks git --log-opts="--all" .
+#
+# The default rules apply. The allowlist names exact strings, never paths, so
+# a real key added next to one of these is still caught. Each entry must be a
+# fake value that only looks like a secret; never add a real one here (rotate
+# it instead, then rewrite history if needed).
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Fake credentials in tests, stories and CI that only look like secrets"
+regexTarget = "match"
+regexes = [
+  # The error scrubber's test input (src/lib/errors/scrub.test.ts): a made-up
+  # key in Stripe's format, to prove the scrubber redacts it. The `[L]` keeps
+  # this file from holding the key-shaped string itself (GitHub's push
+  # protection would refuse it); the pattern still matches it exactly.
+  '''sk_live_4eC39Hq[L]yjWDarjtT1zdp7dc''',
+  # Tool arguments in the tool-approval story
+  # (src/stories/components/tool-approval.stories.tsx).
+  '''sk-live-1234567890''',
+  '''ya29\.a0AfH6SMB''',
+  # The CI-only workflow encryption key (.github/workflows/ci.yml): base64 of
+  # "ci-only-workflow-key-32-bytes!!!".
+  '''Y2ktb25seS13b3JrZmxvdy1rZXktMzItYnl0ZXMhISE=''',
+  # The image smoke test's throwaway key (scripts/smoke-test-image.sh).
+  '''c21va2UtdGVzdC1vbmx5LWtleS0zMi1ieXRlcyEhISE=''',
+]

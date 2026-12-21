@@ -1,0 +1,21 @@
+name: Set up the project
+description: >-
+  pnpm (the version in package.json's packageManager), Node.js (.node-version)
+  with the pnpm store cached, and dependencies installed from the lockfile
+  exactly as committed.
+
+runs:
+  using: composite
+  steps:
+    - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version-file: .node-version
+        cache: pnpm
+
+    # --frozen-lockfile: a package.json change without its lockfile update
+    # fails here instead of resolving something nobody reviewed.
+    - name: Install dependencies
+      shell: bash
+      run: pnpm install --frozen-lockfile

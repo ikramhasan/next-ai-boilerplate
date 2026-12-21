@@ -48,8 +48,8 @@ import { CreditOfferContext } from "./credit-offer";
  * - The session facts (`facts`): name, admin, dictation, permission mode.
  * - The credit balance (`credits`): refetched when a turn ends here or
  *   anywhere (`run-ended`), and when the tab becomes visible. Never polled.
- * - The permission mode (`permissions`), shared by the composer's picker
- *   and the settings page; another tab's change arrives over a
+ * - The permission mode (`permissions`), shared by the composer's model
+ *   picker and the settings page; another tab's change arrives over a
  *   BroadcastChannel, like a credit change.
  *
  * Created per mount (never module state), so a server render never shares

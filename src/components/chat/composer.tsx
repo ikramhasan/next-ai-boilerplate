@@ -69,7 +69,6 @@ import {
   DictationToolbarStart,
 } from "./composer-dictation";
 import { ModelPicker } from "./model-picker";
-import { PermissionPicker } from "./permission-picker";
 import { ComposerTrayFrame } from "./tray-parts";
 import {
   type Dictation,
@@ -82,9 +81,9 @@ import { type DraftAttachment, isInFlight } from "./use-draft-attachments";
  * The composer: PromptInput with attachment cards (progress, then
  * "Converting…" while the server works on a sent file, failure with the
  * reason and retry, removal or cancel), the queue of messages typed while an
- * answer streams, the model and effort picker, the context meter, send and
- * stop, the permission picker (ask before acting, or not), and the
- * connection pill floating above it.
+ * answer streams, the model and effort picker (which also holds the
+ * permission mode: ask before acting, or not), the context meter, send and
+ * stop, and the connection pill floating above it.
  *
  * Enter sends and Shift+Enter adds a line; nothing is sent while an input
  * method is composing (CJK, accents), including Safari's late keydown.
@@ -139,8 +138,8 @@ export interface ComposerProps {
   onModelChange: (next: { model: ModelId; effort: Effort }) => void;
   /**
    * Whether the assistant asks before acting (the account's setting, the
-   * same in every chat). `mode` is null until known; without this prop the
-   * picker is left out.
+   * same in every chat), chosen in the model picker. `mode` is null until
+   * known; without this prop the model picker leaves it out.
    */
   permission?: {
     mode: ToolPermissionMode | null;
@@ -645,14 +644,8 @@ function ComposerBody(
         model={props.model}
         effort={props.effort}
         onChange={props.onModelChange}
+        permission={props.permission}
       />
-      {props.permission ? (
-        <PermissionPicker
-          mode={props.permission.mode}
-          saving={props.permission.saving}
-          onChange={props.permission.onChange}
-        />
-      ) : null}
     </>
   );
   const attachmentCards = (

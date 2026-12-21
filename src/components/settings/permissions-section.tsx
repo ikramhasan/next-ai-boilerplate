@@ -26,7 +26,7 @@ import { SettingsSection } from "./settings-section";
  * Whether the assistant asks before acting for the user: one choice for
  * every chat, saved the moment it changes. The radio moves at once
  * (optimistic); a failed save puts it back and says so in a toast. The
- * same store as the composer's picker (`usePermissionMode`), so the two
+ * same store as the composer's model picker (`usePermissionMode`), so the two
  * never disagree on one screen, and the same words
  * (`chat.permissions.modes`).
  */

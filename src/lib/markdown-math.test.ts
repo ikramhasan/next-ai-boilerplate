@@ -196,11 +196,25 @@ describe("normalizeMathDelimiters", () => {
     expect(normalizeMathDelimiters("a \\\\\\(x\\) b")).toBe("a \\\\$$x$$ b");
   });
 
-  it("stays fast on many unclosed brackets", () => {
-    const text = "\\[12\\] reference text\n".repeat(2000).replaceAll("\\]", "");
-    const started = performance.now();
-    normalizeMathDelimiters(text);
-    expect(performance.now() - started).toBeLessThan(500);
+  it("stays linear on many unclosed brackets", () => {
+    // Compared with itself, not a clock: eight times the input must take
+    // about eight times as long (a quadratic scan would take ~64 times),
+    // however fast the machine or slow the coverage instrumentation.
+    const unclosed = (lines: number) =>
+      "\\[12\\] reference text\n".repeat(lines).replaceAll("\\]", "");
+    const fastest = (text: string) => {
+      normalizeMathDelimiters(text);
+      let best = Number.POSITIVE_INFINITY;
+      for (let run = 0; run < 3; run++) {
+        const started = performance.now();
+        normalizeMathDelimiters(text);
+        best = Math.min(best, performance.now() - started);
+      }
+      return best;
+    };
+    const small = fastest(unclosed(250));
+    const large = fastest(unclosed(2000));
+    expect(large / small).toBeLessThan(24);
   });
 });
 

@@ -1,0 +1,57 @@
+/*
+ * Versions written in more than one place must agree. Dependabot updates the
+ * first place of each (docker-compose.yml, package.json); this test fails the
+ * pull request until the copies follow.
+ */
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+
+const read = (path: string) => readFileSync(path, "utf8");
+
+function only(matches: Iterable<RegExpMatchArray>, what: string): string[] {
+  const values = [...matches].map((match) => match[1] ?? "");
+  if (values.length === 0) {
+    throw new Error(`No ${what} found`);
+  }
+  return values;
+}
+
+describe("pinned versions", () => {
+  it("every Postgres image is the one docker-compose.yml runs", () => {
+    const [compose] = only(
+      read("docker-compose.yml").matchAll(/image: (postgres:\S+)/g),
+      "Postgres image in docker-compose.yml",
+    );
+    for (const path of [
+      "deploy/docker-compose.production.yml",
+      ".github/workflows/ci.yml",
+      "scripts/smoke-test-image.sh",
+    ]) {
+      const images = only(
+        read(path).matchAll(/(postgres:\d[\w.-]*)/g),
+        `Postgres image in ${path}`,
+      );
+      expect(new Set(images), path).toEqual(new Set([compose]));
+    }
+  });
+
+  it("the Dockerfile installs the pnpm in package.json's packageManager", () => {
+    const { packageManager } = JSON.parse(read("package.json")) as {
+      packageManager: string;
+    };
+    const installed = only(
+      read("Dockerfile").matchAll(/npm install [^\n]*\b(pnpm@\S+)/g),
+      "pnpm install in the Dockerfile",
+    );
+    expect(installed).toEqual([packageManager]);
+  });
+
+  it("every stage of the Dockerfile starts from the same Node image", () => {
+    const bases = only(
+      read("Dockerfile").matchAll(/^FROM (node:\S+)/gm),
+      "Node base image",
+    );
+    expect(new Set(bases).size).toBe(1);
+    expect(bases[0]).toMatch(/@sha256:[0-9a-f]{64}$/);
+  });
+});

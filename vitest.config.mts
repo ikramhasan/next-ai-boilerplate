@@ -17,9 +17,27 @@ export default defineConfig({
     // globals, so sharing workers would let one file's state leak into the
     // next. The suite is small; the startup cost is the price.
     isolate: true,
-    include: ["src/**/*.test.{ts,tsx}"],
+    include: ["src/**/*.test.{ts,tsx}", "scripts/**/*.test.mts"],
     setupFiles: ["./vitest.setup.ts"],
     restoreMocks: true,
     unstubGlobals: true,
+    // `pnpm test:coverage` (CI's unit job). Pages, components and server
+    // code are mostly covered by the integration and end-to-end suites, so
+    // the unit figure is low on purpose; the thresholds are a ratchet at
+    // today's level: code added without tests cannot drag it down. Raise
+    // them when coverage rises; never lower them to let a change through.
+    coverage: {
+      provider: "v8",
+      include: ["src/**/*.{ts,tsx}", "scripts/**/*.mts"],
+      exclude: ["**/*.test.{ts,tsx,mts}", "src/stories/**"],
+      reporter: ["text-summary", "html", "json-summary"],
+      reportsDirectory: "coverage",
+      thresholds: {
+        statements: 23,
+        branches: 21,
+        functions: 19,
+        lines: 23,
+      },
+    },
   },
 });
