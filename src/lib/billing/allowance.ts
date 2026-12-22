@@ -70,7 +70,7 @@ export async function lockUser(
   return row !== undefined;
 }
 
-async function ledgerTotals(
+export async function ledgerTotals(
   tx: Transaction,
   userId: string,
 ): Promise<{ grantedMicros: number; usedMicros: number }> {
@@ -88,6 +88,27 @@ async function ledgerTotals(
     // before; never below zero.
     usedMicros: Math.max(Number(row?.used ?? 0), 0),
   };
+}
+
+/** What is left of the user's open month of plan credits (0 without one). */
+export async function openMonthUnused(
+  tx: Transaction,
+  userId: string,
+  usedNowMicros: number,
+): Promise<number> {
+  const open = await tx
+    .select()
+    .from(billingAllowance)
+    .where(
+      and(
+        eq(billingAllowance.userId, userId),
+        isNull(billingAllowance.settledAt),
+      ),
+    );
+  return open.reduce(
+    (sum, row) => sum + unusedMicros({ ...row, usedNowMicros }),
+    0,
+  );
 }
 
 /**

@@ -17,6 +17,12 @@ import {
   translate,
 } from "@/lib/auth/upload";
 import { log } from "@/lib/log";
+import {
+  normalizeReferralCode,
+  REFERRAL_COOKIE,
+  referralCodeOfCookies,
+} from "@/lib/referrals/code";
+import { lookUpReferrer } from "@/lib/referrals/store";
 import { mayCreateAccount } from "@/lib/waitlist/store";
 
 /*
@@ -134,6 +140,7 @@ function callBetterAuth(
   request: Request,
   fields: Fields,
   locale: Locale,
+  referralCode: string | null,
 ): Promise<Response> {
   const headers = withTrustedClientIp(
     request.headers,
@@ -142,10 +149,16 @@ function callBetterAuth(
   headers.set("content-type", "application/json");
   headers.set("x-captcha-response", fields.captcha);
   headers.delete("content-length");
-  // No session cookie reaches the sign-up, only the language: the new
-  // account (and the confirmation email sent next) takes the language this
-  // page was shown in.
-  headers.set("cookie", `${LOCALE_COOKIE}=${locale}`);
+  // No session cookie reaches the sign-up, only the language (the new
+  // account, and the confirmation email sent next, take the one this page
+  // was shown in) and the invite code (`recordReferral`).
+  headers.set(
+    "cookie",
+    [
+      `${LOCALE_COOKIE}=${locale}`,
+      ...(referralCode ? [`${REFERRAL_COOKIE}=${referralCode}`] : []),
+    ].join("; "),
+  );
   return getAuth().handler(
     new Request(new URL("/api/auth/sign-up/email", env.BETTER_AUTH_URL), {
       method: "POST",
@@ -216,6 +229,30 @@ function signupsClosed(locale: Locale) {
   });
 }
 
+/**
+ * The invite code this sign-up counts for: the one typed, which must be
+ * someone's (a typo is worth fixing before the account exists), else the
+ * one an invite link left in the browser.
+ */
+async function readReferralCode(
+  request: Request,
+  form: FormData,
+  locale: Locale,
+): Promise<string | null | Response> {
+  const typed = form.get("code");
+  if (typeof typed !== "string" || typed.trim() === "") {
+    return referralCodeOfCookies(request.headers.get("cookie"));
+  }
+  if (await lookUpReferrer(typed, request.headers)) {
+    return normalizeReferralCode(typed);
+  }
+  return json(400, {
+    error: "invalid_invite_code",
+    field: "code",
+    message: translate(locale, messageKey("auth.errors.invalidInviteCode")),
+  });
+}
+
 async function signUp(request: Request, locale: Locale): Promise<Response> {
   const form = await readMultipart(request, MAX_PHOTO_FORM_BYTES, locale);
   if (form instanceof Response) {
@@ -224,6 +261,10 @@ async function signUp(request: Request, locale: Locale): Promise<Response> {
   const fields = parseFields(form, locale);
   if (fields instanceof Response) {
     return fields;
+  }
+  const referralCode = await readReferralCode(request, form, locale);
+  if (referralCode instanceof Response) {
+    return referralCode;
   }
   // Closed sign-ups let only addresses invited from the waitlist through.
   // The refusal itself comes from Better Auth (security-plugin.ts), after
@@ -237,7 +278,7 @@ async function signUp(request: Request, locale: Locale): Promise<Response> {
     return avatar;
   }
   const response = await withPendingAvatar(avatar, () =>
-    callBetterAuth(request, fields, locale),
+    callBetterAuth(request, fields, locale, referralCode),
   );
   return toClientResponse(response, locale);
 }

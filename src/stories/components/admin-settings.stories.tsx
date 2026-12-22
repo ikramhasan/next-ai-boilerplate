@@ -4,6 +4,7 @@ import {
 } from "@/components/admin/admin-announcement";
 import { AdminCreditSettings } from "@/components/admin/admin-credit-settings";
 import { AdminEmailDomains } from "@/components/admin/admin-email-domains";
+import { AdminReferralTerms } from "@/components/admin/admin-referral-terms";
 import { AdminLimits, AdminList } from "@/components/admin/admin-settings";
 import {
   AdminSwitches,
@@ -11,11 +12,13 @@ import {
 } from "@/components/admin/admin-switches";
 import type { StoryFile } from "@/components/storyboard/types";
 import type { ActionResult } from "@/lib/auth/action";
+import { DEFAULT_REFERRAL_TERMS } from "@/lib/referrals/limits";
 import {
   ADMIN_NOW,
   demoRows,
   fakeCreditSettingsHandlers,
   fakeEmailDomainsHandlers,
+  fakeReferralTermsHandlers,
   worstRows,
 } from "@/stories/admin-fixtures";
 
@@ -42,6 +45,7 @@ function fakeHandlers(): AdminSwitchHandlers {
   return {
     setSignupsEnabled: flip,
     setChatEnabled: flip,
+    setReferralsEnabled: flip,
     confirmPassword: async ({ password }) => {
       if (password !== "admin") {
         return {
@@ -103,6 +107,7 @@ export const stories: StoryFile = {
           <AdminSwitches
             signupsEnabled
             chatEnabled
+            referralsEnabled
             updatedAt={null}
             handlers={fakeHandlers()}
           />
@@ -116,6 +121,7 @@ export const stories: StoryFile = {
           <AdminSwitches
             signupsEnabled={false}
             chatEnabled={false}
+            referralsEnabled={false}
             updatedAt={ADMIN_NOW}
             handlers={fakeHandlers()}
           />
@@ -227,6 +233,23 @@ export const stories: StoryFile = {
             signupCreditMicros={0}
             signupCreditMicrosSetting={0}
             handlers={fakeCreditSettingsHandlers()}
+          />
+        </Frame>
+      ),
+    },
+    {
+      name: "Referral rewards",
+      render: () => (
+        <Frame>
+          <AdminReferralTerms
+            terms={{ ...DEFAULT_REFERRAL_TERMS, holdDays: 14 }}
+            setting={{
+              referrerRewardMicros: null,
+              inviteeRewardMicros: null,
+              holdDays: 14,
+              monthlyCap: null,
+            }}
+            handlers={fakeReferralTermsHandlers()}
           />
         </Frame>
       ),

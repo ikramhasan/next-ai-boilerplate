@@ -28,7 +28,7 @@ test.beforeAll(async ({ baseURL }) => {
 test.afterAll(async () => {
   // Whatever happened, the app is open again.
   await db.query(
-    "update app_setting set signups_enabled = true, chat_enabled = true",
+    "update app_setting set signups_enabled = true, chat_enabled = true, referrals_enabled = true",
   );
   await db.end();
 });
@@ -36,7 +36,7 @@ test.afterAll(async () => {
 /** Flip a switch on the settings page: confirm, password, toast. */
 async function flip(
   page: Page,
-  name: "Sign-ups" | "Chat",
+  name: "Sign-ups" | "Chat" | "Referrals",
   confirm: string,
   done: string,
 ) {
@@ -151,5 +151,41 @@ test("paused chat refuses new turns for everyone, then resumes", async ({
     "settings.chat_enabled",
     "settings.chat_enabled",
   ]);
+  await adminContext.close();
+});
+
+test("referrals off hides the page and kills links, then come back", async ({
+  browser,
+  baseURL,
+}) => {
+  const user = await signIn(db, baseURL ?? "", "referrals-off");
+  const adminContext = await browser.newContext();
+  await addCookies(adminContext, admin);
+  const adminPage = await adminContext.newPage();
+  const context = await browser.newContext();
+  await addCookies(context, user);
+  const page = await context.newPage();
+  await page.goto("/referrals", ADMIN_READY);
+  const link = await page.getByLabel("Your link").inputValue();
+  const path = `/i/${link.split("/i/")[1]}`;
+  const visitor = await browser.newPage();
+  await visitor.goto(path);
+  await expect(visitor.getByText(/invited you/)).toBeVisible();
+  await flip(adminPage, "Referrals", "Turn off", "Referrals are off");
+  try {
+    await visitor.goto(path);
+    await expect(visitor).toHaveURL(/\/sign-up$/);
+    await expect(
+      visitor.getByRole("button", { name: "Have an invite code?" }),
+    ).toHaveCount(0);
+    await page.goto("/referrals");
+    await expect(page.getByText("Page not found")).toBeVisible();
+  } finally {
+    await flip(adminPage, "Referrals", "Turn on", "Referrals are on");
+  }
+  await page.goto("/referrals", ADMIN_READY);
+  await expect(page.getByLabel("Your link")).toBeVisible();
+  await visitor.close();
+  await context.close();
   await adminContext.close();
 });

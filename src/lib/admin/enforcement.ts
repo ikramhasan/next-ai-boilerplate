@@ -7,6 +7,12 @@ import {
   DEFAULT_SIGNUP_CREDIT_MICROS,
 } from "@/lib/ai/limits";
 import { isBanActive } from "@/lib/auth/admin-status";
+import {
+  NO_REFERRAL_TERMS_SET,
+  type ReferralTerms,
+  type ReferralTermsSetting,
+  referralTermsOf,
+} from "@/lib/referrals/limits";
 
 /*
  * What the rest of the app reads of the admin's decisions: bans and the
@@ -22,6 +28,12 @@ export interface AppSettings {
   creditMarkupBps: number;
   /** The sign-up grant in force (micro-credits): the admin's or the default. */
   signupCreditMicros: number;
+  /** Invite links and codes work (with billing on, `referralsEnabled`). */
+  referralsEnabled: boolean;
+  /** Referral terms in force: the admin's values or the defaults. */
+  referralTerms: ReferralTerms;
+  /** What an admin set; null fields mean the default. */
+  referralTermsSetting: ReferralTermsSetting;
   /** What an admin set; null means "the default from limits.ts". */
   creditMarkupBpsSetting: number | null;
   signupCreditMicrosSetting: number | null;
@@ -37,16 +49,27 @@ export async function readAppSettings(): Promise<AppSettings> {
       chatEnabled: appSetting.chatEnabled,
       creditMarkupBps: appSetting.creditMarkupBps,
       signupCreditMicros: appSetting.signupCreditMicros,
+      referralsEnabled: appSetting.referralsEnabled,
+      terms: {
+        referrerRewardMicros: appSetting.referrerRewardMicros,
+        inviteeRewardMicros: appSetting.inviteeRewardMicros,
+        holdDays: appSetting.referralHoldDays,
+        monthlyCap: appSetting.referralMonthlyCap,
+      },
       updatedAt: appSetting.updatedAt,
       updatedBy: appSetting.updatedBy,
     })
     .from(appSetting)
     .where(eq(appSetting.id, true));
+  const terms = row?.terms ?? NO_REFERRAL_TERMS_SET;
   return {
     signupsEnabled: row?.signupsEnabled ?? true,
     chatEnabled: row?.chatEnabled ?? true,
     creditMarkupBps: row?.creditMarkupBps ?? DEFAULT_CREDIT_MARKUP_BPS,
     signupCreditMicros: row?.signupCreditMicros ?? DEFAULT_SIGNUP_CREDIT_MICROS,
+    referralsEnabled: row?.referralsEnabled ?? true,
+    referralTerms: referralTermsOf(terms),
+    referralTermsSetting: terms,
     creditMarkupBpsSetting: row?.creditMarkupBps ?? null,
     signupCreditMicrosSetting: row?.signupCreditMicros ?? null,
     updatedAt: row?.updatedAt ?? null,

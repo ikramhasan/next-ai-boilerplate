@@ -47,6 +47,7 @@ function idOf(value: string | { id: string }): string {
 const transactionSchema = z.object({
   id: z.string().min(1),
   status: z.string(),
+  amount_paid: z.number().nullish(),
   period_start: instant.nullish(),
 });
 
@@ -92,6 +93,7 @@ export function parseSubscription(raw: unknown): SubscriptionSnapshot {
           id: data.last_transaction.id,
           status: data.last_transaction.status,
           periodStart: data.last_transaction.period_start ?? null,
+          amountPaidCents: data.last_transaction.amount_paid ?? null,
         }
       : null,
   };
@@ -253,7 +255,12 @@ const envelopeSchema = z.object({
 
 const nested = z.object({
   subscription: idOrObject.nullish(),
-  transaction: z.object({ subscription: idOrObject.nullish() }).nullish(),
+  transaction: z
+    .object({
+      id: z.string().nullish(),
+      subscription: idOrObject.nullish(),
+    })
+    .nullish(),
 });
 
 export interface WebhookEvent {
@@ -266,6 +273,8 @@ export interface WebhookEvent {
    * pack's `checkout.completed` or `refund.created`); null otherwise.
    */
   checkoutId: string | null;
+  /** The payment a refund or dispute is about; null for other events. */
+  transactionId: string | null;
 }
 
 /** Throws a `ZodError` for a body that is not a Creem event. */
@@ -279,6 +288,11 @@ export function parseWebhookEvent(raw: unknown): WebhookEvent {
     checkoutId:
       subscriptionId === null
         ? checkoutIdOf(envelope.eventType, envelope.object)
+        : null,
+    transactionId:
+      envelope.eventType === "refund.created" ||
+      envelope.eventType === "dispute.created"
+        ? (nested.safeParse(envelope.object).data?.transaction?.id ?? null)
         : null,
   };
 }

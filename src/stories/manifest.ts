@@ -66,6 +66,7 @@ export const storyManifest = [
   { slug: "admin-chat-view", title: "Admin Chat View", group: "Admin" },
   { slug: "admin-feedback", title: "Admin Feedback", group: "Admin" },
   { slug: "admin-revenue", title: "Admin Revenue", group: "Admin" },
+  { slug: "admin-referrals", title: "Admin Referrals", group: "Admin" },
   { slug: "admin-waitlist", title: "Admin Waitlist", group: "Admin" },
   { slug: "admin-audit-log", title: "Admin Audit Log", group: "Admin" },
   { slug: "admin-settings", title: "Admin Settings", group: "Admin" },
@@ -123,6 +124,7 @@ export const storyManifest = [
   { slug: "composer-dictation", title: "Composer Dictation", group: "AI" },
   { slug: "conversation-list", title: "Conversation List", group: "AI" },
   { slug: "share-dialog", title: "Share Dialog", group: "AI" },
+  { slug: "referrals", title: "Referrals", group: "AI" },
   { slug: "shared-with-me", title: "Shared With Me", group: "AI" },
   { slug: "user-menu", title: "User Menu", group: "AI" },
   {
@@ -148,6 +150,7 @@ export const storyManifest = [
   { slug: "voice-visualizer", title: "Voice Visualizer", group: "Voice" },
   { slug: "sign-in", title: "Sign in", group: "Pages" },
   { slug: "sign-up", title: "Sign up", group: "Pages" },
+  { slug: "invite", title: "Invite link", group: "Pages" },
   { slug: "two-factor", title: "Two-factor sign-in", group: "Pages" },
   { slug: "check-email", title: "Check your inbox", group: "Pages" },
   { slug: "verify-email", title: "Verify email", group: "Pages" },

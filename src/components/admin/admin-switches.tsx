@@ -1,6 +1,6 @@
 "use client";
 
-import { MessageSquareIcon, UserPlusIcon } from "lucide-react";
+import { GiftIcon, MessageSquareIcon, UserPlusIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { type FormEvent, useState } from "react";
@@ -19,34 +19,41 @@ import { FieldError } from "@/components/ui/field";
 import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
 import { toast } from "@/components/ui/toast";
-import { setChatEnabled, setSignupsEnabled } from "@/lib/admin/actions";
+import {
+  setChatEnabled,
+  setReferralsEnabled,
+  setSignupsEnabled,
+} from "@/lib/admin/actions";
 import type { ActionResult } from "@/lib/auth/action";
 import { useAdminFormat } from "./use-admin-format";
 import { type ConfirmPassword, useAdminSudo } from "./use-admin-sudo";
 
 /*
- * The two app switches. Flipping one asks first, with a plain statement of
+ * The app switches (referrals only where plans are sold). Flipping one asks first, with a plain statement of
  * what changes for whom, then the password if the server wants it; the
  * switch only moves once the server agreed (the page refreshes).
  */
 
-type SwitchName = "signups" | "chat";
+type SwitchName = "signups" | "chat" | "referrals";
 
 export interface AdminSwitchHandlers {
   setSignupsEnabled: typeof setSignupsEnabled;
   setChatEnabled: typeof setChatEnabled;
+  setReferralsEnabled: typeof setReferralsEnabled;
   confirmPassword?: ConfirmPassword;
 }
 
 const SERVER_ACTIONS: AdminSwitchHandlers = {
   setSignupsEnabled,
   setChatEnabled,
+  setReferralsEnabled,
 };
 
 /** Words: `admin.switches.<name>`. */
 const ICONS: Record<SwitchName, typeof UserPlusIcon> = {
   signups: UserPlusIcon,
   chat: MessageSquareIcon,
+  referrals: GiftIcon,
 };
 
 function ShownIcon({ name }: { name: SwitchName }) {
@@ -57,12 +64,15 @@ function ShownIcon({ name }: { name: SwitchName }) {
 export function AdminSwitches({
   signupsEnabled,
   chatEnabled,
+  referralsEnabled,
   updatedAt,
   adminEmail,
   handlers = SERVER_ACTIONS,
 }: {
   signupsEnabled: boolean;
   chatEnabled: boolean;
+  /** Absent where no plans are sold: there is nothing to refer to. */
+  referralsEnabled?: boolean;
   updatedAt: Date | string | null;
   adminEmail?: string;
   handlers?: AdminSwitchHandlers;
@@ -82,6 +92,7 @@ export function AdminSwitches({
   const state: Record<SwitchName, boolean> = {
     signups: signupsEnabled,
     chat: chatEnabled,
+    referrals: referralsEnabled ?? false,
   };
   // The dialog keeps its words while it closes.
   const [shown, setShown] = useState<{ name: SwitchName; target: boolean }>({
@@ -92,6 +103,10 @@ export function AdminSwitches({
     setShown({ name: asking, target: !state[asking] });
   }
   const target = shown.target;
+  const names: SwitchName[] =
+    referralsEnabled === undefined
+      ? ["chat", "signups"]
+      : ["chat", "signups", "referrals"];
   const step = `${shown.name}.${target ? "turnOn" : "turnOff"}` as const;
 
   async function confirm(event: FormEvent) {
@@ -101,10 +116,13 @@ export function AdminSwitches({
     }
     setPending(true);
     setError(null);
-    const action: () => Promise<ActionResult<{ enabled: boolean }>> =
-      asking === "signups"
-        ? () => handlers.setSignupsEnabled({ enabled: target })
-        : () => handlers.setChatEnabled({ enabled: target });
+    const flip = {
+      signups: handlers.setSignupsEnabled,
+      chat: handlers.setChatEnabled,
+      referrals: handlers.setReferralsEnabled,
+    }[asking];
+    const action = (): Promise<ActionResult<{ enabled: boolean }>> =>
+      flip({ enabled: target });
     try {
       const result = await runSudo(action);
       if (result.ok) {
@@ -123,7 +141,7 @@ export function AdminSwitches({
   return (
     <>
       <ul className="flex flex-col overflow-hidden rounded-3xl bg-surface shadow-surface">
-        {(["chat", "signups"] as const).map((name) => {
+        {names.map((name) => {
           const on = state[name];
           const Icon = ICONS[name];
           return (

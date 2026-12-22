@@ -17,6 +17,7 @@ import {
 import { syncCatalogue } from "@/lib/connections/catalogue";
 import { connectionsEnabled } from "@/lib/connections/config";
 import { settleDueMeters } from "@/lib/connections/metering";
+import { settleDueReferrals } from "@/lib/referrals/due";
 import { pruneSyncTombstones } from "@/lib/sync/server/prune";
 import type { ScheduledTaskDefinition } from "./scheduler";
 
@@ -69,8 +70,8 @@ export const TASKS: readonly ScheduledTaskDefinition[] = [
     // Billing's minute-by-minute work (src/lib/billing/): webhook events
     // not finished yet, subscriptions whose paid period ended without our
     // hearing what came next, months of credits that ended or began, plan
-    // changes waiting for a period's end, and credit pack checkouts not
-    // paid yet as far as we know. Every tick, so none of them
+    // changes waiting for a period's end, credit pack checkouts not paid
+    // yet as far as we know, and inviters' rewards whose hold is over. Every tick, so none of them
     // is ever more than a minute late.
     name: "billing-work",
     intervalMs: MINUTE,
@@ -85,9 +86,10 @@ export const TASKS: readonly ScheduledTaskDefinition[] = [
       const settled = await settleDueAllowances();
       const changes = await applyDuePendingChanges();
       const packs = await checkDuePackOrders();
-      return events + overdue + settled + changes + packs === 0
+      const referrals = await settleDueReferrals();
+      return events + overdue + settled + changes + packs + referrals === 0
         ? ""
-        : `${events} event(s), ${overdue} overdue subscription(s) asked about, ${settled} user(s) settled, ${changes} plan change(s) sent, ${packs} pack checkout(s) asked about`;
+        : `${events} event(s), ${overdue} overdue subscription(s) asked about, ${settled} user(s) settled, ${changes} plan change(s) sent, ${packs} pack checkout(s) asked about, ${referrals} referral(s) settled`;
     },
   },
   {

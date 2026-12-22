@@ -4,6 +4,7 @@ import {
   adminChatViewToParams,
   adminEventFiltersToParams,
   adminFeedbackFiltersToParams,
+  adminReferralFiltersToParams,
   adminUserFiltersToParams,
   adminWaitlistFiltersToParams,
   DEFAULT_PAGE_SIZE,
@@ -15,6 +16,7 @@ import {
   parseAdminEventFilters,
   parseAdminFeedbackFilters,
   parseAdminRange,
+  parseAdminReferralFilters,
   parseAdminUserDetail,
   parseAdminUserFilters,
   parseAdminUserTab,
@@ -479,5 +481,22 @@ describe("parseRevenueRange", () => {
     }
     // The default leaves the URL clean.
     expect(revenueRangeToParams({ preset: "12m" }).toString()).toBe("");
+  });
+});
+
+describe("referrals", () => {
+  it("round-trips through the URL, and drops what it does not know", () => {
+    for (const filters of [
+      { page: 1, pageSize: 25 },
+      { status: "review", page: 3, pageSize: 50 },
+    ] as const) {
+      expect(
+        parseAdminReferralFilters(adminReferralFiltersToParams(filters)),
+      ).toEqual(filters);
+    }
+    expect(parseAdminReferralFilters({ status: "nope", page: "-1" })).toEqual({
+      page: 1,
+      pageSize: 25,
+    });
   });
 });

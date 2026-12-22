@@ -54,6 +54,15 @@ export function resetPasswordUrl(token: string): string {
   return url.toString();
 }
 
+/** A user's invite link. */
+export function referralUrl(code: string): string {
+  return new URL(`/i/${code}`, origin()).toString();
+}
+
+export function referralsUrl(): string {
+  return new URL("/referrals", origin()).toString();
+}
+
 export function signInUrl(): string {
   return new URL("/sign-in", origin()).toString();
 }

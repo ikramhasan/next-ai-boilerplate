@@ -3,12 +3,14 @@
 import { cn } from "cn";
 import {
   CircleAlertIcon,
+  GiftIcon,
   MoreHorizontalIcon,
   ReceiptTextIcon,
   XIcon,
 } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { useState } from "react";
+import { ReferralOffer } from "@/components/referrals/referral-offer";
 import { SettingsSection } from "@/components/settings/settings-section";
 import {
   AlertDialog,
@@ -19,7 +21,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Dialog,
   DialogBody,
@@ -36,10 +38,13 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Spinner } from "@/components/ui/spinner";
 import { toast } from "@/components/ui/toast";
+import { Link } from "@/i18n/navigation";
 import { formatPrice } from "@/lib/billing/format";
 import type { PackId } from "@/lib/billing/packs";
 import { isUpgrade, PLANS, type PlanChoice } from "@/lib/billing/plans";
 import type { BillingSubscriptionView } from "@/lib/billing/types";
+import { formatCredits } from "@/lib/credits/format";
+import type { ReferralTerms } from "@/lib/referrals/limits";
 import { PackPicker } from "./pack-picker";
 import { PlanPicker } from "./plan-picker";
 
@@ -79,6 +84,13 @@ export interface BillingViewProps {
    * Absent: no packs are offered (no plan, or one that is not paid).
    */
   onBuyPack?: (pack: PackId) => Promise<BillingResult>;
+  /** Credits an invited user gets for subscribing; 0 when none. */
+  rewardMicros?: number;
+  /** What inviting someone is worth; absent while referrals are off. */
+  referralTerms?: Pick<
+    ReferralTerms,
+    "referrerRewardMicros" | "inviteeRewardMicros"
+  > | null;
 }
 
 /** A handler that threw (offline, a crashed action) as a failed result. */
@@ -101,13 +113,57 @@ export function BillingView(props: BillingViewProps) {
         {props.subscription ? (
           <CurrentPlan {...props} subscription={props.subscription} />
         ) : (
-          <ChoosePlan onCheckout={props.onCheckout} />
+          <>
+            {props.rewardMicros ? (
+              <ReferralReward micros={props.rewardMicros} />
+            ) : null}
+            <ChoosePlan onCheckout={props.onCheckout} />
+          </>
         )}
       </SettingsSection>
       {props.subscription && props.onBuyPack ? (
         <BuyCredits onBuyPack={props.onBuyPack} />
       ) : null}
+      {props.referralTerms ? <InviteFriends {...props.referralTerms} /> : null}
     </>
+  );
+}
+
+/** Someone invited them: what subscribing adds. */
+function ReferralReward({ micros }: { micros: number }) {
+  const t = useTranslations("referrals.billing");
+  const locale = useLocale();
+  return (
+    <p className="flex items-center gap-2 text-sm">
+      <GiftIcon aria-hidden className="size-4 shrink-0 text-primary" />
+      {t("reward", { amount: formatCredits(micros, locale) })}
+    </p>
+  );
+}
+
+/**
+ * Shown where people come when credits run out, and right after
+ * subscribing: the two moments inviting someone makes sense.
+ */
+function InviteFriends(terms: {
+  referrerRewardMicros: number;
+  inviteeRewardMicros: number;
+}) {
+  const t = useTranslations("referrals");
+  return (
+    <SettingsSection id="invite" title={t("title")}>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="min-w-0 flex-1 basis-60 text-pretty text-muted-foreground text-sm">
+          <ReferralOffer {...terms} />
+        </p>
+        <Link
+          href="/referrals"
+          className={buttonVariants({ variant: "secondary", size: "sm" })}
+        >
+          {t("billing.invite")}
+        </Link>
+      </div>
+    </SettingsSection>
   );
 }
 

@@ -7,6 +7,7 @@ import {
   billingSubscription,
 } from "@/db/schema/billing";
 import { queueBillingEvent } from "@/lib/analytics/outbox";
+import { settleReferral } from "@/lib/referrals/rewards";
 import { databaseNow, lockUser, settleAllowance } from "./allowance";
 import { personPlan, subscriptionEvents } from "./analytics";
 import { getBackend } from "./backend";
@@ -154,6 +155,18 @@ async function queueSubscriptionEvents(
   }
 }
 
+/** The credits this write means: the plan's month, then the referral's. */
+async function settleCredits(
+  tx: Transaction,
+  written: BillingSubscriptionRow,
+  snapshot: SubscriptionSnapshot,
+  now: Date,
+): Promise<void> {
+  await settleAllowance(tx, written, now);
+  const payment = snapshot.lastTransaction;
+  await settleReferral(tx, written, payment, now);
+}
+
 /**
  * Write one snapshot, under the user's lock, and settle their credits in
  * the same transaction. `fetchedAt` is the database time just before the
@@ -219,7 +232,7 @@ export async function applySnapshot(
       throw new Error("The subscription row was not written.");
     }
     await queueSubscriptionEvents(tx, row, written);
-    await settleAllowance(tx, written, at ?? clock);
+    await settleCredits(tx, written, snapshot, at ?? clock);
     return { outcome: "synced", userId };
   });
 }

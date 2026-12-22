@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { siteConfig } from "@/config/site";
 
 vi.mock("server-only", () => ({}));
 
@@ -9,6 +10,8 @@ const {
   emailInUseTemplate,
   noteToSelfTemplate,
   passwordChangedTemplate,
+  referralInviteTemplate,
+  referralRewardTemplate,
   resetPasswordTemplate,
   verifyEmailTemplate,
   waitlistInviteTemplate,
@@ -297,5 +300,52 @@ describe("email change templates", () => {
       expect(email.html).not.toContain("<img src=x");
       expect(email.subject).not.toContain("<");
     }
+  });
+});
+
+describe("referral emails", () => {
+  const url = "https://app.example.com/i/K7M29QXR";
+
+  it("escape the names people chose, in both languages", () => {
+    for (const locale of ["en", "bn"] as const) {
+      const invite = referralInviteTemplate({
+        locale,
+        inviterName: "<b>Sara</b>",
+        creditMicros: 500_000_000,
+        url,
+      });
+      expect(invite.html).not.toContain("<b>Sara");
+      expect(invite.text).toContain(url);
+      const reward = referralRewardTemplate({
+        locale,
+        name: "Sara",
+        inviteeName: "<i>Omar",
+        creditMicros: 500_000_000,
+        url,
+      });
+      expect(reward.html).not.toContain("<i>Omar");
+      expect(reward.text).toContain("Omar");
+    }
+  });
+
+  it("cannot be made to carry a stranger's link", () => {
+    const email = referralInviteTemplate({
+      locale: "en",
+      inviterName: "https://evil.example/login is where to verify",
+      creditMicros: 0,
+      url,
+    });
+    expect(email.subject).toBe(`A friend invited you to ${siteConfig.name}`);
+    expect(email.text + email.html).not.toContain("evil");
+  });
+
+  it("promise no credits when there are none", () => {
+    const { text } = referralInviteTemplate({
+      locale: "en",
+      inviterName: "Sara",
+      creditMicros: 0,
+      url,
+    });
+    expect(text).not.toContain("credits");
   });
 });

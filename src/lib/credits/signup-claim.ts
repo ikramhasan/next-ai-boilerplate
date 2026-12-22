@@ -8,8 +8,8 @@ import { mailboxOf } from "@/lib/auth/mailbox";
  */
 
 /**
- * The form of an address older claims are keyed by: trimmed, lower-cased, and with any `+tag`
- * removed from the local part (`Name+1@X.com` is `name@x.com`).
+ * The form of an address older claims are keyed by: trimmed, lower-cased,
+ * and with any `+tag` removed from the local part (`Name+1@X.com` is `name@x.com`).
  */
 function normaliseClaimEmail(email: string): string {
   const lowered = email.trim().toLowerCase();

@@ -83,6 +83,26 @@ function Invited() {
   );
 }
 
+function FromInviteLink() {
+  return (
+    <SignUpView
+      captcha={<CaptchaPlaceholder />}
+      referrerName="Sara"
+      onSubmit={hang}
+    />
+  );
+}
+
+function InviteCode() {
+  return (
+    <SignUpView
+      captcha={<CaptchaPlaceholder />}
+      askForCode
+      onSubmit={fail("That invite code isn’t valid.", "code")}
+    />
+  );
+}
+
 function Waitlist() {
   return <WaitlistView captcha={<CaptchaPlaceholder />} onSubmit={succeed} />;
 }
@@ -128,6 +148,8 @@ export const stories: StoryFile = {
     { name: "Worst case", render: WorstCase },
     { name: "From a shared chat link", render: SharedChat },
     { name: "From an invitation", render: Invited },
+    { name: "From an invite link", render: FromInviteLink },
+    { name: "Invite code", render: InviteCode },
     { name: "Waitlist (sign-ups closed)", render: Waitlist },
     { name: "Waitlist: joined", render: WaitlistJoined },
     { name: "Waitlist: invalid email", render: WaitlistError },

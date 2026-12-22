@@ -26,6 +26,7 @@ import {
   startPackCheckoutAction,
 } from "@/lib/billing/actions";
 import { formatCredits } from "@/lib/credits/format";
+import type { ReferralTerms } from "@/lib/referrals/limits";
 
 /** How often, and for how long, a returning checkout is asked about. */
 const CONFIRM_EVERY_MS = 2000;
@@ -45,6 +46,8 @@ export function BillingForm({
   checkoutId,
   purchase,
   packs,
+  rewardMicros,
+  referralTerms,
 }: {
   subscription: BillingSubscription | null;
   /** Set when the browser has just come back from the checkout. */
@@ -53,6 +56,10 @@ export function BillingForm({
   purchase: "plan" | "credits";
   /** Credit packs are offered (a paid plan). */
   packs: boolean;
+  /** Credits an invited user gets for subscribing; 0 when none. */
+  rewardMicros: number;
+  /** What inviting someone is worth; null while referrals are off. */
+  referralTerms: ReferralTerms | null;
 }) {
   const router = useAppRouter();
   const { credits } = useChatApp();
@@ -82,6 +89,8 @@ export function BillingForm({
       {checkoutId && purchase === "plan" ? <CleanUrl /> : null}
       <BillingView
         subscription={subscription}
+        rewardMicros={rewardMicros}
+        referralTerms={referralTerms}
         onCheckout={async (choice) =>
           leaveFor(await startCheckoutAction(choice))
         }

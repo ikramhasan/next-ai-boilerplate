@@ -25,11 +25,13 @@ import { normalizeWaitlistEmail } from "./email";
 export async function joinWaitlist(input: {
   email: string;
   locale: Locale;
+  /** The invite code the visitor came with, if any. */
+  referralCode?: string | null;
 }): Promise<void> {
   const email = normalizeWaitlistEmail(input.email);
   await db.execute(sql`
-    insert into ${waitlistEntry} (email, locale)
-    select ${email}, ${input.locale}
+    insert into ${waitlistEntry} (email, locale, referral_code)
+    select ${email}, ${input.locale}, ${input.referralCode ?? null}::text
     where not exists (select 1 from ${user}
       where ${user.email} = ${email} or ${user.mailbox} = ${mailboxOf(email)})
     on conflict (email) do nothing`);

@@ -178,8 +178,8 @@ describe("webhook events", () => {
           object: "dispute",
           transaction: { id: "tran_1", subscription: "sub_9" },
         },
-      }).subscriptionId,
-    ).toBe("sub_9");
+      }),
+    ).toMatchObject({ subscriptionId: "sub_9", transactionId: "tran_1" });
   });
 
   it("has no subscription for an event about something else", () => {

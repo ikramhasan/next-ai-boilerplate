@@ -10,7 +10,8 @@
       "audit": "Audit log",
       "settings": "Settings",
       "feedback": "Feedback",
-      "waitlist": "Waitlist"
+      "waitlist": "Waitlist",
+      "referrals": "Referrals"
     },
     "backToChat": "Back to chat",
     "signedInAs": "Signed in as {name}",
@@ -105,7 +106,8 @@
       "adminsTitle": "Admins",
       "adminsDescription": "{count, plural, one {# account has} other {# accounts have}} admin access.",
       "announcementTitle": "Announcement",
-      "emailDomainsTitle": "Email domains"
+      "emailDomainsTitle": "Email domains",
+      "referralsTitle": "Referral rewards"
     },
     "usage": {
       "title": "Usage",
@@ -133,6 +135,9 @@
     },
     "waitlist": {
       "title": "Waitlist"
+    },
+    "referrals": {
+      "title": "Referrals"
     }
   },
   "overview": {
@@ -354,7 +359,11 @@
       "waitlistInvite": "Waitlist invite",
       "waitlistRemove": "Waitlist removal",
       "emailDomainSet": "Email domain",
-      "emailDomainRemove": "Email domain removed"
+      "emailDomainRemove": "Email domain removed",
+      "settingsReferralsEnabled": "Referrals",
+      "settingsReferralTerms": "Referral rewards",
+      "referralApprove": "Referral approved",
+      "referralReject": "Referral rejected"
     },
     "sentences": {
       "ban": "<actor>{name}</actor> banned <target>{email}</target>",
@@ -386,7 +395,12 @@
       "waitlistRemove": "<actor>{name}</actor> removed {address} from the waitlist",
       "emailDomainBlocked": "<actor>{name}</actor> blocked sign-ups from {domain}",
       "emailDomainAllowed": "<actor>{name}</actor> allowed sign-ups from {domain}",
-      "emailDomainRemoved": "<actor>{name}</actor> removed the rule for {domain}"
+      "emailDomainRemoved": "<actor>{name}</actor> removed the rule for {domain}",
+      "referralsOff": "<actor>{name}</actor> turned off referrals",
+      "referralsOn": "<actor>{name}</actor> turned on referrals",
+      "referralTerms": "<actor>{name}</actor> changed the referral rewards",
+      "referralApproved": "<actor>{name}</actor> approved {amount} referral credits for <target>{email}</target>",
+      "referralRejected": "<actor>{name}</actor> rejected a referral by <target>{email}</target>"
     },
     "facts": {
       "change": "{before} → {after}",
@@ -407,7 +421,14 @@
       "grantedBy": "By {by}",
       "chatDeleted": "The chat has been deleted",
       "resent": "{count, plural, one {# resent} other {# resent}}",
-      "wasInvited": "Was invited"
+      "wasInvited": "Was invited",
+      "on": "On",
+      "off": "Off",
+      "inviterCredits": "Inviter: {change}",
+      "invitedCredits": "Invited: {change}",
+      "holdDays": "Hold days: {change}",
+      "monthlyCap": "Monthly limit: {change}",
+      "invited": "Invited {email}"
     }
   },
   "audit": {
@@ -675,7 +696,9 @@
     "submitAdd": "Add {amount}",
     "submitRemove": "Remove {amount}",
     "submitAddAny": "Add credits",
-    "submitRemoveAny": "Remove credits"
+    "submitRemoveAny": "Remove credits",
+    "referralGrant": "Referral reward",
+    "referralRefund": "Referral reward taken back"
   },
   "runs": {
     "emptyTitle": "No runs yet",
@@ -845,6 +868,25 @@
         "confirm": "Resume chat",
         "done": "Chat is running again"
       }
+    },
+    "referrals": {
+      "title": "Referrals",
+      "on": "On",
+      "off": "Off",
+      "effectOn": "People can invite friends and earn credits.",
+      "effectOff": "Invite links and codes do nothing. Rewards for people who already joined are still paid.",
+      "turnOff": {
+        "title": "Turn off referrals?",
+        "body": "Invite links and codes stop working. Rewards for people who already joined are still paid.",
+        "confirm": "Turn off",
+        "done": "Referrals are off"
+      },
+      "turnOn": {
+        "title": "Turn on referrals?",
+        "body": "People can invite friends and earn credits again, right away.",
+        "confirm": "Turn on",
+        "done": "Referrals are on"
+      }
     }
   },
   "credits": {
@@ -913,7 +955,9 @@
     "waitlistTooMany": "Invite at most {max, number} at once.",
     "waitlistDisposable": "That is a disposable address. Allow its domain in Settings first.",
     "domainInvalid": "Enter a domain, like example.com.",
-    "domainMissing": "That domain is no longer listed."
+    "domainMissing": "That domain is no longer listed.",
+    "referralSettled": "That referral is already settled.",
+    "referralTerms": "Use a whole number within the limit."
   },
   "accountMenu": {
     "link": "Admin"
@@ -1091,5 +1135,85 @@
       "allow": "{domain} is allowed",
       "removed": "{domain} removed"
     }
+  },
+  "referrals": {
+    "stats": {
+      "opened": "Links opened",
+      "joined": "Joined",
+      "converted": "Subscribed",
+      "rate": "Conversion",
+      "others": "Everyone else: {rate}",
+      "credits": "Credits given",
+      "cost": "Costs up to {cost}",
+      "revenue": "Revenue from invited people"
+    },
+    "top": "Top inviters",
+    "topCounts": "{joined, plural, one {# joined} other {# joined}} · {converted, plural, one {# subscribed} other {# subscribed}}",
+    "list": "People",
+    "statusLabel": "Status",
+    "statuses": {
+      "all": "All",
+      "review": "To review",
+      "joined": "Joined",
+      "held": "On hold",
+      "rewarded": "Paid",
+      "void": "Not paid"
+    },
+    "invitedBy": "Invited by <person>{name}</person>",
+    "deleted": "Deleted account",
+    "due": "Pays {date}",
+    "empty": "Nobody here yet",
+    "flags": {
+      "same-network": "Same network as the inviter",
+      "same-customer": "Same payment customer",
+      "cap": "Over the monthly limit",
+      "payment-unknown": "Payment not found",
+      "suspended": "Account suspended"
+    },
+    "reasons": {
+      "refunded": "Refunded",
+      "ended": "Ended early",
+      "disputed": "Disputed",
+      "deleted": "Account deleted",
+      "rejected": "Rejected"
+    },
+    "approve": "Approve",
+    "reject": "Reject",
+    "confirmApprove": {
+      "title": "Pay {name} now?",
+      "body": "They get their credits right away."
+    },
+    "confirmReject": {
+      "title": "Reject this referral?",
+      "body": "The inviter gets nothing, and unspent credits are taken back from the person they invited."
+    },
+    "done": {
+      "rewarded": "Credits paid",
+      "refunded": "Not paid: the payment was returned",
+      "disputed": "Not paid: the payment was disputed",
+      "ended": "Not paid: the plan ended early",
+      "suspended": "Not paid: an account is suspended",
+      "deleted": "Not paid: an account was deleted",
+      "rejected": "Referral rejected"
+    }
+  },
+  "referralTerms": {
+    "edit": "Edit",
+    "title": "Referral rewards",
+    "referrer": "Inviter gets",
+    "invitee": "Invited person gets",
+    "hold": "Hold",
+    "cap": "Limit per inviter",
+    "credits": "{amount} credits",
+    "days": "{count, plural, one {# day} other {# days}}",
+    "perMonth": "{count, number} every 30 days",
+    "fields": {
+      "referrer": "Inviter’s credits",
+      "invitee": "Invited person’s credits",
+      "hold": "Days to hold",
+      "cap": "Rewards per inviter in 30 days"
+    },
+    "effect": "Applies to people who join from now on. The limit applies at once.",
+    "done": "Referral rewards saved"
   }
 }

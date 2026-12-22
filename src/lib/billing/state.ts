@@ -39,6 +39,8 @@ export interface SubscriptionSnapshot {
     status: string;
     /** The period that payment was for. */
     periodStart: Date | null;
+    /** Null when the provider did not say. */
+    amountPaidCents?: number | null;
   } | null;
 }
 

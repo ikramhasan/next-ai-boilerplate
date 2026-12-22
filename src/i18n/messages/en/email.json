@@ -88,5 +88,21 @@
     "intro": "Hi {name}, someone tried to sign up with this mailbox. Your account uses {email}. Sign in with that address.",
     "action": "Sign in",
     "footnote": "If this was not you, you can ignore this email. Nothing changed."
+  },
+  "referralInvite": {
+    "subject": "{name} invited you to {appName}",
+    "heading": "{name} invited you",
+    "offer": "Join {appName} and get {amount} extra credits when you subscribe.",
+    "body": "Join {appName}.",
+    "action": "Create account",
+    "footnote": "If you weren't expecting this, you can ignore this email.",
+    "friend": "A friend"
+  },
+  "referralReward": {
+    "subject": "You got {amount} credits",
+    "body": "Hi {name}, {invitee} subscribed, so {amount} credits are yours. They don’t expire.",
+    "action": "Invite someone else",
+    "footnote": "You are receiving this because you invited someone to {appName}.",
+    "friend": "a friend"
   }
 }

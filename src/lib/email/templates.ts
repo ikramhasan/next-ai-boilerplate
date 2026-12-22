@@ -1,6 +1,8 @@
 import { siteConfig } from "@/config/site";
 import { intlLocale, type Locale } from "@/i18n/config";
 import { getServerTranslator } from "@/i18n/server";
+import { formatCredits } from "@/lib/credits/format";
+import { firstNameOf } from "@/lib/referrals/names";
 
 /*
  * Transactional email bodies, each with an HTML and a plain-text part.
@@ -298,6 +300,81 @@ export function emailInUseTemplate(input: { locale: Locale }): EmailContent {
       footnote,
     }),
     text: [t("emailInUse.intro"), "", footnote].join("\n"),
+  };
+}
+
+/** Someone invites a friend (`src/lib/referrals/invites.ts`). */
+export function referralInviteTemplate(input: {
+  locale: Locale;
+  inviterName: string;
+  creditMicros: number;
+  /** The inviter's link. */
+  url: string;
+}): EmailContent {
+  const { locale, creditMicros, url } = input;
+  const t = getServerTranslator(locale, "email");
+  const name = firstNameOf(input.inviterName) || t("referralInvite.friend");
+  const body =
+    creditMicros > 0
+      ? t("referralInvite.offer", {
+          appName,
+          amount: formatCredits(creditMicros, locale),
+        })
+      : t("referralInvite.body", { appName });
+  const footnote = t("referralInvite.footnote");
+  return {
+    subject: t("referralInvite.subject", { name, appName }),
+    html: layout({
+      locale,
+      t,
+      preheader: body,
+      heading: t("referralInvite.heading", { name }),
+      paragraphs: [escapeHtml(body)],
+      action: { label: t("referralInvite.action"), url },
+      footnote,
+    }),
+    text: [
+      t("referralInvite.heading", { name }),
+      "",
+      body,
+      "",
+      url,
+      "",
+      footnote,
+    ].join("\n"),
+  };
+}
+
+/** The inviter's credits arrived (`src/lib/referrals/due.ts`). */
+export function referralRewardTemplate(input: {
+  locale: Locale;
+  name: string;
+  inviteeName: string;
+  creditMicros: number;
+  /** The referrals page. */
+  url: string;
+}): EmailContent {
+  const { locale, url } = input;
+  const t = getServerTranslator(locale, "email");
+  const amount = formatCredits(input.creditMicros, locale);
+  const body = t("referralReward.body", {
+    name: displayName(input.name),
+    invitee: firstNameOf(input.inviteeName) || t("referralReward.friend"),
+    amount,
+  });
+  const footnote = t("referralReward.footnote", { appName });
+  return {
+    subject: t("referralReward.subject", { amount }),
+    html: layout({
+      locale,
+      t,
+      preheader: body,
+      heading: t("referralReward.subject", { amount }),
+      paragraphs: [escapeHtml(body)],
+      action: { label: t("referralReward.action"), url },
+      footnote,
+    }),
+    text: [body, "", url, "", footnote].join("\n"),
   };
 }
 

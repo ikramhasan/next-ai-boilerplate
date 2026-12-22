@@ -5,12 +5,14 @@ import { getLocale, getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 import { SettingsPageSkeleton } from "@/components/settings/settings-page-skeleton";
 import { intlLocale, isLocale } from "@/i18n/config";
+import { readAppSettings } from "@/lib/admin/enforcement";
 import { requireUser } from "@/lib/auth/session";
 import { billingEnabled } from "@/lib/billing/config";
 import { getSubscriptionView } from "@/lib/billing/manage";
 import { canBuyPacks } from "@/lib/billing/packs-store";
 import { isTimeZone } from "@/lib/chat-ui/group-chats";
 import { TIME_ZONE_COOKIE } from "@/lib/chat-ui/preferences";
+import { pendingInviteeReward } from "@/lib/referrals/store";
 import { BillingForm } from "./billing-form";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -42,12 +44,15 @@ async function Billing({
   if (!billingEnabled()) {
     notFound();
   }
-  const [subscription, packs, locale, jar] = await Promise.all([
-    getSubscriptionView(user.id),
-    canBuyPacks(user.id),
-    getLocale(),
-    cookies(),
-  ]);
+  const [subscription, packs, settings, reward, locale, jar] =
+    await Promise.all([
+      getSubscriptionView(user.id),
+      canBuyPacks(user.id),
+      readAppSettings(),
+      pendingInviteeReward(user.id),
+      getLocale(),
+      cookies(),
+    ]);
   // The date in the viewer's own time zone and language, written here so
   // the server and the browser cannot disagree about which day it is.
   const zone = decodeURIComponent(jar.get(TIME_ZONE_COOKIE)?.value ?? "");
@@ -78,6 +83,8 @@ async function Billing({
       // hint for which question to ask; the answer comes from the provider.
       purchase={params.purchase === "credits" ? "credits" : "plan"}
       packs={packs}
+      rewardMicros={reward}
+      referralTerms={settings.referralsEnabled ? settings.referralTerms : null}
     />
   );
 }

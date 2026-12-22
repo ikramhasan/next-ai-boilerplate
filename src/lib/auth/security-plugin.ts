@@ -28,6 +28,7 @@ import { mailboxOf } from "@/lib/auth/mailbox";
 import { notifyPasswordChanged } from "@/lib/auth/notices";
 import { consumeRateLimit, emailKey } from "@/lib/auth/rate-limit";
 import { isSessionFresh } from "@/lib/auth/sudo";
+import { REFERRAL_COOKIE, referralCodeOfCookies } from "@/lib/referrals/code";
 import { mayCreateAccount } from "@/lib/waitlist/store";
 
 /*
@@ -513,6 +514,18 @@ async function settleLocale(ctx: HookContext) {
 }
 
 /**
+ * Whoever signs in has an account, so the invite this browser carries is
+ * used up: the next account made here is not the same friend's. Not at
+ * sign-up: someone who mistyped their address signs up again.
+ */
+function forgetInvite(ctx: HookContext) {
+  const cookies = requestHeaders(ctx)?.get("cookie") ?? null;
+  if (ctx.context.newSession && referralCodeOfCookies(cookies)) {
+    ctx.setCookie(REFERRAL_COOKIE, "", { path: "/", maxAge: 0 });
+  }
+}
+
+/**
  * Users mid-enrollment have a session; users signing in with a second
  * factor do not. Remembered per request between the before and after hooks.
  */
@@ -562,6 +575,7 @@ export const appSecurity = () =>
             await padToFloor(ctx.path, ctx.context);
             const returned = ctx.context.returned;
             await settleLocale(ctx);
+            forgetInvite(ctx);
             await auditOutcome(
               {
                 path: ctx.path,

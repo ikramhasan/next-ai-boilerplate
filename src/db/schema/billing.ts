@@ -277,6 +277,8 @@ export const billingEvent = pgTable(
      * An event about neither is stored `ignored`.
      */
     checkoutId: text(),
+    /** The payment a refund or dispute is about; null for other events. */
+    transactionId: text(),
     status: text({ enum: BILLING_EVENT_STATUSES }).notNull().default("pending"),
     attempts: integer().notNull().default(0),
     /** While in the future, nobody else works on the event. */
