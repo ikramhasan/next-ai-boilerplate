@@ -26,6 +26,8 @@ export function QrCode({
   return (
     <svg
       role="img"
+      // The drawing is the secret: left out of session recordings.
+      data-replay="block"
       aria-label={label}
       viewBox={`0 0 ${size} ${size}`}
       shapeRendering="crispEdges"

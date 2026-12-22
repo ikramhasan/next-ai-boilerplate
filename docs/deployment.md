@@ -652,7 +652,9 @@ sent. docs/architecture.md, "Analytics", says what is sent and what never is.
    `NEXT_PUBLIC_POSTHOG_KEY`, `NEXT_PUBLIC_POSTHOG_HOST`,
    `POSTHOG_PROJECT_ID` and the secret `POSTHOG_SOURCEMAPS_KEY`. By hand:
    `docker build --secret id=posthog_sourcemaps_key,src=<file> ...`.
-5. **In PostHog's settings:** turn on session recordings; set a billing limit
+5. **In PostHog's settings:** turn on session recordings
+   (they show users' conversations: say so in the privacy policy, and give
+   few people access to the project); set a billing limit
    for every product; add error alerts (new, reopened, spiking); and under
    Revenue add the events `plan_month_paid`, `plan_month_upgraded`, `plan_month_shortened`,
    `credit_pack_purchased` and `credit_pack_refunded`, with `revenue` in
@@ -748,7 +750,7 @@ private one, CI and the deploy count against the account's Actions minutes.
 - [ ] Work through "Never run against real Claude" in docs/architecture.md.
 - [ ] Dictation (if `SONIOX_API_KEY` is set): `SONIOX_REGION` matches the project's region; dictate a sentence and see the text appear; `/admin/usage` shows a `soniox/stt-rt-v6` call; Soniox is in the privacy policy.
 - [ ] Billing (if `CREEM_API_KEY` is set): the key is the live store's, `pnpm billing:provision` says `exists` six times, the webhook endpoint is registered and its secret set; buy the cheapest plan with a real card, see the plan and its credits, then `pnpm billing:drift` reports no drift; refund and cancel that purchase in Creem's dashboard and see the plan end.
-- [ ] Analytics (if `NEXT_PUBLIC_POSTHOG_KEY` is set): the region is the one you chose; sign in and see your person, a masked recording and an AI trace; delete a test account and see its person go within two hours; an error's stack trace names our source files; billing limits and alerts set.
+- [ ] Analytics (if `NEXT_PUBLIC_POSTHOG_KEY` is set): the region is the one you chose; sign in and see your person, a recording (readable, passwords masked) and an AI trace; delete a test account and see its person go within two hours; an error's stack trace names our source files; billing limits and alerts set.
 - [ ] Anthropic console: monthly spend limit and an alert below it set (the app has no cap of its own).
 - [ ] `docker compose restart app` during an answer: the answer completes.
 - [ ] Backups scheduled and one restore tested; encryption keys backed up.

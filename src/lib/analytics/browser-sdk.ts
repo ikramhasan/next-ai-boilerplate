@@ -9,7 +9,7 @@ import "posthog-js/dist/tracing-headers";
 import "posthog-js/dist/web-vitals";
 import type { AnalyticsConfig } from "./config";
 import type { BrowserEvents } from "./events";
-import { maskAttribute, maskText } from "./masking";
+import { maskAttribute, maskInput, maskText } from "./masking";
 import { isUnnamed, redactException, WITHHOLD } from "./redact";
 import { isTrackedPage, safeUrl, safeUrlProperties } from "./urls";
 
@@ -82,13 +82,15 @@ export function init(config: AnalyticsConfig): void {
     disable_session_recording: true,
     enable_recording_console_log: false,
     session_recording: {
+      // Everything goes through ours, which decide (`masking.ts`).
       maskAllInputs: true,
-      maskInputFn: (text) => "*".repeat(text.length),
+      maskInputFn: maskInput,
       maskTextSelector: "*",
       maskTextFn: maskText,
       maskAttributeFn: maskAttribute,
-      // A file picker's value is the file's name, which `maskAllInputs`
-      // does not cover.
+      // Said, so that the project's setting cannot star the styles too.
+      maskAllElementAttributes: false,
+      // Files, not text: a player could not load them, and must not.
       blockSelector:
         "input[type=file], img, picture, video, audio, canvas, iframe, object, embed, [data-replay=block]",
       recordHeaders: false,

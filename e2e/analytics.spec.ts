@@ -1,14 +1,22 @@
 import { expect, type Page, test } from "@playwright/test";
 import type { Client } from "pg";
 import { addCookies } from "./admin-helpers.mts";
-import { database, signIn, signInAdmin } from "./chat-helpers.mts";
+import {
+  ChatClient,
+  database,
+  signIn,
+  signInAdmin,
+  totp,
+  waitForIdle,
+} from "./chat-helpers.mts";
 
 /*
  * What leaves for the analytics provider, from a real browser and the real
  * server, against a stand-in that keeps everything it is sent
  * (analytics-server.mts). The promise: figures and events arrive under the
- * right person, and nothing a user wrote, read or named does, in events,
- * recordings, logs or errors.
+ * right person, and nothing a user wrote, read or named does in events, logs
+ * or errors. A recording shows the screen, without passwords, codes, keys
+ * and link tokens.
  */
 
 test.setTimeout(120_000);
@@ -24,9 +32,9 @@ interface SeenEvent {
   properties: Record<string, unknown>;
 }
 
-async function seen(text: string) {
+async function seen(text: string, where: "recordings" | "rest" | "" = "") {
   const response = await fetch(
-    `${standIn}/_seen?q=${encodeURIComponent(text)}`,
+    `${standIn}/_seen?q=${encodeURIComponent(text)}&in=${where}`,
   );
   return (await response.json()) as {
     count: number;
@@ -71,6 +79,38 @@ async function openRecorded(page: Page, path: string) {
   await sent;
 }
 
+/** The text a recording has in the slots of a code field. */
+function slotTexts(recording: unknown): string[] {
+  const slots = new Set<unknown>();
+  const texts: { parent: unknown; text: string }[] = [];
+  const walk = (value: unknown, parent?: unknown) => {
+    if (Array.isArray(value)) {
+      for (const entry of value) {
+        walk(entry, parent);
+      }
+      return;
+    }
+    if (typeof value !== "object" || value === null) {
+      return;
+    }
+    const node = value as Record<string, unknown>;
+    const attributes = node.attributes as Record<string, unknown> | undefined;
+    if (attributes?.["data-slot"] === "input-otp-slot-value") {
+      slots.add(node.id);
+    }
+    if (typeof node.textContent === "string") {
+      texts.push({ parent, text: node.textContent });
+    }
+    for (const entry of Object.values(node)) {
+      walk(entry, node.parentId ?? node.id ?? parent);
+    }
+  };
+  walk(recording);
+  return texts
+    .filter(({ parent }) => slots.has(parent))
+    .map(({ text }) => text);
+}
+
 let db: Client;
 test.beforeAll(async () => {
   db = await database();
@@ -79,7 +119,7 @@ test.afterAll(async () => {
   await db.end();
 });
 
-test("a chat is reported in figures, and none of it in words", async ({
+test("a chat is reported in figures, its words in the recording only", async ({
   page,
   context,
   baseURL,
@@ -158,12 +198,16 @@ test("a chat is reported in figures, and none of it in words", async ({
   expect(generation?.properties).not.toHaveProperty("$ai_output_choices");
   // The chat's id names an AI session, from the server; nothing the browser
   // sends has it, however deep in an event the SDK put the page's URL.
-  const fromBrowser = all.filter(({ properties }) => properties.$lib === "web");
+  // (The recording's markup may: it shows the chat itself.)
+  const fromBrowser = all.filter(
+    ({ event, properties }) =>
+      properties.$lib === "web" && event !== "$snapshot",
+  );
   expect(fromBrowser.length).toBeGreaterThan(0);
   expect(JSON.stringify(fromBrowser)).not.toContain(chatId);
 
   // Leave the page, so the recording of the finished answer is sent, and
-  // see it arrive: the whole page once, then what changed, masked.
+  // see it arrive: the whole page once, then what changed, readable.
   await expect(page.getByRole("button", { name: "Stop" })).toHaveCount(0);
   await page.goto("/settings/usage");
   const recording = async () =>
@@ -173,25 +217,27 @@ test("a chat is reported in figures, and none of it in words", async ({
       ),
     );
   await expect.poll(recording, { timeout: 30_000 }).toContain('"adds":[{');
-  expect(await recording()).toContain("***");
+  for (const text of [secret, draft, fileName]) {
+    await expect.poll(recording, { timeout: 30_000 }).toContain(text);
+  }
 
   // What the server did for this page names the page's recording.
   expect((await seen('"key":"sessionId"')).count).toBeGreaterThan(0);
 
   for (const text of [secret, draft, fileName, session.email]) {
-    const found = await seen(text);
+    const found = await seen(text, "rest");
     expect(found.total).toBeGreaterThan(0);
     // The address is on the person, set by the server, and nowhere else.
     const allowed = found.samples.filter((sample) =>
       text === session.email ? !sample.includes('"$set":{"email"') : true,
     );
-    expect(allowed, `"${text}" left the app`).toEqual([]);
+    expect(allowed, `"${text}" is outside the recording`).toEqual([]);
   }
   expect((await seen("UNREADABLE")).samples).toEqual([]);
   expect(errors).toEqual([]);
 });
 
-test("code the model runs and files it saves are not sent", async ({
+test("code the model runs and files it saves are in the recording only", async ({
   page,
   context,
   baseURL,
@@ -219,13 +265,13 @@ test("code the model runs and files it saves are not sent", async ({
         ),
       { timeout: 30_000 },
     )
-    .toContain("message-attachment-file");
+    .toContain("Monthly sales");
   for (const text of ["upload_local_file", "Monthly sales", "mock-table"]) {
-    expect((await seen(text)).samples, `"${text}" left the app`).toEqual([]);
+    expect((await seen(text, "rest")).samples, text).toEqual([]);
   }
 });
 
-test("link tokens and typed addresses stay in the browser", async ({
+test("link tokens stay in the browser, typed addresses in the recording", async ({
   page,
 }) => {
   const token = `t0ken${Date.now()}`;
@@ -257,7 +303,8 @@ test("link tokens and typed addresses stay in the browser", async ({
     })
     .toBeGreaterThan(0);
   expect((await seen(token)).samples).toEqual([]);
-  expect((await seen(address)).samples).toEqual([]);
+  expect((await seen(address, "recordings")).count).toBeGreaterThan(0);
+  expect((await seen(address, "rest")).samples).toEqual([]);
 });
 
 test("moving into the admin area records nothing of it", async ({
@@ -285,28 +332,140 @@ test("moving into the admin area records nothing of it", async ({
   expect((await seen("/admin")).samples).toEqual([]);
 });
 
-test("a recording shows what is marked readable, and only that", async ({
+test("a recording is readable and styled, without the password", async ({
   page,
 }) => {
-  // The proof that the search above would find readable text: the sign-in
-  // card is marked readable, the rest of the page and the field are not.
-  await page.goto("/sign-in");
+  await openRecorded(page, "/sign-in");
   const heading = await page.getByRole("heading", { level: 1 }).innerText();
   const typed = `typed${Date.now()}@example.com`;
+  const password = `hunter${Date.now()}zebra`;
   await page.getByRole("textbox", { name: "Email" }).fill(typed);
+  const field = page.locator('input[name="password"]');
+  await field.fill(password);
+  // Made readable on the screen, and typed in while it is.
+  await page.getByRole("button", { name: "Show password" }).click();
+  await expect(field).toHaveAttribute("type", "text");
+  await field.pressSequentially("tail");
+  // Typed after the password: once this has arrived, so would it have.
+  const later = `later${Date.now()}@example.com`;
+  await page.getByRole("textbox", { name: "Email" }).fill(later);
   await page.waitForTimeout(3000);
   await page.goto("/sign-up");
+  for (const text of [`"textContent":"${heading}"`, typed, later]) {
+    await expect
+      .poll(async () => (await seen(text, "recordings")).count, {
+        timeout: 30_000,
+      })
+      .toBeGreaterThan(0);
+  }
+  expect((await seen(typed, "rest")).samples).toEqual([]);
+  expect((await seen(password)).samples).toEqual([]);
+  // The stylesheets travel in the recording: emptied, it has no styling.
+  expect((await seen('"_cssText":"')).count).toBeGreaterThan(0);
+  expect((await seen('"_cssText":""')).samples).toEqual([]);
+});
+
+test("two-factor secrets are not in the recording", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const session = await signIn(db, baseURL ?? "", "analytics-2fa");
+  await addCookies(context, session);
+  await openRecorded(page, "/settings/security");
+  await page.getByRole("button", { name: "Set up" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.locator('input[type="password"]').fill(session.password);
+  await dialog.locator('button[type="submit"]').click();
+  await dialog.locator("summary").click();
+  const shown = (await dialog.locator("code").textContent()) ?? "";
+  expect(shown.length).toBeGreaterThan(20);
+  const drawing = await dialog
+    .locator('svg[role="img"] path')
+    .getAttribute("d");
+  expect(drawing).toBeTruthy();
+  // Each digit is a node of its own: read what the slots hold.
+  await dialog.getByLabel("Code from the app").fill("73915");
+  const slots = async () =>
+    slotTexts(
+      (await eventsOf(session.userId)).filter(
+        ({ event }) => event === "$snapshot",
+      ),
+    );
+  await expect.poll(async () => (await slots()).length).toBeGreaterThan(4);
+  expect(new Set(await slots())).toEqual(new Set(["*"]));
+  await dialog
+    .getByLabel("Code from the app")
+    .fill(totp(shown.replace(/\s/g, "")));
+  const title = "Two-factor authentication is on";
+  await expect(dialog.getByRole("heading", { name: title })).toBeVisible();
+  const codes = await dialog.locator("li").allTextContents();
+  expect(codes.length).toBeGreaterThan(5);
+  await page.waitForTimeout(3000);
+  await page.goto("/settings/usage");
+  // The dialog was recorded; what was secret in it was not.
   await expect
-    .poll(async () => (await seen(`"textContent":"${heading}"`)).count, {
+    .poll(async () => (await seen(title, "recordings")).count, {
       timeout: 30_000,
     })
     .toBeGreaterThan(0);
-  expect((await seen(typed)).samples).toEqual([]);
+  for (const text of [
+    shown,
+    shown.replace(/\s/g, ""),
+    (drawing ?? "").slice(0, 200),
+    session.password,
+    ...codes,
+  ]) {
+    expect((await seen(text)).samples, text).toEqual([]);
+  }
 });
 
-test("a shared chat's page and pages off the list send nothing", async ({
+test("a shared chat opened from the app is not recorded", async ({
   page,
+  context,
+  baseURL,
 }) => {
+  const owner = await signIn(db, baseURL ?? "", "analytics-owner");
+  const viewer = await signIn(db, baseURL ?? "", "analytics-viewer");
+  const chatId = crypto.randomUUID();
+  const words = `owner${Date.now()}words`;
+  await new ChatClient(owner).send(chatId, `About ${words}`);
+  await waitForIdle(db, chatId);
+  // Its title is on the viewer's list, which is recorded.
+  const title = `Listed ${Date.now()}`;
+  await db.query("update chat set title = $1 where id = $2", [title, chatId]);
+  const { rows } = await db.query<{ id: string }>(
+    `insert into chat_share (chat_id, user_id, leaf_message_id)
+     select id, user_id, selected_leaf_id from chat where id = $1
+     returning id`,
+    [chatId],
+  );
+  await db.query(
+    "insert into chat_share_recipient (share_id, email) values ($1, $2)",
+    [rows[0]?.id, viewer.email.toLowerCase()],
+  );
+  await addCookies(context, viewer);
+  await openRecorded(page, "/shared");
+  // The recorder sends nothing before the user does something.
+  await page.mouse.click(5, 5);
+  await expect
+    .poll(async () => (await seen(title, "recordings")).count, {
+      timeout: 30_000,
+    })
+    .toBeGreaterThan(0);
+  // Without loading a page: the recorder runs until the new one says stop.
+  await page.locator('[data-slot="shared-with-me"] a').first().click();
+  await expect(page).toHaveURL(/\/share\//);
+  await expect(page.getByText(words).first()).toBeVisible();
+  await page.mouse.click(5, 5);
+  await page.waitForTimeout(3000);
+  // Back on a recorded page, everything still held is sent.
+  await page.goto("/settings/usage");
+  await page.waitForTimeout(4000);
+  expect((await seen(words)).samples).toEqual([]);
+});
+
+test("pages off the list send nothing", async ({ page }) => {
   const sent: string[] = [];
   page.on("request", (request) => {
     if (request.url().startsWith(standIn)) {

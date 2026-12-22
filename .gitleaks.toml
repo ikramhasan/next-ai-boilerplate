@@ -29,4 +29,8 @@ regexes = [
   '''Y2ktb25seS13b3JrZmxvdy1rZXktMzItYnl0ZXMhISE=''',
   # The image smoke test's throwaway key (scripts/smoke-test-image.sh).
   '''c21va2UtdGVzdC1vbmx5LWtleS0zMi1ieXRlcyEhISE=''',
+  # The log and recording scrubber's test input
+  # (src/lib/analytics/redact.test.ts): a key's header around the literal
+  # placeholder `${body}`, no key.
+  '''-----BEGIN RSA PRIVATE KEY-----\\n\$\{body\}''',
 ]
