@@ -447,6 +447,58 @@ export const composioMultiExecuteInput = z.object({
   session_id: composioSessionId,
 });
 
+/** Longest code or command one sandbox call may run. */
+const MAX_SANDBOX_CODE_CHARS = 50_000;
+
+export const composioRemoteWorkbenchInput = z.object({
+  code_to_execute: z
+    .string()
+    .min(1)
+    .max(MAX_SANDBOX_CODE_CHARS)
+    .describe(
+      "Python to run inside the persistent remote Jupyter sandbox. State (imports, variables, files) is preserved across executions. Keep code concise. Avoid unnecessary comments. Hard 3-minute (180s) execution limit: break large tasks into smaller cells.",
+    ),
+  session_id: composioSessionId,
+});
+
+export const composioRemoteBashInput = z.object({
+  command: z
+    .string()
+    .min(1)
+    .max(MAX_SANDBOX_CODE_CHARS)
+    .describe(
+      "The bash command to execute. Hard 3-minute (180s) execution limit: break large tasks into smaller commands.",
+    ),
+  session_id: composioSessionId,
+});
+
+/** Files one run may save. */
+export const MAX_SAVED_FILES_PER_RUN = 10;
+
+export const saveFileInput = z.object({
+  url: z
+    .string()
+    .min(1)
+    .max(300)
+    .describe("The s3_url that upload_local_file returned."),
+  name: z
+    .string()
+    .trim()
+    .min(1)
+    .max(200)
+    .describe('A short readable file name, such as "Monthly sales.png".'),
+});
+
+export const saveFileOutput = z.object({
+  /** Our own address (`/api/attachments/<id>`). */
+  url: z.string(),
+  name: z.string(),
+  kind: z.enum(["image", "file"]),
+  /** What the model writes into its answer to show it. */
+  markdown: z.string(),
+  instructions: z.string(),
+});
+
 /**
  * Composio's `data`, capped (`capToolOutput`): any JSON. Read it with type
  * guards; a field may be missing or change shape.
@@ -550,6 +602,12 @@ export type ComposioManageConnectionsInput = z.infer<
 export type ComposioMultiExecuteInput = z.infer<
   typeof composioMultiExecuteInput
 >;
+export type ComposioRemoteWorkbenchInput = z.infer<
+  typeof composioRemoteWorkbenchInput
+>;
+export type ComposioRemoteBashInput = z.infer<typeof composioRemoteBashInput>;
+export type SaveFileInput = z.infer<typeof saveFileInput>;
+export type SaveFileOutput = z.infer<typeof saveFileOutput>;
 export type ComposioDataOutput = z.infer<typeof composioDataOutput>;
 export type ManageConnectionsOutput = z.infer<
   typeof composioManageConnectionsOutput
@@ -591,6 +649,9 @@ const TOOL_NAMES = [
   "COMPOSIO_GET_TOOL_SCHEMAS",
   "COMPOSIO_MANAGE_CONNECTIONS",
   "COMPOSIO_MULTI_EXECUTE_TOOL",
+  "COMPOSIO_REMOTE_WORKBENCH",
+  "COMPOSIO_REMOTE_BASH_TOOL",
+  "saveFile",
   "saveMemory",
   "deleteMemory",
 ] as const;
@@ -601,6 +662,9 @@ export const WEB_TOOLS: ReadonlySet<string> = new Set<ChatToolName>([
   "searchWeb",
   "readWebPage",
 ]);
+
+/** The tool that stores a file for the answer. */
+export const SAVE_FILE_TOOL = "saveFile" satisfies ChatToolName;
 
 /** The tool that asks the user questions (no `execute`; see above). */
 export const ASK_USER_TOOL = "askUser" satisfies ChatToolName;
@@ -621,6 +685,10 @@ export const OPTIONAL_TOOLS = {
     "COMPOSIO_GET_TOOL_SCHEMAS",
     "COMPOSIO_MANAGE_CONNECTIONS",
     "COMPOSIO_MULTI_EXECUTE_TOOL",
+    "COMPOSIO_REMOTE_WORKBENCH",
+    "COMPOSIO_REMOTE_BASH_TOOL",
+    // Files come from the sandbox.
+    "saveFile",
   ],
   /** Saved memories: on per user (`user_setting.memory_enabled`). */
   memory: ["saveMemory", "deleteMemory"],
@@ -681,6 +749,9 @@ export const MULTI_EXECUTE_TOOL =
 export const APPROVAL_TOOLS: ReadonlySet<string> = new Set<ChatToolName>([
   "sendNoteToSelf",
   "requestApproval",
+  // Sandbox code can act through the user's connections.
+  "COMPOSIO_REMOTE_WORKBENCH",
+  "COMPOSIO_REMOTE_BASH_TOOL",
 ]);
 
 /** For the UI message type: each tool's input and output. */
@@ -711,6 +782,17 @@ export type ChatToolSchemas = {
     /** Composio's `data`, or `MultiExecuteUnknownOutcome`. */
     output: ComposioDataOutput;
   };
+  COMPOSIO_REMOTE_WORKBENCH: {
+    input: ComposioRemoteWorkbenchInput;
+    /** Composio's `data`, or `MultiExecuteUnknownOutcome`. */
+    output: ComposioDataOutput;
+  };
+  COMPOSIO_REMOTE_BASH_TOOL: {
+    input: ComposioRemoteBashInput;
+    /** Composio's `data`, or `MultiExecuteUnknownOutcome`. */
+    output: ComposioDataOutput;
+  };
+  saveFile: { input: SaveFileInput; output: SaveFileOutput };
   saveMemory: { input: SaveMemoryInput; output: SaveMemoryOutput };
   deleteMemory: { input: DeleteMemoryInput; output: DeleteMemoryOutput };
 };

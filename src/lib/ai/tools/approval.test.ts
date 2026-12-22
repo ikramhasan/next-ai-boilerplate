@@ -13,8 +13,13 @@ const read = (slug: string): ToolWriteClass => ({ slug, readOnly: true });
 const write = (slug: string): ToolWriteClass => ({ slug, readOnly: false });
 
 describe("approvalNeeded", () => {
-  it("asks for the two approval tools in ask mode, never in bypass", () => {
-    for (const name of ["sendNoteToSelf", "requestApproval"]) {
+  it("asks for the approval tools in ask mode, never in bypass", () => {
+    for (const name of [
+      "sendNoteToSelf",
+      "requestApproval",
+      "COMPOSIO_REMOTE_WORKBENCH",
+      "COMPOSIO_REMOTE_BASH_TOOL",
+    ]) {
       expect(approvalNeeded("ask", name, null)).toBe(true);
       expect(approvalNeeded("bypass", name, null)).toBe(false);
     }

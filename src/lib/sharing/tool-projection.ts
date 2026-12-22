@@ -7,6 +7,8 @@ import {
   composioManageConnectionsInput,
   composioManageConnectionsOutput,
   composioMultiExecuteInput,
+  composioRemoteBashInput,
+  composioRemoteWorkbenchInput,
   currentTimeInput,
   currentTimeOutput,
   deleteMemoryInput,
@@ -15,6 +17,8 @@ import {
   readWebPageOutput,
   requestApprovalInput,
   requestApprovalOutput,
+  saveFileInput,
+  saveFileOutput,
   saveMemoryInput,
   saveMemoryOutput,
   searchWebInput,
@@ -277,6 +281,20 @@ const TOOL_PROJECTIONS: ToolProjections = {
       };
     },
     output: (output) => multiExecuteOutcome(output),
+  },
+  // Code and what it printed may hold anything from the owner's apps.
+  COMPOSIO_REMOTE_WORKBENCH: {
+    input: (input) =>
+      parsed(composioRemoteWorkbenchInput, input) ? {} : undefined,
+    output: () => ({}),
+  },
+  COMPOSIO_REMOTE_BASH_TOOL: {
+    input: (input) => (parsed(composioRemoteBashInput, input) ? {} : undefined),
+    output: () => ({}),
+  },
+  saveFile: {
+    input: (input) => (parsed(saveFileInput, input) ? {} : undefined),
+    output: (output) => (parsed(saveFileOutput, output) ? {} : undefined),
   },
   // A memory is about the owner, not the conversation: a viewer learns
   // only that one was saved, updated or removed.

@@ -18,6 +18,7 @@ import { UNKNOWN_OUTCOME_OUTPUT } from "@/lib/ai/tools/connection-output";
 import {
   effectKey,
   multiExecuteOnce,
+  sandboxOnce,
 } from "@/lib/ai/tools/multi-execute-effect";
 import type { ComposioMultiExecuteInput } from "@/lib/ai/tools/schemas";
 import type { SessionUser } from "@/lib/auth/session";
@@ -343,6 +344,34 @@ describe("multi-execute is at most once for a batch with a write", () => {
       "GOOGLEDOCS_NOT_A_REAL_TOOL",
     ]);
     expect((await effectOf(toolCallId))?.status).toBe("done");
+  });
+
+  it("runs sandbox code once, and never again after a run that died", async () => {
+    const owner = await connectedChat("effect-sandbox");
+    const slug = "COMPOSIO_REMOTE_WORKBENCH";
+    const args = { code_to_execute: "print(42)" };
+    const toolCallId = `toolu_${crypto.randomUUID()}`;
+    const first = await sandboxOnce({ ...owner, toolCallId }, slug, args);
+    expect(first).toMatchObject({ stdout: "42\n" });
+    const [row] = await db
+      .select({ status: toolEffect.status, result: toolEffect.result })
+      .from(toolEffect)
+      .where(eq(toolEffect.key, effectKey(toolCallId, slug)));
+    expect(row).toEqual({
+      status: "done",
+      result: { ok: true, output: first },
+    });
+
+    const died = `toolu_${crypto.randomUUID()}`;
+    await db.insert(toolEffect).values({
+      key: effectKey(died, slug),
+      userId: owner.userId,
+      toolName: slug,
+      status: "started",
+    });
+    expect(
+      await sandboxOnce({ ...owner, toolCallId: died }, slug, args),
+    ).toEqual(UNKNOWN_OUTCOME_OUTPUT);
   });
 
   it("refuses another user's chat before claiming anything", async () => {

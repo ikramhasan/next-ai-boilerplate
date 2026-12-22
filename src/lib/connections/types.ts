@@ -66,5 +66,19 @@ export const META_TOOL_SLUGS = [
   "COMPOSIO_GET_TOOL_SCHEMAS",
   "COMPOSIO_MANAGE_CONNECTIONS",
   "COMPOSIO_MULTI_EXECUTE_TOOL",
+  "COMPOSIO_REMOTE_WORKBENCH",
+  "COMPOSIO_REMOTE_BASH_TOOL",
 ] as const;
 export type MetaToolSlug = (typeof META_TOOL_SLUGS)[number];
+
+/** The meta tools that run the model's code in Composio's sandbox. */
+export type SandboxToolSlug = Extract<
+  MetaToolSlug,
+  "COMPOSIO_REMOTE_WORKBENCH" | "COMPOSIO_REMOTE_BASH_TOOL"
+>;
+
+export function isSandboxTool(slug: MetaToolSlug): slug is SandboxToolSlug {
+  return (
+    slug === "COMPOSIO_REMOTE_WORKBENCH" || slug === "COMPOSIO_REMOTE_BASH_TOOL"
+  );
+}

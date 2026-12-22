@@ -277,6 +277,34 @@ describe("tool presentation", () => {
       expect(isBackgroundTool({ type, state: "input-streaming" })).toBe(true);
     });
 
+    it("shows the owner all the code a call runs, a viewer none", () => {
+      for (const [name, input, language] of [
+        ["COMPOSIO_REMOTE_WORKBENCH", { code_to_execute: "x" }, "python"],
+        ["COMPOSIO_REMOTE_BASH_TOOL", { command: "x" }, "bash"],
+      ] as const) {
+        const step = { state: "done", input, output: undefined } as const;
+        expect(presentationOf(name).code?.(step)).toEqual({
+          code: "x",
+          language,
+        });
+        expect(presentationOf(name, "shared").code).toBeUndefined();
+      }
+    });
+
+    it("names a saved file to its owner, never to a viewer", () => {
+      const step = {
+        state: "done",
+        input: { url: "x", name: "Sales.png" },
+        output: { name: "Sales.webp" },
+      } as const;
+      expect(presentationOf("saveFile").label(step, words)).toBe(
+        "Saved Sales.webp",
+      );
+      expect(presentationOf("saveFile", "shared").label(step, words)).toBe(
+        "Saved a file",
+      );
+    });
+
     it("says what a search does and found", () => {
       expect(
         search.label(

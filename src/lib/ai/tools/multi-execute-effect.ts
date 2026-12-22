@@ -12,6 +12,7 @@ import {
 import { getChatSessionId } from "@/lib/connections/sessions";
 import { capToolOutput } from "@/lib/connections/tool-output";
 import { classifyTools, executeMetaTool } from "@/lib/connections/tools";
+import type { SandboxToolSlug } from "@/lib/connections/types";
 import { connectionStepError } from "./connection-calls";
 import {
   UNKNOWN_OUTCOME_OUTPUT,
@@ -69,8 +70,44 @@ export async function multiExecuteOnce(input: {
     }
   }
 
-  const key = effectKey(input.toolCallId);
-  const existing = await readEffect(key, input.userId);
+  return executeMetaOnce(
+    owner,
+    MULTI_EXECUTE_TOOL,
+    input.toolCallId,
+    input.args,
+  );
+}
+
+/**
+ * Run code in Composio's sandbox for the run's owner, at most once per tool
+ * call id: the code can write through the user's connections, so every call
+ * counts as a write (steps 1 to 3 above).
+ */
+export async function sandboxOnce(
+  { userId, chatId, toolCallId }: Owner & { toolCallId: string },
+  slug: SandboxToolSlug,
+  args: Record<string, unknown>,
+): Promise<unknown> {
+  const owner = { userId, chatId };
+  try {
+    await getChatSessionId(userId, chatId);
+  } catch (error) {
+    throw connectionStepError(error, { retryUpstream: false });
+  }
+  return executeMetaOnce(owner, slug, toolCallId, args);
+}
+
+type Owner = { userId: string; chatId: string };
+
+/** Claim the tool call id, call Composio once and record the result. */
+async function executeMetaOnce(
+  owner: Owner,
+  slug: typeof MULTI_EXECUTE_TOOL | SandboxToolSlug,
+  toolCallId: string,
+  args: Record<string, unknown>,
+): Promise<unknown> {
+  const key = effectKey(toolCallId, slug);
+  const existing = await readEffect(key, owner.userId);
   if (existing) {
     return replay(existing);
   }
@@ -78,21 +115,21 @@ export async function multiExecuteOnce(input: {
     .insert(toolEffect)
     .values({
       key,
-      userId: input.userId,
-      toolName: MULTI_EXECUTE_TOOL,
+      userId: owner.userId,
+      toolName: slug,
       status: "started",
     })
     .onConflictDoNothing({ target: toolEffect.key })
     .returning({ key: toolEffect.key });
   if (!claimed) {
     // Another execution claimed it a moment ago.
-    const other = await readEffect(key, input.userId);
+    const other = await readEffect(key, owner.userId);
     return other ? replay(other) : UNKNOWN_OUTCOME_OUTPUT;
   }
 
   let data: unknown;
   try {
-    data = await executeMetaTool(owner, MULTI_EXECUTE_TOOL, input.args);
+    data = await executeMetaTool(owner, slug, args);
   } catch (error) {
     if (definitelyNotRun(error)) {
       const message = (
@@ -112,8 +149,11 @@ export async function multiExecuteOnce(input: {
   return output;
 }
 
-export function effectKey(toolCallId: string): string {
-  return `${MULTI_EXECUTE_TOOL}:${toolCallId}`;
+export function effectKey(
+  toolCallId: string,
+  slug: string = MULTI_EXECUTE_TOOL,
+): string {
+  return `${slug}:${toolCallId}`;
 }
 
 type Recorded = { ok: true; output: unknown } | { ok: false; error: string };

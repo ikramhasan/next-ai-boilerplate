@@ -190,6 +190,17 @@ export type SharedToolSchemas = {
     input: SharedMultiExecuteInput;
     output: SharedMultiExecuteOutput;
   };
+  // Only that code ran: never the code or what it printed.
+  COMPOSIO_REMOTE_WORKBENCH: {
+    input: Record<string, never>;
+    output: SharedEmptyOutput;
+  };
+  COMPOSIO_REMOTE_BASH_TOOL: {
+    input: Record<string, never>;
+    output: SharedEmptyOutput;
+  };
+  /** The file shows in the text; the call says only that one was saved. */
+  saveFile: { input: Record<string, never>; output: SharedEmptyOutput };
   saveMemory: { input: Record<string, never>; output: SharedSaveMemoryOutput };
   deleteMemory: { input: Record<string, never>; output: SharedEmptyOutput };
 };

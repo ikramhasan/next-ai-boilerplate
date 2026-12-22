@@ -2,6 +2,7 @@ import type { ChatUIMessage } from "@/lib/ai/chat/types";
 import { sharedMetadata } from "@/lib/ai/chat/usage-visibility";
 import {
   attachmentIdFromUrl,
+  replaceAttachmentUrls,
   sharedAttachmentUrl,
 } from "@/lib/attachments/url";
 import { projectToolPart } from "./tool-projection";
@@ -23,7 +24,8 @@ import type { SharedChatMessage, SharedChatMessagePart } from "./types";
  * Files: an image that is one of our attachments gets the share-scoped URL
  * (`/api/share/<shareId>/attachments/<id>`, served only to people the share
  * is open to, and only for images on the snapshot's path). Every other file
- * keeps its name and type but not its URL (`url: ""`): viewers never
+ * keeps its name and type but not its URL (`url: ""`; one linked in an
+ * answer's text gets a share address that serves images only): viewers never
  * download documents, and the owner's `/api/attachments/<id>` never leaves.
  */
 
@@ -33,12 +35,16 @@ type LoosePart = { type: string; [key: string]: unknown };
 
 function textOf(
   part: LoosePart,
+  shareId: string,
 ): { text: string; state?: "streaming" | "done" } | null {
   if (typeof part.text !== "string") {
     return null;
   }
   return {
-    text: part.text,
+    // Files the answer shows in its text (`saveFile`): the share's address.
+    text: replaceAttachmentUrls(part.text, (id) =>
+      sharedAttachmentUrl(shareId, id),
+    ),
     ...(typeof part.state === "string" && TEXT_STATES.has(part.state)
       ? { state: part.state as "streaming" | "done" }
       : {}),
@@ -73,7 +79,7 @@ function sharedPart(
   switch (part.type) {
     case "text":
     case "reasoning": {
-      const text = textOf(part);
+      const text = textOf(part, shareId);
       return text ? { type: part.type, ...text } : null;
     }
     case "step-start":

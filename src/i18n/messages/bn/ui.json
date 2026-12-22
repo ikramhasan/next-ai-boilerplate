@@ -134,6 +134,8 @@
     "loading": "লোড হচ্ছে"
   },
   "markdown": {
+    "imageError": "ছবি লোড করা যায়নি",
+    "downloadImage": "ছবি ডাউনলোড করুন",
     "table": "টেবিল",
     "diagram": "ডায়াগ্রাম"
   },

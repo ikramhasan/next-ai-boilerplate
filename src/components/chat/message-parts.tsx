@@ -81,7 +81,9 @@ export const attachmentDimensions = new Map<
  */
 export type AttachmentSource = (attachmentId: string) => string;
 
-const AttachmentSourceContext = createContext<AttachmentSource | null>(null);
+export const AttachmentSourceContext = createContext<AttachmentSource | null>(
+  null,
+);
 
 export function AttachmentSourceProvider({
   source,

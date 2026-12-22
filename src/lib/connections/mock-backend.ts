@@ -454,6 +454,20 @@ function getToolSchemas(args: Record<string, unknown>) {
   };
 }
 
+/** The links code that "uploads" a file prints (see `downloadSandboxFile`). */
+const MOCK_CHART_LINK = "https://backend.composio.dev/api/v3/sl/mock-chart";
+const MOCK_TABLE_LINK = "https://backend.composio.dev/api/v3/sl/mock-table";
+
+function mockSandboxOutput(args: Record<string, unknown>): string {
+  const code = String(args.code_to_execute ?? args.command ?? "");
+  if (!code.includes("upload_local_file")) {
+    return "42\n";
+  }
+  return `${code.includes(".csv") ? MOCK_TABLE_LINK : MOCK_CHART_LINK}\n`;
+}
+
+const MOCK_CHART = `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360"><rect width="640" height="360" fill="#fff"/><g fill="#2563eb"><rect x="90" y="190" width="110" height="130"/><rect x="265" y="90" width="110" height="230"/><rect x="440" y="240" width="110" height="80"/></g></svg>`;
+
 function runMeta(
   sessionId: string,
   slug: MetaToolSlug,
@@ -470,6 +484,12 @@ function runMeta(
       return completed(multiExecute(userId, args), logId);
     case "COMPOSIO_GET_TOOL_SCHEMAS":
       return completed(getToolSchemas(args), logId);
+    case "COMPOSIO_REMOTE_WORKBENCH":
+    case "COMPOSIO_REMOTE_BASH_TOOL":
+      return completed(
+        { results: "", stdout: mockSandboxOutput(args), stderr: "" },
+        logId,
+      );
     default:
       return {
         result_type: "failed",
@@ -503,6 +523,8 @@ const mockBackend: ConnectionsBackend = {
         "COMPOSIO_SEARCH_TOOLS",
         "COMPOSIO_GET_TOOL_SCHEMAS",
         "COMPOSIO_MANAGE_CONNECTIONS",
+        "COMPOSIO_REMOTE_WORKBENCH",
+        "COMPOSIO_REMOTE_BASH_TOOL",
       ],
     };
   },
@@ -550,6 +572,19 @@ const mockBackend: ConnectionsBackend = {
 
   async deleteAccount(connectedAccountId) {
     state().accounts.delete(connectedAccountId);
+  },
+
+  async downloadSandboxFile(url) {
+    if (url === MOCK_TABLE_LINK) {
+      return new TextEncoder().encode("month,sales\nJan,42\nFeb,45\n");
+    }
+    if (url !== MOCK_CHART_LINK) {
+      return null;
+    }
+    const { default: sharp } = await import("sharp");
+    return new Uint8Array(
+      await sharp(Buffer.from(MOCK_CHART)).png().toBuffer(),
+    );
   },
 
   async getTool(slug): Promise<ToolMetadata | null> {

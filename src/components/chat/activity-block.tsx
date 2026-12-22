@@ -3,6 +3,7 @@
 import { useLocale, useTranslations } from "next-intl";
 import { type ReactNode, useEffect, useEffectEvent, useState } from "react";
 import { useLastShown } from "@/hooks/use-last-shown";
+import { SAVE_FILE_TOOL } from "@/lib/ai/tools/schemas";
 import { useChatAudience } from "./chat-audience";
 import { useReasoningTimes } from "./message-parts";
 import { SiteIcon } from "./message-sources";
@@ -33,6 +34,7 @@ import { ToolRow, ToolRowStep } from "./tool-row";
  *
  * The label says what the run was: "Thought for 4s" when it only thought,
  * the tool's own sentence for one call, "Searched the web" for web lookups,
+ * "Saved 1 file" for saved files,
  * "Used 3 tools" for a mix. While the model works in it, it names the step
  * running now. Opened, it lists the steps in order; a search opens again
  * onto the pages it found. Never a tool's raw input or output.
@@ -163,12 +165,35 @@ function ToolStepLine({
   );
 }
 
+/** Only saved files: counted in the label, one included, named inside. */
+function savesFiles(tools: readonly ToolPartData[]): boolean {
+  return (
+    tools.length > 0 &&
+    tools.every((part) => toolNameOf(part) === SAVE_FILE_TOOL)
+  );
+}
+
 /** The closed label of a run with tool calls, once it has ended. */
 function toolsLabel(
   tools: readonly ToolPartData[],
   audience: ChatAudience,
   words: ToolWords,
 ): { label: string; detail?: string; failed: boolean } {
+  const states = tools.map((part) => stepStateOf(part));
+  const allFailed = states.every((state) => state === "error");
+  if (savesFiles(tools)) {
+    const failed = states.filter((state) => state === "error").length;
+    return {
+      label: allFailed
+        ? words.t("saveFilesFailed", { count: failed })
+        : words.t("savedFiles", { count: tools.length - failed }),
+      detail:
+        failed > 0 && !allFailed
+          ? words.t("failedCount", { count: failed })
+          : undefined,
+      failed: allFailed,
+    };
+  }
   const [only] = tools;
   if (tools.length === 1 && only) {
     const presentation = presentationOf(toolNameOf(only), audience);
@@ -179,8 +204,6 @@ function toolsLabel(
       failed: step.state === "error",
     };
   }
-  const states = tools.map((part) => stepStateOf(part));
-  const allFailed = states.every((state) => state === "error");
   if (tools.every((part) => WEB_TOOLS.has(toolNameOf(part)))) {
     return {
       label: words.t("searchWeb", { state: allFailed ? "error" : "done" }),
@@ -239,13 +262,19 @@ export function ActivityBlock({
     label = tReasoning.rich("thoughtFor", { duration: () => duration });
   }
 
-  // One call alone opens to its own content (a search's pages); thinking
+  // One call alone opens to its own content (a search's pages; a saved file
+  // to its name, like several); thinking
   // alone to its text; anything else to the steps in order.
   const [onlyTool] = tools;
   let body: ReactNode = null;
   if (visible.length === 0) {
     body = null;
-  } else if (reasoning.length === 0 && tools.length === 1 && onlyTool) {
+  } else if (
+    reasoning.length === 0 &&
+    tools.length === 1 &&
+    onlyTool &&
+    !savesFiles(tools)
+  ) {
     body = stepBody(onlyTool);
   } else {
     body = visible.map((item) =>

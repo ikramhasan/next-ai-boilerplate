@@ -20,6 +20,7 @@ import {
 import { useLocale, useTranslations } from "next-intl";
 import {
   type ComponentProps,
+  type ReactNode,
   type PointerEvent as ReactPointerEvent,
   useRef,
   useState,
@@ -612,6 +613,7 @@ function MessageAttachmentFile({
   typeLabel,
   status = "ready",
   href,
+  trailing,
   className,
   ...props
 }: Omit<ComponentProps<"a">, "children"> & {
@@ -625,6 +627,8 @@ function MessageAttachmentFile({
   status?: MessageAttachmentStatus;
   /** Opens the file. Without it the chip is not interactive. */
   href?: string;
+  /** After the name, such as a download icon. */
+  trailing?: ReactNode;
 }) {
   const t = useTranslations("ui.messageAttachment");
   const locale = useLocale();
@@ -688,6 +692,7 @@ function MessageAttachmentFile({
           {status === "loading" ? t("uploading") : detail}
         </span>
       </span>
+      {trailing}
     </>
   );
 

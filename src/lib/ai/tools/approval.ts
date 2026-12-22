@@ -16,7 +16,8 @@ import {
  * `toolApproval` function (`chatToolApproval`, passed to `stream()` in
  * `src/workflows/chat-turn.ts`):
  *
- * - `ask` (the default): `sendNoteToSelf` and `requestApproval` always ask;
+ * - `ask` (the default): `sendNoteToSelf`, `requestApproval` and the two
+ *   sandbox tools (`COMPOSIO_REMOTE_*`) always ask;
  *   `COMPOSIO_MULTI_EXECUTE_TOOL` asks when its batch holds a tool that is
  *   not read-only (unknown tools count as writes); `saveMemory` and
  *   `deleteMemory` ask when the conversation holds outside content (a web

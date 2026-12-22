@@ -172,9 +172,17 @@ describe("connection tool schemas", () => {
       "thought",
       "tools",
     ]);
+    expect(await properties("COMPOSIO_REMOTE_WORKBENCH")).toEqual([
+      "code_to_execute",
+      "session_id",
+    ]);
+    expect(await properties("COMPOSIO_REMOTE_BASH_TOOL")).toEqual([
+      "command",
+      "session_id",
+    ]);
   });
 
-  it("never tells the model to print a link or use the workbench", () => {
+  it("never tells the model to print a connect link", () => {
     for (const name of CONNECTION_TOOLS) {
       const description = chatTools[name].description ?? "";
       expect(description).not.toMatch(/redirect_url|workbench tool|ad-hoc/i);

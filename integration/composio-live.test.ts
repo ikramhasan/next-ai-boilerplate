@@ -50,6 +50,8 @@ const RELIED_ON: Record<(typeof META_TOOL_SLUGS)[number], string[][]> = {
     ["tools", "items", "properties", "arguments"],
     ["session_id"],
   ],
+  COMPOSIO_REMOTE_WORKBENCH: [["code_to_execute"], ["session_id"]],
+  COMPOSIO_REMOTE_BASH_TOOL: [["command"], ["session_id"]],
 };
 
 const sessionToolsSchema = z.object({
@@ -151,6 +153,18 @@ describe.skipIf(!(live && env.COMPOSIO_API_KEY))("Composio (live)", () => {
     expect(managed.results.googledocs?.redirect_url).toMatch(
       /^https:\/\/connect\.composio\.dev\/link\//,
     );
+
+    // The sandbox: both tools run and answer with what the code printed.
+    for (const [slug, args] of [
+      ["COMPOSIO_REMOTE_WORKBENCH", { code_to_execute: "print(6 * 7)" }],
+      ["COMPOSIO_REMOTE_BASH_TOOL", { command: "echo $((6 * 7))" }],
+    ] as const) {
+      const ran = await backend.executeMeta(session.sessionId, slug, args);
+      expect(ran.result_type, slug).toBe("completed");
+      expect(ran.data, slug).toMatchObject({
+        stdout: expect.stringContaining("42"),
+      });
+    }
 
     // Tool metadata: a read, a write, and an unknown slug.
     expect((await backend.getTool("GMAIL_FETCH_EMAILS"))?.tags).toContain(

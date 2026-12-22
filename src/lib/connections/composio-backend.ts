@@ -28,10 +28,14 @@ import {
   CATALOGUE_PAGE_SIZE,
   COMPOSIO_BASE_URL,
   COMPOSIO_CATALOGUE_TIMEOUT_MS,
+  COMPOSIO_DOWNLOAD_TIMEOUT_MS,
   COMPOSIO_EXECUTE_TIMEOUT_MS,
   COMPOSIO_READ_RETRIES,
   COMPOSIO_REQUEST_TIMEOUT_MS,
+  COMPOSIO_SANDBOX_TIMEOUT_MS,
 } from "./limits";
+import { isSandboxFileUrl, sandboxStorageUrl } from "./sandbox-files";
+import { isSandboxTool } from "./types";
 
 /*
  * The real backend, over `@composio/client` (Composio's generated REST
@@ -106,7 +110,11 @@ export function createComposioBackend({
             // The chat never disconnects an app; the catalogue page does.
             enable_connection_removal: false,
           },
-          workbench: { enable: false },
+          // Code in the sandbox can act through the user's connections
+          // (`run_composio_tool`, `proxy_execute`), so both sandbox tools
+          // ask for approval (`APPROVAL_TOOLS`). Fixed when the session is
+          // created: a chat with an older session does not have them.
+          workbench: { enable: true },
           instant: false,
         }),
       );
@@ -126,7 +134,12 @@ export function createComposioBackend({
         client.toolRouter.session.executeMeta(
           sessionId,
           { slug, arguments: args },
-          { timeout: COMPOSIO_EXECUTE_TIMEOUT_MS, maxRetries: 0 },
+          {
+            timeout: isSandboxTool(slug)
+              ? COMPOSIO_SANDBOX_TIMEOUT_MS
+              : COMPOSIO_EXECUTE_TIMEOUT_MS,
+            maxRetries: 0,
+          },
         ),
       );
     },
@@ -194,6 +207,34 @@ export function createComposioBackend({
       );
     },
 
+    async downloadSandboxFile(url, maxBytes) {
+      if (!isSandboxFileUrl(url)) {
+        return null;
+      }
+      const signal = AbortSignal.timeout(COMPOSIO_DOWNLOAD_TIMEOUT_MS);
+      try {
+        // Public links: no key is sent. Redirects are followed by hand, once,
+        // so a link can never point the server anywhere else.
+        const link = await fetch(url, { redirect: "manual", signal });
+        await link.body?.cancel();
+        const target = sandboxStorageUrl(link.headers.get("location"));
+        if (!target) {
+          return null;
+        }
+        const file = await fetch(target, { redirect: "error", signal });
+        if (!(file.ok && file.body)) {
+          await file.body?.cancel();
+          return null;
+        }
+        return await readCapped(file.body, maxBytes);
+      } catch (error) {
+        throw new ConnectionsUpstreamError("The file could not be fetched.", {
+          retryable: true,
+          cause: error,
+        });
+      }
+    },
+
     async getTool(slug): Promise<ToolMetadata | null> {
       try {
         const body = await call("get tool", toolMetadataSchema, () =>
@@ -213,6 +254,28 @@ export function createComposioBackend({
       }
     },
   };
+}
+
+/** The whole body, or null as soon as it passes `maxBytes`. */
+async function readCapped(
+  body: ReadableStream<Uint8Array>,
+  maxBytes: number,
+): Promise<Uint8Array | null> {
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  const reader = body.getReader();
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) {
+      return new Uint8Array(Buffer.concat(chunks, size));
+    }
+    size += value.byteLength;
+    if (size > maxBytes) {
+      await reader.cancel();
+      return null;
+    }
+    chunks.push(value);
+  }
 }
 
 /**

@@ -1,12 +1,22 @@
 "use client";
 
+import { cn } from "cn";
 import type { ReactNode } from "react";
+import {
+  CodeBlock,
+  CodeBlockActions,
+  CodeBlockContent,
+  CodeBlockCopyButton,
+  CodeBlockLine,
+} from "@/components/ui/code-block";
+import { useHighlightedCode } from "@/hooks/use-highlighted-code";
 import { useChatAudience } from "./chat-audience";
 import { ToolLinkRow } from "./tool-link";
 import {
   type ApprovalDetail,
   presentationOf,
   stepStateOf,
+  type ToolCode,
   type ToolLink,
   type ToolPreview,
   type ToolStep,
@@ -121,14 +131,46 @@ export function PreviewText({ preview }: { preview: ToolPreview }) {
   );
 }
 
+/**
+ * The code a call runs. Lines wrap: someone deciding whether to run it must
+ * not miss what a long line holds past the edge.
+ */
+export function ToolCodeBlock({
+  code: { code, language },
+  className,
+}: {
+  code: ToolCode;
+  className?: string;
+}) {
+  const lines = useHighlightedCode(code, language);
+  return (
+    <CodeBlock className="shrink-0">
+      <CodeBlockActions>
+        <CodeBlockCopyButton value={code} />
+      </CodeBlockActions>
+      <CodeBlockContent
+        wrap
+        className={cn("data-wrap:wrap-anywhere", className)}
+      >
+        {lines.map((line, index) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: code lines are positional and never reorder
+          <CodeBlockLine key={index}>{line}</CodeBlockLine>
+        ))}
+      </CodeBlockContent>
+    </CodeBlock>
+  );
+}
+
 /** What a settled row opens to, in order; null when it has nothing. */
 export function rowBody({
+  code,
   preview,
   details,
   description,
   error,
   link,
 }: {
+  code?: ToolCode;
   preview?: ToolPreview;
   details?: readonly ApprovalDetail[];
   description?: string;
@@ -138,7 +180,9 @@ export function rowBody({
   const shownDetails = details?.filter(
     (detail) => detail.fields.length > 0 || details.length > 1,
   );
-  if (!(preview || shownDetails?.length || description || error || link)) {
+  if (
+    !(code || preview || shownDetails?.length || description || error || link)
+  ) {
     return null;
   }
   return (
@@ -148,6 +192,7 @@ export function rowBody({
           {description}
         </p>
       ) : null}
+      {code ? <ToolCodeBlock code={code} className="max-h-96" /> : null}
       {preview ? <PreviewText preview={preview} /> : null}
       {shownDetails?.length ? <ApprovalDetails details={shownDetails} /> : null}
       {error ? <p className="wrap-break-word">{error}</p> : null}
@@ -181,8 +226,14 @@ export function ToolPart({
       live={running && audience === "owner"}
     >
       {running
-        ? null
+        ? rowBody({
+            code:
+              part.state === "input-streaming"
+                ? undefined
+                : presentation.code?.(step),
+          })
         : rowBody({
+            code: presentation.code?.(step),
             preview: presentation.preview?.(step, words),
             // A viewer of a share reads that a step failed from its label;
             // the projection's error text is not in their language.

@@ -89,6 +89,7 @@ export const storyManifest = [
   { slug: "prompt-suggestion", title: "Prompt Suggestion", group: "AI" },
   { slug: "model-selector", title: "Model Selector", group: "AI" },
   { slug: "markdown", title: "Markdown", group: "AI" },
+  { slug: "answer-files", title: "Answer Files", group: "AI" },
   { slug: "chat-message-actions", title: "Chat Message Actions", group: "AI" },
   { slug: "chat-tool", title: "Chat Tool", group: "AI" },
   { slug: "chat-source", title: "Chat Source", group: "AI" },

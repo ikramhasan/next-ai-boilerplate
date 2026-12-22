@@ -2,10 +2,13 @@ import { tool } from "ai";
 import { composioGetToolSchemasStep } from "./composio-get-tool-schemas";
 import { composioManageConnectionsStep } from "./composio-manage-connections";
 import { composioMultiExecuteStep } from "./composio-multi-execute";
+import { composioRemoteBashStep } from "./composio-remote-bash";
+import { composioRemoteWorkbenchStep } from "./composio-remote-workbench";
 import { composioSearchToolsStep } from "./composio-search-tools";
 import { getCurrentTimeStep } from "./current-time";
 import { deleteMemoryStep, saveMemoryStep } from "./memory";
 import { requestApprovalStep } from "./request-approval";
+import { saveFileStep } from "./save-file";
 import {
   askUserInput,
   askUserOutput,
@@ -15,6 +18,8 @@ import {
   composioManageConnectionsInput,
   composioManageConnectionsOutput,
   composioMultiExecuteInput,
+  composioRemoteBashInput,
+  composioRemoteWorkbenchInput,
   composioSearchToolsInput,
   currentTimeInput,
   currentTimeOutput,
@@ -24,6 +29,8 @@ import {
   readWebPageOutput,
   requestApprovalInput,
   requestApprovalOutput,
+  saveFileInput,
+  saveFileOutput,
   saveMemoryInput,
   saveMemoryOutput,
   searchWebInput,
@@ -72,7 +79,7 @@ Plan review checklist (Important):
 - The response includes a detailed execution plan and common pitfalls. You MUST review this plan carefully, adapt it to your current context, and generate your own final step-by-step plan before execution. Execute the steps in order to ensure reliable and accurate execution. Skipping or ignoring required steps can lead to unexpected failures.
 - Check the plan and pitfalls for input parameter nuances (required fields, IDs, formats, limits). Before executing any tool, you MUST review its COMPLETE input schema and provide STRICTLY schema-compliant arguments to avoid invalid-input errors.
 - Determine whether pagination is needed; if a response returns a pagination token and completeness is implied, paginate until exhaustion and do not return partial results.
-- A plan may mention a workbench, bash or code snippets: those are not available here. Do every step with COMPOSIO_MULTI_EXECUTE_TOOL.
+- Do single app actions with COMPOSIO_MULTI_EXECUTE_TOOL. Use COMPOSIO_REMOTE_WORKBENCH or COMPOSIO_REMOTE_BASH_TOOL only when a step needs code.
 
 Response:
 - Tools & Input Schemas: The response lists toolkits (apps) and tools suitable for the task, along with their tool_slug, description, input schema / schemaRef, and related tools for prerequisites, alternatives, or next steps.
@@ -112,12 +119,30 @@ Prerequisites:
 - Only batch tools that are logically independent - no ordering, no output-to-input dependencies, and no intra-call chaining (tools in one call can't use each other's outputs). DO NOT pass dummy or placeholder inputs; always resolve required inputs using appropriate tools first.
 
 Usage guidelines:
-- If COMPOSIO_SEARCH_TOOLS returns a tool that can perform the task, call it via this executor: it is the only way to act in the user's apps here.
+- If COMPOSIO_SEARCH_TOOLS returns a tool that can perform the task, call it via this executor.
 - Prefer parallel execution: group independent tools into a single multi-execute call where possible.
 - Keep tools that change something (send, create, update, delete) in their own call, apart from reads: such a call may wait for the user's approval, and if the user declines, none of its tools run. Do not repeat a declined call.
 - ALWAYS include inline references/links to sources in MARKDOWN format directly next to the relevant text. Eg provide slack thread links alongside with summary, render document links instead of raw IDs.
 
 Restrictions: Some tools or toolkits may be disabled in this environment. If the response indicates a restriction, inform the user and STOP execution immediately. Do NOT attempt workarounds or speculative actions.`;
+
+const REMOTE_WORKBENCH_DESCRIPTION = `Run Python in a persistent remote Jupyter sandbox. Use it to run code the user asks for, make charts and files (matplotlib is installed), analyze large data, or script bulk tool executions. Do not use it for basic math or quick summaries. The user may be asked to approve each call and sees the code.
+
+Rules:
+- State persists across cells: variables, imports and files. Work stepwise; save checkpoints to /mnt/files/.
+- Top-level cells cannot use return; end with print(output). Each cell has a hard 180-second limit.
+- Say plainly in the code what it changes in the user's apps. For a single send, create, update or delete, use COMPOSIO_MULTI_EXECUTE_TOOL instead.
+- Do not call COMPOSIO_* meta tools from the sandbox, only app tools found with COMPOSIO_SEARCH_TOOLS.
+- To show the user a chart or give them a file: call upload_local_file, print its s3_url, then call saveFile with it. Never write the s3_url or a sandbox path in your answer.
+
+Preloaded helpers (do not import or redeclare them); all return (result, error), always check error first:
+- run_composio_tool(tool_slug: str, arguments: dict): run an app tool through the user's connections.
+- proxy_execute(method, endpoint, toolkit, query_params=None, body=None, headers=None): call a connected app's API directly when no tool exists. One toolkit per call.
+- upload_local_file(*file_paths): upload files for the user; the result has s3_url.
+- invoke_llm(query: str), web_search(query: str), smart_file_extract(sandbox_file_path: str).`;
+
+const REMOTE_BASH_DESCRIPTION =
+  "Run a bash command in the same remote sandbox as COMPOSIO_REMOTE_WORKBENCH: file operations, data processing with jq, awk, sed or grep, and system tasks. Hard 180-second limit: break large tasks into smaller commands. The user may be asked to approve each call and sees the command.";
 
 export const chatTools = {
   getCurrentTime: tool({
@@ -188,6 +213,25 @@ export const chatTools = {
     inputSchema: composioMultiExecuteInput,
     outputSchema: composioDataOutput,
     execute: composioMultiExecuteStep,
+  }),
+  COMPOSIO_REMOTE_WORKBENCH: tool({
+    description: REMOTE_WORKBENCH_DESCRIPTION,
+    inputSchema: composioRemoteWorkbenchInput,
+    outputSchema: composioDataOutput,
+    execute: composioRemoteWorkbenchStep,
+  }),
+  COMPOSIO_REMOTE_BASH_TOOL: tool({
+    description: REMOTE_BASH_DESCRIPTION,
+    inputSchema: composioRemoteBashInput,
+    outputSchema: composioDataOutput,
+    execute: composioRemoteBashStep,
+  }),
+  saveFile: tool({
+    description:
+      "Show the user an image or give them a file you made in the sandbox. Pass the s3_url that upload_local_file returned; the app stores the file and returns markdown to put in your answer. An image appears in your text where you put it, another file as a download. Supported: PNG, JPEG, GIF, WebP, PDF, Word, PowerPoint, Excel, CSV, TSV, text and Markdown, up to 20 MB. Save only what the user should see.",
+    inputSchema: saveFileInput,
+    outputSchema: saveFileOutput,
+    execute: saveFileStep,
   }),
   // Memory. After the connection tools, for the same reason.
   saveMemory: tool({

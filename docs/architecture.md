@@ -895,12 +895,13 @@ answers its pages with the ordinary 404 when it is off
 (`/connections/mock-authorize` unless the mock is on).
 Rules for changing it are in AGENTS.md ("Connections").
 
-**In a turn.** The model has Composio's four meta tools, declared
+**In a turn.** The model has six of Composio's meta tools, declared
 statically under Composio's own names (its answers tell the model to call
 them by name). Each `execute` is a step that forwards the call to the
 chat's Composio session, created for the run's owner on first use
-(`connection_session`; remote workbench, Instant and connection removal
-off):
+(`connection_session`; remote workbench on, Instant and connection removal
+off; fixed when the session is created, so a chat that used connections
+before the workbench was on does not have it):
 
 1. `COMPOSIO_SEARCH_TOOLS` finds tools for the task and says which apps are
    connected.
@@ -924,13 +925,36 @@ off):
 4. `COMPOSIO_MULTI_EXECUTE_TOOL` runs up to 50 app tools. Its result is cut
    to `MAX_CONNECTION_TOOL_OUTPUT_CHARS` (60,000) with a note for the model
    when longer.
+5. `COMPOSIO_REMOTE_WORKBENCH` (Python) and `COMPOSIO_REMOTE_BASH_TOOL` run
+   the model's code in Composio's sandbox, one per session. **Code there can
+   act through the user's connections** (`run_composio_tool`,
+   `proxy_execute`), so one approval covers everything a script does: the
+   request shows the whole code, both always ask in `ask` mode, and each call
+   runs at most once (`sandboxOnce`).
+
+**Files the model makes** (`saveFile`, `save-file-store.ts`). The sandbox can
+only upload to Composio (`upload_local_file`): a public link that dies within
+a day, on a host the CSP does not allow. `saveFile` takes that link, and our
+server fetches the file (only a link this chat's own sandbox printed, one
+redirect, to Composio's storage only, 20 MB), checks it like an upload
+(`processAttachment`) and stores it as an attachment of the answer. So the
+owner's, the shared chat's and the admin's routes, the quota and deletion are
+those of every attachment. No approval: it only enters the user's own chat.
+The output holds the Markdown the model puts in its answer, where it belongs:
+`![…](/api/attachments/<id>)` for an image (Streamdown draws it), a link for
+any other file, shown as a download chip on a line of its own
+(`answer-markdown.tsx`). The call itself is a quiet row ("Saved
+1 file", which opens to its name). A shared
+chat's text carries the share's address instead (`replaceAttachmentUrls`):
+images load, other files are a name. Exports name files, never link them.
+At most `MAX_SAVED_FILES_PER_RUN` a run.
 
 **Permission mode.** Each user has one (`user_setting`): `ask` (default)
 or `bypass`, chosen in the composer's model picker (under Effort) or
 under Settings → Permissions. `startChatTurn` reads it from Postgres and fixes it for the
 run. The agent's `toolApproval` (`chatToolApproval`, in workflow context)
-decides per call: in `ask`, `sendNoteToSelf` and `requestApproval` always
-ask, and a multi-execute asks when its batch holds a tool Composio does not
+decides per call: in `ask`, `sendNoteToSelf`, `requestApproval` and the two
+sandbox tools always ask, and a multi-execute asks when its batch holds a tool Composio does not
 tag read-only (`classifyTools`, a recorded step, cached in
 `connection_tool` for a week; unknown tools count as writes); in `bypass`
 nothing asks. A call that asked is run only by the user's answer to the
