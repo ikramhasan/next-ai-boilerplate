@@ -311,6 +311,8 @@ function eventOf(row: Reviewed) {
   };
 }
 
+export type ApprovalOutcome = Exclude<ReferralOutcome, "gone" | "review">;
+
 /**
  * Pay the inviter now. The provider is asked about the payment first; the
  * credits and the audit row are one transaction, so an approval is on
@@ -319,7 +321,7 @@ function eventOf(row: Reviewed) {
 export async function approveReferral(
   admin: AdminContext,
   input: { id: string },
-): Promise<{ outcome: Exclude<ReferralOutcome, "gone" | "review"> }> {
+): Promise<{ outcome: ApprovalOutcome }> {
   assertAdmin(admin);
   const origin = await requestOrigin();
   const row = await reviewable(input.id);

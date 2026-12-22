@@ -2,8 +2,8 @@ import { MAX_REFERRER_NAME_CHARS } from "./limits";
 
 /* How one side of a referral is named to the other. Pure. */
 
-/** Could be read as, or turned into, a link or an address. */
-const LINK_LIKE = /[@:/\\]|\.[\p{L}\p{N}]{2,}/u;
+/** Could be read as, or turned into, a link, an address or a number to call. */
+const LINK_LIKE = /[@:/\\]|\.[\p{L}\p{N}]{2,}|\p{N}{3}/u;
 
 /**
  * The first name, short; empty when it could pass for a link. Strangers

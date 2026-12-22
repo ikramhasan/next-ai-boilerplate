@@ -164,9 +164,7 @@ async function settleCredits(
 ): Promise<void> {
   await settleAllowance(tx, written, now);
   const payment = snapshot.lastTransaction;
-  // Nothing was paid for a plan given for free (a full discount).
-  const paid = payment?.status === "paid" && payment.amountPaidCents !== 0;
-  await settleReferral(tx, written, paid ? payment.id : null, now);
+  await settleReferral(tx, written, payment, now);
 }
 
 /**

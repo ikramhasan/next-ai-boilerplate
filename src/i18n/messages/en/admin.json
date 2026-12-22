@@ -1167,13 +1167,13 @@
       "same-network": "Same network as the inviter",
       "same-customer": "Same payment customer",
       "cap": "Over the monthly limit",
-      "payment-unknown": "Payment not found"
+      "payment-unknown": "Payment not found",
+      "suspended": "Account suspended"
     },
     "reasons": {
       "refunded": "Refunded",
       "ended": "Ended early",
       "disputed": "Disputed",
-      "suspended": "Account suspended",
       "deleted": "Account deleted",
       "rejected": "Rejected"
     },

@@ -19,7 +19,11 @@ import {
   lockUser,
   openMonthUnused,
 } from "@/lib/billing/allowance";
-import { isPaidStatus, sameInstant } from "@/lib/billing/state";
+import {
+  isPaidStatus,
+  type SubscriptionSnapshot,
+  sameInstant,
+} from "@/lib/billing/state";
 
 /*
  * What a referral pays (AGENTS.md "Referrals"), and the only writer of the
@@ -37,7 +41,7 @@ import { isPaidStatus, sameInstant } from "@/lib/billing/state";
 type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 export type ReferralVoidReason =
-  "refunded" | "ended" | "disputed" | "suspended" | "deleted" | "rejected";
+  "refunded" | "ended" | "disputed" | "deleted" | "rejected";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -158,10 +162,7 @@ async function takeBack(
 }
 
 /** Losing the inviter is not the invited person's doing: they keep theirs. */
-const INVITEE_KEEPS: ReadonlySet<ReferralVoidReason> = new Set([
-  "suspended",
-  "deleted",
-]);
+const INVITEE_KEEPS: ReadonlySet<ReferralVoidReason> = new Set(["deleted"]);
 
 /**
  * End a referral: the inviter is not paid any more, and what is left of
@@ -227,13 +228,23 @@ async function suspicions(
 
 const HOUR_MS = 60 * 60 * 1000;
 
+/** The latest payment of a subscription, as the provider shows it. */
+type Payment = SubscriptionSnapshot["lastTransaction"];
+
 /** The payment that earned the reward is no longer good, and why. */
 function undoneBy(
   row: ReferralRow,
   sub: BillingSubscriptionRow,
+  payment: Payment,
   now: Date,
 ): ReferralVoidReason | null {
-  if (sameInstant(sub.refundedPeriodStart, row.paidPeriodStart)) {
+  // By its id: another charge in the same period (an upgrade's) may be
+  // returned while this one stands.
+  if (
+    payment?.status === "refunded" &&
+    payment.id === row.paymentId &&
+    !isPaymentBehind(row, sub)
+  ) {
     return "refunded";
   }
   // Cancelling runs to the end of what was paid. Ended before that means
@@ -259,41 +270,67 @@ function paymentOf(sub: BillingSubscriptionRow, paymentId: string) {
 }
 
 /**
- * Monthly to yearly restarts the period: the provider returns the first
- * payment and takes a new one. That is not a refund, so the reward now
- * stands on the new payment. A renewal keeps the term and starts where the
- * paid period ended, and is not followed.
+ * Whether the subscription moved to another term while the referral still
+ * stands on the payment of the one before. Monthly to yearly restarts the
+ * period: the provider returns the first payment and takes a new one, which
+ * it shows seconds after the new period. Until then nothing may be decided
+ * from the old payment being returned.
+ *
+ * Not a renewal (same term), nor a change that waited for the period's end:
+ * that is sent in its last hour, when the first payment has been used.
  */
-async function followPayment(
-  tx: Transaction,
-  row: ReferralRow,
-  sub: BillingSubscriptionRow,
-  paymentId: string | null,
-): Promise<ReferralRow> {
-  const restarted =
-    paymentId !== null &&
+export function isPaymentBehind(
+  row: Pick<ReferralRow, "paidInterval" | "paidPeriodStart" | "paidPeriodEnd">,
+  sub: Pick<BillingSubscriptionRow, "interval" | "currentPeriodStart">,
+): boolean {
+  return (
     sub.interval !== row.paidInterval &&
     row.paidPeriodStart !== null &&
     row.paidPeriodEnd !== null &&
     sub.currentPeriodStart > row.paidPeriodStart &&
-    sub.currentPeriodStart < row.paidPeriodEnd;
-  if (!restarted) {
+    sub.currentPeriodStart.getTime() < row.paidPeriodEnd.getTime() - DAY_MS
+  );
+}
+
+/** Move the referral to the new term's payment, once that is the one shown. */
+async function followPayment(
+  tx: Transaction,
+  row: ReferralRow,
+  sub: BillingSubscriptionRow,
+  payment: Payment,
+): Promise<ReferralRow> {
+  const paymentId = goodPayment(payment);
+  if (
+    !(
+      paymentId &&
+      isPaymentBehind(row, sub) &&
+      sameInstant(payment?.periodStart ?? null, sub.currentPeriodStart)
+    )
+  ) {
     return row;
   }
-  const payment = paymentOf(sub, paymentId);
-  await tx.update(referral).set(payment).where(eq(referral.id, row.id));
-  return { ...row, ...payment };
+  const moved = paymentOf(sub, paymentId);
+  await tx.update(referral).set(moved).where(eq(referral.id, row.id));
+  return { ...row, ...moved };
+}
+
+/** The payment's id if it was paid, and more than nothing; else null. */
+function goodPayment(payment: Payment): string | null {
+  // Nothing is paid for a plan given for free (a full discount).
+  return payment?.status === "paid" && payment.amountPaidCents !== 0
+    ? payment.id
+    : null;
 }
 
 /**
  * Bring the invited person's referral in line with their subscription, just
- * written in this transaction under their lock. `paymentId`: its last
- * payment, when the provider shows it as paid and more than nothing.
+ * written in this transaction under their lock. `payment`: the latest one
+ * the provider shows for it.
  */
 export async function settleReferral(
   tx: Transaction,
   sub: BillingSubscriptionRow,
-  paymentId: string | null,
+  payment: Payment,
   now: Date,
 ): Promise<void> {
   const locked = await lockReferral(tx, { inviteeId: sub.userId });
@@ -302,14 +339,14 @@ export async function settleReferral(
   }
   const { row } = locked;
   if (row.status === "joined") {
-    await convert(tx, row, sub, paymentId, now);
+    await convert(tx, row, sub, goodPayment(payment), now);
     return;
   }
   if (row.subscriptionId !== sub.id) {
     return;
   }
-  const current = await followPayment(tx, row, sub, paymentId);
-  const reason = undoneBy(current, sub, now);
+  const current = await followPayment(tx, row, sub, payment);
+  const reason = undoneBy(current, sub, payment, now);
   if (reason) {
     await voidReferral(tx, current, reason);
   }

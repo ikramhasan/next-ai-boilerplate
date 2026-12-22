@@ -11,6 +11,7 @@ it.each([
   "evil.example",
   "www.evil.com",
   "me@evil.com",
+  "Call-+1-800-555-0100",
 ])("does not name anyone %s", (name) => {
   expect(firstNameOf(`${name} is my name`)).toBe("");
 });

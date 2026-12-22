@@ -24,7 +24,6 @@ import {
   MAX_REFERRAL_MONTHLY_CAP,
   type ReferralTerms,
 } from "@/lib/referrals/limits";
-import type { ReferralVoidReason } from "@/lib/referrals/rewards";
 import { waitlistEmailSchema } from "@/lib/waitlist/email";
 import * as announcements from "./announcements";
 import * as emailDomains from "./email-domains";
@@ -189,7 +188,7 @@ const referralIdSchema = z.object({
 /** Pay a waiting referral reward now (sudo). */
 export async function approveReferral(
   input: unknown,
-): Promise<ActionResult<{ outcome: "rewarded" | ReferralVoidReason }>> {
+): Promise<ActionResult<{ outcome: referrals.ApprovalOutcome }>> {
   return runAdminAction(
     referralIdSchema,
     input,

@@ -20,6 +20,7 @@ import { referralRewardTemplate } from "@/lib/email/templates";
 import { log } from "@/lib/log";
 import {
   grantReferral,
+  isPaymentBehind,
   type LockedReferral,
   lockReferral,
   type ReferralVoidReason,
@@ -47,6 +48,9 @@ type PaymentState = "good" | "returned" | "unknown";
 
 const isWaiting = (row: ReferralRow) =>
   row.status === "held" || row.status === "review";
+
+/** Any other status (a dispute's, or one we have never seen) is not sure. */
+const GOOD_STATUSES: readonly string[] = ["paid", "partially_refunded"];
 
 function isReturned(payment: CreemPayment): boolean {
   return (
@@ -80,16 +84,32 @@ async function askAboutPayment(id: string): Promise<PaymentState> {
     return "unknown";
   }
   const [now] = await db
-    .select({ paymentId: referral.paymentId })
+    .select({
+      paymentId: referral.paymentId,
+      paidInterval: referral.paidInterval,
+      paidPeriodStart: referral.paidPeriodStart,
+      paidPeriodEnd: referral.paidPeriodEnd,
+      interval: billingSubscription.interval,
+      currentPeriodStart: billingSubscription.currentPeriodStart,
+    })
     .from(referral)
+    .innerJoin(
+      billingSubscription,
+      eq(billingSubscription.id, referral.subscriptionId),
+    )
     .where(eq(referral.id, id));
-  const payment = now?.paymentId
-    ? await getBackend().getPayment(now.paymentId)
-    : null;
-  if (!payment) {
+  if (!now?.paymentId || isPaymentBehind(now, now)) {
     return "unknown";
   }
-  return isReturned(payment) ? "returned" : "good";
+  const payment = await getBackend().getPayment(now.paymentId);
+  if (payment && isReturned(payment)) {
+    return "returned";
+  }
+  return payment && GOOD_STATUSES.includes(payment.status) ? "good" : "unknown";
+}
+
+function isSuspended({ invitee, referrer }: LockedReferral): boolean {
+  return invitee === "suspended" || referrer === "suspended";
 }
 
 /**
@@ -99,10 +119,11 @@ async function askAboutPayment(id: string): Promise<PaymentState> {
  */
 async function reasonsToAsk(
   tx: Transaction,
-  row: ReferralRow,
+  locked: LockedReferral,
   payment: PaymentState,
   monthlyCap: number,
 ): Promise<ReferralFlag[]> {
+  const { row } = locked;
   const paidLately = await tx.$count(
     referral,
     and(
@@ -118,6 +139,10 @@ async function reasonsToAsk(
   if (payment === "unknown") {
     flags.add("payment-unknown");
   }
+  if (isSuspended(locked)) {
+    // It may be lifted: an admin decides, not the timing.
+    flags.add("suspended");
+  }
   return [...flags];
 }
 
@@ -125,12 +150,13 @@ export type ReferralOutcome =
   | "rewarded"
   | "review"
   | "gone"
-  /** Not paid, and why. */
+  /** Not paid, and why; a suspended account's waits for an admin. */
+  | "suspended"
   | ReferralVoidReason;
 
 type Approval = (tx: Transaction) => Promise<void>;
 
-/** Why this referral cannot be paid at all; null when it can. */
+/** Why this referral can never be paid; null when it still can. */
 function lostBy(
   locked: LockedReferral,
   payment: PaymentState,
@@ -138,13 +164,17 @@ function lostBy(
   if (payment === "returned") {
     return "refunded";
   }
-  const lost = [locked.invitee, locked.referrer].find((one) => one !== "good");
-  return lost ?? null;
+  return locked.invitee === "deleted" || locked.referrer === "deleted"
+    ? "deleted"
+    : null;
 }
 
 /** Give the inviter their credits, and close the referral. */
-async function pay(tx: Transaction, row: ReferralRow, referrerId: string) {
-  await grantReferral(tx, referrerId, row.id, row.referrerRewardMicros);
+async function pay(tx: Transaction, row: ReferralRow) {
+  if (row.referrerId) {
+    const { referrerId, referrerRewardMicros } = row;
+    await grantReferral(tx, referrerId, row.id, referrerRewardMicros);
+  }
   await tx
     .update(referral)
     .set({ status: "rewarded", rewardedAt: sql`now()`, dueAt: null })
@@ -167,17 +197,21 @@ async function settleOne(
   const outcome = await db.transaction(async (tx): Promise<ReferralOutcome> => {
     const locked = await lockReferral(tx, { id });
     if (!(locked && isWaiting(locked.row))) {
-      return "gone";
+      // Asking about the payment may have just voided it: say why.
+      return (locked?.row.voidReason as ReferralVoidReason | null) ?? "gone";
     }
     const { row } = locked;
     const lost = lostBy(locked, payment);
-    if (lost || !row.referrerId) {
-      await voidReferral(tx, row, lost ?? "deleted");
-      return lost ?? "deleted";
+    if (lost) {
+      await voidReferral(tx, row, lost);
+      return lost;
+    }
+    if (approval && isSuspended(locked)) {
+      return "suspended";
     }
     const flags = approval
       ? []
-      : await reasonsToAsk(tx, row, payment, referralTerms.monthlyCap);
+      : await reasonsToAsk(tx, locked, payment, referralTerms.monthlyCap);
     if (flags.length > 0) {
       await tx
         .update(referral)
@@ -185,7 +219,7 @@ async function settleOne(
         .where(eq(referral.id, id));
       return "review";
     }
-    await pay(tx, row, row.referrerId);
+    await pay(tx, row);
     await approval?.(tx);
     paid = row;
     return "rewarded";
@@ -273,7 +307,10 @@ async function earnedBy(subscriptionId: string) {
       id: referral.id,
       paymentId: referral.paymentId,
       paidPeriodStart: referral.paidPeriodStart,
-      periodStart: billingSubscription.currentPeriodStart,
+      paidInterval: referral.paidInterval,
+      paidPeriodEnd: referral.paidPeriodEnd,
+      interval: billingSubscription.interval,
+      currentPeriodStart: billingSubscription.currentPeriodStart,
     })
     .from(referral)
     .innerJoin(
@@ -313,6 +350,10 @@ export async function referralPaymentReturned(
   if (!row?.paymentId || row.paymentId !== transactionId) {
     return;
   }
+  if (isPaymentBehind(row, row)) {
+    // A change of term returned it; the new term's payment is on its way.
+    throw new Error("The provider does not show the new payment yet.");
+  }
   const payment = await getBackend().getPayment(row.paymentId);
   if (!payment || (payment.refundedCents === 0 && !isReturned(payment))) {
     throw new Error("The provider does not show the refund yet.");
@@ -336,7 +377,7 @@ export async function referralPaymentDisputed(
   }
   const first = transactionId
     ? transactionId === row.paymentId
-    : row.periodStart.getTime() === row.paidPeriodStart?.getTime();
+    : row.currentPeriodStart.getTime() === row.paidPeriodStart?.getTime();
   if (first) {
     await undo(row.id, "disputed");
   }

@@ -8,6 +8,7 @@ import { billingSubscription } from "@/db/schema/billing";
 import { toolCharge } from "@/db/schema/chat";
 import { creditGrant } from "@/db/schema/credit";
 import { referral, referralInvite } from "@/db/schema/referral";
+import { paidCentsOf } from "@/lib/admin/revenue";
 import { MICRO_CREDITS_PER_CREDIT } from "@/lib/ai/limits";
 import { databaseNow } from "@/lib/billing/allowance";
 import { changePlan, startCheckout } from "@/lib/billing/manage";
@@ -25,7 +26,11 @@ import { externalIdOf, type PlanChoice } from "@/lib/billing/plans";
 import { addMonths, type SubscriptionSnapshot } from "@/lib/billing/state";
 import { applySnapshot, syncSubscription } from "@/lib/billing/sync";
 import { readCreditBalance } from "@/lib/credits/balance";
-import { payApprovedReferral, settleDueReferrals } from "@/lib/referrals/due";
+import {
+  payApprovedReferral,
+  referralPaymentReturned,
+  settleDueReferrals,
+} from "@/lib/referrals/due";
 import { inviteByEmail } from "@/lib/referrals/invites";
 import {
   canClaimReferral,
@@ -275,6 +280,19 @@ it("pays nobody when the payment is returned within the hold", async () => {
   expect(await rewards(inviter.id)).toEqual([]);
 });
 
+it("tells an admin why an approval did not pay", async () => {
+  const { invitee } = await pair("approve-refunded");
+  await subscribe(invitee);
+  await returnPayment(
+    "refund.created",
+    invitee.id,
+    await paymentOf(invitee.id),
+    { deliver: false },
+  );
+  const id = (await rowOf(invitee.id))?.id ?? "";
+  expect(await payApprovedReferral(id, async () => undefined)).toBe("refunded");
+});
+
 it("finds a refund nobody told us about before it pays", async () => {
   const { inviter, invitee } = await pair("lost-webhook");
   await subscribe(invitee);
@@ -454,22 +472,155 @@ it("does not count a plan nothing was paid for", async () => {
   expect((await rowOf(invitee.id))?.status).toBe("joined");
 });
 
-it("survives the inviter deleting their account while it is settled", async () => {
-  for (let round = 0; round < 5; round += 1) {
-    const { inviter, invitee } = await pair(`race-${round}`);
-    await subscribe(invitee);
-    await db
-      .update(referral)
-      .set({ dueAt: sql`now() - interval '1 minute'` })
-      .where(eq(referral.inviteeId, invitee.id));
-    await Promise.all([
-      settleDueReferrals(),
-      db.delete(user).where(eq(user.id, inviter.id)),
-    ]);
-    await holdOver(invitee.id);
-    expect((await rowOf(invitee.id))?.status).not.toBe("held");
-    expect(await rewards(invitee.id)).toEqual([500]);
+it("does not deadlock with the inviter deleting their account", async () => {
+  const { inviter, invitee } = await pair("race");
+  await subscribe(invitee);
+  await db
+    .update(referral)
+    .set({ dueAt: sql`now() - interval '1 minute'` })
+    .where(eq(referral.inviteeId, invitee.id));
+  let settling: Promise<number> | undefined;
+  // The deletion has the inviter's row; settling comes to wait for it, and
+  // must not hold the referral the deletion is about to clear.
+  await db.transaction(async (tx) => {
+    await tx.select().from(user).where(eq(user.id, inviter.id)).for("update");
+    settling = settleDueReferrals();
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    await tx.delete(user).where(eq(user.id, inviter.id));
+  });
+  await settling;
+  expect(await rowOf(invitee.id)).toMatchObject({
+    status: "void",
+    voidReason: "deleted",
+  });
+  expect(await rewards(invitee.id)).toEqual([500]);
+});
+
+const subOf = async (inviteeId: string) => {
+  const [sub] = await db
+    .select()
+    .from(billingSubscription)
+    .where(eq(billingSubscription.userId, inviteeId));
+  if (!sub) {
+    throw new Error("no subscription");
   }
+  return sub;
+};
+
+it.each(["paid", "refunded"])(
+  "waits for the payment of a new term, the old one still shown as %s",
+  async (shown) => {
+    const { inviter, invitee } = await pair(`behind-${shown}`);
+    await subscribe(invitee);
+    const monthly = await paymentOf(invitee.id);
+    const sub = await subOf(invitee.id);
+    // The provider shows the yearly period before its payment.
+    const start = new Date(sub.currentPeriodStart.getTime() + 60_000);
+    await apply(
+      snapshot(invitee.id, {
+        id: sub.subscriptionId,
+        externalId: externalIdOf({ plan: "plus", interval: "year" }),
+        currentPeriodStart: start,
+        currentPeriodEnd: addMonths(start, 12),
+        lastTransaction: {
+          id: monthly,
+          status: shown,
+          periodStart: sub.currentPeriodStart,
+        },
+      }),
+    );
+    await getMockBackend().refund(monthly);
+    await expect(
+      referralPaymentReturned(sub.subscriptionId, monthly),
+    ).rejects.toThrow(/new payment/);
+    expect(await rowOf(invitee.id)).toMatchObject({
+      status: "held",
+      paymentId: monthly,
+    });
+
+    // It appears: the retried event finds the referral moved on.
+    await getMockBackend().changeProduct(
+      sub.subscriptionId,
+      `mock_prod_${externalIdOf({ plan: "plus", interval: "year" })}`,
+      "charge",
+    );
+    await syncSubscription(sub.subscriptionId);
+    expect(await paymentOf(invitee.id)).not.toBe(monthly);
+    await referralPaymentReturned(sub.subscriptionId, monthly);
+    await holdOver(invitee.id);
+    expect(await rewards(inviter.id)).toEqual([500]);
+    expect(await rewards(invitee.id)).toEqual([500]);
+  },
+);
+
+it("does not mind an upgrade's charge in the same month being returned", async () => {
+  const { inviter, invitee } = await pair("upgrade-charge");
+  await subscribe(invitee);
+  const first = await paymentOf(invitee.id);
+  await changePlan(invitee.id, { plan: "pro", interval: "month" });
+  expect(await paymentOf(invitee.id)).toBe(first);
+  await step(invitee, "refund");
+  expect((await rowOf(invitee.id))?.status).toBe("held");
+  await holdOver(invitee.id);
+  expect(await rewards(inviter.id)).toEqual([500]);
+});
+
+it("stands on the first month when the term changes at its end", async () => {
+  const { invitee } = await pair("scheduled-change");
+  const end = new Date(Date.now() + 20 * 60_000);
+  const start = addMonths(end, -1);
+  const snap = snapshot(invitee.id, {
+    currentPeriodStart: start,
+    currentPeriodEnd: end,
+    lastTransaction: { id: "tran_first", status: "paid", periodStart: start },
+  });
+  await apply(snap);
+  const next = new Date();
+  const yearly = {
+    ...snap,
+    externalId: externalIdOf({ plan: "plus", interval: "year" }),
+    currentPeriodStart: next,
+    currentPeriodEnd: addMonths(next, 12),
+    lastTransaction: { id: "tran_next", status: "paid", periodStart: next },
+  };
+  await apply(yearly);
+  await apply({
+    ...yearly,
+    lastTransaction: { ...yearly.lastTransaction, status: "refunded" },
+  });
+  expect(await rowOf(invitee.id)).toMatchObject({
+    status: "held",
+    paymentId: "tran_first",
+  });
+});
+
+it("undoes a dispute whose first try failed halfway", async () => {
+  const { inviter, invitee } = await pair("dispute-retry");
+  await subscribe(invitee);
+  const first = await paymentOf(invitee.id);
+  await holdOver(invitee.id);
+  const { subscriptionId } = await subOf(invitee.id);
+  // Cancelled and synced, then the process died.
+  await getMockBackend().cancel(subscriptionId, "now");
+  await syncSubscription(subscriptionId);
+  expect(await rewards(inviter.id)).toEqual([500]);
+  await returnPayment("dispute.created", invitee.id, first);
+  expect(await rewards(inviter.id)).toEqual([500, -500]);
+});
+
+it("counts only the time served as revenue", async () => {
+  const { invitee } = await pair("revenue");
+  await subscribe(invitee);
+  const sub = await subOf(invitee.id);
+  const cents = () =>
+    paidCentsOf(
+      sql`user_id = ${invitee.id}`,
+      sub.currentPeriodStart,
+      sub.currentPeriodEnd,
+    );
+  expect(await cents()).toBe(2000);
+  await step(invitee, "refund");
+  expect(await cents()).toBeLessThan(5);
 });
 
 it("keeps the terms of the day someone joined", async () => {
@@ -564,17 +715,22 @@ it("stops paying one inviter by itself past the cap", async () => {
   expect(states.sort()).toEqual(["pending", "rewarded", "rewarded"]);
 });
 
-it("pays nothing to a suspended inviter, or for an account that is gone", async () => {
+it("asks about a suspended account, and pays nothing for one that is gone", async () => {
   const banned = await pair("banned");
   await subscribe(banned.invitee);
   await db
     .insert(userBan)
     .values({ userId: banned.inviter.id, reason: "test" });
   await holdOver(banned.invitee.id);
-  expect(await rowOf(banned.invitee.id)).toMatchObject({
-    status: "void",
-    voidReason: "suspended",
-  });
+  const waiting = await rowOf(banned.invitee.id);
+  expect(waiting).toMatchObject({ status: "review", flags: ["suspended"] });
+  const approve = () =>
+    payApprovedReferral(waiting?.id ?? "", async () => undefined);
+  expect(await approve()).toBe("suspended");
+  expect(await rewards(banned.inviter.id)).toEqual([]);
+  // Lifted: an admin can still pay it.
+  await db.delete(userBan).where(eq(userBan.userId, banned.inviter.id));
+  expect(await approve()).toBe("rewarded");
   // Not the invited person's doing: they keep what they paid for.
   expect(await rewards(banned.invitee.id)).toEqual([500]);
 

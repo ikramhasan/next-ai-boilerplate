@@ -51,7 +51,9 @@ export type ReferralFlag =
   | "same-customer"
   | "cap"
   /** The provider does not know the payment. */
-  | "payment-unknown";
+  | "payment-unknown"
+  /** One of the accounts was suspended when the hold ended. */
+  | "suspended";
 
 /**
  * An account created through someone's code: at most one per account,
@@ -100,7 +102,7 @@ export const referral = pgTable(
     dueAt: timestamptz(),
     rewardedAt: timestamptz(),
     flags: text().array().$type<ReferralFlag[]>().notNull().default([]),
-    /** `refunded`, `ended`, `disputed`, `suspended`, `deleted`, `rejected`. */
+    /** `refunded`, `ended`, `disputed`, `deleted`, `rejected`. */
     voidReason: text(),
     createdAt: timestamptz().notNull().defaultNow(),
   },
