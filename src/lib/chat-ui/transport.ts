@@ -1,7 +1,9 @@
 import { WorkflowChatTransport } from "@ai-sdk/workflow/client";
+import { isToolUIPart } from "ai";
 import type { ChatRequestBody } from "@/lib/ai/chat/request";
 import type { ChatUIMessage } from "@/lib/ai/chat/types";
 import type { Effort, ModelId } from "@/lib/ai/models";
+import { ASK_USER_TOOL } from "@/lib/ai/tools/schemas";
 
 /*
  * The durable chat's transport. Every answer is a server-side run that
@@ -174,6 +176,24 @@ export function resilientFetch(
   };
 }
 
+/**
+ * What a message sends. For an assistant message (an approval, answers to
+ * questions) only the answers: the server reads nothing else of it, and a
+ * long run's whole message is past the request's limits.
+ */
+export function partsToSend(message: ChatUIMessage): ChatUIMessage["parts"] {
+  if (message.role !== "assistant") {
+    return message.parts;
+  }
+  return message.parts.filter(
+    (part) =>
+      isToolUIPart(part) &&
+      (part.state === "approval-responded" ||
+        (part.type === `tool-${ASK_USER_TOOL}` &&
+          part.state === "output-available")),
+  );
+}
+
 export function createChatTransport(bindings: TransportBindings) {
   return new WorkflowChatTransport<ChatUIMessage>({
     api: "/api/chat",
@@ -192,7 +212,11 @@ export function createChatTransport(bindings: TransportBindings) {
       if (trigger === "submit-message") {
         const last = messages.at(-1);
         if (last && last.role !== "system") {
-          body.message = { id: last.id, role: last.role, parts: last.parts };
+          body.message = {
+            id: last.id,
+            role: last.role,
+            parts: partsToSend(last),
+          };
         }
       }
       return {

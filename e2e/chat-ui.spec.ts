@@ -229,17 +229,37 @@ test("an answer cut short says so and continues, keeping the draft", async ({
   await signedIn(page, baseURL, "cut-short");
   await startChat(page, "An essay mock:max-tokens");
   await answered(page);
+  // On the composer while it is the latest answer, not said twice.
+  const tray = page
+    .locator('[data-slot="composer-tray"]')
+    .filter({ visible: true });
   const notice = assistant(page).locator('[data-notice="length"]');
-  await expect(notice).toContainText("This answer reached its length limit.");
+  await expect(tray).toContainText("This answer reached its length limit.");
+  await expect(notice).toHaveCount(0);
   await composer(page).fill("Half a thought");
-  await notice.getByRole("button", { name: "Continue" }).click();
+  await tray.getByRole("button", { name: "Continue" }).click();
   await expect(user(page).last()).toHaveText("Continue");
   await expect(assistant(page)).toHaveCount(2);
   await answered(page);
   await expect(composer(page)).toHaveValue("Half a thought");
-  // Only the latest answer can be continued; the notice stays.
-  await expect(notice).toHaveCount(1);
-  await expect(notice.getByRole("button")).toHaveCount(0);
+  // The conversation went on: the message keeps the reason.
+  await expect(tray).toHaveCount(0);
+  await expect(notice).toHaveText("This answer reached its length limit.");
+});
+
+test("an answer that goes silent ends with an error and a retry", async ({
+  page,
+  baseURL,
+}) => {
+  // The real timeout (RUN_TIMEOUTS.chunkMs), two minutes of silence.
+  test.setTimeout(240_000);
+  await signedIn(page, baseURL, "stall");
+  await startChat(page, "Hello mock:stall");
+  await answered(page, 180_000);
+  await expect(assistant(page).last()).toHaveAttribute("data-status", "failed");
+  await expect(
+    assistant(page).getByRole("button", { name: "Try again" }),
+  ).toBeVisible();
 });
 
 test("a run that reaches the step limit says it paused", async ({
@@ -252,9 +272,9 @@ test("a run that reaches the step limit says it paused", async ({
   await expect(assistant(page).last()).toContainText(
     `Used ${MAX_STEPS_PER_RUN} tools`,
   );
-  await expect(assistant(page).locator('[data-notice="paused"]')).toContainText(
-    "Paused before the answer was finished.",
-  );
+  await expect(
+    page.locator('[data-slot="composer-tray"]').filter({ visible: true }),
+  ).toContainText("Paused before the answer was finished.");
 });
 
 test("regenerate, then switch between the versions", async ({

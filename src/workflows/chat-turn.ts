@@ -13,7 +13,11 @@ import type { UsageSums } from "@/lib/ai/chat/metadata";
 import type { ChatModelSpec } from "@/lib/ai/chat/model";
 import { chatModel } from "@/lib/ai/chat/model-factory";
 import { systemInstructions } from "@/lib/ai/chat/system-prompt";
-import { outcomeOf, type Settled } from "@/lib/ai/chat/turn-outcome";
+import {
+  contextNearlyFull,
+  outcomeOf,
+  type Settled,
+} from "@/lib/ai/chat/turn-outcome";
 import {
   compactConversation,
   finalizeTurn,
@@ -22,11 +26,7 @@ import {
   type TurnOutcome,
 } from "@/lib/ai/chat/turn-steps";
 import type { ChatUIMessage } from "@/lib/ai/chat/types";
-import {
-  MAX_OUTPUT_TOKENS,
-  MAX_STEPS_PER_RUN,
-  RUN_TIMEOUTS,
-} from "@/lib/ai/limits";
+import { MAX_OUTPUT_TOKENS, RUN_TIMEOUTS } from "@/lib/ai/limits";
 import type { Effort } from "@/lib/ai/models";
 import { chatToolApproval } from "@/lib/ai/tools/approval";
 import { chatTools } from "@/lib/ai/tools/registry";
@@ -91,6 +91,11 @@ export interface ChatTurnInput {
    * from that message's summary. Absent: neither (older runs too).
    */
   compaction?: TurnCompaction;
+  /**
+   * The run's step limit (`MAX_STEPS_PER_RUN` when it started), so a deploy
+   * that changes it never changes a replay. Absent in older runs: 20.
+   */
+  maxSteps?: number;
 }
 
 export async function chatTurn(input: ChatTurnInput) {
@@ -215,7 +220,10 @@ export async function chatTurn(input: ChatTurnInput) {
       messages,
       writable: getWritable<ModelCallStreamPart>(),
       abortSignal: abort.signal,
-      stopWhen: isStepCount(MAX_STEPS_PER_RUN),
+      stopWhen: [
+        isStepCount(input.maxSteps ?? 20),
+        contextNearlyFull(input.model.modelId),
+      ],
       // The always-on tools and those of the run's features: with a feature
       // off the model sees exactly the tools it had before it existed.
       activeTools: activeToolNames(features),
@@ -257,7 +265,10 @@ export async function chatTurn(input: ChatTurnInput) {
   if (stopped) {
     abort.abort(STOP_REASON);
   }
-  const outcome = outcomeOf(await streaming, stopped);
+  const outcome = outcomeOf(await streaming, {
+    stopped,
+    continuing: input.continueFrom !== undefined,
+  });
 
   const { status } = await finish(outcome);
 

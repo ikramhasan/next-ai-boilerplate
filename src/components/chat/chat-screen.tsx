@@ -15,7 +15,11 @@ import {
 import { AppHeader } from "@/components/app-shell/app-header";
 import type { RunData } from "@/components/ui/run-inspector";
 import { useLastShown } from "@/hooks/use-last-shown";
-import { type ChatUIMessage, isFullUsage } from "@/lib/ai/chat/types";
+import {
+  type ChatUIMessage,
+  cutShortOf,
+  isFullUsage,
+} from "@/lib/ai/chat/types";
 import { type Effort, MODELS, type ModelId } from "@/lib/ai/models";
 import { ASK_USER_TOOL } from "@/lib/ai/tools/schemas";
 import {
@@ -327,8 +331,15 @@ function useTurnEnd(
 ) {
   const app = useChatApp();
   const t = useTranslations("chat.screen");
+  const tMessage = useTranslations("chat.message");
   const previous = useRef(status);
   const lastShown = useLastShown();
+  function announceEnd() {
+    const cutShort = cutShortOf(session?.chat.messages.at(-1)?.metadata);
+    app.announce(
+      cutShort ? tMessage(`cutShort.${cutShort}`) : t("answerComplete"),
+    );
+  }
   const changed = useEffectEvent((next: string) => {
     // Ended before the screen was last shown: while it was out of view.
     const unseen = (session?.endedAt ?? 0) < lastShown.current;
@@ -337,7 +348,7 @@ function useTurnEnd(
     if ((was === "streaming" || was === "submitted") && next !== was) {
       onEnd();
       if (next === "ready" && !unseen) {
-        app.announce(t("answerComplete"));
+        announceEnd();
       }
       if (saved) {
         // The run's last save and the title follow through the replica.
@@ -665,11 +676,6 @@ function useDictationOption(
   };
 }
 
-/** A sending action, offered only while something can be sent. */
-function unlessBlocked<T>(blocked: boolean, action: T): T | undefined {
-  return blocked ? undefined : action;
-}
-
 export function ChatScreen(props: ChatScreenProps) {
   const t = useTranslations("chat.screen");
   const app = useChatApp();
@@ -858,6 +864,7 @@ export function ChatScreen(props: ChatScreenProps) {
       });
     },
     onContinue: sendContinue,
+    sendBlocked: offline.sendBlocked,
     takeDraft,
   });
 
@@ -902,7 +909,6 @@ export function ChatScreen(props: ChatScreenProps) {
           });
         }
       }}
-      onContinue={unlessBlocked(offline.sendBlocked, sendContinue)}
       loadTrace={traceLoaderFor(props.showUsage)}
       feedback={feedback.feedback}
       onRate={feedback.onRate}

@@ -2221,11 +2221,11 @@ caught.
 - A user message holds at most `MAX_MESSAGE_CHARS` (250,000), far below the
   model's window: Postgres refuses a search vector over 1 MB, and saving the
   message with it. Longer text goes in as a file.
-- A run that reaches `MAX_STEPS_PER_RUN` (100), or a timeout
-  (`RUN_TIMEOUTS`) after at least one finished step, ends `completed` with
+- A run that reaches `MAX_STEPS_PER_RUN` (100) or `RUN_MAX_WINDOW_SHARE` of
+  the context window, or a timeout (`RUN_TIMEOUTS`) after at least one finished step, ends `completed` with
   a finish reason other than `stop`, without a closing answer. `max_tokens`
-  does the same with `length`. The message says so (`cutShortOf`) and offers
-  to continue, as a new turn. A timeout in the first model call is a failed
+  does the same with `length`. The composer's tray says so (`cutShortOf`) with
+  "Continue", which starts a new turn; then the message says it. A timeout in the first model call is a failed
   answer (`network`), with a retry.
 - Connection tool calls are not charged in credits; Composio bills the operator per executed app tool. The
   step limit is the only bound per turn.

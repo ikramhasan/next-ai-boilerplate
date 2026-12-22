@@ -171,7 +171,6 @@ function Thread({
                 branch={branchInfo}
                 readOnly={readOnly}
                 onRegenerate={readOnly ? undefined : () => undefined}
-                onContinue={readOnly ? undefined : () => undefined}
                 loadTrace={() => Promise.resolve(RUN)}
                 feedback={feedbackFor(message.id)}
               />
@@ -297,12 +296,9 @@ export const stories: StoryFile = {
     {
       name: "Cut short",
       description:
-        "An answer that ended before it was finished: at the step limit or a timeout, and at the length limit. Continue shows on the latest answer only.",
+        "Answers that ended before they were finished: an earlier one says so in place; the latest one's reason and Continue are on the composer.",
       render: () => (
-        <div className="flex flex-col gap-10">
-          <Thread messages={PAUSED_THREAD} />
-          <Thread messages={LENGTH_THREAD} />
-        </div>
+        <Thread messages={[...LENGTH_THREAD, ...PAUSED_THREAD]} composer />
       ),
     },
     {

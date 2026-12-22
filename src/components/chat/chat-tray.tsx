@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, type ReactNode, use, useState } from "react";
-import type { ChatUIMessage } from "@/lib/ai/chat/types";
+import { type ChatUIMessage, cutShortOf } from "@/lib/ai/chat/types";
 import { ASK_USER_TOOL, type AskUserOutput } from "@/lib/ai/tools/schemas";
 import { ApprovalRequest } from "./approval-part";
 import {
@@ -10,6 +10,7 @@ import {
   type MessageConnections,
   useMessageConnections,
 } from "./connect-card";
+import { CutShortTray } from "./cut-short-tray";
 import {
   QuestionTray,
   questionsWaiting,
@@ -30,6 +31,9 @@ import type { ToolPartData } from "./tool-part";
  * 3. Apps it asked the user to connect, then "Continue" once they are
  *    (`ConnectTray`). The user may put this one away; the message's
  *    waiting line brings it back.
+ * 4. An answer that ended before it was finished (`cutShortOf`): why, and
+ *    "Continue" (`CutShortTray`). Once the conversation goes on, the
+ *    message says it instead.
  *
  * The message itself shows one waiting line where the answer stopped
  * (`message-body.tsx`), and the settled row once answered. Only the
@@ -71,11 +75,31 @@ function waitingPartOf(
   return null;
 }
 
+/**
+ * An answer that ended with nothing waiting for the user (a new message
+ * would decline that): the conversation may go on from it.
+ */
+function hasEnded(assistant: ChatUIMessage | undefined): boolean {
+  const status = assistant?.metadata?.status;
+  return (
+    status !== undefined &&
+    status !== "awaiting-input" &&
+    status !== "awaiting-approval"
+  );
+}
+
+/** Why the latest answer was cut short, when the tray is free to say it. */
+function cutShortToOffer(assistant: ChatUIMessage | undefined, free: boolean) {
+  return free ? cutShortOf(assistant?.metadata) : null;
+}
+
 /** What the latest answer's message reads of the tray. */
 export interface ChatTrayValue {
   /** The message whose apps the tray holds. */
   messageId: string | null;
   connections: MessageConnections | null;
+  /** The tray says the answer was cut short: the message need not. */
+  cutShort: boolean;
   /** The user put the Connect tray away: the waiting line brings it back. */
   onReopen: (() => void) | undefined;
 }
@@ -108,6 +132,7 @@ export function useChatTrayState({
   onApproval,
   onAnswer,
   onContinue,
+  sendBlocked = false,
   takeDraft,
 }: {
   last: ChatUIMessage | undefined;
@@ -115,6 +140,8 @@ export function useChatTrayState({
   onApproval: (approvalId: string, approved: boolean) => void;
   onAnswer: (toolCallId: string, output: AskUserOutput) => void;
   onContinue: (text: string) => void;
+  /** Nothing can be sent now (offline). */
+  sendBlocked?: boolean;
   /** The composer's text, taken (cleared), when it can be an answer. */
   takeDraft: () => string | null;
 }): { tray: ReactNode; typed: TypedAnswer | null; value: ChatTrayValue } {
@@ -125,20 +152,15 @@ export function useChatTrayState({
     enabled: assistant !== undefined,
   });
   const waiting = waitingPartOf(assistant, busy);
-  const status = assistant?.metadata?.status;
-  // A finished latest answer, with nothing running and nothing waiting for
-  // an answer (a new message would decline that).
-  const canContinue =
-    assistant !== undefined &&
-    !busy &&
-    status !== undefined &&
-    status !== "awaiting-input" &&
-    status !== "awaiting-approval";
+  const canContinue = !busy && hasEnded(assistant);
   const connectShown =
     assistant !== undefined &&
     !busy &&
     dismissed !== assistant.id &&
     connectTrayShows(connections, canContinue);
+
+  // The last in line: anything else the answer waits for comes first.
+  const cutShort = cutShortToOffer(assistant, canContinue && !connectShown);
 
   let tray: ReactNode = null;
   if (waiting?.kind === "approval") {
@@ -169,6 +191,14 @@ export function useChatTrayState({
         onDismiss={() => setDismissed(assistant.id)}
       />
     );
+  } else if (cutShort) {
+    tray = (
+      <CutShortTray
+        reason={cutShort}
+        disabled={sendBlocked}
+        onContinue={onContinue}
+      />
+    );
   }
 
   return {
@@ -177,6 +207,7 @@ export function useChatTrayState({
     value: {
       messageId: assistant?.id ?? null,
       connections: assistant ? connections : null,
+      cutShort: cutShort !== null,
       onReopen:
         assistant && dismissed === assistant.id
           ? () => setDismissed(null)

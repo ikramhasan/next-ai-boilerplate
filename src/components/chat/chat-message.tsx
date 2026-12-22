@@ -26,7 +26,6 @@ import {
 } from "@/components/ui/chat-message-actions";
 import {
   ChatNotice,
-  ChatNoticeAction,
   ChatNoticeIcon,
   ChatNoticeText,
 } from "@/components/ui/chat-notice";
@@ -62,6 +61,7 @@ import { trackInBrowser } from "@/lib/analytics/browser";
 import { chatErrorText } from "@/lib/chat-ui/errors";
 import type { CreditOffer } from "@/lib/credits/plan";
 import { isRatableStatus } from "@/lib/feedback/types";
+import { useChatTray } from "./chat-tray";
 import { useCreditOffer } from "./credit-offer";
 import {
   AssistantParts,
@@ -109,8 +109,6 @@ export interface AssistantMessageProps {
   branch?: BranchInfo;
   /** Answer again (a retry after an error is the same thing). */
   onRegenerate?: () => void;
-  /** Go on with an answer that was cut short (sends `text`). */
-  onContinue?: (text: string) => void;
   /** Loads the run inspector's data when it opens. */
   loadTrace?: () => Promise<RunData | null>;
   /** Retries wait while another request runs. */
@@ -237,17 +235,18 @@ export function TurnError({
 function StatusNotices({
   message,
   readOnly = false,
-  onContinue,
 }: {
   message: ChatUIMessage;
   readOnly?: boolean;
-  onContinue?: (text: string) => void;
 }) {
   const t = useTranslations("chat.message");
   const tReadOnly = useTranslations("chat.readOnly");
   const metadata = message.metadata;
   const usage = metadata?.usage;
-  const cutShort = cutShortOf(metadata);
+  // On the latest answer the composer's tray says it, with "Continue".
+  const tray = useChatTray();
+  const trayed = tray?.messageId === message.id && tray.cutShort;
+  const cutShort = trayed ? null : cutShortOf(metadata);
   const fellBack =
     usage?.model &&
     usage.requestedModel &&
@@ -283,11 +282,6 @@ function StatusNotices({
             <PauseIcon />
           </ChatNoticeIcon>
           <ChatNoticeText>{t(`cutShort.${cutShort}`)}</ChatNoticeText>
-          {onContinue ? (
-            <ChatNoticeAction onClick={() => onContinue(t("continue"))}>
-              {t("continue")}
-            </ChatNoticeAction>
-          ) : null}
         </ChatNotice>
       ) : null}
     </>
@@ -460,11 +454,7 @@ export function AssistantMessage(props: AssistantMessageProps) {
         {streaming && !hasVisibleContent(message) ? (
           <ThinkingIndicator compacting={compaction === "running"} />
         ) : null}
-        <StatusNotices
-          message={message}
-          readOnly={props.readOnly}
-          onContinue={isLast && !busy ? props.onContinue : undefined}
-        />
+        <StatusNotices message={message} readOnly={props.readOnly} />
         {failed ? (
           <TurnError
             error={error}
