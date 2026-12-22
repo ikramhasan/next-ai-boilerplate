@@ -29,6 +29,8 @@ describe("useHighlightedCode", () => {
   it("shows plain lines until the language loads, then highlights", async () => {
     const { result } = renderHook(() => useHighlightedCode(CODE, "ts"));
     expect(result.current).toEqual(CODE.slice(0, -1).split("\n"));
+    // The load itself, however long a busy machine takes over it.
+    await loadHighlighter("ts");
     await waitFor(() => expect(typeof result.current[0]).not.toBe("string"));
   });
 

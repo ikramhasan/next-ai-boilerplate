@@ -277,8 +277,20 @@ async function unlockAdminSession(
 }
 
 /** A new, confirmed user (not signed in); its email and password. */
+/**
+ * Clears the counters that signing in and up share between tests: every
+ * test comes from one address. Never another test's own limits (exports,
+ * invitations, actions): tests run side by side on one database, and a
+ * counter cleared under a test that is filling it fails that test.
+ */
+export async function resetSignInLimits(db: Client) {
+  await db.query(
+    "delete from rate_limit where key not like 'app:%' or key like 'app:email:%'",
+  );
+}
+
 export async function signUp(db: Client, baseURL: string, label = "chat") {
-  await db.query("delete from rate_limit where key not like 'app:chat:%'");
+  await resetSignInLimits(db);
   const email = `e2e-${label}-${crypto.randomUUID().slice(0, 8)}@example.com`;
   const password = `e2e ${crypto.randomUUID()} pass`;
   const jar = cookieJar();
