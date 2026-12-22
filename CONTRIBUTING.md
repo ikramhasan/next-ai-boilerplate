@@ -71,6 +71,11 @@ required to merge, and it is green only when every job is.
 | Docker images                           | An image that does not build, migrate, become ready, run as non-root and shut down cleanly; a fixable high or critical vulnerability (Trivy)                                         |
 | Dependency review                       | A pull request that adds a dependency with a known vulnerability                                                                                                                     |
 
+The end-to-end shards are split by how long each test took
+(`e2e/timings.json`), so they finish together. A new test needs no entry. When
+the shards drift apart, download `results.json` from a few runs'
+`playwright-report` artifacts and run `pnpm e2e:timings <results.json>...`.
+
 Merging is squash-only: the pull request's title becomes the commit, so write
 it as a sentence that says what changed ("Let users choose the dictation
 microphone"). Its description becomes the commit body.

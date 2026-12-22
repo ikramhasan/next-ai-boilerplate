@@ -129,7 +129,8 @@
         "src/{instrumentation,instrumentation-client,proxy}.ts",
         "src/i18n/request.ts",
         "*.config.{ts,mts}",
-        "perf/playwright.config.ts"
+        "perf/playwright.config.ts",
+        "e2e/shard-reporter.mts"
       ],
       "linter": {
         "rules": {

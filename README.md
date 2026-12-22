@@ -345,7 +345,7 @@ deploy/ · docs/         Production Compose file and documentation
   unit tests with coverage thresholds, dependency licenses and advisories,
   secret scanning over the whole history, workflow and Dockerfile linting,
   migrations against an empty database, integration tests, the production
-  build, the end-to-end suite (four shards, plus the app-wide switch tests
+  build, the end-to-end suite (six shards, plus the app-wide switch tests
   on a server of their own), and the Docker images built, booted, and
   scanned. CodeQL analyses every pull request. One check,
   `CI passed`, gates merging and deploying

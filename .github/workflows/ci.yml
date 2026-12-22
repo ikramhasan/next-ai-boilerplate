@@ -310,7 +310,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .next/cache
           key: next-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ github.sha }}
@@ -327,6 +327,14 @@ jobs:
             echo "::error::The production build printed warnings (above). Fix them; the bar is zero."
             exit 1
           fi
+      # Only main saves it (pull requests start from main's): at 400 MB a
+      # push, every branch saving its own overflows the repository's 10 GB of
+      # caches and evicts the ones all jobs need.
+      - if: ${{ github.ref == 'refs/heads/main' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .next/cache
+          key: next-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ github.sha }}
       # `pnpm start` serves .next/standalone only (scripts/finish-standalone.mjs
       # completes it). One archive keeps its symlinks.
       - name: Pack the standalone server
@@ -349,18 +357,23 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # The "chromium" project in four shards, and the projects that flip
-        # app-wide switches (sign-ups, chat pause, announcements) on a machine
-        # of their own: playwright.config.ts, E2E_SWITCHES_ONLY.
+        # The "chromium" project in six shards of about the same length
+        # (e2e/shard-reporter.mts), and the projects that flip app-wide
+        # switches (sign-ups, chat pause, announcements) on a machine of
+        # their own: playwright.config.ts, E2E_SWITCHES_ONLY.
         include:
-          - part: 1/4
-            args: --project=chromium --shard=1/4
-          - part: 2/4
-            args: --project=chromium --shard=2/4
-          - part: 3/4
-            args: --project=chromium --shard=3/4
-          - part: 4/4
-            args: --project=chromium --shard=4/4
+          - part: 1/6
+            args: --project=chromium --shard=1/6
+          - part: 2/6
+            args: --project=chromium --shard=2/6
+          - part: 3/6
+            args: --project=chromium --shard=3/6
+          - part: 4/6
+            args: --project=chromium --shard=4/6
+          - part: 5/6
+            args: --project=chromium --shard=5/6
+          - part: 6/6
+            args: --project=chromium --shard=6/6
           - part: app-wide switches
             args: --project=announcements
             switches-only: "1"
@@ -372,11 +385,6 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
-      # e2e/auth.spec.ts signs up through Postgres, S3 and Mailpit; the
-      # attachment tests convert documents with the converter. Each part has
-      # its own, so the app-wide switches never reach another part's tests.
-      - run: pnpm services:up
-      - run: pnpm db:setup
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: standalone
@@ -384,19 +392,50 @@ jobs:
         run: |
           mkdir -p .next
           zstd -d -q -c standalone.tar.zst | tar -C .next -xf -
-      - name: Playwright version
+      - name: Playwright and runner image versions
         id: playwright
-        run: echo "version=$(pnpm exec playwright --version | awk '{print $2}')" >> "$GITHUB_OUTPUT"
+        run: |
+          echo "version=$(pnpm exec playwright --version | awk '{print $2}')" >> "$GITHUB_OUTPUT"
+          echo "image=$ImageVersion" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
-      - run: pnpm exec playwright install --with-deps chromium
+      # The Ubuntu packages (fonts, mostly) `--with-deps` installs. The
+      # runners' Ubuntu mirror is at times so slow that these 23 MB take
+      # minutes. apt still checks each file against the current package index
+      # and downloads whatever is missing or newer.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/apt-archives/*.deb
+          key: playwright-apt-${{ runner.os }}-${{ steps.playwright.outputs.version }}-${{ steps.playwright.outputs.image }}
+          restore-keys: playwright-apt-${{ runner.os }}-${{ steps.playwright.outputs.version }}-
+      # Side by side: one mostly waits for the network, the other for the disk.
+      # e2e/auth.spec.ts signs up through Postgres, S3 and Mailpit; the
+      # attachment tests convert documents with the converter. Each part has
+      # its own, so the app-wide switches never reach another part's tests.
+      - name: Start the services and install the browser
+        run: |
+          mkdir -p "$HOME/.cache/apt-archives"
+          printf '%s\n' "Dir::Cache::archives \"$HOME/.cache/apt-archives\";" \
+            'APT::Keep-Downloaded-Packages "true";' \
+            | sudo tee /etc/apt/apt.conf.d/99-ci-archives > /dev/null
+          (pnpm services:up && pnpm db:setup) > "$RUNNER_TEMP/services.log" 2>&1 &
+          services=$!
+          browser_status=0
+          pnpm exec playwright install --with-deps chromium || browser_status=$?
+          services_status=0
+          wait "$services" || services_status=$?
+          cat "$RUNNER_TEMP/services.log"
+          if [ "$browser_status" -ne 0 ] || [ "$services_status" -ne 0 ]; then
+            echo "::error::Setup failed (browser: exit $browser_status, services: exit $services_status)."
+            exit 1
+          fi
       # A part that selects nothing would pass with nothing run: refuse it.
       - name: This part has tests
         run: |
           # shellcheck disable=SC2086 # E2E_ARGS is a list of flags.
-          total=$(pnpm exec playwright test --list --reporter=list $E2E_ARGS | tail -n 1)
+          total=$(pnpm exec playwright test --list --reporter=./e2e/shard-reporter.mts,list $E2E_ARGS | tail -n 1)
           echo "$total"
           if ! grep -qE '^Total: [1-9][0-9]* tests?' <<< "$total"; then
             echo "::error::This end-to-end part selects no tests ($E2E_ARGS)."
@@ -470,7 +509,10 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: playwright-report
-          path: playwright-report
+          # results.json: what `pnpm e2e:timings` reads.
+          path: |
+            playwright-report
+            results.json
           retention-days: 14
 
   # --- Container ---------------------------------------------------------------
@@ -504,7 +546,9 @@ jobs:
             NEXT_PUBLIC_APP_URL=http://localhost:3000
             NEXT_PUBLIC_TURNSTILE_SITE_KEY=1x00000000000000000000AA
           cache-from: type=gha,scope=ci
-          cache-to: type=gha,scope=ci,mode=max
+          # Saved on main only, like the build cache above. Exporting takes
+          # most of a minute, and a pull request reuses main's layers.
+          cache-to: ${{ github.ref == 'refs/heads/main' && 'type=gha,scope=ci,mode=max' || '' }}
       - name: Build the migrate image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
