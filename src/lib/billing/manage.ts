@@ -1,3 +1,4 @@
+import { log } from "@/lib/log";
 import "server-only";
 import { and, desc, eq } from "drizzle-orm";
 import { db } from "@/db/client";
@@ -147,7 +148,7 @@ export async function changePlan(
     // Whether it went through, was declined or timed out: store what the
     // provider says now.
     await syncSubscription(row.subscriptionId).catch((error: unknown) => {
-      console.error("[billing] sync after a plan change failed", error);
+      log.error("[billing] sync after a plan change failed", error);
     });
   }
   await setPending(row.id, null);
@@ -181,7 +182,7 @@ export async function cancelPlan(userId: string): Promise<void> {
     await getBackend().cancel(row.subscriptionId, paid ? "period-end" : "now");
   } finally {
     await syncSubscription(row.subscriptionId).catch((error: unknown) => {
-      console.error("[billing] sync after a cancellation failed", error);
+      log.error("[billing] sync after a cancellation failed", error);
     });
   }
   await setPending(row.id, null);
@@ -200,7 +201,7 @@ export async function resumePlan(userId: string): Promise<void> {
     await getBackend().resume(row.subscriptionId);
   } finally {
     await syncSubscription(row.subscriptionId).catch((error: unknown) => {
-      console.error("[billing] sync after a resume failed", error);
+      log.error("[billing] sync after a resume failed", error);
     });
   }
 }

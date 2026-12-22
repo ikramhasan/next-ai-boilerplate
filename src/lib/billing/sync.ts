@@ -1,3 +1,4 @@
+import { log } from "@/lib/log";
 import "server-only";
 import { and, eq, inArray, ne } from "drizzle-orm";
 import { db } from "@/db/client";
@@ -5,7 +6,9 @@ import {
   type BillingSubscriptionRow,
   billingSubscription,
 } from "@/db/schema/billing";
+import { queueBillingEvent } from "@/lib/analytics/outbox";
 import { databaseNow, lockUser, settleAllowance } from "./allowance";
+import { personPlan, subscriptionEvents } from "./analytics";
 import { getBackend } from "./backend";
 import { billingSource } from "./config";
 import { type PlanChoice, planOfExternalId, sameChoice } from "./plans";
@@ -95,7 +98,7 @@ async function otherLiveSubscription(
  */
 function reportBoughtOutside(snapshot: SubscriptionSnapshot): void {
   if (snapshot.userId === null && isLiveStatus(snapshot.status)) {
-    console.error(
+    log.error(
       `[billing] subscription ${snapshot.id} to a plan was bought outside the app (no user in its metadata): refund it at the provider`,
     );
   }
@@ -137,6 +140,18 @@ function columnsFrom(
     // passes in for the ledger.
     syncedAt: clock,
   };
+}
+
+/** What this write means for analytics, stored with it. */
+async function queueSubscriptionEvents(
+  tx: Transaction,
+  before: BillingSubscriptionRow | undefined,
+  after: BillingSubscriptionRow,
+): Promise<void> {
+  const plan = personPlan(after);
+  for (const { event, properties } of subscriptionEvents(before, after)) {
+    await queueBillingEvent(tx, after.userId, event, properties, plan);
+  }
 }
 
 /**
@@ -203,6 +218,7 @@ export async function applySnapshot(
     if (!written) {
       throw new Error("The subscription row was not written.");
     }
+    await queueSubscriptionEvents(tx, row, written);
     await settleAllowance(tx, written, at ?? clock);
     return { outcome: "synced", userId };
   });
@@ -267,7 +283,7 @@ export async function syncSubscription(
   // sees a live duplicate and finishes the job, and skips the refund once
   // the provider shows the payment as refunded.
   const payment = again.snapshot.lastTransaction;
-  console.error(
+  log.error(
     `[billing] user ${userId} paid for a second subscription (${subscriptionId}) while ${heldSubscriptionId} is ${held.result?.outcome ?? "missing"}: refunding ${payment?.id ?? "nothing (no payment found)"} and ending it`,
   );
   if (payment && payment.status !== "refunded") {

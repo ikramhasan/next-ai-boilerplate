@@ -1,3 +1,4 @@
+import { log } from "@/lib/log";
 import "server-only";
 import {
   and,
@@ -117,7 +118,7 @@ async function writeCatalogue(
       });
   }
   if (rows.length < before * CATALOGUE_MIN_KEEP_RATIO) {
-    console.warn(
+    log.warn(
       `[connections] catalogue sync returned ${rows.length} toolkits for ${before} held; removed none`,
     );
     return { upserted: rows.length, removed: 0 };

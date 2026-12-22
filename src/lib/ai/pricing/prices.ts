@@ -1,3 +1,4 @@
+import { log } from "@/lib/log";
 import "server-only";
 import { db } from "@/db/client";
 import { fetchAnthropicCatalogue } from "./fetch-catalogue.mts";
@@ -13,7 +14,7 @@ import snapshotJson from "./snapshot.json";
 
 const snapshot = priceSnapshotFileSchema.safeParse(snapshotJson);
 if (!snapshot.success) {
-  console.error("[prices] snapshot.json is invalid; it will not be used");
+  log.error("[prices] snapshot.json is invalid; it will not be used");
 }
 
 const priceBook = createPriceBook({

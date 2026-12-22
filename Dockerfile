@@ -9,7 +9,8 @@
 #                       `docker build --target migrate -t myapp-migrate .`
 #
 # Build arguments are public values baked into the browser bundle; nothing
-# secret is needed (or included) at build time. Every other variable is read
+# secret is needed (or included) at build time (one optional build secret
+# uploads source maps). Every other variable is read
 # when the container starts. See docs/deployment.md.
 
 # Node.js 24 on Alpine, pinned by digest so a rebuild of the same commit gets
@@ -41,15 +42,28 @@ COPY . .
 # Inlined into the browser bundle, so fixed per image.
 ARG NEXT_PUBLIC_APP_URL
 ARG NEXT_PUBLIC_TURNSTILE_SITE_KEY
+# Optional: analytics (docs/deployment.md, "Analytics").
+ARG NEXT_PUBLIC_POSTHOG_KEY
+ARG NEXT_PUBLIC_POSTHOG_HOST
+ARG POSTHOG_PROJECT_ID
+ARG POSTHOG_APP_HOST
+ARG APP_RELEASE
 ENV NEXT_PUBLIC_APP_URL=${NEXT_PUBLIC_APP_URL} \
     NEXT_PUBLIC_TURNSTILE_SITE_KEY=${NEXT_PUBLIC_TURNSTILE_SITE_KEY} \
+    NEXT_PUBLIC_POSTHOG_KEY=${NEXT_PUBLIC_POSTHOG_KEY} \
+    NEXT_PUBLIC_POSTHOG_HOST=${NEXT_PUBLIC_POSTHOG_HOST} \
+    POSTHOG_PROJECT_ID=${POSTHOG_PROJECT_ID} \
+    POSTHOG_APP_HOST=${POSTHOG_APP_HOST} \
+    APP_RELEASE=${APP_RELEASE} \
     # Every server variable is runtime-only; src/env.ts validates them when
     # the server starts instead.
     SKIP_ENV_VALIDATION=true
 RUN test -n "$NEXT_PUBLIC_APP_URL" && test -n "$NEXT_PUBLIC_TURNSTILE_SITE_KEY" \
     || { echo "Set --build-arg NEXT_PUBLIC_APP_URL and NEXT_PUBLIC_TURNSTILE_SITE_KEY (docs/deployment.md)." >&2; exit 1; }
 # Next.js's build cache survives between image builds in BuildKit's cache.
+# The source map upload key is a build secret: in no layer, and optional.
 RUN --mount=type=cache,id=next-build-cache,target=/app/.next/cache \
+    --mount=type=secret,id=posthog_sourcemaps_key,env=POSTHOG_SOURCEMAPS_KEY \
     pnpm build \
     # Standalone output copies a .env file the build loaded; there is none
     # (.dockerignore), and none may ship.

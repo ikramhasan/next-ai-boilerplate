@@ -1,3 +1,4 @@
+import { log } from "@/lib/log";
 import "server-only";
 import { and, asc, eq, inArray, lt, ne, sql } from "drizzle-orm";
 import { FatalError } from "workflow";
@@ -13,6 +14,7 @@ import {
   type UsageInput,
 } from "@/lib/ai/pricing/cost";
 import { getModelPrice } from "@/lib/ai/pricing/prices";
+import { reportGeneration } from "@/lib/analytics/ai";
 import { getCreditBalance } from "@/lib/credits/balance";
 import {
   chargeMicros,
@@ -136,7 +138,7 @@ async function fallbackCost(
       return dearest;
     }
   }
-  console.error(
+  log.error(
     `[credits] no price for ${servedModelId} or any fallback; the call is charged nothing`,
   );
   return null;
@@ -475,6 +477,7 @@ export async function completeModelCall(input: {
     .update(modelCall)
     .set(values)
     .where(eq(modelCall.callKey, input.callKey));
+  reportGeneration(input.callKey);
   return { costNanoUsd, creditMicros };
 }
 
@@ -611,6 +614,7 @@ export async function interruptModelCall(input: {
         ne(modelCall.status, "completed"),
       ),
     );
+  reportGeneration(input.callKey);
 }
 
 /** The provider refused the request before starting it: nothing billed. */

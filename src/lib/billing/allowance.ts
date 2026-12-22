@@ -10,9 +10,10 @@ import {
 } from "@/db/schema/billing";
 import { charge } from "@/db/schema/chat";
 import { creditGrant } from "@/db/schema/credit";
+import { queueBillingEvent } from "@/lib/analytics/outbox";
 import { billingSource } from "./config";
 import { ALLOWANCE_BATCH_SIZE, RENEWAL_GRACE_MS } from "./limits";
-import { monthlyRecurringCents } from "./plans";
+import { monthlyRecurringCents, PLAN_CURRENCY } from "./plans";
 import {
   type AllowanceMonth,
   allowanceMonthAt,
@@ -130,6 +131,30 @@ function isOver(row: BillingAllowanceRow, pass: Pass): boolean {
   );
 }
 
+/** What a month is worth: as frozen, else (an old row) its list price. */
+function monthCents(row: BillingAllowanceRow, sub: BillingSubscriptionRow) {
+  return (
+    row.mrrCents ??
+    monthlyRecurringCents({
+      plan: row.plan,
+      interval: row.interval ?? sub.interval,
+    })
+  );
+}
+
+/**
+ * The share of a month's cents that falls after `now`, as the admin revenue
+ * figures count a month cut short or upgraded in its course. The events that
+ * carry it name no subscription: they correct revenue, and must not look
+ * like a payment of that size to the provider's recurring figures.
+ */
+function centsLeft(cents: number, month: BillingAllowanceRow, now: Date) {
+  const start = month.periodStart.getTime();
+  const end = month.periodEnd.getTime();
+  const left = end - Math.max(now.getTime(), start);
+  return Math.round((cents * left) / (end - start));
+}
+
 /**
  * Close a month: take back what is left of its credits. Returns what to
  * carry into the next grant (non-zero only when a new period cut this
@@ -164,6 +189,16 @@ async function closeMonth(
     .update(billingAllowance)
     .set({ settledAt: now, expiredMicros: expired })
     .where(eq(billingAllowance.id, row.id));
+  const unserved =
+    now < row.periodEnd ? centsLeft(monthCents(row, sub), row, now) : 0;
+  if (unserved > 0) {
+    await queueBillingEvent(tx, sub.userId, "plan_month_shortened", {
+      product: row.plan,
+      interval: row.interval ?? sub.interval,
+      revenue: -unserved,
+      currency: PLAN_CURRENCY,
+    });
+  }
   // A new period started before this month was over (the provider
   // restarted it and refunded the unused time): what was used ahead of
   // time comes off the next grant.
@@ -244,6 +279,15 @@ async function grantMonth(
     amountMicros: amount,
     allowanceId: inserted.id,
   });
+  // Revenue as the admin figures count it: by the month, at the list price
+  // frozen on the row (a yearly payment is twelve of these).
+  await queueBillingEvent(tx, sub.userId, "plan_month_paid", {
+    product: sub.plan,
+    interval: sub.interval,
+    revenue: inserted.mrrCents ?? 0,
+    currency: PLAN_CURRENCY,
+    subscription_id: sub.id,
+  });
   return inserted;
 }
 
@@ -279,6 +323,18 @@ async function topUpMonth(row: BillingAllowanceRow, pass: Pass): Promise<void> {
       }),
     })
     .where(eq(billingAllowance.id, row.id));
+  await queueBillingEvent(tx, sub.userId, "plan_month_upgraded", {
+    product: sub.plan,
+    interval: sub.interval,
+    revenue: centsLeft(
+      monthlyRecurringCents(sub) - monthCents(row, sub),
+      row,
+      // A second upgrade: the row keeps only the first one's time, and the
+      // figures count the last plan from there.
+      row.upgradedAt ?? now,
+    ),
+    currency: PLAN_CURRENCY,
+  });
   if (add > 0) {
     await tx.insert(creditGrant).values({
       userId: sub.userId,

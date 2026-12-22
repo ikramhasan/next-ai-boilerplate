@@ -1,3 +1,4 @@
+import { log } from "@/lib/log";
 import "server-only";
 import { z } from "zod";
 import { env } from "@/env";
@@ -212,7 +213,7 @@ async function request<T>(
     if (response.status !== 200) {
       const failure = await failureOf(response);
       if (failure === "unavailable") {
-        console.error(`[attachments] converter answered ${response.status}`);
+        log.error(`[attachments] converter answered ${response.status}`);
       }
       throw new ConverterError(failure);
     }
@@ -226,14 +227,12 @@ async function request<T>(
     }
     const code = causeCode(error);
     if (code !== undefined && UNREACHABLE.has(code)) {
-      console.error(`[attachments] converter unreachable (${code})`);
+      log.error(`[attachments] converter unreachable (${code})`);
       throw new ConverterError("unavailable");
     }
     // The connection broke mid-answer: LibreOffice crashing on this file is
     // the usual cause, and retrying the same file would crash it again.
-    console.error(
-      `[attachments] converter request failed (${code ?? "no code"})`,
-    );
+    log.error(`[attachments] converter request failed (${code ?? "no code"})`);
     throw new ConverterError("unreadable");
   } finally {
     release();

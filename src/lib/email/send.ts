@@ -1,3 +1,4 @@
+import { localOnly, log } from "@/lib/log";
 import "server-only";
 import { env } from "@/env";
 import type { EmailContent } from "@/lib/email/templates";
@@ -31,10 +32,10 @@ export async function sendEmail(
  */
 export function queueEmail(to: string, content: EmailContent) {
   sendEmail(to, content).catch((error: unknown) => {
-    console.error(
+    log.error(
       "[email] failed to send",
       content.subject,
-      error instanceof Error ? error.message : error,
+      localOnly(error instanceof Error ? error.message : String(error)),
     );
   });
 }

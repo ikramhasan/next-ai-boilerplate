@@ -1,3 +1,4 @@
+import { aboutNobody, log } from "@/lib/log";
 import "server-only";
 import { Client } from "pg";
 import { env } from "@/env";
@@ -47,7 +48,7 @@ function call(callback: (() => void) | undefined) {
   try {
     callback?.();
   } catch (error) {
-    console.error("[sync] subscriber failed", error);
+    log.error("[sync] subscriber failed", error);
   }
 }
 
@@ -83,7 +84,7 @@ function lost(hub: Hub, client: Client, error?: unknown) {
   }
   hub.client = null;
   if (error && !hub.closed) {
-    console.error("[sync] listener connection lost", error);
+    log.error("[sync] listener connection lost", error, aboutNobody());
   }
   client.end().catch(() => undefined);
   scheduleReconnect(hub);

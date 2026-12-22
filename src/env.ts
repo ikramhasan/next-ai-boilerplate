@@ -1,6 +1,7 @@
 import { createEnv } from "@t3-oss/env-nextjs";
 import { z } from "zod";
 // Relative, not `@/`: `next.config.ts` loads this file without tsconfig paths.
+import { analyticsAppHost } from "./lib/analytics/hosts.ts";
 import { SONIOX_REGIONS } from "./lib/dictation/soniox-hosts.ts";
 
 /**
@@ -26,6 +27,55 @@ function isThirtyTwoBytes(base64: string): boolean {
   } catch {
     return false;
   }
+}
+
+/**
+ * The variables that are required because of another one's value, each with
+ * why.
+ */
+function missingVariables(
+  values: Parameters<typeof missingProviderKeys>[0] &
+    Parameters<typeof missingAnalytics>[0],
+): { key: string; message: string }[] {
+  return [
+    ...missingProviderKeys(values).map((key) => ({
+      key,
+      message: "Required unless AI_MOCK=true.",
+    })),
+    ...missingAnalytics(values).map((key) => ({
+      key,
+      message: "Required with NEXT_PUBLIC_POSTHOG_KEY.",
+    })),
+  ];
+}
+
+/** What the analytics variables lack, given the ones that are set. */
+function missingAnalytics(values: {
+  NODE_ENV: string;
+  NEXT_PUBLIC_POSTHOG_KEY?: string | undefined;
+  NEXT_PUBLIC_POSTHOG_HOST?: string | undefined;
+  POSTHOG_APP_HOST?: string | undefined;
+  POSTHOG_PERSONAL_API_KEY?: string | undefined;
+  POSTHOG_PROJECT_ID?: string | undefined;
+}) {
+  if (!values.NEXT_PUBLIC_POSTHOG_KEY) {
+    return [];
+  }
+  const host = values.NEXT_PUBLIC_POSTHOG_HOST;
+  if (!host) {
+    return ["NEXT_PUBLIC_POSTHOG_HOST"];
+  }
+  if (values.NODE_ENV !== "production") {
+    return [];
+  }
+  // A deleted account must be deletable there too.
+  return [
+    ...(values.POSTHOG_PERSONAL_API_KEY ? [] : ["POSTHOG_PERSONAL_API_KEY"]),
+    ...(values.POSTHOG_PROJECT_ID ? [] : ["POSTHOG_PROJECT_ID"]),
+    ...(values.POSTHOG_APP_HOST || analyticsAppHost(host)
+      ? []
+      : ["POSTHOG_APP_HOST"]),
+  ];
 }
 
 /** `WORKFLOW_POSTGRES_ENCRYPTION_KEYS`: a JSON list of dated root keys. */
@@ -191,6 +241,29 @@ export const env = createEnv({
      */
     CREEM_MOCK: z.stringbool().default(false),
 
+    /**
+     * PostHog's API, used only to delete a person when their account is
+     * deleted (`src/lib/analytics/outbox.ts`): a personal API key with
+     * `person:write`, and the project's numeric id. Required in production
+     * once NEXT_PUBLIC_POSTHOG_KEY is set.
+     */
+    POSTHOG_PERSONAL_API_KEY: z.string().min(1).optional(),
+    POSTHOG_PROJECT_ID: z.string().regex(/^\d+$/).optional(),
+    /**
+     * The API's host. Follows from NEXT_PUBLIC_POSTHOG_HOST on PostHog
+     * Cloud; needed only when that is a proxy on our own domain.
+     */
+    POSTHOG_APP_HOST: z.url({ protocol: /^https?$/ }).optional(),
+
+    /**
+     * Build only: a PostHog personal API key with `error_tracking:write`.
+     * `next build` then uploads the source maps (and removes them from the
+     * output), so stack traces name our files. Needs POSTHOG_PROJECT_ID.
+     */
+    POSTHOG_SOURCEMAPS_KEY: z.string().min(1).optional(),
+    /** Build only: the release the source maps belong to (the commit). */
+    APP_RELEASE: z.string().min(1).optional(),
+
     /** HMAC key for signed tool-approval tokens. */
     TOOL_APPROVAL_SECRET: z.string().min(32),
     /**
@@ -251,11 +324,24 @@ export const env = createEnv({
     NEXT_PUBLIC_APP_URL: z.url().default("http://localhost:3000"),
     /** Cloudflare Turnstile site key (public). */
     NEXT_PUBLIC_TURNSTILE_SITE_KEY: z.string().min(1),
+    /**
+     * PostHog project key (`phc_...`, public): analytics, errors, logs and
+     * AI observability (`src/lib/analytics/`). Unset turns all of it off.
+     */
+    NEXT_PUBLIC_POSTHOG_KEY: z.string().min(1).optional(),
+    /**
+     * PostHog's ingestion host, which decides the region the data lives in:
+     * https://eu.i.posthog.com or https://us.i.posthog.com, or a proxy to
+     * one of them. No default: required with the key.
+     */
+    NEXT_PUBLIC_POSTHOG_HOST: z.url({ protocol: /^https?$/ }).optional(),
   },
   // Client vars must be referenced explicitly so Next.js can inline them.
   experimental__runtimeEnv: {
     NEXT_PUBLIC_APP_URL: process.env.NEXT_PUBLIC_APP_URL,
     NEXT_PUBLIC_TURNSTILE_SITE_KEY: process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY,
+    NEXT_PUBLIC_POSTHOG_KEY: process.env.NEXT_PUBLIC_POSTHOG_KEY,
+    NEXT_PUBLIC_POSTHOG_HOST: process.env.NEXT_PUBLIC_POSTHOG_HOST,
   },
   // Rules that span several variables. Server vars only exist on the server.
   createFinalSchema: (shape, isServer) =>
@@ -263,12 +349,8 @@ export const env = createEnv({
       if (!isServer) {
         return;
       }
-      for (const key of missingProviderKeys(values)) {
-        ctx.addIssue({
-          code: "custom",
-          path: [key],
-          message: "Required unless AI_MOCK=true.",
-        });
+      for (const { key, message } of missingVariables(values)) {
+        ctx.addIssue({ code: "custom", path: [key], message });
       }
       // Chats are private data and sit in the workflow tables: a production
       // server never stores them unencrypted.

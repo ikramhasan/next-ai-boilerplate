@@ -4,6 +4,7 @@ import { getWorkflowMetadata, getWritable } from "workflow";
 import { getRun } from "workflow/api";
 import type { Effort } from "@/lib/ai/models";
 import type { ChatToolFeatures } from "@/lib/ai/tools/schemas";
+import { log } from "@/lib/log";
 import type { CompactionBlock, TurnCompaction } from "./compaction";
 import type { MappedChatError } from "./errors";
 import { emptyUsage, type RunEnd } from "./metadata";
@@ -76,7 +77,7 @@ export async function finalizeTurn(input: FinalizeTurnInput): Promise<{
     await writable.close();
   } catch (error) {
     // Already closed by an earlier execution of this step.
-    console.info("[chat] run stream already closed", workflowRunId, error);
+    log.info("[chat] run stream already closed", workflowRunId, error);
   }
 
   if (!(await store.chatStillExists(input.chatId))) {
@@ -164,7 +165,7 @@ async function writeCompactionState(state: CompactionState): Promise<void> {
   } catch (error) {
     // Stopped while the summary was written: the turn ended and closed its
     // stream already.
-    console.info("[chat] run stream already closed", workflowRunId, error);
+    log.info("[chat] run stream already closed", workflowRunId, error);
   }
 }
 

@@ -1,3 +1,4 @@
+import { localOnly, log } from "@/lib/log";
 import "server-only";
 import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { resumeHook } from "workflow/api";
@@ -101,7 +102,7 @@ async function stopUserTurns(userId: string): Promise<number> {
       stopped += 1;
     } catch (error) {
       // The run ended between the read and the stop.
-      console.info("[admin] stop found no run", entry.runId, error);
+      log.info("[admin] stop found no run", entry.runId, error);
     }
   }
   return stopped;
@@ -612,11 +613,13 @@ async function sendInvites(invites: PendingInvite[]): Promise<string[]> {
     sent.forEach((result, index) => {
       if (result.status === "rejected") {
         failed.push(batch[index]?.email ?? "");
-        console.error(
+        log.error(
           "[admin] waitlist invitation email failed",
-          result.reason instanceof Error
-            ? result.reason.message
-            : result.reason,
+          localOnly(
+            result.reason instanceof Error
+              ? result.reason.message
+              : String(result.reason),
+          ),
         );
       }
     });

@@ -1,3 +1,4 @@
+import { log } from "@/lib/log";
 import type {
   ChatBody,
   MutationRefusal,
@@ -145,7 +146,7 @@ export class EngineContext {
       try {
         (callback as (...values: Parameters<SyncEvents[E]>) => void)(...args);
       } catch (error) {
-        console.error("sync: an event listener failed", error);
+        log.error("sync: an event listener failed", error);
       }
     }
   }

@@ -1,3 +1,4 @@
+import { trackFeature } from "@/lib/analytics/server";
 import { appOrigin, withUser } from "@/lib/auth/route";
 import {
   connectionsEnabled,
@@ -16,6 +17,7 @@ import {
   parseLinkRequest,
   wantsJson,
 } from "@/lib/connections/requests";
+import { log } from "@/lib/log";
 
 /*
  * Start connecting an app: `POST { toolkit, return? }`, form-encoded (the
@@ -80,11 +82,10 @@ async function mintLink(userId: string, link: LinkRequest): Promise<Outcome> {
       ...(link.returnTo ? { returnTo: link.returnTo } : {}),
     });
     if (!isAllowedConnectUrl(redirectUrl, { mocked: connectionsMocked() })) {
-      console.error(
-        "[connections] refused a connect link on an unexpected host",
-      );
+      log.error("[connections] refused a connect link on an unexpected host");
       return { refused: "unavailable" };
     }
+    trackFeature(userId, "connection");
     return { url: redirectUrl };
   } catch (error) {
     if (error instanceof ToolkitNotConnectableError) {
@@ -93,7 +94,7 @@ async function mintLink(userId: string, link: LinkRequest): Promise<Outcome> {
     // The provider failed (`ConnectionsUpstreamError`) or anything else
     // went wrong: logged, and the user gets the calm "try again" outcome
     // instead of an error page in place of the catalogue.
-    console.error(
+    log.error(
       error instanceof ConnectionsUpstreamError
         ? "[connections] the provider refused a connect link"
         : "[connections] connect link failed",

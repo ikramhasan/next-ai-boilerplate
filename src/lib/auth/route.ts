@@ -1,5 +1,8 @@
+import { log } from "@/lib/log";
 import "server-only";
 import { env } from "@/env";
+import { withAnalyticsUser } from "@/lib/analytics/server";
+import { safePath } from "@/lib/analytics/urls";
 import { ADMIN_VERIFY_ERROR } from "@/lib/auth/redirect";
 import {
   type AdminContext,
@@ -43,6 +46,25 @@ export function forbiddenResponse(): Response {
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
+const logged = new WeakSet<object>();
+
+/**
+ * Once per error: from inside the user's analytics context when the handler
+ * threw it, else (the session lookup failed) from outside.
+ */
+function logUnhandled(error: unknown): void {
+  if (error instanceof UnauthorizedError) {
+    return;
+  }
+  if (typeof error === "object" && error !== null) {
+    if (logged.has(error)) {
+      return;
+    }
+    logged.add(error);
+  }
+  log.error("[api] unhandled error", error);
+}
+
 /**
  * Wrap a route handler that needs the signed-in user:
  *
@@ -64,12 +86,18 @@ export function withUser<Context>(
     }
     try {
       const user = await requireApiUser();
-      return await handler(request, { ...context, user });
+      return await withAnalyticsUser(
+        user.id,
+        request.headers,
+        `${request.method} ${safePath(new URL(request.url).pathname)}`,
+        () => handler(request, { ...context, user }),
+        logUnhandled,
+      );
     } catch (error) {
       if (error instanceof UnauthorizedError) {
         return unauthorizedResponse();
       }
-      console.error("[api] unhandled error", error);
+      logUnhandled(error);
       return Response.json(
         { error: "server_error" },
         { status: 500, headers: { "Cache-Control": "no-store" } },
@@ -115,7 +143,7 @@ export function withAdmin<Context>(
       if (error instanceof NotAdminError) {
         return notFoundResponse();
       }
-      console.error("[api] unhandled error", error);
+      log.error("[api] unhandled error", error);
       return Response.json(
         { error: "server_error" },
         { status: 500, headers: { "Cache-Control": "no-store" } },

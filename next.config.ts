@@ -1,8 +1,10 @@
+import { withPostHogConfig } from "@posthog/nextjs-config";
 import type { NextConfig } from "next";
 import createNextIntlPlugin from "next-intl/plugin";
 import { withWorkflow } from "workflow/next";
 // Validate env vars at build time: a misconfigured deploy fails fast.
 import { env } from "./src/env";
+import { analyticsAppHost, analyticsOrigins } from "./src/lib/analytics/hosts";
 import { ATTACHMENT_CONTENT_SECURITY_POLICY } from "./src/lib/attachments/response-policy";
 import { SONIOX_REALTIME_ORIGINS } from "./src/lib/dictation/soniox-hosts";
 
@@ -16,7 +18,8 @@ import { SONIOX_REALTIME_ORIGINS } from "./src/lib/dictation/soniox-hosts";
  * script; React's escaping and never rendering untrusted HTML do. Everything
  * else is locked down (no plugins, no framing, no <base> or form hijacking).
  *
- * One third-party connection is allowed: voice dictation streams the
+ * Two third-party connections are allowed. Analytics, in a build that has
+ * it (`ANALYTICS` below). And voice dictation streams the
  * microphone from the browser straight to Soniox's real-time WebSocket
  * (`src/lib/dictation/`), so audio never passes through our server. All
  * four regional origins are listed because these headers are fixed at
@@ -35,6 +38,16 @@ const CONNECTION_LOGOS = "https://logos.composio.dev";
 const CONNECTION_SIGN_IN =
   "https://connect.composio.dev https://dashboard.composio.dev";
 
+/**
+ * Analytics (src/lib/analytics/), when this build has it: events and
+ * masked recordings go there. Connections only, never scripts: every part
+ * of its SDK is in our own bundle.
+ */
+const ANALYTICS =
+  env.NEXT_PUBLIC_POSTHOG_KEY && env.NEXT_PUBLIC_POSTHOG_HOST
+    ? analyticsOrigins(env.NEXT_PUBLIC_POSTHOG_HOST)
+    : [];
+
 function contentSecurityPolicy(options: {
   frameAncestors: string;
   /** The storyboard: sample images from other origins, framed stories. */
@@ -51,7 +64,7 @@ function contentSecurityPolicy(options: {
     `img-src 'self' data: blob: ${CONNECTION_LOGOS}${options.storyboard ? " https:" : ""}`,
     "font-src 'self'",
     "media-src 'self' blob: data:",
-    `connect-src 'self' ${SONIOX_REALTIME_ORIGINS.join(" ")}`,
+    `connect-src ${["'self'", ...SONIOX_REALTIME_ORIGINS, ...ANALYTICS].join(" ")}`,
     `frame-src ${options.storyboard ? "'self' " : ""}${TURNSTILE}`,
     "worker-src 'self' blob:",
     "manifest-src 'self'",
@@ -204,4 +217,38 @@ const withNextIntl = createNextIntlPlugin("./src/i18n/request.ts");
 // Compiles "use workflow" / "use step" code (the durable chat turn in
 // src/workflows/) and serves the SDK's internal routes under
 // /.well-known/workflow/.
-export default withWorkflow(withNextIntl(nextConfig));
+const config = withWorkflow(withNextIntl(nextConfig));
+
+/*
+ * With the build's upload key, source maps go to the analytics provider's
+ * error tracking and are deleted from the output: they are never served. A
+ * failed upload fails the build. Outermost, as the plugin requires.
+ */
+const analyticsHost = env.NEXT_PUBLIC_POSTHOG_HOST;
+const sourceMapHost =
+  env.POSTHOG_APP_HOST ?? (analyticsHost && analyticsAppHost(analyticsHost));
+
+function withSourceMapUpload(personalApiKey: string) {
+  const projectId = env.POSTHOG_PROJECT_ID;
+  if (!(projectId && sourceMapHost)) {
+    throw new Error(
+      "POSTHOG_SOURCEMAPS_KEY needs POSTHOG_PROJECT_ID, and POSTHOG_APP_HOST when NEXT_PUBLIC_POSTHOG_HOST is not PostHog's own.",
+    );
+  }
+  return withPostHogConfig(config, {
+    personalApiKey,
+    projectId,
+    host: sourceMapHost,
+    sourcemaps: {
+      enabled: true,
+      releaseName: "app",
+      ...(env.APP_RELEASE ? { releaseVersion: env.APP_RELEASE } : {}),
+      deleteAfterUpload: true,
+      failOnError: true,
+    },
+  });
+}
+
+export default env.POSTHOG_SOURCEMAPS_KEY
+  ? withSourceMapUpload(env.POSTHOG_SOURCEMAPS_KEY)
+  : config;

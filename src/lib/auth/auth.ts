@@ -1,3 +1,4 @@
+import { log } from "@/lib/log";
 import "server-only";
 import { passkey } from "@better-auth/passkey";
 import { betterAuth } from "better-auth";
@@ -21,6 +22,7 @@ import {
   isUserBanned,
   SIGNUPS_CLOSED_MESSAGE,
 } from "@/lib/admin/enforcement";
+import { describePerson } from "@/lib/analytics/person";
 import { deleteAllUserAttachments } from "@/lib/attachments/store";
 import { recordAuthEvent } from "@/lib/auth/audit";
 import {
@@ -96,11 +98,11 @@ function logAuthMessage(
   }
   const line = `${new Date().toISOString()} ${level.toUpperCase()} [Better Auth]: ${message}`;
   if (level === "error") {
-    console.error(line, ...args);
+    log.error(line, ...args);
   } else if (level === "warn") {
-    console.warn(line, ...args);
+    log.warn(line, ...args);
   } else {
-    console.info(line, ...args);
+    log.info(line, ...args);
   }
 }
 
@@ -249,7 +251,7 @@ function createAuth() {
           try {
             await endSubscriptionForDeletedAccount(user.id);
           } catch (error) {
-            console.error("[auth] failed to end the subscription", error);
+            log.error("[auth] failed to end the subscription", error);
             throw APIError.from("BAD_REQUEST", {
               code: "SUBSCRIPTION_NOT_ENDED",
               message: "The subscription could not be ended.",
@@ -258,20 +260,20 @@ function createAuth() {
         },
         afterDelete: async (user, request) => {
           await deleteAllUserAvatars(user.id).catch((error: unknown) => {
-            console.error("[auth] failed to delete avatars", error);
+            log.error("[auth] failed to delete avatars", error);
           });
           await deleteAllUserAttachments(user.id).catch((error: unknown) => {
-            console.error("[auth] failed to delete attachments", error);
+            log.error("[auth] failed to delete attachments", error);
           });
           if (connectionsEnabled()) {
             // Composio keeps the user's app credentials under our user id;
             // nothing here cascades to it.
             await deleteAllUserConnections(user.id).catch((error: unknown) => {
-              console.error("[auth] failed to delete connections", error);
+              log.error("[auth] failed to delete connections", error);
             });
           }
           await deleteWaitlistEntryOf(user.email).catch((error: unknown) => {
-            console.error("[auth] failed to delete waitlist entry", error);
+            log.error("[auth] failed to delete waitlist entry", error);
           });
           await recordAuthEvent({
             type: "account_deleted",
@@ -322,6 +324,7 @@ function createAuth() {
                 .where(eq(authSchema.session.id, session.id));
               throw accountSuspended();
             }
+            await describePerson(session.userId);
           },
         },
       },
@@ -358,7 +361,7 @@ function createAuth() {
             const avatar = takePendingAvatar();
             if (avatar) {
               await setUserAvatar(user.id, avatar).catch((error: unknown) => {
-                console.error("[auth] failed to store sign-up avatar", error);
+                log.error("[auth] failed to store sign-up avatar", error);
               });
             }
           },

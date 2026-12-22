@@ -4,12 +4,15 @@ import { notFound } from "next/navigation";
 import { locale as localeParam } from "next/root-params";
 import { NextIntlClientProvider } from "next-intl";
 import { getTranslations } from "next-intl/server";
+import { Suspense } from "react";
+import { Analytics } from "@/components/analytics/analytics";
 import { Providers } from "@/components/providers";
 import { ThemeScript } from "@/components/theme-script";
 import { siteConfig } from "@/config/site";
 import { env } from "@/env";
 import { isLocale, LOCALES } from "@/i18n/config";
 import { clientMessages } from "@/i18n/messages";
+import { analyticsConfig } from "@/lib/analytics/config";
 import "../globals.css";
 
 const geistSans = Geist({
@@ -67,6 +70,7 @@ export default async function RootLayout({
   if (!isLocale(locale)) {
     notFound();
   }
+  const analytics = analyticsConfig();
   return (
     // The theme script changes `class`/`style` on <html> before hydration.
     <html
@@ -84,6 +88,11 @@ export default async function RootLayout({
           timeZone="UTC"
         >
           <Providers>{children}</Providers>
+          {analytics ? (
+            <Suspense fallback={null}>
+              <Analytics config={analytics} />
+            </Suspense>
+          ) : null}
         </NextIntlClientProvider>
       </body>
     </html>

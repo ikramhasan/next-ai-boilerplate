@@ -110,6 +110,8 @@ Generate every secret separately.
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`                             | Optional (section 10)                                                                                                                                                                                                                                                                                                                     |
 | `COMPOSIO_API_KEY`                                                     | Optional (section 15). Leave `COMPOSIO_MOCK` unset.                                                                                                                                                                                                                                                                                       |
 | `CREEM_API_KEY`, `CREEM_WEBHOOK_SECRET`                                | Optional, together (section 16): paid plans. The live store's key and its endpoint's signing secret. Leave `CREEM_MOCK` unset.                                                                                                                                                                                                            |
+| `NEXT_PUBLIC_POSTHOG_KEY`, `NEXT_PUBLIC_POSTHOG_HOST`                  | Optional, together (section 17): analytics. Build arguments too.                                                                                                                                                                                                                                                                          |
+| `POSTHOG_PERSONAL_API_KEY`, `POSTHOG_PROJECT_ID`                       | Required with the two above                                                                                                                                                                                                                                                                                                               |
 | `CLOUDFLARE_TUNNEL_TOKEN`                                              | Compose only, for `cloudflared`                                                                                                                                                                                                                                                                                                           |
 
 The image sets `NODE_ENV=production`, `PORT=3000`, `HOSTNAME=0.0.0.0` and
@@ -426,7 +428,8 @@ sessions, not Anthropic calls: compare them with Soniox's usage page instead
   (`stop_grace_period`). Open chat streams end and their browsers reconnect.
   A `[Graphile Worker] Failed task ... This operation was aborted` line at
   shutdown is that handover, not a fault.
-- **Logs:** stdout/stderr (`docker compose logs app`). Prefixes: `[chat]`,
+- **Logs:** stdout/stderr (`docker compose logs app`), and PostHog when
+  analytics is on (section 17). Prefixes: `[chat]`,
   `[workflow]`, `[scheduler]`, `[auth]`, `[server]`, `[db]`.
 
 ## 13. Admins
@@ -626,7 +629,48 @@ period ends; unused credits do not carry over; a full refund of the
 current period takes back its unused credits (docs/architecture.md,
 "Billing"). Refunds themselves are yours to make, in Creem's dashboard.
 
-## 17. Continuous deployment from GitHub (optional)
+## 17. Analytics (PostHog)
+
+Optional. Without `NEXT_PUBLIC_POSTHOG_KEY` nothing is loaded, stored or
+sent. docs/architecture.md, "Analytics", says what is sent and what never is.
+
+1. **Choose the region first.** PostHog keeps a project in the EU or the US
+   and does not move it. `NEXT_PUBLIC_POSTHOG_HOST` is
+   `https://eu.i.posthog.com` or `https://us.i.posthog.com`.
+2. **Project.** Create one and put its project key in
+   `NEXT_PUBLIC_POSTHOG_KEY`. Both values are build arguments (they are in
+   the browser bundle and the CSP): changing them needs a new image.
+3. **Deletion.** `POSTHOG_PERSONAL_API_KEY` (a personal API key for this
+   project with `person:write`) and `POSTHOG_PROJECT_ID`. The server refuses
+   to start in production with a project key and without these: a deleted
+   account must be deletable there.
+4. **Source maps** (recommended). Another personal API key, with
+   `error_tracking:write`, as the build secret `posthog_sourcemaps_key`, and
+   the build arguments `POSTHOG_PROJECT_ID` and `APP_RELEASE` (the commit).
+   The build uploads the maps and removes them from the image; a failed
+   upload fails the build. In GitHub: the variables
+   `NEXT_PUBLIC_POSTHOG_KEY`, `NEXT_PUBLIC_POSTHOG_HOST`,
+   `POSTHOG_PROJECT_ID` and the secret `POSTHOG_SOURCEMAPS_KEY`. By hand:
+   `docker build --secret id=posthog_sourcemaps_key,src=<file> ...`.
+5. **In PostHog's settings:** turn on session recordings; set a billing limit
+   for every product; add error alerts (new, reopened, spiking); and under
+   Revenue add the events `plan_month_paid`, `plan_month_upgraded`, `plan_month_shortened`,
+   `credit_pack_purchased` and `credit_pack_refunded`, with `revenue` in
+   cents, `currency`, `product` and, for the first, `subscription_id`.
+6. **Ad blockers** stop part of the browser's events. PostHog's managed
+   reverse proxy avoids it: a neutral subdomain of yours (DNS only, not
+   proxied by Cloudflare), named in `NEXT_PUBLIC_POSTHOG_HOST`, with
+   `POSTHOG_APP_HOST` set to `https://eu.posthog.com` or
+   `https://us.posthog.com` (a build argument, or GitHub variable, too when
+   source maps are uploaded).
+7. **An uptime check from outside** on `/api/health/ready`: a server that is
+   down cannot report itself.
+
+**Privacy.** List PostHog in your privacy policy. There is no consent prompt
+yet: where the law asks for one, add it before turning this on for visitors
+(`startAnalytics` in `src/lib/analytics/browser.ts`).
+
+## 18. Continuous deployment from GitHub (optional)
 
 `.github/workflows/deploy.yml` deploys every push to `main` to one VM, once
 CI has passed on it (CI calls the deploy as its last job). The
@@ -704,6 +748,7 @@ private one, CI and the deploy count against the account's Actions minutes.
 - [ ] Work through "Never run against real Claude" in docs/architecture.md.
 - [ ] Dictation (if `SONIOX_API_KEY` is set): `SONIOX_REGION` matches the project's region; dictate a sentence and see the text appear; `/admin/usage` shows a `soniox/stt-rt-v6` call; Soniox is in the privacy policy.
 - [ ] Billing (if `CREEM_API_KEY` is set): the key is the live store's, `pnpm billing:provision` says `exists` six times, the webhook endpoint is registered and its secret set; buy the cheapest plan with a real card, see the plan and its credits, then `pnpm billing:drift` reports no drift; refund and cancel that purchase in Creem's dashboard and see the plan end.
+- [ ] Analytics (if `NEXT_PUBLIC_POSTHOG_KEY` is set): the region is the one you chose; sign in and see your person, a masked recording and an AI trace; delete a test account and see its person go within two hours; an error's stack trace names our source files; billing limits and alerts set.
 - [ ] Anthropic console: monthly spend limit and an alert below it set (the app has no cap of its own).
 - [ ] `docker compose restart app` during an answer: the answer completes.
 - [ ] Backups scheduled and one restore tested; encryption keys backed up.

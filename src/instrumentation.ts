@@ -1,3 +1,5 @@
+import type { Instrumentation } from "next";
+
 /*
  * Runs once when a Next.js server process starts. This file is also compiled
  * for the Edge runtime, so the Node-only startup (the durable workflow worker,
@@ -14,3 +16,19 @@ export async function register() {
     await import("./instrumentation-node");
   }
 }
+
+/** Errors Next.js caught itself: rendering, a route without our wrapper. */
+export const onRequestError: Instrumentation.onRequestError = async (
+  error,
+  request,
+  context,
+) => {
+  if (process.env.NEXT_RUNTIME === "nodejs") {
+    const { reportRequestError } = await import("@/lib/analytics/server-sink");
+    reportRequestError(error, {
+      routePath: context.routePath,
+      routeType: context.routeType,
+      method: request.method,
+    });
+  }
+};

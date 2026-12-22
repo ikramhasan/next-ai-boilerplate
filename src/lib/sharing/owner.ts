@@ -1,3 +1,4 @@
+import { localOnly, log } from "@/lib/log";
 import "server-only";
 import { and, asc, eq, inArray, or, sql } from "drizzle-orm";
 import { db } from "@/db/client";
@@ -381,9 +382,13 @@ export async function inviteToShare(
     } else {
       failed.push(recipient.email);
       // No address in the log line: the owner sees it in `failed`.
-      console.error(
+      log.error(
         "[sharing] invitation email failed",
-        result.reason instanceof Error ? result.reason.message : result.reason,
+        localOnly(
+          result.reason instanceof Error
+            ? result.reason.message
+            : String(result.reason),
+        ),
       );
     }
   }

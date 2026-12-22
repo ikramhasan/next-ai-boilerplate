@@ -1,7 +1,9 @@
+import { log } from "@/lib/log";
 import "server-only";
 import { and, eq, isNull, lte, or, sql } from "drizzle-orm";
 import { db } from "@/db/client";
 import { scheduledTask } from "@/db/schema/scheduled-task";
+import { traced } from "@/lib/analytics/server";
 
 /*
  * Recurring background tasks, run inside the app's own server processes.
@@ -95,15 +97,15 @@ export async function runDueTasks(
     const started = Date.now();
     let failure: unknown = null;
     try {
-      const summary = await task.run();
+      const summary = await traced(`task ${task.name}`, task.run);
       if (summary) {
-        console.info(
+        log.info(
           `[scheduler] ${task.name}: ${summary} (${Date.now() - started}ms)`,
         );
       }
     } catch (error) {
       failure = error ?? new Error("failed");
-      console.error(`[scheduler] ${task.name} failed`, error);
+      log.error(`[scheduler] ${task.name} failed`, error);
     }
     await releaseTask(task, failure);
     ran.push(task.name);
@@ -127,7 +129,7 @@ export function startScheduler(
     }
     running = runDueTasks(tasks).catch((error: unknown) => {
       // The database was unreachable: try again on the next tick.
-      console.error("[scheduler] tick failed", error);
+      log.error("[scheduler] tick failed", error);
     });
   };
   // Not at the same instant on every instance of a deploy.

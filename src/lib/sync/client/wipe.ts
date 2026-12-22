@@ -1,3 +1,4 @@
+import { forgetAnalyticsUser } from "@/lib/analytics/browser";
 import { SESSION_FACTS_KEY } from "@/lib/chat-ui/session-facts";
 import {
   clearLocalDbIndex,
@@ -16,7 +17,7 @@ import {
  * database, the pointer and index keys, unsent composer drafts
  * (`chat-draft:*`, src/components/chat/use-draft.ts), the session facts
  * copy (`session-facts`, src/lib/chat-ui/session-facts.ts) and every Cache
- * Storage cache. Then tells other tabs (`wiped`), so they drop their
+ * Storage cache, and who analytics thinks is here. Then tells other tabs (`wiped`), so they drop their
  * memory too. Each step runs on its own: one failing never skips the rest,
  * and nothing throws.
  */
@@ -106,6 +107,7 @@ export async function wipeLocalData(deps: WipeDeps = {}): Promise<void> {
       names.map((name) => step(() => cacheStorage.delete(name))),
     );
   });
+  await step(forgetAnalyticsUser);
   await step(() => deps.channel?.postMessage({ type: "wiped" }));
 }
 

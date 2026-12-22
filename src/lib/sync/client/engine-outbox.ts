@@ -1,3 +1,4 @@
+import { log } from "@/lib/log";
 import {
   MAX_MUTATIONS_PER_PUSH,
   type MutationRefusal,
@@ -252,7 +253,7 @@ export async function flush(ctx: EngineContext): Promise<void> {
       ctx.channel?.postMessage({ type: "outbox" });
     } while (ctx.flushAgain && !ctx.stopped);
   } catch (error) {
-    console.error("sync: sending edits failed", error);
+    log.error("sync: sending edits failed", error);
   } finally {
     ctx.flushing = false;
   }

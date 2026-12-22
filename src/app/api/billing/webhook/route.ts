@@ -1,5 +1,6 @@
 import { WEBHOOK_MAX_BODY_BYTES } from "@/lib/billing/limits";
 import { acceptWebhook, type WebhookVerdict } from "@/lib/billing/webhook";
+import { log } from "@/lib/log";
 
 /*
  * Creem's webhook deliveries (AGENTS.md "Billing"). Not wrapped in
@@ -72,7 +73,7 @@ export async function POST(request: Request): Promise<Response> {
     return answer(STATUS[verdict]);
   } catch (error) {
     // The event could not be stored: let Creem deliver it again.
-    console.error("[billing] webhook could not be stored", error);
+    log.error("[billing] webhook could not be stored", error);
     return answer(500);
   }
 }

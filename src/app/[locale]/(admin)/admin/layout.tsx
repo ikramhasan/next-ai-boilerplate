@@ -30,7 +30,16 @@ export default function AdminLayout({
   );
 }
 
-async function AdminGate({ children }: { children: React.ReactNode }) {
+/** Left out of session recordings, in the moment before they stop too. */
+function AdminGate({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="contents" data-replay="block">
+      <GatedAdmin>{children}</GatedAdmin>
+    </div>
+  );
+}
+
+async function GatedAdmin({ children }: { children: React.ReactNode }) {
   const gate = await getAdminGate();
   if (gate.status === "none") {
     // The page itself redirects to sign-in or answers 404 (`requireAdmin`).

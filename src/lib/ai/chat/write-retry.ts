@@ -1,3 +1,5 @@
+import { log } from "@/lib/log";
+
 /** Waits before each retry of a failed write. */
 const RETRY_DELAYS_MS = [100, 400] as const;
 
@@ -15,7 +17,7 @@ export async function withRetries<T>(
     try {
       return await write();
     } catch (error) {
-      console.warn(`[chat] a write failed; retrying in ${delay} ms`, error);
+      log.warn(`[chat] a write failed; retrying in ${delay} ms`, error);
       await new Promise((resolve) => setTimeout(resolve, delay));
     }
   }

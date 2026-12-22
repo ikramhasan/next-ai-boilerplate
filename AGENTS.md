@@ -230,6 +230,22 @@ Read "Sharing" in `docs/architecture.md` first.
 - Admins have no extra access to shares: no admin screen lists shares or recipients, and the admin's chat view does not say whether a chat is shared.
 - **The return path:** a signed-out visitor's `next` travels through sign-in, sign-up, the verification email and back (`src/lib/auth/return-path.ts`, `verifyEmailUrl` in `links.ts`). Every hop validates it again with `returnPathFrom`; it is only ever a same-origin path, and never carries an email address.
 
+## Analytics
+
+Product analytics, session recordings, errors, logs, traces and AI observability, all in PostHog. Read "Analytics" in `docs/architecture.md` first.
+
+- **Optional.** On when `NEXT_PUBLIC_POSTHOG_KEY` and `NEXT_PUBLIC_POSTHOG_HOST` are set (public, fixed when the app is built: the browser and the CSP need them). The host is the region; nothing else in the code may name one.
+- **No content, ever.** PostHog is outside the audited chat view ("Admin"), so nothing a user wrote, read or named goes there: no message, prompt, answer, title, file name, search term, note, memory entry, tool input or output, and no provider error text. `e2e/analytics.spec.ts` plants text and searches everything both SDKs send; extend it with a new kind of content.
+- **Events** are the typed maps in `src/lib/analytics/events.ts`; the compiler refuses anything else. Names are part of dashboards: never rename or repurpose one. Server events: `track` / `trackFeature` (`server.ts`) with the session's user id. Browser events (`trackInBrowser`) only for what the server cannot see. Costs, tokens and prices only on events the server sends: a user can read what their browser sends.
+- **Logging:** `log` from `src/lib/log.ts`, never `console` (Biome). It prints, and forwards a redacted line; an `Error` passed to `log.error` becomes an exception. Start the message with its area (`[billing] ...`). Wrap text that may quote a conversation or a provider's answer in `localOnly(...)`: console only. An error class not named in `redact.ts` (`SPEAKS_FOR_ITSELF`) is sent without its message; never add one that can carry a provider's or a user's words. A line from a shared connection or timer takes `aboutNobody()`. `log.ts` imports nothing, so workflow-reachable files may use it.
+- **Everything sent is cleaned in one place each:** `redact.ts` (error messages, log lines), `urls.ts` (ids, link tokens; the allow-list of tracked pages: never name an admin page there, it ships to everyone), `masking.ts` (recordings).
+- **Recordings mask everything** (text, inputs, labels, images). `data-replay="show"` makes an element readable, only for text that is the same for every user; `data-replay="hide"` masks again inside it. Admin and shared-chat pages send nothing, and their roots are `data-replay="block"`.
+- **AI events** come from our ledger rows (`src/lib/analytics/ai.ts`: a trace is a run, a session is a chat), never from an SDK integration or wrapper: those send prompts by default and do not know our costs.
+- **Billing events** go through the outbox (`queueBillingEvent`, in the transaction that makes the change), derived from the stored rows before and after, never from a webhook's type. Revenue is one `plan_month_paid` per `billing_allowance` row at its frozen `mrr_cents`, corrected in proportion to the time left when the month is upgraded (`plan_month_upgraded`) or ends early (`plan_month_shortened`). `/admin/revenue` stays the source of truth.
+- **Deleting an account** deletes the person, their events and recordings there: a trigger on `user` queues it (`drizzle/0031_analytics-outbox.sql`). Never send an event naming a user after their account is gone.
+- **The browser SDK** (`browser-sdk.ts`) loads once the page is idle, from our own bundle; never import it from anything but `browser.ts`, and add no script origin to the CSP for it. `forgetAnalyticsUser` is part of `wipeLocalData`.
+- **Consent:** there is no prompt yet. It belongs in `startAnalytics` (`browser.ts`), before anything is loaded or stored.
+
 ## Feedback
 
 Users rate their own answers (thumbs up or down, an optional note). Read "Feedback" in `docs/architecture.md`.

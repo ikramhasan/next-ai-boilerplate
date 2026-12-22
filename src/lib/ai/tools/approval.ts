@@ -1,5 +1,6 @@
 import type { ModelMessage, ToolApprovalStatus } from "ai";
 import type { ToolPermissionMode } from "@/lib/connections/types";
+import { log } from "@/lib/log";
 import {
   APPROVAL_TOOLS,
   CONNECTION_TOOLS,
@@ -185,7 +186,7 @@ export function chatToolApproval(
         classified = await classify(multiExecuteSlugs(toolCall.input));
       } catch (error) {
         // The step failed for good: ask rather than run unchecked.
-        console.error("[chat] could not classify a tool batch", error);
+        log.error("[chat] could not classify a tool batch", error);
       }
       return approvalNeeded(mode, toolCall.toolName, classified)
         ? "user-approval"

@@ -3,6 +3,7 @@
 import { z } from "zod";
 import { messageKey } from "@/i18n/keys";
 import { getRequestLocale } from "@/i18n/server";
+import { trackFeature } from "@/lib/analytics/server";
 import { ActionError, type ActionResult, runAction } from "@/lib/auth/action";
 import { MAX_INVITES_PER_REQUEST } from "./limits";
 import {
@@ -73,9 +74,11 @@ export async function shareChatWithPeopleAction(
       // The sharer's browser language: the invitation's language when the
       // sharer's account has none saved (`inviteToShare`).
       const requestLocale = await getRequestLocale();
-      return refusals(() =>
+      const invited = await refusals(() =>
         inviteToShare(user, data.chatId, data.emails, requestLocale),
       );
+      trackFeature(user.id, "share");
+      return invited;
     },
     { rateLimit: RATE },
   );
@@ -100,8 +103,15 @@ export async function setSharePublicAction(
   return runAction(
     z.object({ chatId, isPublic: z.boolean() }),
     input,
-    (data, user) =>
-      refusals(() => setSharePublic(user.id, data.chatId, data.isPublic)),
+    async (data, user) => {
+      const share = await refusals(() =>
+        setSharePublic(user.id, data.chatId, data.isPublic),
+      );
+      if (data.isPublic) {
+        trackFeature(user.id, "share");
+      }
+      return share;
+    },
     { rateLimit: RATE },
   );
 }

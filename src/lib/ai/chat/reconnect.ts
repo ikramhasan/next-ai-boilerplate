@@ -1,3 +1,4 @@
+import { log } from "@/lib/log";
 import "server-only";
 import type { ModelCallStreamPart } from "@ai-sdk/workflow";
 import { and, eq } from "drizzle-orm";
@@ -117,7 +118,7 @@ export async function stopChat(
     });
   } catch (error) {
     // The run ended between the read and the stop.
-    console.info("[chat] stop found no run", runId, error);
+    log.info("[chat] stop found no run", runId, error);
     return Response.json(
       { stopped: false },
       { headers: { "Cache-Control": "no-store" } },

@@ -65,7 +65,7 @@ export function PlanPicker({
         <ToggleGroupItem value="month">{t("monthly")}</ToggleGroupItem>
         <ToggleGroupItem value="year">{t("yearly")}</ToggleGroupItem>
       </ToggleGroup>
-      <ul className="grid gap-3 sm:grid-cols-3">
+      <ul className="grid gap-3 sm:grid-cols-3" data-replay="show">
         {PLAN_IDS.map((id) => {
           const choice: PlanChoice = { plan: id, interval: period };
           return (

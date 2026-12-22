@@ -3,6 +3,7 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { DEFAULT_LOCALE, type Locale, readLocaleCookie } from "@/i18n/config";
 import { GLOBAL_ERROR_MESSAGES } from "@/i18n/global-error-messages";
+import { log } from "@/lib/log";
 import "./globals.css";
 
 // Replaces the root layout when it fails, so it must render its own
@@ -23,8 +24,7 @@ export default function GlobalError({
   );
   const t = GLOBAL_ERROR_MESSAGES[locale];
   useEffect(() => {
-    // Replace with your error reporting service (Sentry, PostHog, …).
-    console.error(error);
+    log.error("[page] rendering failed", error);
   }, [error]);
 
   return (

@@ -1,7 +1,9 @@
 "use server";
 
 import { z } from "zod";
+import { track } from "@/lib/analytics/server";
 import { ActionError, type ActionResult, runAction } from "@/lib/auth/action";
+import { log } from "@/lib/log";
 import { billingEnabled, billingMocked } from "./config";
 import {
   BillingCatalogueError,
@@ -26,7 +28,7 @@ import {
 import { payMockCheckout } from "./mock-controls";
 import { PACK_IDS } from "./packs";
 import { confirmPackCheckout, startPackCheckout } from "./packs-store";
-import { BILLING_INTERVALS, PLAN_IDS } from "./plans";
+import { BILLING_INTERVALS, externalIdOf, PLAN_IDS } from "./plans";
 
 /*
  * Server actions of the billing page. Each one re-checks the session and
@@ -55,7 +57,7 @@ async function answer<T>(work: () => Promise<T>): Promise<T> {
       error instanceof BillingUpstreamError ||
       error instanceof BillingCatalogueError
     ) {
-      console.error("[billing] the provider call failed", error);
+      log.error("[billing] the provider call failed", error);
       throw new ActionError(400, "settings.billing.errors.provider");
     }
     throw error;
@@ -76,9 +78,17 @@ export async function startCheckoutAction(
     choiceSchema,
     input,
     (choice, user) =>
-      answer(async () => ({
-        url: await startCheckout({ id: user.id, email: user.email }, choice),
-      })),
+      answer(async () => {
+        const url = await startCheckout(
+          { id: user.id, email: user.email },
+          choice,
+        );
+        track(user.id, "checkout_started", {
+          kind: "plan",
+          product: externalIdOf(choice),
+        });
+        return { url };
+      }),
     { rateLimit: { name: "billing-checkout", ...CHECKOUT_RATE_LIMIT } },
   );
 }
@@ -134,9 +144,17 @@ export async function startPackCheckoutAction(
     packSchema,
     input,
     ({ pack }, user) =>
-      answer(async () => ({
-        url: await startPackCheckout({ id: user.id, email: user.email }, pack),
-      })),
+      answer(async () => {
+        const url = await startPackCheckout(
+          { id: user.id, email: user.email },
+          pack,
+        );
+        track(user.id, "checkout_started", {
+          kind: "credit_pack",
+          product: pack,
+        });
+        return { url };
+      }),
     {
       rateLimit: { name: "billing-pack-checkout", ...PACK_CHECKOUT_RATE_LIMIT },
     },

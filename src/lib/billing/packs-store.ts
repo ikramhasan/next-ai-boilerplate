@@ -1,3 +1,4 @@
+import { log } from "@/lib/log";
 import "server-only";
 import {
   and,
@@ -14,6 +15,7 @@ import { db } from "@/db/client";
 import { type CreditPackOrderRow, creditPackOrder } from "@/db/schema/billing";
 import { creditGrant } from "@/db/schema/credit";
 import { MICRO_CREDITS_PER_CREDIT } from "@/lib/ai/limits";
+import { queueBillingEvent } from "@/lib/analytics/outbox";
 import { appOrigin } from "@/lib/auth/route";
 import { databaseNow, lockUser } from "./allowance";
 import { getBackend } from "./backend";
@@ -39,6 +41,7 @@ import {
   packOfExternalId,
   packRefundMicros,
 } from "./packs";
+import { PLAN_CURRENCY } from "./plans";
 import { packProductIdFor } from "./products";
 import { isPaidStatus } from "./state";
 import { findLiveSubscription } from "./sync";
@@ -204,6 +207,14 @@ async function takenBack(tx: Transaction, orderId: string): Promise<number> {
   return Number(result.rows[0]?.taken ?? 0);
 }
 
+/** An order's list price; an old row has none: a cent for each credit. */
+function listCents(order: CreditPackOrderRow): number {
+  return (
+    order.priceCents ??
+    Math.round(order.creditMicros / MICRO_CREDITS_PER_CREDIT)
+  );
+}
+
 /**
  * Take back what the payment's refunds call for and has not been taken
  * back yet. The caller holds the user's lock and the order row's. Returns
@@ -227,6 +238,14 @@ async function applyRefunds(
       kind: "credit_pack_refund",
       amountMicros: -(due - taken),
       packOrderId: order.id,
+    });
+    await queueBillingEvent(tx, order.userId, "credit_pack_refunded", {
+      product: order.pack,
+      // The refunded share of the list price, as the admin figures have it.
+      revenue: -Math.round(
+        ((due - taken) / order.creditMicros) * listCents(order),
+      ),
+      currency: PLAN_CURRENCY,
     });
   }
   return Math.max(due, taken);
@@ -254,7 +273,7 @@ function judgePaidCheckout(
   const pack = packOfExternalId(checkout.productExternalId);
   if (!pack) {
     if (row) {
-      console.error(
+      log.error(
         `[billing] pack checkout ${checkout.id} is for ${checkout.productExternalId}, not a pack`,
       );
     }
@@ -263,13 +282,13 @@ function judgePaidCheckout(
     return { outcome: "ignored", reason: "not a credit pack's product" };
   }
   if (row && externalIdOfPack(row.pack) !== checkout.productExternalId) {
-    console.error(
+    log.error(
       `[billing] pack checkout ${checkout.id} is for ${checkout.productExternalId}, our row for ${row.pack}`,
     );
     return { outcome: "ignored", reason: "product is not our row's" };
   }
   if (row && checkout.userId !== null && checkout.userId !== row.userId) {
-    console.error(
+    log.error(
       `[billing] pack checkout ${checkout.id}: its user is not our row's`,
     );
     return { outcome: "ignored", reason: "user is not our row's" };
@@ -292,7 +311,7 @@ function writePaidPack(input: {
   const { userId, checkout, transactionId, pack, payment } = input;
   return db.transaction(async (tx): Promise<PackSyncResult> => {
     if (!(await lockUser(tx, userId))) {
-      console.error(
+      log.error(
         `[billing] pack checkout ${checkout.id} was paid for an account that no longer exists: refund it at the provider`,
       );
       return { outcome: "ignored", reason: "no such user" };
@@ -347,6 +366,11 @@ function writePaidPack(input: {
           target: creditGrant.packOrderId,
           where: sql`${creditGrant.kind} = 'credit_pack'`,
         });
+      await queueBillingEvent(tx, userId, "credit_pack_purchased", {
+        product: order.pack,
+        revenue: listCents(order),
+        currency: PLAN_CURRENCY,
+      });
     }
     const takenBackMicros = await applyRefunds(tx, order, payment);
     return {
@@ -405,7 +429,7 @@ export async function syncPackCheckout(
   // checkout put there. Never an email.
   const userId = row?.userId ?? checkout.userId;
   if (!userId) {
-    console.error(
+    log.error(
       "[billing] pack checkout %s was paid with no user of ours in it: refund it at the provider",
       checkout.id,
     );
@@ -480,7 +504,7 @@ export async function checkDuePackOrders(): Promise<number> {
     try {
       result = await syncPackCheckout(row.checkoutId);
     } catch (error) {
-      console.warn(
+      log.warn(
         `[billing] pack checkout ${row.checkoutId} could not be checked`,
         error,
       );
@@ -519,7 +543,7 @@ async function recheckRefunds(row: CreditPackOrderRow): Promise<boolean> {
   }
   const payment = await getBackend().getPayment(row.transactionId);
   if (!payment) {
-    console.error(
+    log.error(
       `[billing] the provider no longer knows payment ${row.transactionId} of pack order ${row.id}`,
     );
     return false;
@@ -576,7 +600,7 @@ export async function sweepPackRefunds(): Promise<number> {
           read += 1;
         }
       } catch (error) {
-        console.warn(
+        log.warn(
           `[billing] pack order ${row.id}'s payment could not be read`,
           error,
         );
@@ -589,7 +613,7 @@ export async function sweepPackRefunds(): Promise<number> {
     }
   }
   if (seen >= PACK_REFUND_SWEEP_MAX) {
-    console.warn(
+    log.warn(
       `[billing] the pack refund sweep stopped at ${PACK_REFUND_SWEEP_MAX}; the rest are read tomorrow`,
     );
   }

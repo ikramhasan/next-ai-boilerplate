@@ -5,6 +5,7 @@ import {
   serveAttachment,
 } from "@/lib/attachments/serve";
 import { getCurrentUser } from "@/lib/auth/session";
+import { log } from "@/lib/log";
 import { resolveShareAccess } from "@/lib/sharing/access";
 import { findSharedImage } from "@/lib/sharing/viewer";
 
@@ -48,7 +49,7 @@ export async function GET(request: Request, { params }: Context) {
       cacheControl: CACHE_CONTROL,
     });
   } catch (error) {
-    console.error("[api] unhandled error", error);
+    log.error("[api] unhandled error", error);
     return json(500, { error: "server_error" });
   }
 }

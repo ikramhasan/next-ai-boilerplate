@@ -1,3 +1,4 @@
+import { localOnly, log } from "@/lib/log";
 import "server-only";
 import {
   APIConnectionError,
@@ -79,9 +80,9 @@ function rethrow(action: string, error: unknown): never {
     error instanceof PermissionDeniedError ||
     error instanceof PaymentRequiredError
   ) {
-    console.error(
+    log.error(
       `[web] TinyFish refused to ${action} (${error.statusCode}; check TINYFISH_API_KEY and the wallet)`,
-      error.message,
+      localOnly(error.message),
     );
     throw new FatalError(UNAVAILABLE);
   }
@@ -89,9 +90,9 @@ function rethrow(action: string, error: unknown): never {
     error instanceof BadRequestError ||
     error instanceof UnprocessableEntityError
   ) {
-    console.warn(
+    log.warn(
       `[web] TinyFish refused a request to ${action}`,
-      error.message,
+      localOnly(error.message),
     );
     throw new FatalError(`The request to ${action} was refused.`);
   }
@@ -101,10 +102,13 @@ function rethrow(action: string, error: unknown): never {
     error instanceof InternalServerError ||
     error instanceof APIConnectionError
   ) {
-    console.warn(`[web] TinyFish failed to ${action}; retrying`, error.message);
+    log.warn(
+      `[web] TinyFish failed to ${action}; retrying`,
+      localOnly(error.message),
+    );
     throw new Error(TRY_LATER);
   }
-  console.error(`[web] could not ${action}`, error);
+  log.error(`[web] could not ${action}`, error);
   throw new FatalError(UNAVAILABLE);
 }
 

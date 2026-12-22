@@ -1,3 +1,4 @@
+import { log } from "@/lib/log";
 import "server-only";
 import { and, eq, isNull } from "drizzle-orm";
 import { z } from "zod";
@@ -93,7 +94,7 @@ async function getOrCreate(
   }
   // Lost the race: keep the winner's session, drop ours.
   await backend.deleteSession(sessionId).catch((error: unknown) => {
-    console.error("[connections] failed to delete a duplicate session", error);
+    log.error("[connections] failed to delete a duplicate session", error);
   });
   const winner = await stored(userId, chatId);
   if (!winner) {

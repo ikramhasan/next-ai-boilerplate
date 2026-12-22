@@ -1,3 +1,4 @@
+import { log } from "@/lib/log";
 import "server-only";
 import type { ModelCallStreamPart } from "@ai-sdk/workflow";
 import { and, eq, inArray } from "drizzle-orm";
@@ -22,6 +23,7 @@ import {
   TITLE_MODEL_ID,
 } from "@/lib/ai/models";
 import { ASK_USER_TOOL } from "@/lib/ai/tools/schemas";
+import { reportMessage, reportRefusal } from "@/lib/analytics/chat";
 import {
   MAX_CONVERSATION_ATTACHMENT_BYTES,
   MAX_CONVERSATION_PDF_PAGES,
@@ -766,8 +768,7 @@ async function recordTurn(input: {
 
 function stopQuietly(chatId: string, runId: string) {
   resumeHook<ChatControl>(chatHookToken(chatId), { type: "stop", runId }).catch(
-    (error: unknown) =>
-      console.error("[chat] could not stop run", runId, error),
+    (error: unknown) => log.error("[chat] could not stop run", runId, error),
   );
 }
 
@@ -800,9 +801,12 @@ export async function startChatTurn(
   user: SessionUser,
 ): Promise<Response> {
   try {
-    return await startChatTurnOrRefuse(request, user);
+    const response = await startChatTurnOrRefuse(request, user);
+    reportRefusal(user.id, response);
+    return response;
   } catch (error) {
     if (error instanceof PlanError) {
+      reportRefusal(user.id, error.response);
       return error.response;
     }
     throw error;
@@ -898,6 +902,16 @@ async function startChatTurnOrRefuse(
     if (!recorded) {
       refuse("not-found", "chatNotFound");
     }
+    reportMessage(user.id, {
+      trigger: turn.trigger,
+      model: selection.modelId,
+      effort: selection.effort,
+      firstMessage: !found,
+      userMessage: turn.userMessage,
+      connections: input.connections === true,
+      memory,
+      compacted: turn.compact?.mode === "new",
+    });
     return await respond(user, body.id, turn, started, {
       assistantMessageId,
       selection,

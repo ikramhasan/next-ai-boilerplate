@@ -11,6 +11,7 @@ import {
 } from "@/components/ui/credit-meter";
 import { useSidebar } from "@/components/ui/sidebar";
 import { Link } from "@/i18n/navigation";
+import { trackInBrowser } from "@/lib/analytics/browser";
 import {
   type CreditMeterBalance,
   isCreditMeterShort,
@@ -98,6 +99,12 @@ function MeterLink({ link }: { link: "upgrade" | "buyCredits" }) {
         link === "upgrade" ? "credit-meter-upgrade" : "credit-meter-buy"
       }
       className={METER_LINK}
+      onClick={() =>
+        trackInBrowser(
+          link === "upgrade" ? "upgrade_clicked" : "buy_credits_clicked",
+          { from: "meter" },
+        )
+      }
     >
       {t(link)}
     </Link>

@@ -1,6 +1,8 @@
+import { localOnly, log } from "@/lib/log";
 import "server-only";
 import { db } from "@/db/client";
 import { authEvent } from "@/db/schema/auth";
+import { track } from "@/lib/analytics/server";
 import { CLIENT_IP_HEADER } from "@/lib/auth/client-ip";
 
 export type AuthEventType =
@@ -60,11 +62,14 @@ export function authEventValues(event: AuthEventInput) {
 export async function recordAuthEvent(event: AuthEventInput): Promise<void> {
   try {
     await db.insert(authEvent).values(authEventValues(event));
+    if (event.userId) {
+      track(event.userId, "account_event", { type: event.type });
+    }
   } catch (error) {
-    console.error(
+    log.error(
       "[auth] failed to record audit event",
       event.type,
-      error instanceof Error ? error.message : error,
+      localOnly(error instanceof Error ? error.message : String(error)),
     );
   }
 }

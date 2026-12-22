@@ -1,5 +1,6 @@
 import { connection } from "next/server";
 import { searchChats } from "@/lib/ai/chat/search";
+import { trackFeature } from "@/lib/analytics/server";
 import { withUser } from "@/lib/auth/route";
 
 /*
@@ -9,6 +10,7 @@ import { withUser } from "@/lib/auth/route";
  */
 const search = withUser(async (request, { user }) => {
   const query = new URL(request.url).searchParams.get("q") ?? "";
+  trackFeature(user.id, "search");
   const items = await searchChats(user.id, query);
   return Response.json({ items }, { headers: { "Cache-Control": "no-store" } });
 });

@@ -297,6 +297,12 @@ jobs:
       # (playwright.config.ts); the public URL is baked into the bundle.
       NEXT_PUBLIC_APP_URL: http://localhost:3939
       BETTER_AUTH_URL: http://localhost:3939
+      # The stand-in provider of e2e/analytics.spec.ts, baked in as well.
+      NEXT_PUBLIC_POSTHOG_KEY: phc_e2e
+      NEXT_PUBLIC_POSTHOG_HOST: http://127.0.0.1:3938
+      POSTHOG_APP_HOST: http://127.0.0.1:3938
+      POSTHOG_PERSONAL_API_KEY: phx_e2e
+      POSTHOG_PROJECT_ID: "1"
       # e2e/storyboard.spec.ts renders every story.
       ENABLE_STORYBOARD: "true"
     steps:
@@ -605,3 +611,4 @@ jobs:
     uses: ./.github/workflows/deploy.yml
     secrets:
       DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+      POSTHOG_SOURCEMAPS_KEY: ${{ secrets.POSTHOG_SOURCEMAPS_KEY }}

@@ -1,3 +1,4 @@
+import { log } from "@/lib/log";
 import {
   type ChatBody,
   type SyncChat,
@@ -217,7 +218,7 @@ export function createSyncEngine(options: SyncEngineDeps = {}): SyncEngine {
     try {
       await loadLocal(ctx);
     } catch (error) {
-      console.error("sync: reading local data failed", error);
+      log.error("sync: reading local data failed", error);
     }
     ctx.loaded = true;
     ctx.notify();

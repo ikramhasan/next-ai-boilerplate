@@ -1,3 +1,4 @@
+import { log } from "@/lib/log";
 import "server-only";
 import { FatalError } from "workflow";
 import { ensureCatalogue, getToolkit } from "@/lib/connections/catalogue";
@@ -92,7 +93,7 @@ async function toolkitFacts(
     await ensureCatalogue();
   } catch (error) {
     // Names fall back to slugs; Composio still answers for each toolkit.
-    console.warn("[connections] catalogue unavailable", error);
+    log.warn("[connections] catalogue unavailable", error);
   }
   const facts = new Map<string, ToolkitFacts>();
   for (const slug of slugs) {
@@ -144,7 +145,7 @@ export async function manageConnections(
         results[result.toolkit.toLowerCase()] ??= entry;
       }
     } else {
-      console.warn(
+      log.warn(
         "[connections] unreadable manage-connections answer",
         parsed.error.issues[0],
       );

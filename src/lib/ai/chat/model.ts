@@ -1,11 +1,17 @@
 import type { CompatibleLanguageModel } from "@ai-sdk/workflow";
 import { MAX_OUTPUT_TOKENS } from "@/lib/ai/limits";
 import { countOutputChars, type OutputChars } from "@/lib/credits/math";
+import { aboutUser, localOnly, log } from "@/lib/log";
 import { anthropicProviderSettings } from "./anthropic-provider";
 import { resolveAttachments } from "./attachment-loader";
 import { ATTACHMENT_REF_PATTERN } from "./attachment-ref";
 import { canonicalPrompt } from "./canonical-prompt";
-import { isAbortError, modelErrorLogLine, toPortableError } from "./errors";
+import {
+  isAbortError,
+  mapChatError,
+  modelErrorLogLine,
+  toPortableError,
+} from "./errors";
 import type {
   ModelCallOptions,
   ModelStreamPart,
@@ -126,7 +132,7 @@ class ChatLanguageModel implements CompatibleLanguageModel {
     });
     const { prompt, dropped } = withoutStaleThinking(canonical, fingerprint);
     if (dropped > 0) {
-      console.info(
+      log.info(
         `[chat] left out ${dropped} thinking block(s) made under an earlier system prompt or tool set`,
       );
     }
@@ -160,7 +166,7 @@ class ChatLanguageModel implements CompatibleLanguageModel {
           })
         : meter.meterRefusal(callKey)
       ).catch((meterError: unknown) => {
-        console.error("[chat] could not record a model call", meterError);
+        log.error("[chat] could not record a model call", meterError);
       });
       throw failure(this.spec, error);
     }
@@ -210,7 +216,16 @@ interface MeterContext {
 }
 
 function logMeterError(error: unknown) {
-  console.error("[chat] could not record a model call", error);
+  log.error("[chat] could not record a model call", error);
+}
+
+/** A failed call for error tracking: its kind, not what the provider said. */
+class ModelCallError extends Error {
+  constructor(kind: string) {
+    super(`The model call failed: ${kind}.`);
+    // Failures of different kinds are different issues.
+    this.name = `ModelCallError(${kind})`;
+  }
 }
 
 /**
@@ -220,8 +235,11 @@ function logMeterError(error: unknown) {
  */
 function failure(spec: ChatModelSpec, error: unknown): unknown {
   if (!isAbortError(error)) {
-    console.error(
-      `[chat] model call failed (${spec.modelId}, ${spec.purpose}): ${modelErrorLogLine(error)}`,
+    log.error(
+      `[chat] model call failed (${spec.modelId}, ${spec.purpose})`,
+      localOnly(modelErrorLogLine(error)),
+      aboutUser(spec.userId),
+      new ModelCallError(mapChatError(error).kind),
     );
   }
   return toPortableError(error);

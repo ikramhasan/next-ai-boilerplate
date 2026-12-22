@@ -1,3 +1,4 @@
+import { log } from "@/lib/log";
 import "server-only";
 import {
   and,
@@ -492,7 +493,7 @@ async function deleteWorkflowData(runIds: string[]) {
     try {
       await deleteRuns(batch);
     } catch (error) {
-      console.error("[chat] could not delete workflow data", error);
+      log.error("[chat] could not delete workflow data", error);
     }
   }
 }

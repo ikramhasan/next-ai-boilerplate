@@ -1,3 +1,4 @@
+import { log } from "@/lib/log";
 import "server-only";
 import { db } from "@/db/client";
 import { toolCharge } from "@/db/schema/chat";
@@ -71,6 +72,6 @@ export async function recordToolCharge(
         .onConflictDoNothing({ target: toolCharge.chargeKey });
     });
   } catch (error) {
-    console.error(`[tools] could not record a charge for ${operation}`, error);
+    log.error(`[tools] could not record a charge for ${operation}`, error);
   }
 }

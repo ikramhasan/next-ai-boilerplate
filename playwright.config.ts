@@ -2,6 +2,8 @@ import { defineConfig, devices } from "@playwright/test";
 
 // E2E_PORT: run beside another checkout's suite (each needs its own port).
 const PORT = Number(process.env.E2E_PORT ?? 3939);
+// The stand-in analytics provider (e2e/analytics-server.mts).
+const ANALYTICS_PORT = PORT - 1;
 const isCI = Boolean(process.env.CI);
 // The projects that flip app-wide switches run after "chromium" so they never
 // run beside it on one server. CI shards "chromium" across machines and runs
@@ -69,36 +71,52 @@ export default defineConfig({
       dependencies: ["waitlist"],
     },
   ],
-  webServer: {
-    // CI builds in an earlier step; locally, build first so tests never run
-    // stale code. `db:migrate` applies pending migrations, the app's and
-    // the workflow tables' (idempotent).
-    command: isCI
-      ? "pnpm db:migrate && pnpm start"
-      : "pnpm db:migrate && pnpm build && pnpm start",
-    url: `http://localhost:${PORT}/api/health`,
-    env: {
-      // The storyboard is off in production builds unless opted in.
-      ENABLE_STORYBOARD: "true",
-      // The suite drives the scripted mock model. Set here, not left to
-      // `.env.local`: a developer with a real key there must not have the
-      // tests call (and pay for) real Claude.
-      AI_MOCK: "true",
-      // Connections use the in-process mock provider, never Composio (a
-      // real key in `.env.local` is ignored while this is on).
-      COMPOSIO_MOCK: "true",
-      // Billing uses the in-process mock provider too, never Creem.
-      CREEM_MOCK: "true",
-      // Auth links, origin checks and passkeys are bound to this origin.
-      BETTER_AUTH_URL: `http://localhost:${PORT}`,
-      NEXT_PUBLIC_APP_URL: `http://localhost:${PORT}`,
-      // The port (the standalone server reads it from PORT). The workflow
-      // worker delivers its jobs back to this server, and its
-      // own queue keeps a `pnpm dev` on the same database from taking them.
-      PORT: String(PORT),
-      WORKFLOW_POSTGRES_JOB_PREFIX: "e2e_",
+  webServer: [
+    {
+      command: `node e2e/analytics-server.mts ${ANALYTICS_PORT}`,
+      url: `http://127.0.0.1:${ANALYTICS_PORT}/_seen`,
+      reuseExistingServer: !isCI,
     },
-    reuseExistingServer: !isCI,
-    timeout: 180_000,
-  },
+    {
+      // CI builds in an earlier step; locally, build first so tests never run
+      // stale code. `db:migrate` applies pending migrations, the app's and
+      // the workflow tables' (idempotent).
+      command: isCI
+        ? "pnpm db:migrate && pnpm start"
+        : "pnpm db:migrate && pnpm build && pnpm start",
+      url: `http://localhost:${PORT}/api/health`,
+      env: {
+        // The storyboard is off in production builds unless opted in.
+        ENABLE_STORYBOARD: "true",
+        // The suite drives the scripted mock model. Set here, not left to
+        // `.env.local`: a developer with a real key there must not have the
+        // tests call (and pay for) real Claude.
+        AI_MOCK: "true",
+        // Connections use the in-process mock provider, never Composio (a
+        // real key in `.env.local` is ignored while this is on).
+        COMPOSIO_MOCK: "true",
+        // Billing uses the in-process mock provider too, never Creem.
+        CREEM_MOCK: "true",
+        // Analytics is on, sent to the stand-in: the server's side of it in
+        // every test, the browser's in analytics.spec.ts (it does not start
+        // in an automated browser). The two public values are baked into
+        // the build.
+        NEXT_PUBLIC_POSTHOG_KEY: "phc_e2e",
+        NEXT_PUBLIC_POSTHOG_HOST: `http://127.0.0.1:${ANALYTICS_PORT}`,
+        POSTHOG_APP_HOST: `http://127.0.0.1:${ANALYTICS_PORT}`,
+        POSTHOG_PERSONAL_API_KEY: "phx_e2e",
+        POSTHOG_PROJECT_ID: "1",
+        // Auth links, origin checks and passkeys are bound to this origin.
+        BETTER_AUTH_URL: `http://localhost:${PORT}`,
+        NEXT_PUBLIC_APP_URL: `http://localhost:${PORT}`,
+        // The port (the standalone server reads it from PORT). The workflow
+        // worker delivers its jobs back to this server, and its
+        // own queue keeps a `pnpm dev` on the same database from taking them.
+        PORT: String(PORT),
+        WORKFLOW_POSTGRES_JOB_PREFIX: "e2e_",
+      },
+      reuseExistingServer: !isCI,
+      timeout: 180_000,
+    },
+  ],
 });

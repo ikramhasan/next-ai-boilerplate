@@ -4,6 +4,9 @@ import { setWorld } from "workflow/runtime";
 import { closeDb } from "@/db/client";
 import { env } from "@/env";
 import { chatTelemetry } from "@/lib/ai/chat/telemetry";
+import { closeAnalytics } from "@/lib/analytics/server";
+import { installLogSink } from "@/lib/analytics/server-sink";
+import { log } from "@/lib/log";
 import { startScheduler } from "@/lib/scheduler/scheduler";
 import { TASKS } from "@/lib/scheduler/tasks";
 import { closeSyncListener } from "@/lib/sync/server/listener";
@@ -19,6 +22,9 @@ import { installedRequestGuard } from "@/request-guard/guard";
  * WORKFLOW_POSTGRES_JOB_LOCK_STALE_SECONDS), which is what lets a chat turn
  * finish after a `kill -9`.
  */
+
+// First, so a failure further down is reported too.
+installLogSink();
 
 if (env.WORKFLOW_TARGET_WORLD !== "@workflow/world-postgres") {
   // Without it the SDK falls back to its in-memory development World: runs
@@ -45,7 +51,7 @@ const world = createWorld();
 setWorld(world);
 await world.start();
 registerTelemetry(chatTelemetry());
-console.info("[workflow] Postgres World worker started");
+log.info("[workflow] Postgres World worker started");
 const scheduler = startScheduler(TASKS);
 
 let shuttingDown = false;
@@ -64,7 +70,8 @@ const SHUTDOWN_DEADLINE_MS = 20_000;
  *    to us): it stops taking jobs, lets running deliveries finish and
  *    aborts the rest after about 5 seconds, unlocking them, so the next
  *    process to start picks them up at once;
- * 3. the app's pool.
+ * 3. the app's pool;
+ * 4. what analytics still holds, last, so the steps above are in it.
  *
  * The World delivers over HTTP to this same server, so the server must keep
  * accepting requests until step 2 is done. Next.js's own handler closes it
@@ -79,34 +86,35 @@ async function shutdown(signal: string) {
     return;
   }
   shuttingDown = true;
-  console.info(`[server] ${signal}: shutting down`);
+  log.info(`[server] ${signal}: shutting down`);
   if (env.NEXT_MANUAL_SIG_HANDLE) {
     setTimeout(() => {
-      console.error("[server] shutdown took too long, exiting");
+      log.error("[server] shutdown took too long, exiting");
       process.exit(1);
     }, SHUTDOWN_DEADLINE_MS).unref();
   }
   try {
     await closeSyncListener();
   } catch (error) {
-    console.error("[sync] listener shutdown failed", error);
+    log.error("[sync] listener shutdown failed", error);
   }
   try {
     await scheduler.stop();
   } catch (error) {
-    console.error("[scheduler] shutdown failed", error);
+    log.error("[scheduler] shutdown failed", error);
   }
   try {
     await world.close?.();
   } catch (error) {
-    console.error("[workflow] worker shutdown failed", error);
+    log.error("[workflow] worker shutdown failed", error);
   }
   try {
     await closeDb();
   } catch (error) {
-    console.error("[db] pool shutdown failed", error);
+    log.error("[db] pool shutdown failed", error);
   }
-  console.info("[server] shutdown complete");
+  log.info("[server] shutdown complete");
+  await closeAnalytics().catch(() => undefined);
   if (env.NEXT_MANUAL_SIG_HANDLE) {
     process.exit(0);
   }

@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import { connection } from "next/server";
 import { db } from "@/db/client";
+import { log } from "@/lib/log";
 
 const TIMEOUT_MS = 2000;
 
@@ -32,7 +33,7 @@ async function checkDatabase(): Promise<"ok" | "error"> {
     await Promise.race([db.execute(sql`select 1`), timeout]);
     return "ok";
   } catch (error) {
-    console.error("[health] database check failed", error);
+    log.error("[health] database check failed", error);
     return "error";
   } finally {
     clearTimeout(timer);
