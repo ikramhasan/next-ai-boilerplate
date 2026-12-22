@@ -116,6 +116,7 @@ export function TwoFactorView({
             <Input
               id="two-factor-backup"
               name="backup-code"
+              data-replay="hide"
               autoComplete="off"
               autoCapitalize="none"
               spellCheck={false}

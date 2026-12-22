@@ -74,7 +74,10 @@ function BackupCodes({ codes }: { codes: string[] }) {
   const text = codes.join("\n");
   return (
     <div className="flex flex-col gap-3">
-      <ul className="grid grid-cols-2 gap-x-4 gap-y-1.5 rounded-2xl bg-surface-secondary p-4 font-mono text-sm tabular-nums">
+      <ul
+        className="grid grid-cols-2 gap-x-4 gap-y-1.5 rounded-2xl bg-surface-secondary p-4 font-mono text-sm tabular-nums"
+        data-replay="hide"
+      >
         {codes.map((code) => (
           <li key={code} className="select-all">
             {code}
@@ -177,7 +180,10 @@ function ScanStep({
           <summary className="cursor-pointer rounded text-muted-foreground outline-none focus-visible:focus-ring">
             {t("manual")}
           </summary>
-          <code className="mt-2 block select-all break-all rounded-xl bg-surface-secondary p-3 font-mono text-xs">
+          <code
+            className="mt-2 block select-all break-all rounded-xl bg-surface-secondary p-3 font-mono text-xs"
+            data-replay="hide"
+          >
             {groupSecret(secret)}
           </code>
         </details>

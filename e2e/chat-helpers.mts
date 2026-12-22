@@ -70,6 +70,7 @@ export interface Session {
   cookie: string;
   userId: string;
   email: string;
+  password: string;
 }
 
 function cookieJar() {
@@ -146,7 +147,13 @@ export async function signIn(
       headers: { cookie: jar.header() },
     })
   ).json()) as { user: { id: string } };
-  return { baseURL, cookie: jar.header(), userId: session.user.id, email };
+  return {
+    baseURL,
+    cookie: jar.header(),
+    userId: session.user.id,
+    email,
+    password,
+  };
 }
 
 /** RFC 6238 TOTP (SHA-1, 6 digits, 30 s) for a base32 secret. */

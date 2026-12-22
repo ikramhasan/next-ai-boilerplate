@@ -6,6 +6,7 @@ import {
   redactException,
   redactText,
   WITHHOLD,
+  withoutKeys,
 } from "./redact";
 
 const SECRET = "my divorce lawyer said";
@@ -57,6 +58,40 @@ describe("redactText", () => {
     );
     expect(text).not.toMatch(/ada@|abc\.def|abcdef|hunter2|t0k3n/);
     expect(text).toContain("x=1");
+  });
+
+  it("knows keys by their shape, and leaves ordinary words", () => {
+    // Joined here, so that no scanner takes the file for a leak.
+    const body = "a1B2c3D4e5F6g7H8i9J0";
+    for (const key of [
+      `ghp_${body}`,
+      `github_pat_${body}`,
+      `glpat-${body}`,
+      `hf_${body}`,
+      `xoxb-${body}`,
+      `AKIA${"A1B2C3D4E5F6G7H8"}`,
+      `AIza${body}`,
+      `rk_live_${body}`,
+      `eyJ${body}.eyJ${body}.${body}`,
+      `-----BEGIN RSA PRIVATE KEY-----\n${body}\n${body}\n-----END RSA PRIVATE KEY-----`,
+      `-----BEGIN PRIVATE KEY-----\n${body}`,
+      `authorization: bearer ${body}`,
+      `/x?access_token=${body}`,
+      `/x?X-Amz-Signature=${body}`,
+      `DB_PASSWORD=${body}`,
+      `{"apiKey": "${body}"}`,
+      `password: ${body}`,
+    ]) {
+      expect(withoutKeys(`before ${key} after`), key).not.toContain(body);
+    }
+    for (const text of [
+      "the bearer of good news",
+      "Forgot your password? Reset it.",
+      "a token is a word piece; max tokens: 100000",
+      "/chat?page=2&sort=name",
+    ]) {
+      expect(withoutKeys(text)).toBe(text);
+    }
   });
 
   it("keeps an address's site only", () => {

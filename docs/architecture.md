@@ -2092,7 +2092,7 @@ of unknown usage, because its cost is known.
 ## Analytics
 
 Everything the operator watches the app with is in PostHog: product
-events, masked session recordings, errors, logs, traces and AI
+events, session recordings, errors, logs, traces and AI
 observability, under one person per user (`src/lib/analytics/`). It is off
 until a build has a project key and a host. The host is the region the data
 lives in, so nothing else depends on that choice.
@@ -2115,14 +2115,20 @@ across the sign-in pages, so a sign-up joins the visit it came from. The
 browser sends its recording's id with each request, as a label, so a server
 error links to the recording.
 
-**What never leaves.** Admins read a conversation only through an audited
-view, and PostHog is not that view, so no content goes there. The events are
+**What never leaves.** Session recordings are the one place content goes:
+they show the screen as the user saw it, conversations included, so that a
+problem can be debugged from them. Nothing audits who watches one, unlike an
+admin's chat view, so access to the PostHog project is access to users'
+chats: keep it small. Events, logs, errors and traces hold no content. The events are
 typed maps. Only the messages of error classes known to be ours or the runtime's are
 sent at all. Error messages and log lines are cut where they quote (a
 database error lists its parameters, a parse error its input) and stripped of
-addresses and keys. URLs lose their ids and tokens. A recording masks every
-text, field, label and image in the browser, before sending, except inside
-`data-replay="show"`. The project's own settings cannot loosen that.
+addresses and keys. URLs lose their ids and tokens. A recording
+leaves out, in the browser, passwords, one-time codes, what is shaped like a
+key, link addresses, images and files, and what is marked
+`data-replay="hide"` or `"block"` (the two-factor setup key, its QR code, the
+backup codes). Keys are known by common formats, so an unusual one pasted
+into a chat is recorded. The project's own settings cannot loosen that.
 `e2e/analytics.spec.ts` runs a real browser and server against a stand-in
 provider (`e2e/analytics-server.mts`), unpacks everything it receives and
 searches it for planted text.

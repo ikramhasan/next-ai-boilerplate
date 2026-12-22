@@ -7,6 +7,7 @@ import { gunzipSync } from "node:zlib";
  * keeps what they send, unpacked, for e2e/analytics.spec.ts to search.
  *
  *   GET /_seen?q=<text>      how many stored requests contain the text
+ *       &in=recordings|rest  only in the session recordings, or all else
  *   GET /_events?id=<id>     the events of one person
  */
 
@@ -18,7 +19,8 @@ interface SeenEvent {
   properties?: Record<string, unknown>;
 }
 
-const texts: string[] = [];
+/** Each request's text: its session recordings, and everything else. */
+const texts: { recordings: string; rest: string }[] = [];
 const events: SeenEvent[] = [];
 const paths = new Map<string, number>();
 
@@ -71,12 +73,20 @@ function receive(path: string, raw: Buffer): unknown {
     parsed = unpack(JSON.parse(body));
   } catch {
     // Kept as it is, so an unreadable format fails the test's own checks.
-    keep(texts, `UNREADABLE ${path} ${body.slice(0, 200)}`);
+    const rest = `UNREADABLE ${path} ${body.slice(0, 200)}`;
+    keep(texts, { recordings: "", rest });
     return { status: 1 };
   }
-  keep(texts, JSON.stringify(parsed));
   const batch = (parsed as { batch?: SeenEvent[] }).batch;
   const list = batch ?? (Array.isArray(parsed) ? parsed : [parsed]);
+  const isRecording = (event: SeenEvent) => event?.event === "$snapshot";
+  const others = list.filter((event) => !isRecording(event));
+  keep(texts, {
+    recordings: JSON.stringify(list.filter(isRecording)),
+    rest: JSON.stringify(
+      batch ? { ...(parsed as object), batch: others } : others,
+    ),
+  });
   for (const event of list as SeenEvent[]) {
     if (typeof event?.event === "string") {
       keep(events, {
@@ -104,7 +114,12 @@ const REMOTE_CONFIG = {
     endpoint: "/s/",
     recorderVersion: "v2",
     // The project's own settings never loosen what the app masks.
-    masking: { maskAllInputs: false, maskTextSelector: "" },
+    masking: {
+      maskAllInputs: false,
+      maskTextSelector: "",
+      // Would star every attribute, the styles included.
+      maskAllElementAttributes: true,
+    },
     consoleLogRecordingEnabled: false,
     networkPayloadCapture: { recordBody: true, recordHeaders: true },
   },
@@ -139,12 +154,20 @@ createServer((request, response) => {
   const answer = (body: unknown) => response.end(JSON.stringify(body));
   if (url.pathname === "/_seen") {
     const query = url.searchParams.get("q") ?? "";
-    const hits = texts.filter((text) => text.includes(query));
+    const where = url.searchParams.get("in");
+    const hits = texts
+      .flatMap(({ recordings, rest }) => {
+        if (where === "recordings") {
+          return [recordings];
+        }
+        return where === "rest" ? [rest] : [recordings, rest];
+      })
+      .filter((text) => text.includes(query));
     answer({
       count: hits.length,
       total: texts.length,
       paths: Object.fromEntries(paths),
-      samples: hits.slice(0, 3).map((text) => {
+      samples: hits.slice(0, 50).map((text) => {
         const at = text.indexOf(query);
         return text.slice(Math.max(0, at - 200), at + 200);
       }),

@@ -52,12 +52,7 @@ export function AuthCard({
             {icon ? (
               <div className="mb-4 flex justify-center">{icon}</div>
             ) : null}
-            {/* The same for every visitor, so readable in a recording. The
-                rest of the card is not: it can name an address. */}
-            <CardTitle
-              className="text-balance font-semibold text-lg leading-7"
-              data-replay="show"
-            >
+            <CardTitle className="text-balance font-semibold text-lg leading-7">
               {typeof title === "string" ? <h1>{title}</h1> : title}
             </CardTitle>
             {description ? (

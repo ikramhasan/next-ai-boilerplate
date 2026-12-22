@@ -23,6 +23,7 @@ export function PasswordInput({
       <Input
         {...props}
         type={visible ? "text" : "password"}
+        data-replay="hide"
         className={cn("pe-11", className)}
         autoCapitalize="none"
         autoCorrect="off"
