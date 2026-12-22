@@ -68,6 +68,16 @@
     "stopping": "Stopping…",
     "send": "Send message"
   },
+  "reply": {
+    "reply": "Reply",
+    "field": "Reply",
+    "add": "Add to message",
+    "delete": "Delete reply",
+    "send": "Send replies",
+    "close": "Close",
+    "list": "Replies",
+    "remove": "Remove reply: {text}"
+  },
   "dictation": {
     "dictate": "Dictate",
     "listening": "Listening…",

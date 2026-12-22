@@ -1359,6 +1359,38 @@ characters, with up to 40 of its links: Fetch's Markdown keeps none). With `AI_M
   anonymous, the mock, a failure) is an empty 204, never an error status, and
   the site's initial shows instead.
 
+## Replies to passages
+
+Selecting words of one message shows "Reply" beside them
+(`reply-layer.tsx`); it turns into a field with "add to message" and send.
+Added replies wait as chips in the composer (`reply-chips.tsx`), their
+passages stay highlighted, and pointing at a highlight shows its reply.
+Send from the field sends every waiting reply and leaves the composer's text
+and files where they are; send from the composer takes the replies too.
+Leaving the field keeps what was written; Escape drops a reply that was
+never added. On a touch screen or a narrow window the field takes the
+composer's place, above the keyboard, with the passage quoted (`ReplyDock`).
+
+What is sent is one Markdown text (`src/lib/chat-ui/reply-format.ts`): each
+passage as `> ` lines, a blank line, the reply, and last the composer's
+text. The user's bubble and the PDF draw the quote lines as quotes and
+everything else as typed. So a `> ` line the user types is a quote as well;
+`>` without a space, and lines inside a code fence, are not.
+
+A passage (`passage.ts`) is a message id, an offset into the text under the
+message's `[data-quotable]` elements and the text itself. Activity rows,
+buttons and code headers are outside it, so opening one moves nothing. React
+replaces text nodes (streaming, code colouring, the message window), so a
+`MutationObserver` on the list finds the passages again, by offset first and
+then by the nearest same text. Highlights are ranges registered with the CSS
+Custom Highlight API (`passage-marks.ts`): the DOM React owns is never
+changed. A browser without the API shows no highlight; the chips still work.
+A formula is quoted as its source.
+
+Waiting replies live in localStorage beside the draft
+(`chat-draft:<chat>:replies`, `use-replies.ts`). Opening one from its chip
+mounts its message if needed and scrolls to it.
+
 ## Feedback
 
 The owner of a chat rates an answer (`completed` or `stopped`) with a thumb

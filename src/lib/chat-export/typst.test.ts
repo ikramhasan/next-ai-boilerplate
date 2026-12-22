@@ -195,6 +195,14 @@ describe("plainTextToTypst", () => {
   });
 });
 
+describe("plainTextToTypst quotes", () => {
+  it("draws the passages a message replies to as quotes", () => {
+    expect(plainTextToTypst("> a\n> b\n\nWhy?")).toBe(
+      '{ quote(block: true, par({ "a"; linebreak(); "b" })); par("Why?") }',
+    );
+  });
+});
+
 describe("breakLongWords", () => {
   it("lets very long words break, and leaves normal text alone", () => {
     expect(breakLongWords("short words stay")).toBe("short words stay");

@@ -250,6 +250,15 @@ Product analytics, session recordings, errors, logs, traces and AI observability
 - **The browser SDK** (`browser-sdk.ts`) loads once the page is idle, from our own bundle; never import it from anything but `browser.ts`, and add no script origin to the CSP for it. `forgetAnalyticsUser` is part of `wipeLocalData`.
 - **Consent:** there is no prompt yet. It belongs in `startAnalytics` (`browser.ts`), before anything is loaded or stored.
 
+## Replies
+
+Select words in a conversation, reply to them, send at once or add more. Read "Replies to passages" in `docs/architecture.md` first.
+
+- **A reply is message text**: `> ` lines quoting the passage, then what the user wrote (`formatReplies`), before the composer's own text. No part type, no metadata, no table: the model, exports, search and shares read it as Markdown. Keep that format, so a formatting composer can be added without touching replies.
+- In a user's message only quote lines are formatted (`messageSegments`); everything else is shown as typed.
+- **Never change the messages' DOM.** A passage is offsets into the text under `[data-quotable]` (`passage.ts`), highlighted with the CSS Custom Highlight API (`passage-marks.ts`) and found again when React replaces nodes. New text a reader should be able to quote gets `data-quotable`; controls inside it go in `NOT_WORDS`.
+- Waiting replies are kept with the draft (`chat-draft:<chat>:replies`), so the draft's wipe covers them. `ReplyLayer` belongs to `MessageList`; read-only views (an admin's, a share's) have none.
+
 ## Feedback
 
 Users rate their own answers (thumbs up or down, an optional note). Read "Feedback" in `docs/architecture.md`.

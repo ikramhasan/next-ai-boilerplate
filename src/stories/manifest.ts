@@ -120,6 +120,7 @@ export const storyManifest = [
     group: "Forms",
   },
   { slug: "chat-composer", title: "Chat Composer", group: "AI" },
+  { slug: "chat-reply", title: "Chat Reply", group: "AI" },
   { slug: "composer-dictation", title: "Composer Dictation", group: "AI" },
   { slug: "conversation-list", title: "Conversation List", group: "AI" },
   { slug: "share-dialog", title: "Share Dialog", group: "AI" },

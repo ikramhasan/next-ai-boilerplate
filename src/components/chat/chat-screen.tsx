@@ -32,6 +32,7 @@ import { parseRequestError, type RequestErrorInfo } from "@/lib/chat-ui/errors";
 import { FOCUS_MESSAGE_PARAM } from "@/lib/chat-ui/focus-message";
 import type { PermissionModeSeed } from "@/lib/chat-ui/permission-mode-store";
 import { rememberModelChoice } from "@/lib/chat-ui/preferences";
+import { formatReplies } from "@/lib/chat-ui/reply-format";
 import type { UploadedAttachment } from "@/lib/chat-ui/uploads";
 import { dictationClient } from "@/lib/dictation/client";
 import type { ChatFeedback } from "@/lib/feedback/types";
@@ -53,12 +54,14 @@ import {
 } from "./conversation";
 import { FeedbackDialog } from "./feedback-dialog";
 import { type ReasoningTimes, ReasoningTimesProvider } from "./message-parts";
+import { ReplyDockSlot } from "./reply-editor";
 import { ScreenWeightContext } from "./screen-weight";
 import { useChatShortcuts } from "./use-chat-shortcuts";
 import { clearDraft, useDraft } from "./use-draft";
 import { useDraftAttachments } from "./use-draft-attachments";
 import { useMessageFeedback } from "./use-message-feedback";
 import { usePermissionMode } from "./use-permission-mode";
+import { useReplies } from "./use-replies";
 
 /*
  * A conversation wired to the durable backend. The chat area hands it the
@@ -368,6 +371,10 @@ function toFileParts(files: readonly UploadedAttachment[]): FileUIPart[] {
     mediaType: file.mediaType,
     filename: file.filename,
   }));
+}
+
+function partsOf(text: string, files: FileUIPart[]): ChatUIMessage["parts"] {
+  return text ? [...files, { type: "text", text }] : files;
 }
 
 function textOfMessage(message: ChatUIMessage): string {
@@ -689,7 +696,9 @@ export function ChatScreen(props: ChatScreenProps) {
     experimental_queuedMessages: queued,
   } = useChat({ chat, experimental_throttle: 40 });
   const chatId = session?.id ?? null;
-  const draft = useDraft(chatId ?? "new");
+  const draftKey = chatId ?? "new";
+  const draft = useDraft(draftKey);
+  const replies = useReplies(draftKey);
   const rootRef = useRef<HTMLDivElement>(null);
   const attachments = useDraftAttachments(rootRef);
   const [selection, setSelection] = useState({
@@ -776,17 +785,16 @@ export function ChatScreen(props: ChatScreenProps) {
   }
 
   /** Send a user message. Reads nothing of the composer's draft. */
-  function deliver(text: string, files: ReturnType<typeof toFileParts>) {
+  function deliver(text: string, files: FileUIPart[]) {
+    const parts = partsOf(text, files);
+    if (parts.length === 0) {
+      return;
+    }
     const target = startSession();
     target.markLive();
     afterModeSaved(() => {
       target.chat.clearError();
-      target.chat
-        .sendMessage({
-          role: "user",
-          parts: [...files, ...(text ? [{ type: "text" as const, text }] : [])],
-        })
-        .catch(() => undefined);
+      target.chat.sendMessage({ role: "user", parts }).catch(() => undefined);
     });
     rememberModelChoice(selection);
     // The spinner until the server's row says it runs.
@@ -796,27 +804,40 @@ export function ChatScreen(props: ChatScreenProps) {
       "running",
       RUN_OVERLAY_MS,
     );
-    focusComposer();
   }
 
   function send() {
-    const text = draft.value.trim();
+    const own = draft.value.trim();
     if (
       offline.sendBlocked ||
       attachments.uploading ||
-      (!text && attachments.ready === 0)
+      !(own || replies.pending || attachments.ready > 0)
     ) {
       return;
     }
-    deliver(text, toFileParts(attachments.take()));
+    deliver(
+      formatReplies(replies.take(), own),
+      toFileParts(attachments.take()),
+    );
     draft.clear();
+    focusComposer();
   }
 
   /** A "Continue" button's message: what the user was typing stays. */
   function sendContinue(text: string) {
     if (!offline.sendBlocked) {
       deliver(text, []);
+      focusComposer();
     }
+  }
+
+  /**
+   * The replies alone, from beside a passage: what is being written in the
+   * composer, and its files, stay there. (The field refuses while offline.)
+   * Moves no focus: the popup is still open, and closes on losing it.
+   */
+  function sendReplies() {
+    deliver(formatReplies(replies.take()), []);
   }
 
   function stop() {
@@ -828,7 +849,8 @@ export function ChatScreen(props: ChatScreenProps) {
   }
 
   /**
-   * The composer's text as an answer (taken), when it can be one. Declared
+   * The composer's text as an answer (taken), when it can be one; replies to
+   * passages keep waiting for the next message. Declared
    * before the tray takes it: the compiler memoizes a function only where
    * it is declared before use.
    */
@@ -883,7 +905,7 @@ export function ChatScreen(props: ChatScreenProps) {
   const requestError = useRequestErrorRecovery(
     session,
     error,
-    (text) => draft.setValue(text),
+    draft.putBack,
     reload,
   );
 
@@ -926,6 +948,12 @@ export function ChatScreen(props: ChatScreenProps) {
       partial={partial}
       onNeedEarlier={props.onNeedEarlier}
       tray={tray.value}
+      reply={{
+        replies,
+        onSend: sendReplies,
+        sendBlocked: offline.sendBlocked,
+        onDone: focusComposer,
+      }}
     />
   );
 
@@ -963,55 +991,68 @@ export function ChatScreen(props: ChatScreenProps) {
         <div
           className={`${CONTENT_WIDTH} shrink-0 pb-[max(env(safe-area-inset-bottom),0.75rem)]`}
         >
-          <Composer
-            rootRef={rootRef}
-            value={draft.value}
-            onValueChange={draft.setValue}
-            onSubmit={submit}
-            tray={tray.tray}
-            placeholder={tray.typed?.placeholder}
-            onStop={stop}
-            status={status}
-            stopping={stopping}
-            attachments={attachments.items}
-            onAddFiles={attachments.add}
-            onRemoveAttachment={attachments.remove}
-            onRetryAttachment={attachments.retry}
-            queue={queueOf(queued)}
-            onRemoveQueued={(id) => chat.experimental_removeQueuedMessage(id)}
-            onEditQueued={(id) => {
-              const item = queued.find((message) => message.id === id);
-              chat.experimental_removeQueuedMessage(id);
-              if (item) {
-                draft.setValue(textOfMessage(item));
-                focusComposer();
-              }
-            }}
-            model={selection.model}
-            effort={selection.effort}
-            onModelChange={(next) => {
-              setSelection(next);
-              rememberModelChoice(next);
-              session?.select(next.model, next.effort);
-            }}
-            permission={{
-              mode: permission.mode,
-              saving: permission.saving,
-              onChange: permission.change,
-            }}
-            context={context}
-            connection={offline.connection}
+          <ReplyDockSlot
+            replies={replies}
+            onSend={sendReplies}
             sendBlocked={offline.sendBlocked}
-            onReconnect={() => {
-              if (offline.sendBlocked) {
-                void app.sync.requestPull("reconnect");
-              } else {
-                reload();
-              }
-            }}
-            footer={t("disclaimer")}
-            dictation={dictation}
-          />
+          >
+            <Composer
+              rootRef={rootRef}
+              value={draft.value}
+              onValueChange={draft.setValue}
+              onSubmit={submit}
+              tray={tray.tray}
+              placeholder={tray.typed?.placeholder}
+              onStop={stop}
+              status={status}
+              stopping={stopping}
+              attachments={attachments.items}
+              onAddFiles={attachments.add}
+              onRemoveAttachment={attachments.remove}
+              onRetryAttachment={attachments.retry}
+              queue={queueOf(queued)}
+              onRemoveQueued={(id) => chat.experimental_removeQueuedMessage(id)}
+              onEditQueued={(id) => {
+                const item = queued.find((message) => message.id === id);
+                chat.experimental_removeQueuedMessage(id);
+                if (item) {
+                  draft.putBack(textOfMessage(item));
+                  focusComposer();
+                }
+              }}
+              model={selection.model}
+              effort={selection.effort}
+              onModelChange={(next) => {
+                setSelection(next);
+                rememberModelChoice(next);
+                session?.select(next.model, next.effort);
+              }}
+              permission={{
+                mode: permission.mode,
+                saving: permission.saving,
+                onChange: permission.change,
+              }}
+              context={context}
+              connection={offline.connection}
+              sendBlocked={offline.sendBlocked}
+              onReconnect={() => {
+                if (offline.sendBlocked) {
+                  void app.sync.requestPull("reconnect");
+                } else {
+                  reload();
+                }
+              }}
+              footer={t("disclaimer")}
+              dictation={dictation}
+              covered={replies.editing?.docked}
+              replies={{
+                replies: replies.items,
+                onOpen: (id) => replies.open(id, { reveal: true }),
+                onRemove: replies.remove,
+                onPoint: replies.point,
+              }}
+            />
+          </ReplyDockSlot>
         </div>
         <FeedbackDialog {...feedback.dialog} />
       </FileDropArea>
