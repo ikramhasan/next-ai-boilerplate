@@ -1166,7 +1166,8 @@
     "flags": {
       "same-network": "Same network as the inviter",
       "same-customer": "Same payment customer",
-      "cap": "Over the monthly limit"
+      "cap": "Over the monthly limit",
+      "payment-unknown": "Payment not found"
     },
     "reasons": {
       "refunded": "Refunded",
@@ -1188,7 +1189,11 @@
     },
     "done": {
       "rewarded": "Credits paid",
-      "void": "Not paid: the payment was returned",
+      "refunded": "Not paid: the payment was returned",
+      "disputed": "Not paid: the payment was disputed",
+      "ended": "Not paid: the plan ended early",
+      "suspended": "Not paid: an account is suspended",
+      "deleted": "Not paid: an account was deleted",
       "rejected": "Referral rejected"
     }
   },

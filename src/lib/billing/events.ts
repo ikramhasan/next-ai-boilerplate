@@ -3,7 +3,10 @@ import "server-only";
 import { and, asc, eq, inArray, lte, sql } from "drizzle-orm";
 import { db } from "@/db/client";
 import { type BillingEventRow, billingEvent } from "@/db/schema/billing";
-import { voidReferralOf } from "@/lib/referrals/due";
+import {
+  referralPaymentDisputed,
+  referralPaymentReturned,
+} from "@/lib/referrals/due";
 import { getBackend } from "./backend";
 import { billingSource } from "./config";
 import type { WebhookEvent } from "./creem-schemas";
@@ -59,6 +62,7 @@ export async function receiveEvent(
       type: event.type,
       subscriptionId: event.subscriptionId,
       checkoutId: event.checkoutId,
+      transactionId: event.transactionId,
       ...(event.subscriptionId === null && event.checkoutId === null
         ? {
             status: "ignored" as const,
@@ -133,7 +137,6 @@ async function endDisputed(userId: string, subscriptionId: string) {
     }
   }
   await syncSubscription(subscriptionId);
-  await voidReferralOf(userId, "disputed");
 }
 
 /**
@@ -180,8 +183,14 @@ async function handle(event: BillingEventRow) {
   }
   const result = await syncSubscription(event.subscriptionId);
   const described = describe(result);
+  if (event.type === "refund.created" && result.outcome === "synced") {
+    await referralPaymentReturned(event.subscriptionId, event.transactionId);
+  }
   if (event.type === "dispute.created" && result.outcome === "synced") {
     await endDisputed(result.userId, event.subscriptionId);
+    // Whether or not there was still something to end: disputes come weeks
+    // later, and a retry finds the subscription ended by the first try.
+    await referralPaymentDisputed(event.subscriptionId, event.transactionId);
     return { status: "processed" as const, outcome: "disputed: ended" };
   }
   return described;

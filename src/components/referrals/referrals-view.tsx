@@ -276,7 +276,7 @@ function People({ people }: { people: readonly ReferralRowView[] }) {
         >
           <span className="flex min-w-0 flex-col gap-0.5">
             <span className="truncate font-medium text-sm">
-              {person.name ?? person.email ?? t("deleted")}
+              {person.name || (person.email ?? t("deleted"))}
             </span>
             {person.name && person.email ? (
               <span className="truncate text-muted-foreground text-xs">

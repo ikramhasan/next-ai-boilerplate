@@ -11,6 +11,7 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 // Relative, not `@/`: drizzle-kit loads schema files without tsconfig paths.
+import { BILLING_INTERVALS } from "../../lib/billing/plans";
 import { primaryId, timestamptz } from "../columns";
 import { user } from "./auth";
 
@@ -45,7 +46,12 @@ const REFERRAL_STATUSES = [
 export type ReferralStatus = (typeof REFERRAL_STATUSES)[number];
 
 /** Why an admin has to look before the inviter is paid. */
-export type ReferralFlag = "same-network" | "same-customer" | "cap";
+export type ReferralFlag =
+  | "same-network"
+  | "same-customer"
+  | "cap"
+  /** The provider does not know the payment. */
+  | "payment-unknown";
 
 /**
  * An account created through someone's code: at most one per account,
@@ -63,7 +69,7 @@ export const referral = pgTable(
       .unique("referral_invitee_id_key")
       .references(() => user.id, { onDelete: "set null" }),
     /**
-     * `joined`: not subscribed yet. `held`: subscribed (`converted_at`), the
+     * `joined`: not paid for a plan yet. `held`: subscribed (`converted_at`), the
      * invitee has their credits, the inviter's wait until `due_at`.
      * `review`: they wait for an admin (`flags` says why). `rewarded`: both
      * have them. `void`: neither gets any more, and what was left of any
@@ -74,9 +80,21 @@ export const referral = pgTable(
     referrerRewardMicros: bigint({ mode: "number" }).notNull(),
     inviteeRewardMicros: bigint({ mode: "number" }).notNull(),
     holdDays: integer().notNull(),
-    /** The invitee's first paid subscription and its first paid period. */
+    /**
+     * When the invitee's address was confirmed. Until then nobody is shown
+     * the row: anyone can type someone else's address into a sign-up.
+     */
+    confirmedAt: timestamptz(),
+    /**
+     * The payment that earned the reward: the invitee's subscription, the
+     * provider's payment id, and the period it was for. Moves only with a
+     * change of term that restarts that period (`followPayment`).
+     */
     subscriptionId: uuid(),
+    paymentId: text(),
+    paidInterval: text({ enum: BILLING_INTERVALS }),
     paidPeriodStart: timestamptz(),
+    paidPeriodEnd: timestamptz(),
     convertedAt: timestamptz(),
     /** While `held`: when the scheduler next looks at it. */
     dueAt: timestamptz(),
@@ -129,7 +147,7 @@ export const referralInvite = pgTable(
     email: text().notNull(),
     /** `mailboxOf(email)`: how a sign-up through the inviter finds it. */
     mailbox: text().notNull(),
-    /** Set when it signed up through this inviter: `referral` has it now. */
+    /** Set once it confirmed an account made through this inviter. */
     joinedAt: timestamptz(),
     createdAt: timestamptz().notNull().defaultNow(),
   },

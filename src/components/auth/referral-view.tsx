@@ -11,7 +11,7 @@ export function ReferralView({
   creditMicros,
   signedIn = false,
 }: {
-  /** The inviter's first name. */
+  /** The inviter's first name; empty when it cannot be shown. */
   name: string;
   creditMicros: number;
   signedIn?: boolean;
@@ -26,7 +26,9 @@ export function ReferralView({
         </span>
       }
       title={
-        <h1 className="[overflow-wrap:anywhere]">{t("title", { name })}</h1>
+        <h1 className="[overflow-wrap:anywhere]">
+          {t("title", { name: name || t("friend") })}
+        </h1>
       }
       description={
         creditMicros > 0

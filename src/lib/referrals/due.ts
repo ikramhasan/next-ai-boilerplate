@@ -1,5 +1,5 @@
 import "server-only";
-import { and, eq, gt, lte, ne, sql } from "drizzle-orm";
+import { and, eq, gt, inArray, lte, sql } from "drizzle-orm";
 import { db } from "@/db/client";
 import { user } from "@/db/schema/auth";
 import { billingSubscription } from "@/db/schema/billing";
@@ -11,29 +11,86 @@ import {
 import { readAppSettings } from "@/lib/admin/enforcement";
 import { referralsUrl } from "@/lib/auth/links";
 import { emailLocale } from "@/lib/auth/notices";
+import { getBackend } from "@/lib/billing/backend";
+import { billingSource } from "@/lib/billing/config";
+import type { CreemPayment } from "@/lib/billing/creem-schemas";
 import { syncSubscription } from "@/lib/billing/sync";
 import { queueEmail } from "@/lib/email/send";
 import { referralRewardTemplate } from "@/lib/email/templates";
 import { log } from "@/lib/log";
-import { firstNameOf } from "./names";
 import {
   grantReferral,
-  lockGoodAccount,
+  type LockedReferral,
   lockReferral,
   type ReferralVoidReason,
   voidReferral,
 } from "./rewards";
 
 /*
- * Paying the inviter once the hold is over (AGENTS.md "Referrals"): the
- * scheduler's pass, and an admin's approval. Kept apart from `rewards.ts`,
- * which `billing/sync.ts` calls: this asks the provider again first, so a
- * refund whose webhook was lost is not paid for.
+ * What happens to a referral after the first payment (AGENTS.md
+ * "Referrals"): the inviter is paid once the hold is over, by the scheduler
+ * or an admin, and a payment returned later undoes it. Kept apart from
+ * `rewards.ts`, which `billing/sync.ts` calls: this asks the provider.
+ *
+ * The payment that earned the reward is asked for by its id. The
+ * subscription shows only its latest payment, so after a renewal it says
+ * nothing about the first.
  */
+
+type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 const BATCH = 50;
 /** After the provider could not be asked. */
 const RETRY_MS = 60 * 60 * 1000;
+
+type PaymentState = "good" | "returned" | "unknown";
+
+const isWaiting = (row: ReferralRow) =>
+  row.status === "held" || row.status === "review";
+
+function isReturned(payment: CreemPayment): boolean {
+  return (
+    payment.status === "refunded" ||
+    (payment.refundedCents > 0 &&
+      payment.refundedCents >= payment.amountPaidCents)
+  );
+}
+
+/**
+ * Whether the payment behind a waiting referral still stands, asked of the
+ * provider now. Bringing the subscription up to date comes first: it may
+ * void the referral, or move it to the payment of a new term. Throws when
+ * the provider cannot be asked: nobody is paid on a guess.
+ */
+async function askAboutPayment(id: string): Promise<PaymentState> {
+  const [row] = await db
+    .select({ subscriptionId: billingSubscription.subscriptionId })
+    .from(referral)
+    .innerJoin(
+      billingSubscription,
+      eq(billingSubscription.id, referral.subscriptionId),
+    )
+    .where(eq(referral.id, id));
+  if (!row) {
+    // The invited person's account is gone, and its subscription with it.
+    return "good";
+  }
+  const synced = await syncSubscription(row.subscriptionId);
+  if (synced.outcome === "missing") {
+    return "unknown";
+  }
+  const [now] = await db
+    .select({ paymentId: referral.paymentId })
+    .from(referral)
+    .where(eq(referral.id, id));
+  const payment = now?.paymentId
+    ? await getBackend().getPayment(now.paymentId)
+    : null;
+  if (!payment) {
+    return "unknown";
+  }
+  return isReturned(payment) ? "returned" : "good";
+}
 
 /**
  * Why an admin has to look before this inviter is paid: what was seen when
@@ -41,77 +98,86 @@ const RETRY_MS = 60 * 60 * 1000;
  * so two rewards at once cannot both be the last one under it.
  */
 async function reasonsToAsk(
-  tx: Pick<typeof db, "$count">,
+  tx: Transaction,
   row: ReferralRow,
-  referrerId: string,
+  payment: PaymentState,
   monthlyCap: number,
 ): Promise<ReferralFlag[]> {
   const paidLately = await tx.$count(
     referral,
     and(
-      eq(referral.referrerId, referrerId),
+      eq(referral.referrerId, row.referrerId ?? ""),
       eq(referral.status, "rewarded"),
       gt(referral.rewardedAt, sql`now() - interval '30 days'`),
     ),
   );
-  return paidLately >= monthlyCap ? [...row.flags, "cap"] : row.flags;
-}
-
-type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
-
-/**
- * A referral that waits, with both accounts locked (the invited person
- * first, as everywhere) and why it cannot be paid if one is lost; null when
- * it no longer waits.
- */
-async function lockWaiting(
-  tx: Transaction,
-  id: string,
-): Promise<{ row: ReferralRow; lost: "suspended" | "deleted" | null } | null> {
-  const [seen] = await tx
-    .select({ inviteeId: referral.inviteeId })
-    .from(referral)
-    .where(eq(referral.id, id));
-  const invitee = await lockGoodAccount(tx, seen?.inviteeId ?? null);
-  const [row] = await tx
-    .select()
-    .from(referral)
-    .where(eq(referral.id, id))
-    .for("update");
-  if (!(row && (row.status === "held" || row.status === "review"))) {
-    return null;
+  const flags = new Set(row.flags);
+  if (paidLately >= monthlyCap) {
+    flags.add("cap");
   }
-  const referrer = await lockGoodAccount(tx, row.referrerId);
-  const lost = [invitee, referrer].find((state) => state !== "good");
-  return { row, lost: lost ?? null };
+  if (payment === "unknown") {
+    flags.add("payment-unknown");
+  }
+  return [...flags];
 }
 
-type Paid = { referrerId: string; inviteeId: string; micros: number };
+export type ReferralOutcome =
+  | "rewarded"
+  | "review"
+  | "gone"
+  /** Not paid, and why. */
+  | ReferralVoidReason;
+
+type Approval = (tx: Transaction) => Promise<void>;
+
+/** Why this referral cannot be paid at all; null when it can. */
+function lostBy(
+  locked: LockedReferral,
+  payment: PaymentState,
+): ReferralVoidReason | null {
+  if (payment === "returned") {
+    return "refunded";
+  }
+  const lost = [locked.invitee, locked.referrer].find((one) => one !== "good");
+  return lost ?? null;
+}
+
+/** Give the inviter their credits, and close the referral. */
+async function pay(tx: Transaction, row: ReferralRow, referrerId: string) {
+  await grantReferral(tx, referrerId, row.id, row.referrerRewardMicros);
+  await tx
+    .update(referral)
+    .set({ status: "rewarded", rewardedAt: sql`now()`, dueAt: null })
+    .where(eq(referral.id, row.id));
+}
 
 /**
- * Settle one referral that waits: pay the inviter, or void it, or leave it
- * for an admin. `approved`: an admin decided, so neither the hold, the
- * flags nor the cap stop it (a returned payment and a lost account do).
+ * Settle one referral that waits: pay the inviter, void it, or leave it for
+ * an admin. `approval`: an admin decided, so neither the flags nor the cap
+ * stop it (a returned payment and a lost account do); it is recorded in the
+ * same transaction as the credits, or not at all.
  */
 async function settleOne(
   id: string,
-  approved: boolean,
-): Promise<"rewarded" | "review" | "void" | "gone"> {
+  approval?: Approval,
+): Promise<ReferralOutcome> {
+  const payment = await askAboutPayment(id);
   const { referralTerms } = await readAppSettings();
-  let paid: Paid | null = null;
-  const outcome = await db.transaction(async (tx) => {
-    const waiting = await lockWaiting(tx, id);
-    if (!waiting) {
+  let paid: ReferralRow | null = null;
+  const outcome = await db.transaction(async (tx): Promise<ReferralOutcome> => {
+    const locked = await lockReferral(tx, { id });
+    if (!(locked && isWaiting(locked.row))) {
       return "gone";
     }
-    const { row, lost } = waiting;
-    if (lost || !(row.referrerId && row.inviteeId)) {
+    const { row } = locked;
+    const lost = lostBy(locked, payment);
+    if (lost || !row.referrerId) {
       await voidReferral(tx, row, lost ?? "deleted");
-      return "void";
+      return lost ?? "deleted";
     }
-    const flags = approved
+    const flags = approval
       ? []
-      : await reasonsToAsk(tx, row, row.referrerId, referralTerms.monthlyCap);
+      : await reasonsToAsk(tx, row, payment, referralTerms.monthlyCap);
     if (flags.length > 0) {
       await tx
         .update(referral)
@@ -119,16 +185,9 @@ async function settleOne(
         .where(eq(referral.id, id));
       return "review";
     }
-    await grantReferral(tx, row.referrerId, id, row.referrerRewardMicros);
-    await tx
-      .update(referral)
-      .set({ status: "rewarded", rewardedAt: sql`now()`, dueAt: null })
-      .where(eq(referral.id, id));
-    paid = {
-      referrerId: row.referrerId,
-      inviteeId: row.inviteeId,
-      micros: row.referrerRewardMicros,
-    };
+    await pay(tx, row, row.referrerId);
+    await approval?.(tx);
+    paid = row;
     return "rewarded";
   });
   if (paid) {
@@ -137,8 +196,9 @@ async function settleOne(
   return outcome;
 }
 
-async function tellInviter({ referrerId, inviteeId, micros }: Paid) {
-  if (micros <= 0) {
+async function tellInviter(row: ReferralRow) {
+  const { referrerId, inviteeId, referrerRewardMicros: micros } = row;
+  if (!(referrerId && inviteeId) || micros <= 0) {
     return;
   }
   const people = await db
@@ -149,7 +209,7 @@ async function tellInviter({ referrerId, inviteeId, micros }: Paid) {
       locale: user.locale,
     })
     .from(user)
-    .where(sql`${user.id} in (${referrerId}, ${inviteeId})`);
+    .where(inArray(user.id, [referrerId, inviteeId]));
   const inviter = people.find((person) => person.id === referrerId);
   const invitee = people.find((person) => person.id === inviteeId);
   if (inviter && invitee) {
@@ -158,7 +218,7 @@ async function tellInviter({ referrerId, inviteeId, micros }: Paid) {
       referralRewardTemplate({
         locale: emailLocale(inviter),
         name: inviter.name,
-        inviteeName: firstNameOf(invitee.name),
+        inviteeName: invitee.name,
         creditMicros: micros,
         url: referralsUrl(),
       }),
@@ -166,22 +226,11 @@ async function tellInviter({ referrerId, inviteeId, micros }: Paid) {
   }
 }
 
-/** Ask the provider about the payment behind a referral, writing its answer. */
-async function refreshPayment(id: string): Promise<void> {
-  const [row] = await db
-    .select({ subscriptionId: billingSubscription.subscriptionId })
-    .from(referral)
-    .innerJoin(
-      billingSubscription,
-      eq(billingSubscription.id, referral.subscriptionId),
-    )
-    .where(eq(referral.id, id));
-  if (row) {
-    await syncSubscription(row.subscriptionId);
-  }
-}
-
-/** The scheduler's pass: every hold that is over, oldest first. */
+/**
+ * The scheduler's pass: every hold that is over, oldest first. A failure
+ * puts that one off and ends the pass: the provider is most likely down,
+ * and asking it for each of the others would hold up billing's other work.
+ */
 export async function settleDueReferrals(): Promise<number> {
   const due = await db
     .select({ id: referral.id })
@@ -189,10 +238,11 @@ export async function settleDueReferrals(): Promise<number> {
     .where(and(eq(referral.status, "held"), lte(referral.dueAt, sql`now()`)))
     .orderBy(referral.dueAt)
     .limit(BATCH);
+  let settled = 0;
   for (const { id } of due) {
     try {
-      await refreshPayment(id);
-      await settleOne(id, false);
+      await settleOne(id);
+      settled += 1;
     } catch (error) {
       log.error(
         "[referrals] a reward could not be settled; trying later",
@@ -201,28 +251,93 @@ export async function settleDueReferrals(): Promise<number> {
       await db
         .update(referral)
         .set({ dueAt: new Date(Date.now() + RETRY_MS) })
-        .where(and(eq(referral.id, id), ne(referral.status, "void")));
+        .where(and(eq(referral.id, id), eq(referral.status, "held")));
+      break;
     }
   }
-  return due.length;
+  return settled;
 }
 
-/** End the referral an account came through, whatever its state. */
-export async function voidReferralOf(
-  inviteeId: string,
-  reason: ReferralVoidReason,
-): Promise<void> {
+/** An admin said yes (`src/lib/admin/referrals.ts`): pay it now. */
+export function payApprovedReferral(
+  id: string,
+  approval: Approval,
+): Promise<ReferralOutcome> {
+  return settleOne(id, approval);
+}
+
+/** The referral a subscription at the provider earned, if it still counts. */
+async function earnedBy(subscriptionId: string) {
+  const [row] = await db
+    .select({
+      id: referral.id,
+      paymentId: referral.paymentId,
+      paidPeriodStart: referral.paidPeriodStart,
+      periodStart: billingSubscription.currentPeriodStart,
+    })
+    .from(referral)
+    .innerJoin(
+      billingSubscription,
+      eq(billingSubscription.id, referral.subscriptionId),
+    )
+    .where(
+      and(
+        eq(billingSubscription.source, billingSource()),
+        eq(billingSubscription.subscriptionId, subscriptionId),
+        inArray(referral.status, ["held", "review", "rewarded"]),
+      ),
+    );
+  return row ?? null;
+}
+
+async function undo(id: string, reason: ReferralVoidReason): Promise<void> {
   await db.transaction(async (tx) => {
-    await lockGoodAccount(tx, inviteeId);
-    const row = await lockReferral(tx, inviteeId);
-    if (row && row.status !== "joined" && row.status !== "void") {
-      await voidReferral(tx, row, reason);
+    const locked = await lockReferral(tx, { id });
+    if (locked && locked.row.status !== "void") {
+      await voidReferral(tx, locked.row, reason);
     }
   });
 }
 
-/** An admin said yes (`src/lib/admin/referrals.ts`): pay it now. */
-export async function payApprovedReferral(id: string) {
-  await refreshPayment(id);
-  return settleOne(id, true);
+/**
+ * A refund was made on a subscription, whose row was just synced. Only a
+ * full refund of the payment that earned the reward undoes it, at any time.
+ * The provider's own record is what counts; right after the refund it may
+ * not show yet, so the event is tried again.
+ */
+export async function referralPaymentReturned(
+  subscriptionId: string,
+  transactionId: string | null,
+): Promise<void> {
+  const row = await earnedBy(subscriptionId);
+  if (!row?.paymentId || row.paymentId !== transactionId) {
+    return;
+  }
+  const payment = await getBackend().getPayment(row.paymentId);
+  if (!payment || (payment.refundedCents === 0 && !isReturned(payment))) {
+    throw new Error("The provider does not show the refund yet.");
+  }
+  if (isReturned(payment)) {
+    await undo(row.id, "refunded");
+  }
+}
+
+/**
+ * A payment was disputed: the customer's bank is taking it back. A dispute
+ * that does not name its payment counts while the first period runs.
+ */
+export async function referralPaymentDisputed(
+  subscriptionId: string,
+  transactionId: string | null,
+): Promise<void> {
+  const row = await earnedBy(subscriptionId);
+  if (!row) {
+    return;
+  }
+  const first = transactionId
+    ? transactionId === row.paymentId
+    : row.periodStart.getTime() === row.paidPeriodStart?.getTime();
+  if (first) {
+    await undo(row.id, "disputed");
+  }
 }

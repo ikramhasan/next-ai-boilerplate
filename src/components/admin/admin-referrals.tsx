@@ -211,7 +211,7 @@ export function AdminReferralPeople({
   ): Promise<string | null> {
     const result = await runSudo(action);
     if (result.ok) {
-      toast.add({ title: done(result.data), type: "success" });
+      toast.add({ title: done(result.data) });
       setAsking(null);
       router.refresh();
       return null;

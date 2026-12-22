@@ -6,8 +6,12 @@ CREATE TABLE "referral" (
 	"referrer_reward_micros" bigint NOT NULL,
 	"invitee_reward_micros" bigint NOT NULL,
 	"hold_days" integer NOT NULL,
+	"confirmed_at" timestamp with time zone,
 	"subscription_id" uuid,
+	"payment_id" text,
+	"paid_interval" text,
 	"paid_period_start" timestamp with time zone,
+	"paid_period_end" timestamp with time zone,
 	"converted_at" timestamp with time zone,
 	"due_at" timestamp with time zone,
 	"rewarded_at" timestamp with time zone,
@@ -49,6 +53,7 @@ ALTER TABLE "app_setting" ADD COLUMN "referrer_reward_micros" bigint;--> stateme
 ALTER TABLE "app_setting" ADD COLUMN "invitee_reward_micros" bigint;--> statement-breakpoint
 ALTER TABLE "app_setting" ADD COLUMN "referral_hold_days" integer;--> statement-breakpoint
 ALTER TABLE "app_setting" ADD COLUMN "referral_monthly_cap" integer;--> statement-breakpoint
+ALTER TABLE "billing_event" ADD COLUMN "transaction_id" text;--> statement-breakpoint
 ALTER TABLE "credit_grant" ADD COLUMN "referral_id" uuid;--> statement-breakpoint
 ALTER TABLE "waitlist_entry" ADD COLUMN "referral_code" text;--> statement-breakpoint
 ALTER TABLE "referral" ADD CONSTRAINT "referral_referrer_id_user_id_fk" FOREIGN KEY ("referrer_id") REFERENCES "public"."user"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint

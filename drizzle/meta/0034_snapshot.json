@@ -1,5 +1,5 @@
 {
-  "id": "4e8ab39a-0f6a-4cbd-aa13-c7fab39a2284",
+  "id": "3601e185-5c90-4349-b2e1-b2d8308b1309",
   "prevId": "647abc34-b623-4646-bb24-6fda6dd1d7bf",
   "version": "7",
   "dialect": "postgresql",
@@ -2260,6 +2260,12 @@
         },
         "checkout_id": {
           "name": "checkout_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "transaction_id": {
+          "name": "transaction_id",
           "type": "text",
           "primaryKey": false,
           "notNull": false
@@ -6546,14 +6552,38 @@
           "primaryKey": false,
           "notNull": true
         },
+        "confirmed_at": {
+          "name": "confirmed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "subscription_id": {
           "name": "subscription_id",
           "type": "uuid",
           "primaryKey": false,
           "notNull": false
         },
+        "payment_id": {
+          "name": "payment_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "paid_interval": {
+          "name": "paid_interval",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "paid_period_start": {
           "name": "paid_period_start",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "paid_period_end": {
+          "name": "paid_period_end",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false

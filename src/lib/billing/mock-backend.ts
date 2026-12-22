@@ -98,6 +98,8 @@ interface MockState {
   checkouts: Map<string, MockCheckout>;
   /** Credit packs' payments, by id. */
   payments: Map<string, MockPayment>;
+  /** Every payment of a subscription, by id. */
+  charges: Map<string, MockTransaction>;
   /** Customer ids by the email a checkout named. */
   customers: Map<string, string>;
   /** Test hook: every write the app made, in order. */
@@ -118,6 +120,7 @@ function state(): MockState {
     subscriptions: new Map(),
     checkouts: new Map(),
     payments: new Map(),
+    charges: new Map(),
     customers: new Map(),
     calls: [],
     failure: null,
@@ -232,6 +235,28 @@ function rawPayment(payment: MockPayment) {
   };
 }
 
+/** A payment for a subscription's period, kept so it can be asked for. */
+function chargeFor(periodStart: number): MockTransaction {
+  const charge: MockTransaction = {
+    id: nextId("tran"),
+    status: "paid",
+    periodStart,
+  };
+  state().charges.set(charge.id, charge);
+  return charge;
+}
+
+const CHARGE_CENTS = 2000;
+
+function rawCharge({ id, status }: MockTransaction) {
+  return {
+    id,
+    status,
+    amount_paid: CHARGE_CENTS,
+    refunded_amount: status === "refunded" ? CHARGE_CENTS : null,
+  };
+}
+
 function periodEndFrom(start: number, interval: BillingInterval): number {
   return addMonths(new Date(start), interval === "year" ? 12 : 1).getTime();
 }
@@ -309,6 +334,10 @@ const backend: BillingBackend = {
 
   async getPayment(transactionId) {
     failIfAsked();
+    const charge = state().charges.get(transactionId);
+    if (charge) {
+      return parsePayment(rawCharge(charge));
+    }
     const payment = state().payments.get(transactionId);
     return payment ? parsePayment(rawPayment(payment)) : null;
   },
@@ -353,17 +382,9 @@ const backend: BillingBackend = {
       // Another interval: a new period starts now, paid in full.
       sub.periodStart = now;
       sub.periodEnd = periodEndFrom(now, to.interval);
-      sub.lastTransaction = {
-        id: nextId("tran"),
-        status: "paid",
-        periodStart: now,
-      };
+      sub.lastTransaction = chargeFor(now);
     } else if (proration === "charge") {
-      sub.lastTransaction = {
-        id: nextId("tran"),
-        status: "paid",
-        periodStart: sub.periodStart,
-      };
+      sub.lastTransaction = chargeFor(sub.periodStart);
     }
     state().calls.push(`change:${externalId}:${proration}`);
   },
@@ -402,10 +423,9 @@ const backend: BillingBackend = {
 
   async refund(transactionId) {
     failIfAsked();
-    for (const sub of state().subscriptions.values()) {
-      if (sub.lastTransaction.id === transactionId) {
-        sub.lastTransaction.status = "refunded";
-      }
+    const charge = state().charges.get(transactionId);
+    if (charge) {
+      charge.status = "refunded";
     }
     const payment = state().payments.get(transactionId);
     if (payment) {
@@ -448,7 +468,7 @@ export function mockPayCheckout(checkoutId: string): {
     periodStart: now,
     periodEnd: periodEndFrom(now, choice.interval),
     canceledAt: null,
-    lastTransaction: { id: nextId("tran"), status: "paid", periodStart: now },
+    lastTransaction: chargeFor(now),
   };
   mock.subscriptions.set(sub.id, sub);
   checkout.subscriptionId = sub.id;
@@ -644,11 +664,7 @@ export function mockLifecycle(
       sub.periodStart = now;
       sub.periodEnd = periodEndFrom(now, interval);
       sub.status = "active";
-      sub.lastTransaction = {
-        id: nextId("tran"),
-        status: "paid",
-        periodStart: now,
-      };
+      sub.lastTransaction = chargeFor(now);
       return { type: "subscription.paid", object: rawSubscription(sub) };
     }
     case "fail-payment":

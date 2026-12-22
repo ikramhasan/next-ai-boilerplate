@@ -1,7 +1,8 @@
 import "server-only";
 import { and, eq, ne, sql } from "drizzle-orm";
 import type { db } from "@/db/client";
-import { authEvent, user } from "@/db/schema/auth";
+import { userBan } from "@/db/schema/admin";
+import { authEvent } from "@/db/schema/auth";
 import {
   type BillingSubscriptionRow,
   billingSubscription,
@@ -30,8 +31,7 @@ import { isPaidStatus, sameInstant } from "@/lib/billing/state";
  * person has their credits at once, like their plan's; the inviter's wait
  * for the hold (`due.ts`).
  *
- * Locks: the invited person's row, then the inviter's. An inviter is always
- * the older account, so no two referrals wait for each other.
+ * Locks: `lockReferral` says in which order, and why.
  */
 
 type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -41,17 +41,63 @@ export type ReferralVoidReason =
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-/** The invited person's referral, locked. */
+type Standing = "good" | "suspended" | "deleted";
+
+/** The user's row locked, and whether the account may be paid. */
+async function lockAccount(
+  tx: Transaction,
+  userId: string | null,
+): Promise<Standing> {
+  if (!(userId && (await lockUser(tx, userId)))) {
+    return "deleted";
+  }
+  const result = await tx.execute<{ banned: boolean }>(sql`
+    select exists (select 1 from ${userBan}
+      where ${userBan.userId} = ${userId}
+        and (${userBan.expiresAt} is null or ${userBan.expiresAt} > now())
+    ) as banned`);
+  return result.rows[0]?.banned ? "suspended" : "good";
+}
+
+export interface LockedReferral {
+  row: ReferralRow;
+  invitee: Standing;
+  referrer: Standing;
+}
+
+/**
+ * A referral with both accounts locked, both before the row: deleting an
+ * account locks it and then clears its referrals, so the other way round
+ * would deadlock with it. The invited person first; the inviter is always
+ * the older account, so no two referrals wait for each other.
+ */
 export async function lockReferral(
   tx: Transaction,
-  inviteeId: string,
-): Promise<ReferralRow | null> {
+  which: { id: string } | { inviteeId: string },
+): Promise<LockedReferral | null> {
+  const where =
+    "id" in which
+      ? eq(referral.id, which.id)
+      : eq(referral.inviteeId, which.inviteeId);
+  const [seen] = await tx
+    .select({
+      id: referral.id,
+      inviteeId: referral.inviteeId,
+      referrerId: referral.referrerId,
+    })
+    .from(referral)
+    .where(where);
+  if (!seen) {
+    return null;
+  }
+  const invitee = await lockAccount(tx, seen.inviteeId);
+  const referrer = await lockAccount(tx, seen.referrerId);
   const [row] = await tx
     .select()
     .from(referral)
-    .where(eq(referral.inviteeId, inviteeId))
+    .where(eq(referral.id, seen.id))
     .for("update");
-  return row ?? null;
+  return row ? { row, invitee, referrer } : null;
 }
 
 /** Give one side its credits; the unique index refuses a second time. */
@@ -79,9 +125,6 @@ async function takeBack(
   userId: string,
   referralId: string,
 ): Promise<void> {
-  if (!(await lockUser(tx, userId))) {
-    return;
-  }
   const [granted] = await tx
     .select({ amountMicros: creditGrant.amountMicros })
     .from(creditGrant)
@@ -114,7 +157,16 @@ async function takeBack(
   }
 }
 
-/** End a referral: nobody is paid any more, and what is left goes back. */
+/** Losing the inviter is not the invited person's doing: they keep theirs. */
+const INVITEE_KEEPS: ReadonlySet<ReferralVoidReason> = new Set([
+  "suspended",
+  "deleted",
+]);
+
+/**
+ * End a referral: the inviter is not paid any more, and what is left of
+ * credits already given goes back. The caller holds `lockReferral`.
+ */
 export async function voidReferral(
   tx: Transaction,
   row: ReferralRow,
@@ -124,7 +176,11 @@ export async function voidReferral(
     .update(referral)
     .set({ status: "void", voidReason: reason, dueAt: null })
     .where(eq(referral.id, row.id));
-  for (const userId of [row.inviteeId, row.referrerId]) {
+  const losing = [
+    INVITEE_KEEPS.has(reason) ? null : row.inviteeId,
+    row.referrerId,
+  ];
+  for (const userId of losing) {
     if (userId) {
       await takeBack(tx, userId, row.id);
     }
@@ -169,45 +225,106 @@ async function suspicions(
   ];
 }
 
-/** The payment that converted this referral is no longer good, and why. */
+const HOUR_MS = 60 * 60 * 1000;
+
+/** The payment that earned the reward is no longer good, and why. */
 function undoneBy(
   row: ReferralRow,
   sub: BillingSubscriptionRow,
+  now: Date,
 ): ReferralVoidReason | null {
   if (sameInstant(sub.refundedPeriodStart, row.paidPeriodStart)) {
     return "refunded";
   }
-  // Cancelling runs to the period's end; ended within the hold means a
-  // person at the provider, a dispute or a deletion ended it.
-  return sub.status === "canceled" && row.status !== "rewarded"
+  // Cancelling runs to the end of what was paid. Ended before that means
+  // the provider, a dispute or a person ended it; not at its end, however
+  // long the reward waited.
+  const early =
+    row.paidPeriodEnd !== null &&
+    now.getTime() < row.paidPeriodEnd.getTime() - HOUR_MS;
+  return sub.status === "canceled" && row.status !== "rewarded" && early
     ? "ended"
     : null;
 }
 
+/** What `referral` keeps of the payment that earned it. */
+function paymentOf(sub: BillingSubscriptionRow, paymentId: string) {
+  return {
+    subscriptionId: sub.id,
+    paymentId,
+    paidInterval: sub.interval,
+    paidPeriodStart: sub.currentPeriodStart,
+    paidPeriodEnd: sub.currentPeriodEnd,
+  };
+}
+
+/**
+ * Monthly to yearly restarts the period: the provider returns the first
+ * payment and takes a new one. That is not a refund, so the reward now
+ * stands on the new payment. A renewal keeps the term and starts where the
+ * paid period ended, and is not followed.
+ */
+async function followPayment(
+  tx: Transaction,
+  row: ReferralRow,
+  sub: BillingSubscriptionRow,
+  paymentId: string | null,
+): Promise<ReferralRow> {
+  const restarted =
+    paymentId !== null &&
+    sub.interval !== row.paidInterval &&
+    row.paidPeriodStart !== null &&
+    row.paidPeriodEnd !== null &&
+    sub.currentPeriodStart > row.paidPeriodStart &&
+    sub.currentPeriodStart < row.paidPeriodEnd;
+  if (!restarted) {
+    return row;
+  }
+  const payment = paymentOf(sub, paymentId);
+  await tx.update(referral).set(payment).where(eq(referral.id, row.id));
+  return { ...row, ...payment };
+}
+
 /**
  * Bring the invited person's referral in line with their subscription, just
- * written in this transaction under their lock. `paid`: the provider shows
- * its last payment as paid (a trial, or a plan given for free, is not).
+ * written in this transaction under their lock. `paymentId`: its last
+ * payment, when the provider shows it as paid and more than nothing.
  */
 export async function settleReferral(
   tx: Transaction,
   sub: BillingSubscriptionRow,
-  paid: boolean,
+  paymentId: string | null,
   now: Date,
 ): Promise<void> {
-  const row = await lockReferral(tx, sub.userId);
-  if (!row || row.status === "void") {
+  const locked = await lockReferral(tx, { inviteeId: sub.userId });
+  if (!locked || locked.row.status === "void") {
     return;
   }
-  if (row.status !== "joined") {
-    const reason = row.subscriptionId === sub.id ? undoneBy(row, sub) : null;
-    if (reason) {
-      await voidReferral(tx, row, reason);
-    }
+  const { row } = locked;
+  if (row.status === "joined") {
+    await convert(tx, row, sub, paymentId, now);
     return;
   }
+  if (row.subscriptionId !== sub.id) {
+    return;
+  }
+  const current = await followPayment(tx, row, sub, paymentId);
+  const reason = undoneBy(current, sub, now);
+  if (reason) {
+    await voidReferral(tx, current, reason);
+  }
+}
+
+/** The first real payment: the invited person is paid, the hold starts. */
+async function convert(
+  tx: Transaction,
+  row: ReferralRow,
+  sub: BillingSubscriptionRow,
+  paymentId: string | null,
+  now: Date,
+): Promise<void> {
   const converts =
-    paid &&
+    paymentId !== null &&
     sub.status !== "trialing" &&
     isPaidStatus(sub.status) &&
     !sameInstant(sub.refundedPeriodStart, sub.currentPeriodStart);
@@ -218,8 +335,9 @@ export async function settleReferral(
     .update(referral)
     .set({
       status: "held",
-      subscriptionId: sub.id,
-      paidPeriodStart: sub.currentPeriodStart,
+      ...paymentOf(sub, paymentId),
+      // Whoever pays has signed in, so the address is confirmed.
+      confirmedAt: row.confirmedAt ?? now,
       convertedAt: now,
       dueAt: new Date(now.getTime() + row.holdDays * DAY_MS),
       flags: row.referrerId ? await suspicions(tx, row.referrerId, sub) : [],
@@ -230,20 +348,4 @@ export async function settleReferral(
     product: sub.plan,
     interval: sub.interval,
   });
-}
-
-/** Whether the account exists and is not suspended; its row locked. */
-export async function lockGoodAccount(
-  tx: Transaction,
-  userId: string | null,
-): Promise<"good" | "suspended" | "deleted"> {
-  if (!(userId && (await lockUser(tx, userId)))) {
-    return "deleted";
-  }
-  const result = await tx.execute<{ banned: boolean }>(sql`
-    select exists (select 1 from user_ban
-      where user_id = ${userId}
-        and (expires_at is null or expires_at > now())) as banned
-    from ${user} where ${user.id} = ${userId}`);
-  return result.rows[0]?.banned ? "suspended" : "good";
 }

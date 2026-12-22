@@ -19,6 +19,10 @@ export const stories: StoryFile = {
       ),
     },
     {
+      name: "Name that cannot be shown",
+      render: () => <ReferralView name="" creditMicros={CREDITS} />,
+    },
+    {
       name: "Worst case",
       render: () => (
         <ReferralView

@@ -1,6 +1,6 @@
 import "server-only";
 import { randomInt } from "node:crypto";
-import { and, desc, eq, gt, isNull, or, sql } from "drizzle-orm";
+import { and, desc, eq, gt, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { db } from "@/db/client";
 import { userBan } from "@/db/schema/admin";
 import { user } from "@/db/schema/auth";
@@ -21,7 +21,10 @@ import { resolveClientIp } from "@/lib/auth/client-ip";
 import { mailboxOf } from "@/lib/auth/mailbox";
 import { consumeRateLimit } from "@/lib/auth/rate-limit";
 import { billingEnabled } from "@/lib/billing/config";
-import { SIGNUP_ALREADY_CLAIMED_NOTE } from "@/lib/credits/balance";
+import {
+  getCreditBalance,
+  SIGNUP_ALREADY_CLAIMED_NOTE,
+} from "@/lib/credits/balance";
 import { mailboxHadAccount } from "@/lib/credits/mailbox-claim";
 import { log } from "@/lib/log";
 import { normalizeWaitlistEmail } from "@/lib/waitlist/email";
@@ -119,11 +122,16 @@ export async function lookUpReferrer(
     return null;
   }
   const ip = resolveClientIp(headers, env.TRUST_CLOUDFLARE_PROXY);
-  const { allowed } = await consumeRateLimit(
-    `referral-code:${ip ?? "unknown"}`,
-    REFERRAL_LOOKUPS_PER_IP,
-  );
-  return allowed ? referrerOf(code) : null;
+  // Without a per-client address there is no limit, like the sign-in ones:
+  // one bucket for everyone would let anybody use it up.
+  if (
+    ip &&
+    !(await consumeRateLimit(`referral-code:${ip}`, REFERRAL_LOOKUPS_PER_IP))
+      .allowed
+  ) {
+    return null;
+  }
+  return referrerOf(code);
 }
 
 /** Count an invite link opened, for the admin figures: a number a day. */
@@ -152,32 +160,52 @@ async function insertReferral(
   invitee: { id: string; email: string },
 ): Promise<boolean> {
   const { referralTerms } = await readAppSettings();
-  return db.transaction(async (tx) => {
-    const added = await tx
-      .insert(referral)
-      .values({
-        referrerId,
-        inviteeId: invitee.id,
-        referrerRewardMicros: referralTerms.referrerRewardMicros,
-        inviteeRewardMicros: referralTerms.inviteeRewardMicros,
-        holdDays: referralTerms.holdDays,
-      })
-      .onConflictDoNothing()
-      .returning({ id: referral.id });
-    if (added.length === 0) {
-      return false;
-    }
-    await tx
-      .update(referralInvite)
-      .set({ joinedAt: sql`now()` })
+  const added = await db
+    .insert(referral)
+    .values({
+      referrerId,
+      inviteeId: invitee.id,
+      referrerRewardMicros: referralTerms.referrerRewardMicros,
+      inviteeRewardMicros: referralTerms.inviteeRewardMicros,
+      holdDays: referralTerms.holdDays,
+    })
+    .onConflictDoNothing()
+    .returning({ id: referral.id });
+  return added.length > 0;
+}
+
+/**
+ * The invited person confirmed their address: only now does the inviter
+ * see them. Before that the row may be about someone who never signed up;
+ * showing it would tell anyone who types an address into the sign-up form
+ * whether it already had an account. Never throws.
+ */
+export async function confirmReferral(invitee: {
+  id: string;
+  email: string;
+}): Promise<void> {
+  try {
+    const [row] = await db
+      .update(referral)
+      .set({ confirmedAt: sql`now()` })
       .where(
-        and(
-          eq(referralInvite.userId, referrerId),
-          eq(referralInvite.mailbox, mailboxOf(invitee.email)),
-        ),
-      );
-    return true;
-  });
+        and(eq(referral.inviteeId, invitee.id), isNull(referral.confirmedAt)),
+      )
+      .returning({ referrerId: referral.referrerId });
+    if (row?.referrerId) {
+      await db
+        .update(referralInvite)
+        .set({ joinedAt: sql`now()` })
+        .where(
+          and(
+            eq(referralInvite.userId, row.referrerId),
+            eq(referralInvite.mailbox, mailboxOf(invitee.email)),
+          ),
+        );
+    }
+  } catch (error) {
+    log.error("[referrals] a confirmed referral was not shown", error);
+  }
 }
 
 /**
@@ -187,7 +215,7 @@ async function insertReferral(
  * throws: a sign-up does not fail over it.
  */
 export async function recordReferral(
-  invitee: { id: string; email: string },
+  invitee: { id: string; email: string; emailVerified: boolean },
   headers: Headers | null | undefined,
 ): Promise<void> {
   try {
@@ -203,6 +231,10 @@ export async function recordReferral(
     }
     if (await insertReferral(referrer.id, invitee)) {
       track(invitee.id, "referral_joined", { via: "sign_up" });
+      // Google confirmed it already; an email sign-up does later.
+      if (invitee.emailVerified) {
+        await confirmReferral(invitee);
+      }
     }
   } catch (error) {
     log.error("[referrals] a sign-up's referral was not recorded", error);
@@ -248,6 +280,9 @@ export async function claimReferral(
   headers: Headers,
 ): Promise<boolean> {
   const referrer = await lookUpReferrer(code, headers);
+  // Issues the sign-up grant if nothing has yet: `canClaimReferral` reads
+  // from it whether this mailbox had an account before.
+  await getCreditBalance(invitee.id);
   if (
     !referrer ||
     referrer.id === invitee.id ||
@@ -260,6 +295,7 @@ export async function claimReferral(
   const added = await insertReferral(referrer.id, invitee);
   if (added) {
     track(invitee.id, "referral_joined", { via: "code" });
+    await confirmReferral(invitee);
   }
   return added;
 }
@@ -290,7 +326,7 @@ const LIST_STATE: Record<ReferralStatus, ReferralListItem["state"]> = {
   void: "none",
 };
 
-/** Everyone the user invited by email or by link, newest first. */
+/** Everyone the user invited by email, or who confirmed an account. */
 export async function listReferrals(
   userId: string,
 ): Promise<ReferralListItem[]> {
@@ -307,7 +343,9 @@ export async function listReferrals(
       })
       .from(referral)
       .leftJoin(user, eq(user.id, referral.inviteeId))
-      .where(eq(referral.referrerId, userId))
+      .where(
+        and(eq(referral.referrerId, userId), isNotNull(referral.confirmedAt)),
+      )
       .orderBy(desc(referral.createdAt))
       .limit(REFERRAL_LIST_LIMIT),
     db

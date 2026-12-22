@@ -2,6 +2,7 @@ import { siteConfig } from "@/config/site";
 import { intlLocale, type Locale } from "@/i18n/config";
 import { getServerTranslator } from "@/i18n/server";
 import { formatCredits } from "@/lib/credits/format";
+import { firstNameOf } from "@/lib/referrals/names";
 
 /*
  * Transactional email bodies, each with an HTML and a plain-text part.
@@ -312,7 +313,7 @@ export function referralInviteTemplate(input: {
 }): EmailContent {
   const { locale, creditMicros, url } = input;
   const t = getServerTranslator(locale, "email");
-  const name = displayName(input.inviterName);
+  const name = firstNameOf(input.inviterName) || t("referralInvite.friend");
   const body =
     creditMicros > 0
       ? t("referralInvite.offer", {
@@ -358,7 +359,7 @@ export function referralRewardTemplate(input: {
   const amount = formatCredits(input.creditMicros, locale);
   const body = t("referralReward.body", {
     name: displayName(input.name),
-    invitee: displayName(input.inviteeName),
+    invitee: firstNameOf(input.inviteeName) || t("referralReward.friend"),
     amount,
   });
   const footnote = t("referralReward.footnote", { appName });

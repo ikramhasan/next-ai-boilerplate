@@ -18,7 +18,7 @@
     "pending": "Pending",
     "due": "{amount} on {date}",
     "rewarded": "+{amount} credits",
-    "none": "Payment returned"
+    "none": "No credits"
   },
   "claim": {
     "open": "Have an invite code?",
@@ -33,5 +33,6 @@
   "errors": {
     "ownEmail": "That’s your own email.",
     "tooMany": "You’ve sent a lot of invites today. Try again tomorrow."
-  }
+  },
+  "friend": "A friend"
 }

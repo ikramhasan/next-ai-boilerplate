@@ -148,11 +148,7 @@ export function SignUpView({
       })}
     >
       {notice ? <FormMessage tone="info">{notice}</FormMessage> : null}
-      {referrerName ? (
-        <FormMessage tone="info">
-          {t("notices.referrer", { name: referrerName })}
-        </FormMessage>
-      ) : null}
+      <InvitedBy name={referrerName} />
       {error && !error.field ? (
         <FormMessage>{error.message}</FormMessage>
       ) : null}
@@ -269,5 +265,15 @@ export function SignUpView({
         </Button>
       </form>
     </AuthCard>
+  );
+}
+
+/** Whose invite link brought them; nothing without one. */
+function InvitedBy({ name }: { name: string | undefined }) {
+  const t = useTranslations("auth");
+  return name === undefined ? null : (
+    <FormMessage tone="info">
+      {t("signUp.notices.referrer", { name: name || t("referral.friend") })}
+    </FormMessage>
   );
 }

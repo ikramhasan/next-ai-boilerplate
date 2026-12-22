@@ -761,6 +761,7 @@ describe("referrals", () => {
         inviteeRewardMicros: credits(500),
         holdDays: 7,
         convertedAt: new Date(),
+        confirmedAt: new Date(),
       })
       .returning({ id: referral.id });
     return { id: row?.id ?? "", email: invitee?.email ?? "" };
@@ -804,7 +805,8 @@ describe("referrals", () => {
       actions.approveReferral({ id: yes.id }),
       actions.approveReferral({ id: yes.id }),
     ]);
-    expect(both.some((result) => result.ok)).toBe(true);
+    expect(both.filter((result) => result.ok)).toHaveLength(1);
+    expect(await eventsOf("referral.approve")).toHaveLength(1);
     expect(await rewardsOf(target.id)).toEqual([{ amount: credits(500) }]);
     expect((await eventsOf("referral.approve"))[0]).toMatchObject({
       targetEmail: target.email,

@@ -53,7 +53,7 @@ import {
   resetPasswordTemplate,
   verifyEmailTemplate,
 } from "@/lib/email/templates";
-import { recordReferral } from "@/lib/referrals/store";
+import { confirmReferral, recordReferral } from "@/lib/referrals/store";
 import { deleteWaitlistEntryOf, mayCreateAccount } from "@/lib/waitlist/store";
 
 const VERIFY_EMAIL_TTL = 60 * 60;
@@ -224,6 +224,7 @@ function createAuth() {
           userId: user.id,
           headers: request?.headers,
         });
+        await confirmReferral(user);
       },
     },
 

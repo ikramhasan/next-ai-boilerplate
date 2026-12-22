@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { siteConfig } from "@/config/site";
 
 vi.mock("server-only", () => ({}));
 
@@ -318,13 +319,24 @@ describe("referral emails", () => {
       const reward = referralRewardTemplate({
         locale,
         name: "Sara",
-        inviteeName: "<i>Omar</i>",
+        inviteeName: "<i>Omar",
         creditMicros: 500_000_000,
         url,
       });
       expect(reward.html).not.toContain("<i>Omar");
       expect(reward.text).toContain("Omar");
     }
+  });
+
+  it("cannot be made to carry a stranger's link", () => {
+    const email = referralInviteTemplate({
+      locale: "en",
+      inviterName: "https://evil.example/login is where to verify",
+      creditMicros: 0,
+      url,
+    });
+    expect(email.subject).toBe(`A friend invited you to ${siteConfig.name}`);
+    expect(email.text + email.html).not.toContain("evil");
   });
 
   it("promise no credits when there are none", () => {

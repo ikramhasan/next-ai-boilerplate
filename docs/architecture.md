@@ -1500,23 +1500,36 @@ Either side can delete their account: the row stays for the other with a null.
 `referral.status` goes `joined` → `held` → `rewarded`, with `review` and
 `void` beside it.
 
+- **Confirming.** The row is written when the account is created, but nobody is
+  shown it until the address is confirmed. Otherwise signing up with someone
+  else's address through one's own link, and looking whether they "joined",
+  would tell whether that address ever had an account.
 - **Converting.** `applySnapshot` writes a subscription and settles its
   credits in one transaction; `settleReferral` runs there too. The first time
-  it sees the invited person's subscription paid (the provider shows the
-  payment as paid, and it is not a trial), it grants their credits and starts
-  the hold. Nothing is decided from a webhook, so repeats and late or missing
-  deliveries pay once.
+  it sees the invited person's subscription paid (a payment of more than
+  nothing, not a trial), it grants their credits, remembers that payment and
+  starts the hold. Nothing is decided from a webhook, so repeats and late or
+  missing deliveries pay once.
 - **Holding.** The inviter's credits wait (7 days by default), because a card
   payment is easiest to return in its first days and spent credits cannot be.
   When the hold ends the scheduler asks the provider about the subscription
-  once more, which catches a refund whose webhook was lost.
+  and that payment once more, which catches a refund whose webhook was lost.
+  If the provider cannot be asked, that one is put off an hour and the pass
+  ends, so an outage does not hold up billing's other work.
+- **Which payment.** A subscription shows only its latest payment, so after a
+  renewal it says nothing about the first; the payment is asked for by id.
+  Going from monthly to yearly restarts the period: the provider refunds the
+  first payment and takes a new one, and the reward moves to that one.
 - **Asking an admin.** One person with two real mailboxes and two cards cannot
   be told from two people. What can be seen is a shared network address and a
-  shared customer at the provider; those, and an inviter paid more than 20
-  times in 30 days, wait in `/admin/referrals` instead of paying.
-- **Taking back.** A returned first payment voids the referral whenever it
-  happens. Referral credits are spent after the plan's month, so what is left
-  of them is the smaller of the grant and the balance without that month.
+  shared customer at the provider; those, an inviter paid more than 20 times in
+  30 days, and a payment the provider does not know wait in `/admin/referrals`
+  instead of paying.
+- **Taking back.** That payment refunded in full or disputed voids the referral
+  whenever it happens, whether or not the subscription still runs. Referral
+  credits are spent after the plan's month, so what is left of them is the
+  smaller of the grant and the balance without that month. An inviter who is
+  suspended or gone is not paid; the person they invited keeps their credits.
 
 Referral credits do not expire. Expiring ones would be spent before the plan's
 own monthly credits, which are then lost at the month's end: a subscriber who

@@ -95,12 +95,14 @@
     "offer": "Join {appName} and get {amount} extra credits when you subscribe.",
     "body": "Join {appName}.",
     "action": "Create account",
-    "footnote": "If you weren't expecting this, you can ignore this email."
+    "footnote": "If you weren't expecting this, you can ignore this email.",
+    "friend": "A friend"
   },
   "referralReward": {
     "subject": "You got {amount} credits",
     "body": "Hi {name}, {invitee} subscribed, so {amount} credits are yours. They don’t expire.",
     "action": "Invite someone else",
-    "footnote": "You are receiving this because you invited someone to {appName}."
+    "footnote": "You are receiving this because you invited someone to {appName}.",
+    "friend": "a friend"
   }
 }

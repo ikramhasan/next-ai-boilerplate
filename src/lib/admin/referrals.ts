@@ -6,6 +6,7 @@ import {
   desc,
   eq,
   gte,
+  isNotNull,
   lt,
   min,
   type SQL,
@@ -31,17 +32,18 @@ import {
 import { ActionError } from "@/lib/auth/action";
 import { type AdminContext, assertAdmin } from "@/lib/auth/session";
 import { billingSource } from "@/lib/billing/config";
-import { payApprovedReferral } from "@/lib/referrals/due";
+import { payApprovedReferral, type ReferralOutcome } from "@/lib/referrals/due";
 import {
   NO_REFERRAL_TERMS_SET,
   type ReferralTerms,
   type ReferralTermsSetting,
   referralTermsOf,
 } from "@/lib/referrals/limits";
-import { lockGoodAccount, voidReferral } from "@/lib/referrals/rewards";
+import { lockReferral, voidReferral } from "@/lib/referrals/rewards";
 import { insertAdminEvent, requestOrigin } from "./audit";
 import { readAppSettings } from "./enforcement";
 import type { AdminReferralFilters, RevenueRange } from "./filters";
+import { paidCentsOf } from "./revenue";
 import { revenueWindow } from "./revenue-math";
 
 /*
@@ -65,7 +67,7 @@ export interface AdminReferralFigures {
   creditMicros: number;
   /** What those cost at most, at today's markup, once all are used. */
   costNanoUsd: number;
-  /** Months paid in the range by people who were invited, at list price. */
+  /** Of `/admin/revenue`'s revenue in the range, what invited people paid. */
   revenueCents: number;
   topInviters: {
     id: string;
@@ -76,6 +78,8 @@ export interface AdminReferralFigures {
   }[];
 }
 
+/** Unconfirmed sign-ups may be anyone's address; nobody counts them. */
+const confirmed = isNotNull(referral.confirmedAt);
 const converted = sql`${referral.convertedAt} is not null`;
 
 export async function getReferralFigures(
@@ -97,7 +101,7 @@ export async function getReferralFigures(
       on ${billingSubscription.id} = ${billingAllowance.subscriptionId}
     where ${billingAllowance.userId} = ${user.id}
       and ${billingSubscription.source} = ${billingSource()})`;
-  const [opens, [joins], [others], [credits], [revenue], top, settings] =
+  const [opens, [joins], [others], [credits], revenueCents, top, settings] =
     await Promise.all([
       db
         .select({ opened: sum(referralDay.opened) })
@@ -116,7 +120,7 @@ export async function getReferralFigures(
           ),
         })
         .from(referral)
-        .where(within(referral.createdAt)),
+        .where(and(within(referral.createdAt), confirmed)),
       db
         .select({
           total: count(),
@@ -141,20 +145,11 @@ export async function getReferralFigures(
             within(creditGrant.createdAt),
           ),
         ),
-      db
-        .select({ cents: sum(billingAllowance.mrrCents) })
-        .from(billingAllowance)
-        .innerJoin(
-          billingSubscription,
-          eq(billingSubscription.id, billingAllowance.subscriptionId),
-        )
-        .innerJoin(referral, eq(referral.inviteeId, billingAllowance.userId))
-        .where(
-          and(
-            eq(billingSubscription.source, billingSource()),
-            within(billingAllowance.periodStart),
-          ),
-        ),
+      paidCentsOf(
+        sql`user_id in (select ${referral.inviteeId} from ${referral})`,
+        from,
+        to,
+      ),
       db
         .select({
           id: user.id,
@@ -167,7 +162,7 @@ export async function getReferralFigures(
         })
         .from(referral)
         .innerJoin(user, eq(user.id, referral.referrerId))
-        .where(within(referral.createdAt))
+        .where(and(within(referral.createdAt), confirmed))
         .groupBy(user.id)
         .orderBy(
           sql`count(*) filter (where ${converted}) desc`,
@@ -193,7 +188,7 @@ export async function getReferralFigures(
         10_000) /
         (10_000 + settings.creditMarkupBps),
     ),
-    revenueCents: Number(revenue?.cents ?? 0),
+    revenueCents,
     topInviters: top,
   };
 }
@@ -231,9 +226,10 @@ export async function listAdminReferrals(
   filters: AdminReferralFilters,
 ): Promise<AdminReferralList> {
   assertAdmin(admin);
-  const where = filters.status
-    ? eq(referral.status, filters.status)
-    : undefined;
+  const where = and(
+    confirmed,
+    filters.status ? eq(referral.status, filters.status) : undefined,
+  );
   const [[totals], [review]] = await Promise.all([
     db.select({ total: count() }).from(referral).where(where),
     db
@@ -316,18 +312,19 @@ function eventOf(row: Reviewed) {
 }
 
 /**
- * Pay the inviter now. The decision is recorded first: paying asks the
- * provider about the payment, and may find it returned (`outcome`).
+ * Pay the inviter now. The provider is asked about the payment first; the
+ * credits and the audit row are one transaction, so an approval is on
+ * record only if it paid. Otherwise `outcome` says why it did not.
  */
 export async function approveReferral(
   admin: AdminContext,
   input: { id: string },
-): Promise<{ outcome: "rewarded" | "void" }> {
+): Promise<{ outcome: Exclude<ReferralOutcome, "gone" | "review"> }> {
   assertAdmin(admin);
   const origin = await requestOrigin();
   const row = await reviewable(input.id);
   refuseOwn(admin, row);
-  await db.transaction((tx) =>
+  const outcome = await payApprovedReferral(input.id, (tx) =>
     insertAdminEvent(tx, {
       admin,
       origin,
@@ -335,12 +332,10 @@ export async function approveReferral(
       ...eventOf(row),
     }),
   );
-  const outcome = await payApprovedReferral(input.id);
-  if (outcome === "gone") {
-    // Paid or voided meanwhile (the payment turned out returned).
-    return { outcome: "void" };
+  if (outcome === "gone" || outcome === "review") {
+    throw new ActionError(404, "admin.errors.referralSettled");
   }
-  return { outcome: outcome === "rewarded" ? "rewarded" : "void" };
+  return { outcome };
 }
 
 /** Pay nobody, and take back what the invited person has left of theirs. */
@@ -353,13 +348,7 @@ export async function rejectReferral(
   const seen = await reviewable(input.id);
   refuseOwn(admin, seen);
   return db.transaction(async (tx) => {
-    // The invited person first, then the row, as `rewards.ts` locks.
-    await lockGoodAccount(tx, seen.inviteeId);
-    const [row] = await tx
-      .select()
-      .from(referral)
-      .where(eq(referral.id, input.id))
-      .for("update");
+    const row = (await lockReferral(tx, input))?.row;
     if (!(row && (row.status === "held" || row.status === "review"))) {
       throw new ActionError(404, "admin.errors.referralSettled");
     }

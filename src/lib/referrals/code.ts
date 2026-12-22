@@ -28,8 +28,8 @@ export function referralCodeOfPath(pathname: string): string | null {
 }
 
 /**
- * Remembers the last invite link this browser opened, until an account is
- * created. It holds only the code, which is no secret and proves nothing.
+ * Remembers the last invite link this browser opened, until someone signs
+ * in here (`forgetInvite`, security-plugin.ts). It holds only the code, which is no secret and proves nothing.
  */
 export const REFERRAL_COOKIE = "app.invite";
 export const REFERRAL_COOKIE_MAX_AGE = 30 * 24 * 60 * 60;
