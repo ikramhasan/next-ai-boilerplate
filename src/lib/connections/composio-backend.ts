@@ -4,6 +4,7 @@ import { APIError, Auth, Composio } from "@composio/client";
 import type { z } from "zod";
 import type {
   AccountStatus,
+  AppCall,
   ConnectionsBackend,
   CreatedLink,
   CreatedSession,
@@ -15,10 +16,13 @@ import {
   composioErrorBodySchema,
   connectedAccountsPageSchema,
   executeMetaResponseSchema,
+  executionLogPageSchema,
+  executionLogSchema,
   linkCreatedSchema,
   parseCatalogue,
   sessionCreatedSchema,
   toolMetadataSchema,
+  usageSummarySchema,
 } from "./composio-schemas";
 import { ConnectionsUpstreamError, ToolkitNotConnectableError } from "./errors";
 import {
@@ -33,6 +37,7 @@ import {
   COMPOSIO_READ_RETRIES,
   COMPOSIO_REQUEST_TIMEOUT_MS,
   COMPOSIO_SANDBOX_TIMEOUT_MS,
+  METER_LOG_PAGE_SIZE,
 } from "./limits";
 import { isSandboxFileUrl, sandboxStorageUrl } from "./sandbox-files";
 import { isSandboxTool } from "./types";
@@ -270,7 +275,66 @@ export function createComposioBackend({
         throw error;
       }
     },
+
+    async listAppCalls(sessionId, { from, to }): Promise<AppCall[]> {
+      const raw: unknown[] = [];
+      let cursor: string | undefined;
+      for (;;) {
+        const page = await call("list executions", executionLogPageSchema, () =>
+          client.logs.createToolExecution({
+            limit: METER_LOG_PAGE_SIZE,
+            order_direction: "asc",
+            time_range: { from: from.getTime(), to: to.getTime() },
+            filters: [
+              { field: "session_id", operator: "==", value: sessionId },
+            ],
+            ...(cursor ? { cursor } : {}),
+          }),
+        );
+        raw.push(...page.logs);
+        const next = page.next_cursor;
+        // The last page is an empty one.
+        if (!next || next === cursor || page.logs.length === 0) {
+          return billedAppCalls(raw);
+        }
+        cursor = next;
+      }
+    },
+
+    async sandboxModelTokens(sessionId, since) {
+      const usage = await call("read usage", usageSummarySchema, () =>
+        client.project.usage.retrieveSummary({
+          from: since.getTime(),
+          entity_types: ["sandbox_llm_tokens"],
+          filters: { session_id: [sessionId] },
+        }),
+      );
+      return Math.round(usage.entities.sandbox_llm_tokens?.total_quantity ?? 0);
+    },
   };
+}
+
+/**
+ * Composio bills executions that succeeded. Its own meta tools (toolkit
+ * `composio`) are in the log too, and free.
+ */
+function billedAppCalls(raw: readonly unknown[]): AppCall[] {
+  const entries = raw.map((entry) => executionLogSchema.safeParse(entry));
+  const unreadable = entries.filter((entry) => !entry.success).length;
+  if (unreadable > 0) {
+    log.error(
+      `[connections] ${unreadable} unreadable execution log entries were not charged`,
+    );
+  }
+  return entries
+    .flatMap((entry) => (entry.success ? [entry.data] : []))
+    .filter(
+      (entry) =>
+        entry.type === "tool.execution" &&
+        entry.succeeded &&
+        entry.toolkit !== "composio",
+    )
+    .map((entry) => ({ logId: entry.id, toolkit: entry.toolkit }));
 }
 
 /** A busy or failing host is worth another try; a 404 is an answer. */

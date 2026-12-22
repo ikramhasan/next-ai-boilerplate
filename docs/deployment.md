@@ -556,8 +556,13 @@ dashboard is not picked up yet: `authKindOf`
 (`src/lib/connections/toolkit-rules.ts`) reads only the catalogue. Users
 sign in on Composio's hosted page, which shows Composio's name.
 
-Composio bills executed app tools (its meta tools are free). The app does
-not charge these calls in credits. Composio's rate limit is per
+Composio bills app calls and the models it runs in its sandbox. The app
+charges both to the user in credits (docs/architecture.md, "What connections
+cost"), at the prices in `src/lib/ai/tools/tool-prices.ts` and
+`connection-prices.ts`: compare them with Composio's pricing page before a
+release. Its one-time fee per connected account past the first 1,000 is
+yours, and so will be the sandbox's compute once Composio bills it. On the
+free plan app calls stop at the monthly limit. Composio's rate limit is per
 organisation (2,000 requests a minute on the free plan as of December
 2026).
 

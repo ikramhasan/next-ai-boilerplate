@@ -27,14 +27,17 @@ import { chargeMicros } from "@/lib/credits/math";
  * charges keep the price they were made at.
  */
 
-export type ToolChargeUnit = "request" | "page";
+export type ToolChargeUnit = "request" | "page" | "call" | "token";
 
 export interface ToolPrice {
   /** How the admin's usage page names it, e.g. "Acme Search". */
   label: string;
   /** The provider's price for 1,000 units, in US dollars. 0 is free. */
   usdPerThousand: number;
-  /** What one unit is: a request, or a page of a multi-page fetch. */
+  /**
+   * What one unit is: a request, a page of a multi-page fetch, a call of an
+   * app's action, or a model token.
+   */
   unit: ToolChargeUnit;
 }
 
@@ -50,6 +53,39 @@ export const TOOL_PRICES = {
     label: "TinyFish Fetch",
     usdPerThousand: 0,
     unit: "page",
+  },
+  /*
+   * Composio (connections): what an app call costs past the plan's included
+   * calls, charged from the first call so a user's price never depends on
+   * how much others used that month. Which app has which price:
+   * `connection-prices.ts`. Prices: https://composio.dev/pricing/platform
+   */
+  "composio.app-premium": {
+    label: "Composio $0.01 apps",
+    usdPerThousand: 10,
+    unit: "call",
+  },
+  "composio.app-popular": {
+    label: "Composio $0.002 apps",
+    usdPerThousand: 2,
+    unit: "call",
+  },
+  "composio.app": {
+    label: "Composio $0.0005 apps",
+    usdPerThousand: 0.5,
+    unit: "call",
+  },
+  /** Apps on the user's own key, and apps that need no sign-in. */
+  "composio.app-own-key": {
+    label: "Composio own-key apps",
+    usdPerThousand: 0.3,
+    unit: "call",
+  },
+  /** Models Composio runs for code in the sandbox: $3.75 per million. */
+  "composio.sandbox-tokens": {
+    label: "Composio sandbox AI",
+    usdPerThousand: 0.003_75,
+    unit: "token",
   },
 } as const satisfies Record<string, ToolPrice>;
 

@@ -1,6 +1,7 @@
 import "server-only";
 import type {
   AccountStatus,
+  AppCall,
   ConnectionsBackend,
   CreatedSession,
   ToolMetadata,
@@ -68,6 +69,12 @@ interface MockState {
   toolLookups: number;
   /** Test hook: the tool slugs multi-execute ran, in order. */
   executed: string[];
+  /** The app calls that succeeded, by session: what Composio would bill. */
+  calls: Map<string, (AppCall & { at: number })[]>;
+  /** Model tokens the sandbox code of a session used. */
+  sandboxTokens: Map<string, number>;
+  /** Test override: reading the usage fails with this. */
+  usageFailure: Error | null;
 }
 
 const globalForMock = globalThis as typeof globalThis & {
@@ -84,6 +91,9 @@ function freshState(): MockState {
     catalogueFailure: null,
     toolLookups: 0,
     executed: [],
+    calls: new Map(),
+    sandboxTokens: new Map(),
+    usageFailure: null,
   };
 }
 
@@ -104,6 +114,17 @@ function catalogue(): CatalogueItem[] {
 
 function findToolkit(slug: string): CatalogueItem | undefined {
   return catalogue().find((item) => item.slug === slug);
+}
+
+function logAppCall(sessionId: string, toolkit: string) {
+  const calls = state().calls.get(sessionId) ?? [];
+  // Random, unlike the other ids: charges keyed on it outlive this process.
+  calls.push({
+    logId: `log_mock_${crypto.randomUUID()}`,
+    toolkit,
+    at: Date.now(),
+  });
+  state().calls.set(sessionId, calls);
 }
 
 function sessionOf(sessionId: string) {
@@ -397,7 +418,11 @@ function manageConnections(
   };
 }
 
-function executeOne(userId: string, item: unknown, index: number) {
+function executeOne(
+  { userId, sessionId }: { userId: string; sessionId: string },
+  item: unknown,
+  index: number,
+) {
   const slug =
     typeof item === "object" &&
     item !== null &&
@@ -417,6 +442,7 @@ function executeOne(userId: string, item: unknown, index: number) {
       error,
     };
   }
+  logAppCall(sessionId, toolkit);
   return {
     tool_slug: slug,
     index,
@@ -429,9 +455,12 @@ function executeOne(userId: string, item: unknown, index: number) {
   };
 }
 
-function multiExecute(userId: string, args: Record<string, unknown>) {
+function multiExecute(
+  session: { userId: string; sessionId: string },
+  args: Record<string, unknown>,
+) {
   const tools = Array.isArray(args.tools) ? args.tools : [];
-  const results = tools.map((item, index) => executeOne(userId, item, index));
+  const results = tools.map((item, index) => executeOne(session, item, index));
   const failed = results.filter((result) => result.error !== null).length;
   return {
     results,
@@ -458,8 +487,25 @@ function getToolSchemas(args: Record<string, unknown>) {
 const MOCK_CHART_LINK = "https://backend.composio.dev/api/v3/sl/mock-chart";
 const MOCK_TABLE_LINK = "https://backend.composio.dev/api/v3/sl/mock-table";
 
-function mockSandboxOutput(args: Record<string, unknown>): string {
+/** What the mock counts for one `invoke_llm` in sandbox code. */
+const MOCK_LLM_TOKENS = 1000;
+
+/** "Runs" code: its `run_composio_tool("SLUG", …)` and `invoke_llm` count. */
+function mockSandboxOutput(
+  sessionId: string,
+  args: Record<string, unknown>,
+): string {
   const code = String(args.code_to_execute ?? args.command ?? "");
+  for (const [, slug] of code.matchAll(/run_composio_tool\("([A-Z0-9_]+)"/g)) {
+    logAppCall(sessionId, toolkitOfTool(slug ?? ""));
+  }
+  const prompts = code.split("invoke_llm(").length - 1;
+  if (prompts > 0) {
+    state().sandboxTokens.set(
+      sessionId,
+      (state().sandboxTokens.get(sessionId) ?? 0) + prompts * MOCK_LLM_TOKENS,
+    );
+  }
   if (code.includes("\\0")) {
     return "a\u0000b\ud83d\n";
   }
@@ -484,13 +530,13 @@ function runMeta(
     case "COMPOSIO_MANAGE_CONNECTIONS":
       return completed(manageConnections(userId, args, callbackUrl), logId);
     case "COMPOSIO_MULTI_EXECUTE_TOOL":
-      return completed(multiExecute(userId, args), logId);
+      return completed(multiExecute({ userId, sessionId }, args), logId);
     case "COMPOSIO_GET_TOOL_SCHEMAS":
       return completed(getToolSchemas(args), logId);
     case "COMPOSIO_REMOTE_WORKBENCH":
     case "COMPOSIO_REMOTE_BASH_TOOL":
       return completed(
-        { results: "", stdout: mockSandboxOutput(args), stderr: "" },
+        { results: "", stdout: mockSandboxOutput(sessionId, args), stderr: "" },
         logId,
       );
     default:
@@ -517,7 +563,8 @@ const mockBackend: ConnectionsBackend = {
   },
 
   async createSession(userId, { callbackUrl }): Promise<CreatedSession> {
-    const sessionId = nextId("trs");
+    // Random: `connection_meter` keeps it past this process.
+    const sessionId = `trs_mock_${crypto.randomUUID()}`;
     state().sessions.set(sessionId, { userId, callbackUrl });
     return {
       sessionId,
@@ -603,6 +650,20 @@ const mockBackend: ConnectionsBackend = {
       tags: tool.readOnly ? ["readOnlyHint"] : ["createHint"],
     };
   },
+
+  async listAppCalls(sessionId, { from, to }) {
+    const failure = state().usageFailure;
+    if (failure) {
+      throw failure;
+    }
+    return (state().calls.get(sessionId) ?? [])
+      .filter(({ at }) => at >= from.getTime() && at <= to.getTime())
+      .map(({ logId, toolkit }) => ({ logId, toolkit }));
+  },
+
+  async sandboxModelTokens(sessionId) {
+    return state().sandboxTokens.get(sessionId) ?? 0;
+  },
 };
 
 export function getMockBackend(): ConnectionsBackend {
@@ -674,6 +735,13 @@ export const mockConnections = {
       createdAt: new Date().toISOString(),
     });
     return id;
+  },
+  setUsageFailure(error: Error | null) {
+    state().usageFailure = error;
+  },
+  /** An app call as code left running in the sandbox would make it. */
+  addAppCall(sessionId: string, toolkit: string) {
+    logAppCall(sessionId, toolkit);
   },
   hasAccount(id: string): boolean {
     return state().accounts.has(id);

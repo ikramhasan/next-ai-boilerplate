@@ -563,6 +563,8 @@ balance is their difference, recomputed on each read
   the message's cost and credits, and the admin's spend figures; tokens,
   model calls and the by-model table stay model calls only, and the
   usage page lists tools in their own table.
+  Connected apps' calls are charged from Composio's log instead: see "What
+  connections cost" under "Connections".
 - **Overdraft.** Both checks only ask for a balance above zero, not for
   enough to pay the next call, so the balance can go below zero: each of
   the user's running turns (up to `MAX_CONCURRENT_RUNS_PER_USER`) may
@@ -934,6 +936,34 @@ sandbox call):
    request shows the whole code with characters a browser would not draw
    written out (`visibleCode`), both always ask in `ask` mode, and each call
    runs at most once (`sandboxOnce`).
+
+**What connections cost** (`src/lib/connections/metering.ts`). Composio
+bills each app call that succeeded, and the tokens of models it runs for
+sandbox code; its meta tools and failed calls are free. Both are charged in
+credits from the first call, not only past the plan's included calls, so a
+user's price never depends on what others used that month. The price per app
+is in `connection-prices.ts` and `TOOL_PRICES`.
+
+A tool's result cannot say what to charge (a script's app calls are
+nowhere in it), so the one source is Composio's execution log of the chat's
+session. Each billed entry becomes a `tool_charge` row unique on the log id,
+which makes a read safe to repeat, to overlap and to run twice at once.
+Model tokens come only as the session's total; the row lock on
+`connection_meter` charges the difference once. `connection_meter` holds how
+far each session was read, and outlives the chat and the account. A session
+is read:
+
+1. before its next app or sandbox call (`beforeAppCalls`), followed by the
+   credit check, so a turn cannot run batch after batch on a stale balance;
+2. when the answer ends (`buildRunEnd`), so its figures include the calls;
+   it waits at most `METER_WAIT_MS` and never fails the answer;
+3. by the scheduler (`connections-metering`, every minute), a few minutes
+   after the last call, for whatever those missed (a stopped answer, a dead
+   server, an outage at Composio), and hourly for a day after sandbox use,
+   since code can keep running there.
+
+What the scheduler finds late is in the balance and the run's totals, not in
+the credits already shown under the answer.
 
 **Files the model makes** (`saveFile`, `save-file-store.ts`). The sandbox can
 only upload to Composio (`upload_local_file`): a public link that dies within
@@ -2262,8 +2292,12 @@ caught.
   message with it. Longer text goes in as a file.
 - A run that reaches `MAX_STEPS_PER_RUN` (20) ends `completed` after its
   last tool call, with no closing answer and no notice.
-- Connection tool calls are not charged in credits; Composio bills the operator per executed app tool. The
-  step limit is the only bound per turn.
+- One batch of app calls, or one sandbox script, can take a balance below
+  zero: credits are checked before it, not per action in it. A script left
+  running in a sandbox is charged within the hour but not stopped.
+- Not charged in credits: Composio's one-time fee per managed connection
+  (absorbed on purpose), and its small surcharges for calls made in the
+  sandbox or as raw API requests. Google Maps is charged at its lowest price.
 - Read-only is Composio's word (`readOnlyHint`): a tool it mislabels runs
   without asking in `ask` mode.
 - When the accounts lookup at Composio fails, the connections page shows a

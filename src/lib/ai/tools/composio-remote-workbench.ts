@@ -7,7 +7,8 @@ import type {
 /*
  * `COMPOSIO_REMOTE_WORKBENCH`: run the model's Python in Composio's remote
  * sandbox. The sandbox can act through the user's connections, so it asks
- * for approval (`APPROVAL_TOOLS`) and runs at most once per call.
+ * for approval (`APPROVAL_TOOLS`) and runs at most once per call. What its
+ * code uses is charged from Composio's log (`metering.ts`).
  */
 
 export async function composioRemoteWorkbenchStep(
@@ -20,6 +21,8 @@ export async function composioRemoteWorkbenchStep(
     input,
     options.toolCallId,
     async (context) => {
+      const { beforeAppCalls } = await import("./connection-gate");
+      await beforeAppCalls(context, { sandbox: true });
       const { sandboxOnce } = await import("./multi-execute-effect");
       return sandboxOnce(context, "COMPOSIO_REMOTE_WORKBENCH", input);
     },

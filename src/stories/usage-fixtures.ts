@@ -287,6 +287,9 @@ export const paidToolRequests: UsageDashboardProps = (() => {
   const markup = 1.75;
   const modelCost = typicalMonth.summary.totals.costNanoUsd;
   const searchCost = 1_240 * 5_000_000;
+  const appCost = 318 * 2_000_000;
+  const tokenCost = 84_200 * 3_750;
+  const toolCost = searchCost + appCost + tokenCost;
   return {
     ...typicalMonth,
     summary: {
@@ -296,15 +299,27 @@ export const paidToolRequests: UsageDashboardProps = (() => {
         estimatedCostNanoUsd: 0,
       },
       tools: {
-        units: 1_771,
-        costNanoUsd: searchCost,
-        creditMicros: Math.ceil((searchCost * markup) / 10),
+        units: 86_289,
+        costNanoUsd: toolCost,
+        creditMicros: Math.ceil((toolCost * markup) / 10),
         byOperation: [
           {
             operation: "acme.search",
             units: 1_240,
             costNanoUsd: searchCost,
             creditMicros: Math.ceil((searchCost * markup) / 10),
+          },
+          {
+            operation: "composio.app-popular",
+            units: 318,
+            costNanoUsd: appCost,
+            creditMicros: Math.ceil((appCost * markup) / 10),
+          },
+          {
+            operation: "composio.sandbox-tokens",
+            units: 84_200,
+            costNanoUsd: tokenCost,
+            creditMicros: Math.ceil((tokenCost * markup) / 10),
           },
           {
             operation: "tinyfish.fetch",

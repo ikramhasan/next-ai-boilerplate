@@ -9,6 +9,7 @@ import type { ComposioDataOutput, ComposioMultiExecuteInput } from "./schemas";
  *   and the `bypass` mode run directly.
  * - At most once: a batch with a write claims the tool call id first and a
  *   re-run never calls Composio again (`multi-execute-effect.ts`).
+ * - Charged: each action, from Composio's log (`metering.ts`).
  */
 
 export async function composioMultiExecuteStep(
@@ -21,6 +22,8 @@ export async function composioMultiExecuteStep(
     input,
     options.toolCallId,
     async (context) => {
+      const { beforeAppCalls } = await import("./connection-gate");
+      await beforeAppCalls(context, { sandbox: false });
       const { multiExecuteOnce } = await import("./multi-execute-effect");
       return multiExecuteOnce({
         userId: context.userId,

@@ -49,6 +49,13 @@ export interface ToolMetadata {
   tags: string[];
 }
 
+/** An app's action that ran, as Composio bills it. */
+export interface AppCall {
+  /** Composio's log id: unique, and the same on every read. */
+  logId: string;
+  toolkit: string;
+}
+
 export interface ConnectionsBackend {
   /** The whole catalogue, every page, most used first. */
   listCatalogue(): Promise<CatalogueItem[]>;
@@ -93,6 +100,17 @@ export interface ConnectionsBackend {
   ): Promise<Uint8Array | null>;
   /** Null when Composio does not know the tool. */
   getTool(slug: string): Promise<ToolMetadata | null>;
+  /**
+   * The billed app calls of a session in a time range, those made by code
+   * in its sandbox included. Not in it: failed calls and the meta tools,
+   * which Composio does not bill.
+   */
+  listAppCalls(
+    sessionId: string,
+    range: { from: Date; to: Date },
+  ): Promise<AppCall[]>;
+  /** Tokens of the models Composio ran for the session's sandbox code. */
+  sandboxModelTokens(sessionId: string, since: Date): Promise<number>;
 }
 
 /*
