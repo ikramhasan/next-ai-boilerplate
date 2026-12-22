@@ -99,7 +99,7 @@ services:
   # off. Same image and flags as docker-compose.yml; upgrade both together
   # (docs/deployment.md).
   converter:
-    image: gotenberg/gotenberg:9.13.1-libreoffice
+    image: gotenberg/gotenberg:9.14.0-libreoffice
     command:
       - gotenberg
       - --api-timeout=60s
