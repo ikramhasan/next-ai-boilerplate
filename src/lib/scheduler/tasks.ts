@@ -16,6 +16,7 @@ import {
 } from "@/lib/billing/reconcile";
 import { syncCatalogue } from "@/lib/connections/catalogue";
 import { connectionsEnabled } from "@/lib/connections/config";
+import { settleDueMeters } from "@/lib/connections/metering";
 import { pruneSyncTombstones } from "@/lib/sync/server/prune";
 import type { ScheduledTaskDefinition } from "./scheduler";
 
@@ -46,6 +47,22 @@ export const TASKS: readonly ScheduledTaskDefinition[] = [
       }
       const { upserted, removed } = await syncCatalogue();
       return `synced ${upserted} toolkit(s), removed ${removed}`;
+    },
+  },
+  {
+    // What connected apps used and no answer charged yet: an answer that
+    // was stopped, a server that died, code left running in a sandbox
+    // (src/lib/connections/metering.ts).
+    name: "connections-metering",
+    intervalMs: MINUTE,
+    leaseMs: 10 * MINUTE,
+    retryMs: MINUTE,
+    run: async () => {
+      if (!connectionsEnabled()) {
+        return "skipped: connections are off";
+      }
+      const read = await settleDueMeters();
+      return read === 0 ? "" : `read the usage of ${read} session(s)`;
     },
   },
   {

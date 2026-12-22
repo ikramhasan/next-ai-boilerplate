@@ -45,6 +45,7 @@ export async function multiExecuteOnce(input: {
   chatId: string;
   toolCallId: string;
   args: ComposioMultiExecuteInput;
+  beforeCall: BeforeCall;
 }): Promise<unknown> {
   const owner = { userId: input.userId, chatId: input.chatId };
   const classified = await classifyTools(
@@ -61,6 +62,7 @@ export async function multiExecuteOnce(input: {
   }
 
   if (!containsWrite) {
+    await input.beforeCall();
     try {
       return capToolOutput(
         await executeMetaTool(owner, MULTI_EXECUTE_TOOL, input.args),
@@ -75,6 +77,7 @@ export async function multiExecuteOnce(input: {
     MULTI_EXECUTE_TOOL,
     input.toolCallId,
     input.args,
+    input.beforeCall,
   );
 }
 
@@ -84,7 +87,12 @@ export async function multiExecuteOnce(input: {
  * counts as a write (steps 1 to 3 above).
  */
 export async function sandboxOnce(
-  { userId, chatId, toolCallId }: Owner & { toolCallId: string },
+  {
+    userId,
+    chatId,
+    toolCallId,
+    beforeCall,
+  }: Owner & { toolCallId: string; beforeCall: BeforeCall },
   slug: SandboxToolSlug,
   args: Record<string, unknown>,
 ): Promise<unknown> {
@@ -94,10 +102,17 @@ export async function sandboxOnce(
   } catch (error) {
     throw connectionStepError(error, { retryUpstream: false });
   }
-  return executeMetaOnce(owner, slug, toolCallId, args);
+  return executeMetaOnce(owner, slug, toolCallId, args, beforeCall);
 }
 
 type Owner = { userId: string; chatId: string };
+
+/**
+ * Runs (and may refuse, by throwing) only when Composio is about to be
+ * called: never for a recorded result, or a call that already happened
+ * would be reported as refused (`beforeAppCalls`).
+ */
+type BeforeCall = () => Promise<void>;
 
 /** Claim the tool call id, call Composio once and record the result. */
 async function executeMetaOnce(
@@ -105,12 +120,14 @@ async function executeMetaOnce(
   slug: typeof MULTI_EXECUTE_TOOL | SandboxToolSlug,
   toolCallId: string,
   args: Record<string, unknown>,
+  beforeCall: BeforeCall,
 ): Promise<unknown> {
   const key = effectKey(toolCallId, slug);
   const existing = await readEffect(key, owner.userId);
   if (existing) {
     return replay(existing);
   }
+  await beforeCall();
   const [claimed] = await db
     .insert(toolEffect)
     .values({

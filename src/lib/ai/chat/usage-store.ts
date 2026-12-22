@@ -293,8 +293,8 @@ export async function waitForRun(
  * run in flight stops before its next model call: overdraft is bounded by
  * the call already running. That failure is a `FatalError` (never retried)
  * carrying the `out-of-credits` kind, so the turn ends with that error and
- * keeps its partial answer. Tool steps and the title call are not blocked:
- * a tool costs no credits, and the title is charged but always allowed.
+ * keeps its partial answer. A tool that costs credits asks for it too
+ * (`assertCanPay`); free tools and the title call are not blocked.
  */
 export async function waitForActiveRun(
   runId: string,

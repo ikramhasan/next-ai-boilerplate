@@ -56,11 +56,10 @@ export const MAX_REQUEST_BODY_BYTES = 2 * 1024 * 1024;
  * Agent steps (model calls) in one run, tool loops included. A guard
  * against a loop nobody is watching, not a budget (credits are that): far
  * above what real work takes. Every step sends the whole conversation
- * again, connected apps' calls cost no credits, admins have no credit
- * limit, and a conversation is compacted only between turns. A run that
- * hits it ends after its last tool results, and the composer says it
- * paused and offers to continue (`cutShortOf`). An approval, answers or
- * continuing start a new run with a fresh count.
+ * again, admins have no credit limit, and a conversation is compacted only
+ * between turns. A run that hits it ends after its last tool results, and
+ * the composer says it paused and offers to continue (`cutShortOf`). An
+ * approval, answers or continuing start a new run with a fresh count.
  */
 export const MAX_STEPS_PER_RUN = 100;
 
