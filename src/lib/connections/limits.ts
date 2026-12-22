@@ -76,5 +76,10 @@ export const METER_SANDBOX_FOR_MS = DAY;
 export const METER_GIVE_UP_MS = 7 * DAY;
 /** Composio reports usage over at most 366 days. */
 export const METER_USAGE_RANGE_MS = 360 * DAY;
-/** Sessions read per scheduler pass. */
+/** Sessions read per scheduler pass, and how long a pass may take. */
 export const METER_BATCH = 100;
+export const METER_PASS_MS = 3 * MINUTE;
+/** Failures in a row after which a pass stops: Composio is down. */
+export const METER_PASS_FAILURES = 3;
+/** Longest wait before a session that could not be read is tried again. */
+export const METER_RETRY_MAX_MS = 60 * MINUTE;

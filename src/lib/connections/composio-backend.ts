@@ -5,6 +5,7 @@ import type { z } from "zod";
 import type {
   AccountStatus,
   AppCall,
+  AppCallPage,
   ConnectionsBackend,
   CreatedLink,
   CreatedSession,
@@ -55,6 +56,12 @@ import { isSandboxTool } from "./types";
  * never do, because a multi-execute that timed out may still have sent the
  * email, and doing it twice is worse than reporting the failure.
  */
+
+/**
+ * For a read Composio serves as a POST: the client retries only the other
+ * methods by itself.
+ */
+const READ_BY_POST = { maxRetries: COMPOSIO_READ_RETRIES };
 
 export function createComposioBackend({
   apiKey,
@@ -276,12 +283,10 @@ export function createComposioBackend({
       }
     },
 
-    async listAppCalls(sessionId, { from, to }): Promise<AppCall[]> {
-      const raw: unknown[] = [];
-      let cursor: string | undefined;
-      for (;;) {
-        const page = await call("list executions", executionLogPageSchema, () =>
-          client.logs.createToolExecution({
+    async listAppCalls(sessionId, { from, to, cursor }): Promise<AppCallPage> {
+      const page = await call("list executions", executionLogPageSchema, () =>
+        client.logs.createToolExecution(
+          {
             limit: METER_LOG_PAGE_SIZE,
             order_direction: "asc",
             time_range: { from: from.getTime(), to: to.getTime() },
@@ -289,25 +294,30 @@ export function createComposioBackend({
               { field: "session_id", operator: "==", value: sessionId },
             ],
             ...(cursor ? { cursor } : {}),
-          }),
-        );
-        raw.push(...page.logs);
-        const next = page.next_cursor;
-        // The last page is an empty one.
-        if (!next || next === cursor || page.logs.length === 0) {
-          return billedAppCalls(raw);
-        }
-        cursor = next;
-      }
+          },
+          READ_BY_POST,
+        ),
+      );
+      const { calls, readThrough } = billedAppCalls(page.logs);
+      // The last page is an empty one.
+      const more = page.logs.length > 0 && page.next_cursor !== cursor;
+      return {
+        calls,
+        readThrough,
+        cursor: more ? (page.next_cursor ?? null) : null,
+      };
     },
 
     async sandboxModelTokens(sessionId, since) {
       const usage = await call("read usage", usageSummarySchema, () =>
-        client.project.usage.retrieveSummary({
-          from: since.getTime(),
-          entity_types: ["sandbox_llm_tokens"],
-          filters: { session_id: [sessionId] },
-        }),
+        client.project.usage.retrieveSummary(
+          {
+            from: since.getTime(),
+            entity_types: ["sandbox_llm_tokens"],
+            filters: { session_id: [sessionId] },
+          },
+          READ_BY_POST,
+        ),
       );
       return Math.round(usage.entities.sandbox_llm_tokens?.total_quantity ?? 0);
     },
@@ -318,7 +328,10 @@ export function createComposioBackend({
  * Composio bills executions that succeeded. Its own meta tools (toolkit
  * `composio`) are in the log too, and free.
  */
-function billedAppCalls(raw: readonly unknown[]): AppCall[] {
+function billedAppCalls(raw: readonly unknown[]): {
+  calls: AppCall[];
+  readThrough: Date | null;
+} {
   const entries = raw.map((entry) => executionLogSchema.safeParse(entry));
   const unreadable = entries.filter((entry) => !entry.success).length;
   if (unreadable > 0) {
@@ -326,8 +339,10 @@ function billedAppCalls(raw: readonly unknown[]): AppCall[] {
       `[connections] ${unreadable} unreadable execution log entries were not charged`,
     );
   }
-  return entries
-    .flatMap((entry) => (entry.success ? [entry.data] : []))
+  const readable = entries.flatMap((entry) =>
+    entry.success ? [entry.data] : [],
+  );
+  const calls = readable
     .filter(
       (entry) =>
         entry.type === "tool.execution" &&
@@ -335,6 +350,7 @@ function billedAppCalls(raw: readonly unknown[]): AppCall[] {
         entry.toolkit !== "composio",
     )
     .map((entry) => ({ logId: entry.id, toolkit: entry.toolkit }));
+  return { calls, readThrough: readable.at(-1)?.at ?? null };
 }
 
 /** A busy or failing host is worth another try; a 404 is an answer. */

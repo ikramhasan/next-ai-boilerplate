@@ -5,7 +5,8 @@ import type { ToolContext } from "./run-tool";
 import { assertCanPay } from "./tool-charge-store";
 
 /**
- * Before a step runs app actions or sandbox code: charge what this chat's
+ * Right before a step calls Composio to run app actions or sandbox code
+ * (`beforeCall` in `multi-execute-effect.ts`): charge what this chat's
  * connections used until now, then refuse a user with no credits left. In
  * that order, so a turn cannot run batch after batch on a stale balance.
  */

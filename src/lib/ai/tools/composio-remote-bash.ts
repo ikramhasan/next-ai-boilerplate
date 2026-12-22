@@ -19,9 +19,15 @@ export async function composioRemoteBashStep(
     options.toolCallId,
     async (context) => {
       const { beforeAppCalls } = await import("./connection-gate");
-      await beforeAppCalls(context, { sandbox: true });
       const { sandboxOnce } = await import("./multi-execute-effect");
-      return sandboxOnce(context, "COMPOSIO_REMOTE_BASH_TOOL", input);
+      return sandboxOnce(
+        {
+          ...context,
+          beforeCall: () => beforeAppCalls(context, { sandbox: true }),
+        },
+        "COMPOSIO_REMOTE_BASH_TOOL",
+        input,
+      );
     },
   );
 }

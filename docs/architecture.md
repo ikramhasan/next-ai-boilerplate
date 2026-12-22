@@ -947,20 +947,29 @@ is in `connection-prices.ts` and `TOOL_PRICES`.
 A tool's result cannot say what to charge (a script's app calls are
 nowhere in it), so the one source is Composio's execution log of the chat's
 session. Each billed entry becomes a `tool_charge` row unique on the log id,
-which makes a read safe to repeat, to overlap and to run twice at once.
-Model tokens come only as the session's total; the row lock on
-`connection_meter` charges the difference once. `connection_meter` holds how
+which makes a read safe to repeat, to overlap and to run twice at once. It
+is charged page by page, so a long log cut short keeps what was read.
+Model tokens come only as the session's total; a lock per session charges
+the difference once. A deletion takes the account, the run and then the
+meter's row, so charging takes them in that order too (`holdOwners`). `connection_meter` holds how
 far each session was read, and outlives the chat and the account. A session
 is read:
 
 1. before its next app or sandbox call (`beforeAppCalls`), followed by the
-   credit check, so a turn cannot run batch after batch on a stale balance;
+   credit check, so a turn cannot run batch after batch on a stale balance.
+   If Composio's log cannot be read the call still runs, and is charged
+   later. A re-run step that only returns its recorded result skips this;
 2. when the answer ends (`buildRunEnd`), so its figures include the calls;
    it waits at most `METER_WAIT_MS` and never fails the answer;
 3. by the scheduler (`connections-metering`, every minute), a few minutes
    after the last call, for whatever those missed (a stopped answer, a dead
    server, an outage at Composio), and hourly for a day after sandbox use,
-   since code can keep running there.
+   since code can keep running there. A session that cannot be read is tried
+   again after a growing wait, and given up, with an error logged, after
+   seven days.
+
+The admin's cost figures use the same prices, so they read higher than
+Composio's invoice while its included calls last.
 
 What the scheduler finds late is in the balance and the run's totals, not in
 the credits already shown under the answer.
@@ -2292,8 +2301,9 @@ caught.
   message with it. Longer text goes in as a file.
 - A run that reaches `MAX_STEPS_PER_RUN` (20) ends `completed` after its
   last tool call, with no closing answer and no notice.
-- One batch of app calls, or one sandbox script, can take a balance below
-  zero: credits are checked before it, not per action in it. A script left
+- A batch of app calls, or a sandbox script, can take a balance below zero:
+  credits are checked before it, not per action in it, and batches the model
+  asks for side by side are each checked before any of them is charged. A script left
   running in a sandbox is charged within the hour but not stopped.
 - Not charged in credits: Composio's one-time fee per managed connection
   (absorbed on purpose), and its small surcharges for calls made in the

@@ -23,13 +23,13 @@ export async function composioMultiExecuteStep(
     options.toolCallId,
     async (context) => {
       const { beforeAppCalls } = await import("./connection-gate");
-      await beforeAppCalls(context, { sandbox: false });
       const { multiExecuteOnce } = await import("./multi-execute-effect");
       return multiExecuteOnce({
         userId: context.userId,
         chatId: context.chatId,
         toolCallId: context.toolCallId,
         args: input,
+        beforeCall: () => beforeAppCalls(context, { sandbox: false }),
       });
     },
   );

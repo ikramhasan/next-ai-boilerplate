@@ -75,6 +75,10 @@ interface MockState {
   sandboxTokens: Map<string, number>;
   /** Test override: reading the usage fails with this. */
   usageFailure: Error | null;
+  /** The failure spares the first page of a log. */
+  failLaterPages: boolean;
+  /** Test hook: counts log pages asked for. */
+  usageReads: number;
 }
 
 const globalForMock = globalThis as typeof globalThis & {
@@ -94,6 +98,8 @@ function freshState(): MockState {
     calls: new Map(),
     sandboxTokens: new Map(),
     usageFailure: null,
+    failLaterPages: false,
+    usageReads: 0,
   };
 }
 
@@ -487,6 +493,9 @@ function getToolSchemas(args: Record<string, unknown>) {
 const MOCK_CHART_LINK = "https://backend.composio.dev/api/v3/sl/mock-chart";
 const MOCK_TABLE_LINK = "https://backend.composio.dev/api/v3/sl/mock-table";
 
+/** Log entries a page. */
+const MOCK_LOG_PAGE = 10;
+
 /** What the mock counts for one `invoke_llm` in sandbox code. */
 const MOCK_LLM_TOKENS = 1000;
 
@@ -651,14 +660,23 @@ const mockBackend: ConnectionsBackend = {
     };
   },
 
-  async listAppCalls(sessionId, { from, to }) {
+  async listAppCalls(sessionId, { from, to, cursor }) {
+    state().usageReads += 1;
     const failure = state().usageFailure;
-    if (failure) {
+    if (failure && (cursor !== undefined || !state().failLaterPages)) {
       throw failure;
     }
-    return (state().calls.get(sessionId) ?? [])
-      .filter(({ at }) => at >= from.getTime() && at <= to.getTime())
-      .map(({ logId, toolkit }) => ({ logId, toolkit }));
+    const start = Number(cursor ?? 0);
+    const all = (state().calls.get(sessionId) ?? []).filter(
+      ({ at }) => at >= from.getTime() && at <= to.getTime(),
+    );
+    const page = all.slice(start, start + MOCK_LOG_PAGE);
+    const last = page.at(-1);
+    return {
+      calls: page.map(({ logId, toolkit }) => ({ logId, toolkit })),
+      readThrough: last ? new Date(last.at) : null,
+      cursor: last ? String(start + page.length) : null,
+    };
   },
 
   async sandboxModelTokens(sessionId) {
@@ -736,8 +754,15 @@ export const mockConnections = {
     });
     return id;
   },
-  setUsageFailure(error: Error | null) {
+  setUsageFailure(
+    error: Error | null,
+    { laterPagesOnly = false }: { laterPagesOnly?: boolean } = {},
+  ) {
     state().usageFailure = error;
+    state().failLaterPages = laterPagesOnly;
+  },
+  usageReads(): number {
+    return state().usageReads;
   },
   /** An app call as code left running in the sandbox would make it. */
   addAppCall(sessionId: string, toolkit: string) {

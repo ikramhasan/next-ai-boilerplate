@@ -186,10 +186,20 @@ describe.skipIf(!(live && env.COMPOSIO_API_KEY))("Composio (live)", () => {
     await expect
       .poll(
         async () => {
-          const calls = await backend.listAppCalls(session.sessionId, {
-            from,
-            to: new Date(),
-          });
+          const range = { from, to: new Date() };
+          const { calls, cursor } = await backend.listAppCalls(
+            session.sessionId,
+            range,
+          );
+          // The page after the last one is empty, and ends the log.
+          if (cursor) {
+            expect(
+              await backend.listAppCalls(session.sessionId, {
+                ...range,
+                cursor,
+              }),
+            ).toEqual({ calls: [], readThrough: null, cursor: null });
+          }
           expect(new Set(calls.map((call) => call.logId)).size).toBe(
             calls.length,
           );

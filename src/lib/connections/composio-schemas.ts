@@ -202,12 +202,14 @@ export const executionLogPageSchema = z.object({
 export const executionLogSchema = z
   .object({
     id: z.string().min(1),
+    timestamp: z.coerce.date(),
     type: z.string(),
     status: z.string(),
     metadata: z.object({ toolkit: z.object({ slug: z.string().min(1) }) }),
   })
   .transform((entry) => ({
     id: entry.id,
+    at: entry.timestamp,
     type: entry.type,
     succeeded: entry.status === "success",
     toolkit: entry.metadata.toolkit.slug,

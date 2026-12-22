@@ -17,6 +17,8 @@ import { syncCatalogue } from "@/lib/connections/catalogue";
 import {
   METER_CALL_MS,
   METER_GRACE_MS,
+  METER_PASS_FAILURES,
+  METER_RETRY_MAX_MS,
   METER_SANDBOX_EVERY_MS,
 } from "@/lib/connections/limits";
 import { settleDueMeters, settleRun } from "@/lib/connections/metering";
@@ -97,21 +99,28 @@ async function newRun(userId: string, chatId: string): Promise<ToolContext> {
 }
 
 /** A batch as its step runs it. */
-async function batch(context: ToolContext, slugs: string[]) {
-  await beforeAppCalls(context, { sandbox: false });
+async function batch(
+  context: ToolContext,
+  slugs: string[],
+  toolCallId = `toolu_${id()}`,
+) {
   return multiExecuteOnce({
     userId: context.userId,
     chatId: context.chatId,
-    toolCallId: `toolu_${id()}`,
+    toolCallId,
+    beforeCall: () => beforeAppCalls(context, { sandbox: false }),
     args: { tools: slugs.map((slug) => ({ tool_slug: slug, arguments: {} })) },
   });
 }
 
 /** Sandbox code as its step runs it. */
 async function code(context: ToolContext, code_to_execute: string) {
-  await beforeAppCalls(context, { sandbox: true });
   return sandboxOnce(
-    { ...context, toolCallId: `toolu_${id()}` },
+    {
+      ...context,
+      toolCallId: `toolu_${id()}`,
+      beforeCall: () => beforeAppCalls(context, { sandbox: true }),
+    },
     "COMPOSIO_REMOTE_WORKBENCH",
     { code_to_execute },
   );
@@ -236,6 +245,76 @@ describe("connection metering", () => {
     expect((await chargesOf(context.userId))["composio.app-popular"]).toBe(2);
   });
 
+  it("returns the recorded result of a write when the credits are gone", async () => {
+    const context = await seed("meter-replay");
+    const { remainingMicros } = await getCreditBalance(context.userId);
+    const toolCallId = `toolu_${id()}`;
+    const first = await batch(context, ["GMAIL_SEND_EMAIL"], toolCallId);
+    await db.insert(toolCharge).values({
+      runId: context.runId,
+      userId: context.userId,
+      chargeKey: `test:${id()}`,
+      toolName: "test",
+      operation: "test",
+      units: 1,
+      pricePerThousandNanoUsd: 0,
+      costNanoUsd: 0,
+      creditMarkupBps: 0,
+      creditMicros: remainingMicros,
+    });
+    // The step runs again after a crash: the email went out, and it says so.
+    expect(await batch(context, ["GMAIL_SEND_EMAIL"], toolCallId)).toEqual(
+      first,
+    );
+    expect(mockConnections.executedTools()).toHaveLength(1);
+  });
+
+  it("keeps what it read of a long log when a later page fails", async () => {
+    const context = await seed("meter-pages");
+    const slugs = Array.from({ length: 25 }, () => "GMAIL_FETCH_EMAILS");
+    await batch(context, slugs);
+    mockConnections.setUsageFailure(new Error("down"), {
+      laterPagesOnly: true,
+    });
+    await settleRun(context.runId);
+    expect((await chargesOf(context.userId))["composio.app-popular"]).toBe(10);
+    mockConnections.setUsageFailure(null);
+    await settleRun(context.runId);
+    expect((await chargesOf(context.userId))["composio.app-popular"]).toBe(25);
+  });
+
+  it("stops a pass after a few failures in a row", async () => {
+    for (let i = 0; i <= METER_PASS_FAILURES; i++) {
+      await batch(await seed(`meter-down-${i}`), ["GMAIL_FETCH_EMAILS"]);
+    }
+    mockConnections.setUsageFailure(new Error("down"));
+    const reads = mockConnections.usageReads();
+    expect(await settleDueMeters(later())).toBe(0);
+    expect(mockConnections.usageReads() - reads).toBe(METER_PASS_FAILURES);
+  });
+
+  it("never deadlocks with a deletion of the chat", async () => {
+    const context = await seed("meter-deadlock");
+    await batch(context, ["GMAIL_FETCH_EMAILS"]);
+    let settling: Promise<void> | undefined;
+    await db.transaction(async (tx) => {
+      // The deletion holds the run; the settle must wait without holding
+      // the meter's row, which the deletion takes next.
+      await tx
+        .select()
+        .from(run)
+        .where(eq(run.id, context.runId))
+        .for("update");
+      settling = settleRun(context.runId);
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      await tx.delete(chat).where(eq(chat.id, context.chatId));
+    });
+    await settling;
+    expect(await chargesOf(context.userId)).toEqual({
+      "composio.app-popular": 1,
+    });
+  });
+
   it("charges a turn's calls to its own run, not the next one's", async () => {
     const first = await seed("meter-runs");
     await batch(first, ["GMAIL_FETCH_EMAILS"]);
@@ -256,7 +335,11 @@ describe("connection metering", () => {
     expect(await settleDueMeters()).toBe(0);
     expect(await settleDueMeters(later())).toBe(0);
     mockConnections.setUsageFailure(null);
-    expect(await settleDueMeters(later())).toBe(1);
+    // It failed: not asked about again at once, then it is.
+    const reads = mockConnections.usageReads();
+    expect(await settleDueMeters(later())).toBe(0);
+    expect(mockConnections.usageReads()).toBe(reads);
+    expect(await settleDueMeters(later(METER_RETRY_MAX_MS))).toBe(1);
     expect(await chargesOf(context.userId)).toEqual({
       "composio.app-popular": 1,
     });

@@ -1,14 +1,26 @@
 import { log } from "@/lib/log";
 import "server-only";
-import { and, asc, eq, gt, inArray, lt, or, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  eq,
+  gt,
+  inArray,
+  isNull,
+  lt,
+  lte,
+  or,
+  sql,
+} from "drizzle-orm";
 import { db } from "@/db/client";
-import { toolCharge } from "@/db/schema/chat";
+import { user } from "@/db/schema/auth";
+import { run, toolCharge } from "@/db/schema/chat";
 import { connectionMeter, connectionToolkit } from "@/db/schema/connection";
 import { readAppSettings } from "@/lib/admin/enforcement";
 import { refreshRunTotals } from "@/lib/ai/chat/usage-store";
 import { appCallOperation } from "@/lib/ai/tools/connection-prices";
-import { type ToolOperation, toolChargeOf } from "@/lib/ai/tools/tool-prices";
-import { type AppCall, getBackend } from "./backend";
+import { toolChargeOf } from "@/lib/ai/tools/tool-prices";
+import { type AppCall, type AppCallPage, getBackend } from "./backend";
 import { connectionsSource } from "./config";
 import {
   METER_BATCH,
@@ -16,6 +28,9 @@ import {
   METER_GIVE_UP_MS,
   METER_GRACE_MS,
   METER_OVERLAP_MS,
+  METER_PASS_FAILURES,
+  METER_PASS_MS,
+  METER_RETRY_MAX_MS,
   METER_SANDBOX_EVERY_MS,
   METER_SANDBOX_FOR_MS,
   METER_USAGE_RANGE_MS,
@@ -41,16 +56,14 @@ import type { ToolkitAuthKind } from "./types";
 type Meter = typeof connectionMeter.$inferSelect;
 type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
-/** Rows per insert: Postgres takes at most 65,535 parameters. */
-const INSERT_CHUNK = 1000;
-
 /** `tool_charge.tool_name` of what a session used: no single call's. */
 const TOOL_NAME = "connections";
 
 /**
  * Before an app or sandbox call of a run: charge what the chat's session
  * used so far, then note that this run is using it. Fails when it cannot be
- * noted: nothing may run unmetered.
+ * noted: nothing may run unmetered. When Composio's log cannot be read the
+ * call still goes ahead: what came before is charged late, not lost.
  */
 export async function openMeter(
   owner: { userId: string; chatId: string; runId: string },
@@ -66,26 +79,57 @@ export async function openMeter(
   }
   const now = new Date();
   const activeUntil = new Date(now.getTime() + METER_CALL_MS);
-  await db
-    .insert(connectionMeter)
-    .values({
-      composioSessionId,
-      source: connectionsSource(),
-      userId: owner.userId,
-      runId: owner.runId,
-      sandboxUsed: sandbox,
-      activeUntil,
-      meteredThrough: now,
-    })
-    .onConflictDoUpdate({
-      target: connectionMeter.composioSessionId,
-      set: {
-        runId: owner.runId,
-        sandboxUsed: sql`${connectionMeter.sandboxUsed} or excluded.sandbox_used`,
-        activeUntil: sql`greatest(${connectionMeter.activeUntil}, excluded.active_until)`,
-        updatedAt: now,
-      },
-    });
+  await db.transaction(async (tx) => {
+    const { userId, runId } = await holdOwners(tx, owner);
+    await tx
+      .insert(connectionMeter)
+      .values({
+        composioSessionId,
+        source: connectionsSource(),
+        userId,
+        runId,
+        sandboxUsed: sandbox,
+        activeUntil,
+        meteredThrough: now,
+      })
+      .onConflictDoUpdate({
+        target: connectionMeter.composioSessionId,
+        set: {
+          runId,
+          sandboxUsed: sql`${connectionMeter.sandboxUsed} or excluded.sandbox_used`,
+          activeUntil: sql`greatest(${connectionMeter.activeUntil}, excluded.active_until)`,
+          retryAt: null,
+          updatedAt: now,
+        },
+      });
+  });
+}
+
+/**
+ * Keep the account and the run from being deleted until the transaction
+ * ends; null for one already gone. Call it before touching the meter's row:
+ * a deletion takes the account, the run and then the meter, and taking them
+ * in another order deadlocks with it.
+ */
+async function holdOwners(
+  tx: Transaction,
+  { userId, runId }: { userId: string | null; runId: string | null },
+): Promise<{ userId: string | null; runId: string | null }> {
+  const [owner] = userId
+    ? await tx
+        .select({ id: user.id })
+        .from(user)
+        .where(eq(user.id, userId))
+        .for("key share")
+    : [];
+  const [turn] = runId
+    ? await tx
+        .select({ id: run.id })
+        .from(run)
+        .where(eq(run.id, runId))
+        .for("key share")
+    : [];
+  return { userId: owner?.id ?? null, runId: turn?.id ?? null };
 }
 
 /**
@@ -110,19 +154,22 @@ export async function settleRun(runId: string): Promise<void> {
 
 /** Settle, giving up waiting (not settling) after `METER_WAIT_MS`. */
 async function settleInTime(meters: readonly Meter[]): Promise<void> {
+  const deadline = Date.now() + METER_CALL_MS;
   let timer: NodeJS.Timeout | undefined;
   const waited = new Promise<void>((resolve) => {
     timer = setTimeout(resolve, METER_WAIT_MS);
   });
-  const settled = Promise.all(meters.map(settleQuietly)).then(() => undefined);
+  const settled = Promise.all(
+    meters.map((meter) => settleQuietly(meter, deadline)),
+  ).then(() => undefined);
   await Promise.race([settled, waited]);
   clearTimeout(timer);
 }
 
-/** Whether the session was read. A failure is logged and tried again later. */
-async function settleQuietly(meter: Meter): Promise<boolean> {
+/** Whether the session could be read. A failure is tried again later. */
+async function settleQuietly(meter: Meter, deadline: number): Promise<boolean> {
   try {
-    await settleMeter(meter);
+    await settleMeter(meter, deadline);
     return true;
   } catch (error) {
     log.warn("[connections] could not read a session's usage yet", error);
@@ -144,6 +191,7 @@ export async function settleDueMeters(now = new Date()): Promise<number> {
       and(
         eq(connectionMeter.source, connectionsSource()),
         gt(connectionMeter.activeUntil, ago(METER_GIVE_UP_MS)),
+        or(isNull(connectionMeter.retryAt), lte(connectionMeter.retryAt, now)),
         or(
           and(
             lt(connectionMeter.activeUntil, ago(METER_GRACE_MS)),
@@ -157,60 +205,112 @@ export async function settleDueMeters(now = new Date()): Promise<number> {
         ),
       ),
     )
-    // One that keeps failing goes to the back, so it never blocks others.
     .orderBy(asc(connectionMeter.updatedAt))
     .limit(METER_BATCH);
+  // Well under the task's lease, so two passes never run side by side.
+  const deadline = Date.now() + METER_PASS_MS;
   let read = 0;
+  let failuresInARow = 0;
   for (const meter of due) {
-    if (await settleQuietly(meter)) {
+    if (Date.now() >= deadline || failuresInARow >= METER_PASS_FAILURES) {
+      break;
+    }
+    if (await settleQuietly(meter, deadline)) {
       read += 1;
+      failuresInARow = 0;
       if (meter.runId) {
         await refreshRunTotals(meter.runId);
       }
     } else {
-      await db
-        .update(connectionMeter)
-        .set({ updatedAt: now })
-        .where(eq(connectionMeter.composioSessionId, meter.composioSessionId));
+      failuresInARow += 1;
+      await postpone(meter, now);
     }
   }
   return read;
 }
 
-/** Read what a session used since the last read, and charge it. */
-async function settleMeter(meter: Meter): Promise<void> {
+/**
+ * Try a session that could not be read again later: the longer ago it was
+ * used, the longer the wait, up to an hour.
+ */
+async function postpone(meter: Meter, now: Date): Promise<void> {
+  const age = now.getTime() - meter.activeUntil.getTime();
+  const retryAt = new Date(now.getTime() + Math.min(age, METER_RETRY_MAX_MS));
+  if (retryAt.getTime() >= meter.activeUntil.getTime() + METER_GIVE_UP_MS) {
+    log.error(
+      "[connections] gave up reading a session's usage: it was not charged",
+    );
+  }
+  await db
+    .update(connectionMeter)
+    .set({ retryAt })
+    .where(eq(connectionMeter.composioSessionId, meter.composioSessionId));
+}
+
+/**
+ * Read what a session used since the last read, and charge it page by page:
+ * a long log cut short by an error or the deadline keeps what was read.
+ */
+async function settleMeter(meter: Meter, deadline: number): Promise<void> {
   const backend = getBackend();
   const sessionId = meter.composioSessionId;
   const now = new Date();
-  const calls = await backend.listAppCalls(sessionId, {
-    from: new Date(meter.meteredThrough.getTime() - METER_OVERLAP_MS),
-    to: now,
-  });
-  const tokens = meter.sandboxUsed
-    ? await backend.sandboxModelTokens(
-        sessionId,
-        new Date(
-          Math.max(
-            meter.createdAt.getTime() - METER_OVERLAP_MS,
-            now.getTime() - METER_USAGE_RANGE_MS,
-          ),
-        ),
-      )
-    : 0;
-  const kinds = await authKindsOf(calls);
-  const { creditMarkupBps } = await readAppSettings();
-
-  await db.transaction(async (tx) => {
-    // Locked: two reads at once charge the same tokens once.
-    const [current] = await tx
-      .select()
-      .from(connectionMeter)
-      .where(eq(connectionMeter.composioSessionId, sessionId))
-      .for("update");
-    if (!current) {
+  const from = new Date(meter.meteredThrough.getTime() - METER_OVERLAP_MS);
+  let cursor: string | null = null;
+  do {
+    const page: AppCallPage = await backend.listAppCalls(sessionId, {
+      from,
+      to: now,
+      ...(cursor === null ? {} : { cursor }),
+    });
+    await chargeUsage(sessionId, {
+      calls: page.calls,
+      readThrough: page.cursor === null ? now : page.readThrough,
+    });
+    cursor = page.cursor;
+    if (cursor !== null && Date.now() >= deadline) {
       return;
     }
-    const charges = calls.map((call) => ({
+  } while (cursor !== null);
+
+  if (meter.sandboxUsed) {
+    // A session used for over a year outgrows the range: its oldest tokens
+    // leave the total, and as many new ones go uncharged.
+    const since = Math.max(
+      meter.createdAt.getTime() - METER_OVERLAP_MS,
+      now.getTime() - METER_USAGE_RANGE_MS,
+    );
+    const tokens = await backend.sandboxModelTokens(sessionId, new Date(since));
+    await chargeUsage(sessionId, { calls: [], tokens, readThrough: null });
+  }
+}
+
+/** Charge what one read found, and note how far it got, together. */
+async function chargeUsage(
+  sessionId: string,
+  usage: {
+    calls: readonly AppCall[];
+    /** The session's token total so far, when it was read. */
+    tokens?: number;
+    readThrough: Date | null;
+  },
+): Promise<void> {
+  const kinds = await authKindsOf(usage.calls);
+  const { creditMarkupBps } = await readAppSettings();
+  await db.transaction(async (tx) => {
+    // One at a time per session: two reads charge the same tokens once. Not
+    // the row's own lock, which must come after the owners' (`holdOwners`).
+    await tx.execute(
+      sql`select pg_advisory_xact_lock(hashtextextended(${`connection-meter:${sessionId}`}, 0))`,
+    );
+    const [meter] = await tx
+      .select()
+      .from(connectionMeter)
+      .where(eq(connectionMeter.composioSessionId, sessionId));
+    if (!meter) {
+      return;
+    }
+    const charges = usage.calls.map((call) => ({
       key: call.logId,
       operation: appCallOperation(
         call.toolkit,
@@ -218,47 +318,44 @@ async function settleMeter(meter: Meter): Promise<void> {
       ),
       units: 1,
     }));
-    const newTokens = tokens - current.sandboxTokensCharged;
-    if (newTokens > 0) {
+    const tokens = Math.max(usage.tokens ?? 0, meter.sandboxTokensCharged);
+    if (tokens > meter.sandboxTokensCharged) {
       charges.push({
         key: `tokens:${tokens}`,
         operation: "composio.sandbox-tokens",
-        units: newTokens,
+        units: tokens - meter.sandboxTokensCharged,
       });
     }
-    await insertCharges(tx, current, charges, creditMarkupBps);
+    if (charges.length > 0) {
+      const owners = await holdOwners(tx, meter);
+      await tx
+        .insert(toolCharge)
+        .values(
+          charges.map(({ key, operation, units }) => ({
+            ...owners,
+            chargeKey: `composio:${sessionId}:${key}`,
+            toolName: TOOL_NAME,
+            operation,
+            units,
+            creditMarkupBps,
+            ...toolChargeOf(operation, units, creditMarkupBps),
+          })),
+        )
+        .onConflictDoNothing({ target: toolCharge.chargeKey });
+    }
     await tx
       .update(connectionMeter)
       .set({
-        meteredThrough: sql`greatest(${connectionMeter.meteredThrough}, ${now.toISOString()}::timestamptz)`,
-        sandboxTokensCharged: Math.max(tokens, current.sandboxTokensCharged),
+        sandboxTokensCharged: tokens,
+        ...(usage.readThrough
+          ? {
+              meteredThrough: sql`greatest(${connectionMeter.meteredThrough}, ${usage.readThrough.toISOString()}::timestamptz)`,
+              retryAt: null,
+            }
+          : {}),
       })
       .where(eq(connectionMeter.composioSessionId, sessionId));
   });
-}
-
-async function insertCharges(
-  tx: Transaction,
-  meter: Meter,
-  charges: readonly { key: string; operation: ToolOperation; units: number }[],
-  creditMarkupBps: number,
-): Promise<void> {
-  const rows = charges.map(({ key, operation, units }) => ({
-    runId: meter.runId,
-    userId: meter.userId,
-    chargeKey: `composio:${meter.composioSessionId}:${key}`,
-    toolName: TOOL_NAME,
-    operation,
-    units,
-    creditMarkupBps,
-    ...toolChargeOf(operation, units, creditMarkupBps),
-  }));
-  for (let start = 0; start < rows.length; start += INSERT_CHUNK) {
-    await tx
-      .insert(toolCharge)
-      .values(rows.slice(start, start + INSERT_CHUNK))
-      .onConflictDoNothing({ target: toolCharge.chargeKey });
-  }
 }
 
 /** How each app is connected, from our catalogue: its price depends on it. */

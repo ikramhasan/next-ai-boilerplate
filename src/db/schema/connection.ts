@@ -150,6 +150,8 @@ export const connectionMeter = pgTable(
     activeUntil: timestamptz().notNull(),
     /** The session's log was read, and charged, up to here. */
     meteredThrough: timestamptz().notNull(),
+    /** Set when the log could not be read: the scheduler waits until then. */
+    retryAt: timestamptz(),
     /** Sandbox model tokens charged so far, of the session's total. */
     sandboxTokensCharged: bigint({ mode: "number" }).notNull().default(0),
     ...timestamps(),
