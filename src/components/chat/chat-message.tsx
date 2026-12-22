@@ -1,6 +1,11 @@
 "use client";
 
-import { ArrowRightLeftIcon, RefreshCwIcon, SquareIcon } from "lucide-react";
+import {
+  ArrowRightLeftIcon,
+  PauseIcon,
+  RefreshCwIcon,
+  SquareIcon,
+} from "lucide-react";
 import { useTranslations } from "next-intl";
 import { type ReactNode, useState } from "react";
 import { BranchNavigator } from "@/components/ui/branch-navigator";
@@ -21,6 +26,7 @@ import {
 } from "@/components/ui/chat-message-actions";
 import {
   ChatNotice,
+  ChatNoticeAction,
   ChatNoticeIcon,
   ChatNoticeText,
 } from "@/components/ui/chat-notice";
@@ -48,6 +54,7 @@ import { Link } from "@/i18n/navigation";
 import {
   type ChatErrorKind,
   type ChatUIMessage,
+  cutShortOf,
   isFullUsage,
 } from "@/lib/ai/chat/types";
 import { modelDisplayName } from "@/lib/ai/models";
@@ -102,6 +109,8 @@ export interface AssistantMessageProps {
   branch?: BranchInfo;
   /** Answer again (a retry after an error is the same thing). */
   onRegenerate?: () => void;
+  /** Go on with an answer that was cut short (sends `text`). */
+  onContinue?: (text: string) => void;
   /** Loads the run inspector's data when it opens. */
   loadTrace?: () => Promise<RunData | null>;
   /** Retries wait while another request runs. */
@@ -228,14 +237,17 @@ export function TurnError({
 function StatusNotices({
   message,
   readOnly = false,
+  onContinue,
 }: {
   message: ChatUIMessage;
   readOnly?: boolean;
+  onContinue?: (text: string) => void;
 }) {
   const t = useTranslations("chat.message");
   const tReadOnly = useTranslations("chat.readOnly");
   const metadata = message.metadata;
   const usage = metadata?.usage;
+  const cutShort = cutShortOf(metadata);
   const fellBack =
     usage?.model &&
     usage.requestedModel &&
@@ -263,6 +275,19 @@ function StatusNotices({
           <ChatNoticeText>
             {readOnly ? tReadOnly("stopped") : t("stopped")}
           </ChatNoticeText>
+        </ChatNotice>
+      ) : null}
+      {cutShort ? (
+        <ChatNotice data-notice={cutShort}>
+          <ChatNoticeIcon>
+            <PauseIcon />
+          </ChatNoticeIcon>
+          <ChatNoticeText>{t(`cutShort.${cutShort}`)}</ChatNoticeText>
+          {onContinue ? (
+            <ChatNoticeAction onClick={() => onContinue(t("continue"))}>
+              {t("continue")}
+            </ChatNoticeAction>
+          ) : null}
         </ChatNotice>
       ) : null}
     </>
@@ -435,7 +460,11 @@ export function AssistantMessage(props: AssistantMessageProps) {
         {streaming && !hasVisibleContent(message) ? (
           <ThinkingIndicator compacting={compaction === "running"} />
         ) : null}
-        <StatusNotices message={message} readOnly={props.readOnly} />
+        <StatusNotices
+          message={message}
+          readOnly={props.readOnly}
+          onContinue={isLast && !busy ? props.onContinue : undefined}
+        />
         {failed ? (
           <TurnError
             error={error}

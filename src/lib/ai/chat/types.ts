@@ -176,6 +176,22 @@ export interface SharedMessageMetadata {
 }
 
 /**
+ * Why an answer that ended without an error is not finished: `length` (it
+ * reached `max_tokens` or the end of the context window) or `paused` (it
+ * reached `MAX_STEPS_PER_RUN` or a timeout with work still to do). Null
+ * for a finished answer, and for every status that says so itself.
+ */
+export function cutShortOf(
+  metadata: Pick<ChatMessageMetadata, "status" | "finishReason"> | undefined,
+): "length" | "paused" | null {
+  const reason = metadata?.finishReason;
+  if (metadata?.status !== "completed" || !reason || reason === "stop") {
+    return null;
+  }
+  return reason === "length" ? "length" : "paused";
+}
+
+/**
  * Custom `data-*` parts. The chat streams none; they are written by the
  * server into stored messages.
  *

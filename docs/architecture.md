@@ -2221,8 +2221,12 @@ caught.
 - A user message holds at most `MAX_MESSAGE_CHARS` (250,000), far below the
   model's window: Postgres refuses a search vector over 1 MB, and saving the
   message with it. Longer text goes in as a file.
-- A run that reaches `MAX_STEPS_PER_RUN` (20) ends `completed` after its
-  last tool call, with no closing answer and no notice.
+- A run that reaches `MAX_STEPS_PER_RUN` (100), or a timeout
+  (`RUN_TIMEOUTS`) after at least one finished step, ends `completed` with
+  a finish reason other than `stop`, without a closing answer. `max_tokens`
+  does the same with `length`. The message says so (`cutShortOf`) and offers
+  to continue, as a new turn. A timeout in the first model call is a failed
+  answer (`network`), with a retry.
 - Connection tool calls are not charged in credits; Composio bills the operator per executed app tool. The
   step limit is the only bound per turn.
 - Read-only is Composio's word (`readOnlyHint`): a tool it mislabels runs

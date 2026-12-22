@@ -665,6 +665,11 @@ function useDictationOption(
   };
 }
 
+/** A sending action, offered only while something can be sent. */
+function unlessBlocked<T>(blocked: boolean, action: T): T | undefined {
+  return blocked ? undefined : action;
+}
+
 export function ChatScreen(props: ChatScreenProps) {
   const t = useTranslations("chat.screen");
   const app = useChatApp();
@@ -764,18 +769,10 @@ export function ChatScreen(props: ChatScreenProps) {
     return created;
   }
 
-  function send(textOverride?: string) {
-    const text = (textOverride ?? draft.value).trim();
-    if (
-      offline.sendBlocked ||
-      attachments.uploading ||
-      (!text && attachments.ready === 0)
-    ) {
-      return;
-    }
+  /** Send a user message. Reads nothing of the composer's draft. */
+  function deliver(text: string, files: ReturnType<typeof toFileParts>) {
     const target = startSession();
     target.markLive();
-    const files = toFileParts(attachments.take());
     afterModeSaved(() => {
       target.chat.clearError();
       target.chat
@@ -785,7 +782,6 @@ export function ChatScreen(props: ChatScreenProps) {
         })
         .catch(() => undefined);
     });
-    draft.clear();
     rememberModelChoice(selection);
     // The spinner until the server's row says it runs.
     app.sync.overlay(
@@ -795,6 +791,26 @@ export function ChatScreen(props: ChatScreenProps) {
       RUN_OVERLAY_MS,
     );
     focusComposer();
+  }
+
+  function send() {
+    const text = draft.value.trim();
+    if (
+      offline.sendBlocked ||
+      attachments.uploading ||
+      (!text && attachments.ready === 0)
+    ) {
+      return;
+    }
+    deliver(text, toFileParts(attachments.take()));
+    draft.clear();
+  }
+
+  /** A "Continue" button's message: what the user was typing stays. */
+  function sendContinue(text: string) {
+    if (!offline.sendBlocked) {
+      deliver(text, []);
+    }
   }
 
   function stop() {
@@ -841,7 +857,7 @@ export function ChatScreen(props: ChatScreenProps) {
         ).catch(() => undefined);
       });
     },
-    onContinue: (text) => send(text),
+    onContinue: sendContinue,
     takeDraft,
   });
 
@@ -886,6 +902,7 @@ export function ChatScreen(props: ChatScreenProps) {
           });
         }
       }}
+      onContinue={unlessBlocked(offline.sendBlocked, sendContinue)}
       loadTrace={traceLoaderFor(props.showUsage)}
       feedback={feedback.feedback}
       onRate={feedback.onRate}

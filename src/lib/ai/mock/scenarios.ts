@@ -23,6 +23,11 @@ import { MOCK_WEB_RESULTS } from "./web-fixtures";
  *                        answers citing it (the web tools answer from
  *                        fixtures under AI_MOCK)
  *   mock:slow            a slow stream (~20 s), for stop and reload tests
+ *   mock:endless         calls getCurrentTime on every step, never answers:
+ *                        runs into MAX_STEPS_PER_RUN and is cut short
+ *   mock:max-tokens      an answer cut off at max_tokens (finish "length")
+ *   mock:stall           starts answering, then goes silent for good: ends
+ *                        at RUN_TIMEOUTS.chunkMs (2 minutes)
  *   mock:rate-limit      fails with 429 rate_limit_error, retry-after 30 s
  *   mock:overloaded      fails with 529 overloaded_error
  *   mock:refusal         starts answering, then stops with a refusal
@@ -93,6 +98,9 @@ export const MOCK_SCENARIOS = [
   "question",
   "search",
   "slow",
+  "endless",
+  "max-tokens",
+  "stall",
   "rate-limit",
   "overloaded",
   "refusal",
@@ -187,10 +195,12 @@ export interface MockScript {
   toolCall: MockToolCall | null;
   /** Delay between chunks, in milliseconds. */
   delayMs: number;
-  finishReason: "stop" | "tool-calls" | "content-filter";
+  finishReason: "stop" | "tool-calls" | "content-filter" | "length";
   rawFinishReason: string;
   /** Emit an error event after the text (stream-error). */
   streamError: boolean;
+  /** Go silent after the text: no finish, and the stream stays open. */
+  stall: boolean;
   /** The model that "served" the call (`null`: the requested one). */
   servedModelId: string | null;
 }
@@ -280,6 +290,7 @@ function base(overrides: Partial<MockScript>): MockScript {
     finishReason: "stop",
     rawFinishReason: "end_turn",
     streamError: false,
+    stall: false,
     servedModelId: null,
     ...overrides,
   };
@@ -773,6 +784,12 @@ export function scriptFor(prompt: MockPrompt): MockScript {
   if (MEMORY_SCENARIOS.has(prompt.scenario)) {
     return memoryScript(prompt);
   }
+  if (prompt.scenario === "endless") {
+    return toolStep("Let me check the time once more.", "", {
+      toolName: "getCurrentTime",
+      input: {},
+    });
+  }
   if (prompt.afterTool) {
     return afterToolScript(prompt);
   }
@@ -846,6 +863,19 @@ export function scriptFor(prompt: MockPrompt): MockScript {
       return base({
         chunks: chunkText(LONG_PARAGRAPHS.slice(0, 3).join("\n\n"), 3),
         delayMs: SLOW_MS,
+      });
+    case "max-tokens":
+      return base({
+        chunks: chunkText(
+          "Rivers shape the land they cross. Over thousands of years a river",
+        ),
+        finishReason: "length",
+        rawFinishReason: "max_tokens",
+      });
+    case "stall":
+      return base({
+        chunks: chunkText("Starting to answer, and then nothing more"),
+        stall: true,
       });
     case "refusal":
       return base({

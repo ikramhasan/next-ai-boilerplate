@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { type BrowserContext, expect, type Page, test } from "@playwright/test";
 import type { Client } from "pg";
 import sharp from "sharp";
+import { MAX_STEPS_PER_RUN } from "../src/lib/ai/limits.ts";
 import {
   database,
   type Session,
@@ -219,6 +220,41 @@ test("stop keeps the partial answer with a notice", async ({
   await expect(
     page.getByText("You stopped this response.").filter({ visible: true }),
   ).toBeVisible();
+});
+
+test("an answer cut short says so and continues, keeping the draft", async ({
+  page,
+  baseURL,
+}) => {
+  await signedIn(page, baseURL, "cut-short");
+  await startChat(page, "An essay mock:max-tokens");
+  await answered(page);
+  const notice = assistant(page).locator('[data-notice="length"]');
+  await expect(notice).toContainText("This answer reached its length limit.");
+  await composer(page).fill("Half a thought");
+  await notice.getByRole("button", { name: "Continue" }).click();
+  await expect(user(page).last()).toHaveText("Continue");
+  await expect(assistant(page)).toHaveCount(2);
+  await answered(page);
+  await expect(composer(page)).toHaveValue("Half a thought");
+  // Only the latest answer can be continued; the notice stays.
+  await expect(notice).toHaveCount(1);
+  await expect(notice.getByRole("button")).toHaveCount(0);
+});
+
+test("a run that reaches the step limit says it paused", async ({
+  page,
+  baseURL,
+}) => {
+  await signedIn(page, baseURL, "step-limit");
+  await startChat(page, "Never done mock:endless");
+  await answered(page, 100_000);
+  await expect(assistant(page).last()).toContainText(
+    `Used ${MAX_STEPS_PER_RUN} tools`,
+  );
+  await expect(assistant(page).locator('[data-notice="paused"]')).toContainText(
+    "Paused before the answer was finished.",
+  );
 });
 
 test("regenerate, then switch between the versions", async ({

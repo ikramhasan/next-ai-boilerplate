@@ -45,6 +45,11 @@
     "fallback": "Answered by {model} because {requested} was unavailable.",
     "theModel": "the model",
     "stopped": "You stopped this response.",
+    "cutShort": {
+      "paused": "Paused before the answer was finished.",
+      "length": "This answer reached its length limit."
+    },
+    "continue": "Continue",
     "traceFailed": "The details of this run couldn't be loaded.",
     "regenerate": "Regenerate",
     "attachedImage": "Attached image",

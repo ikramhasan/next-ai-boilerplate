@@ -21,6 +21,8 @@ import {
   DECLINED_THREAD,
   errorThread,
   FALLBACK_THREAD,
+  LENGTH_THREAD,
+  PAUSED_THREAD,
   PERMISSION_THREAD,
   QUESTION_THREAD,
   SEARCH_THREAD,
@@ -169,6 +171,7 @@ function Thread({
                 branch={branchInfo}
                 readOnly={readOnly}
                 onRegenerate={readOnly ? undefined : () => undefined}
+                onContinue={readOnly ? undefined : () => undefined}
                 loadTrace={() => Promise.resolve(RUN)}
                 feedback={feedbackFor(message.id)}
               />
@@ -292,6 +295,17 @@ export const stories: StoryFile = {
     },
     { name: "Stopped", render: () => <Thread messages={STOPPED_THREAD} /> },
     {
+      name: "Cut short",
+      description:
+        "An answer that ended before it was finished: at the step limit or a timeout, and at the length limit. Continue shows on the latest answer only.",
+      render: () => (
+        <div className="flex flex-col gap-10">
+          <Thread messages={PAUSED_THREAD} />
+          <Thread messages={LENGTH_THREAD} />
+        </div>
+      ),
+    },
+    {
       name: "Rating",
       description:
         "Thumbs up or down on a finished answer: the thumb fills at once and the note dialog opens. Press the chosen thumb again to clear the rating; press the other to switch.",
@@ -333,6 +347,7 @@ export const stories: StoryFile = {
       render: () => (
         <div className="flex flex-col gap-10">
           <Thread messages={STOPPED_THREAD} readOnly />
+          <Thread messages={PAUSED_THREAD} readOnly />
           <Thread messages={APPROVAL_THREAD} readOnly />
           <Thread messages={QUESTION_THREAD} readOnly />
         </div>

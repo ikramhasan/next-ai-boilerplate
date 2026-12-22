@@ -75,6 +75,8 @@ export interface ConversationProps {
   branches?: Readonly<Record<string, Omit<BranchInfo, "onIndexChange">>>;
   onBranchChange?: (messageId: string, index: number) => void;
   onRegenerate?: (messageId: string) => void;
+  /** Send `text` to go on with an answer that was cut short. */
+  onContinue?: (text: string) => void;
   loadTrace?: (messageId: string) => Promise<RunData | null>;
   /** Ratings by message id; with `onRate` the answers can be rated. */
   feedback?: Readonly<Record<string, MessageFeedbackValue | null>>;
@@ -225,6 +227,7 @@ interface MessageRowProps {
   branch: Omit<BranchInfo, "onIndexChange"> | undefined;
   onBranchChange: ConversationProps["onBranchChange"];
   onRegenerate: ConversationProps["onRegenerate"];
+  onContinue: ConversationProps["onContinue"];
   loadTrace: ConversationProps["loadTrace"];
   /** The rating; undefined: ratings are not shown at all. */
   feedback: MessageFeedbackValue | null | undefined;
@@ -254,6 +257,7 @@ const MessageRow = memo(function MessageRow({
   branch,
   onBranchChange,
   onRegenerate,
+  onContinue,
   loadTrace,
   feedback,
   onRate,
@@ -289,6 +293,7 @@ const MessageRow = memo(function MessageRow({
                 : undefined
             }
             onRegenerate={onRegenerate ? () => onRegenerate(id) : undefined}
+            onContinue={onContinue}
             feedback={
               feedback === undefined
                 ? undefined
@@ -770,6 +775,7 @@ export function MessageList(props: ConversationProps) {
                   branch={props.branches?.[message.id]}
                   onBranchChange={props.onBranchChange}
                   onRegenerate={props.onRegenerate}
+                  onContinue={isLast ? props.onContinue : undefined}
                   loadTrace={props.loadTrace}
                   feedback={
                     rated ? (props.feedback?.[message.id] ?? null) : undefined
