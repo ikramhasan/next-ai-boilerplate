@@ -343,9 +343,17 @@ test("a banned user is signed out, cannot sign back in, and their answer stops",
     [chatId],
   );
   expect(run.rows[0]?.status).toBe("stopped");
-  // The user's next request finds them signed out.
-  await userPage.reload();
-  await expect(userPage).toHaveURL(/\/sign-in/);
+  // The user's next request finds them signed out. The open page may get
+  // there first by itself (its sync request is refused and it replaces
+  // itself with sign-in); a reload racing that navigation is aborted, so
+  // reload only a page still signed in, and try again if it was aborted.
+  await expect(async () => {
+    if (!/\/sign-in/.test(userPage.url())) {
+      await userPage.reload();
+    }
+    await expect(userPage).toHaveURL(/\/sign-in/, { timeout: 2_000 });
+  }).toPass({ timeout: 20_000 });
+  await userPage.waitForLoadState();
   // Signing in with the right password says the account is suspended.
   await userPage.getByLabel("Email").fill(email);
   await userPage.getByLabel("Password", { exact: true }).fill(password);

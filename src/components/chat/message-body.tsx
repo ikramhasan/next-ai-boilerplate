@@ -55,6 +55,16 @@ import {
 
 type RenderablePart = ChatUIMessagePart | SharedChatMessagePart;
 
+// While an answer streams, each new word sharpens in from a light blur,
+// 40 ms after the one before (Streamdown's default stagger). Only while
+// `isAnimating`: a finished or read-only message renders plain text, and
+// reduced motion falls back to a fade (`streamdown/styles.css`).
+const STREAMING_ANIMATION = {
+  animation: "blurIn",
+  duration: 250,
+  easing: "ease-out",
+} as const;
+
 /** What the body reads of a message; both message types fit it. */
 export interface RenderableMessage {
   id: string;
@@ -214,6 +224,7 @@ function AssistantPart({
     return part.text ? (
       <Markdown
         isAnimating={animating}
+        animated={STREAMING_ANIMATION}
         caret={animating ? "circle" : undefined}
       >
         {part.text}
