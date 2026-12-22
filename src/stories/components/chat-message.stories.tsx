@@ -21,6 +21,8 @@ import {
   DECLINED_THREAD,
   errorThread,
   FALLBACK_THREAD,
+  LENGTH_THREAD,
+  PAUSED_THREAD,
   PERMISSION_THREAD,
   QUESTION_THREAD,
   SEARCH_THREAD,
@@ -292,6 +294,14 @@ export const stories: StoryFile = {
     },
     { name: "Stopped", render: () => <Thread messages={STOPPED_THREAD} /> },
     {
+      name: "Cut short",
+      description:
+        "Answers that ended before they were finished: an earlier one says so in place; the latest one's reason and Continue are on the composer.",
+      render: () => (
+        <Thread messages={[...LENGTH_THREAD, ...PAUSED_THREAD]} composer />
+      ),
+    },
+    {
       name: "Rating",
       description:
         "Thumbs up or down on a finished answer: the thumb fills at once and the note dialog opens. Press the chosen thumb again to clear the rating; press the other to switch.",
@@ -333,6 +343,7 @@ export const stories: StoryFile = {
       render: () => (
         <div className="flex flex-col gap-10">
           <Thread messages={STOPPED_THREAD} readOnly />
+          <Thread messages={PAUSED_THREAD} readOnly />
           <Thread messages={APPROVAL_THREAD} readOnly />
           <Thread messages={QUESTION_THREAD} readOnly />
         </div>

@@ -1,6 +1,11 @@
 "use client";
 
-import { CircleSlashIcon, SquareIcon, TriangleAlertIcon } from "lucide-react";
+import {
+  CircleSlashIcon,
+  PauseIcon,
+  SquareIcon,
+  TriangleAlertIcon,
+} from "lucide-react";
 import { useTranslations } from "next-intl";
 import { ChatAudienceProvider } from "@/components/chat/chat-audience";
 import {
@@ -24,6 +29,7 @@ import {
   MessageContent,
   MessageFooter,
 } from "@/components/ui/message";
+import { cutShortOf } from "@/lib/ai/chat/types";
 import type { SharedChatMessage } from "@/lib/sharing/types";
 
 /*
@@ -37,8 +43,12 @@ import type { SharedChatMessage } from "@/lib/sharing/types";
  */
 
 /** What the snapshot says about an answer that did not end normally. */
-function notice(status: string | undefined) {
-  switch (status) {
+function notice(metadata: SharedChatMessage["metadata"]) {
+  const cutShort = cutShortOf(metadata);
+  if (cutShort) {
+    return { icon: <PauseIcon />, text: cutShort } as const;
+  }
+  switch (metadata?.status) {
     case "stopped":
       return { icon: <SquareIcon />, text: "stopped" } as const;
     case "failed":
@@ -63,7 +73,7 @@ function SharedAssistantMessage({
   const status = message.metadata?.status;
   const text = textOf(message);
   const sources = sourcesOf(message.parts);
-  const said = notice(status);
+  const said = notice(message.metadata);
   return (
     <Message data-role="assistant" data-status={status ?? "completed"}>
       <MessageContent>
@@ -74,7 +84,7 @@ function SharedAssistantMessage({
           readOnly
         />
         {said ? (
-          <ChatNotice data-notice={status}>
+          <ChatNotice data-notice={said.text}>
             <ChatNoticeIcon>{said.icon}</ChatNoticeIcon>
             <ChatNoticeText>{t(said.text)}</ChatNoticeText>
           </ChatNotice>

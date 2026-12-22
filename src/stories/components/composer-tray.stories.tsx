@@ -6,6 +6,7 @@ import { ReasoningTimesProvider } from "@/components/chat/message-parts";
 import type { StoryFile } from "@/components/storyboard/types";
 import type { ChatUIMessage } from "@/lib/ai/chat/types";
 import type { AskUserInput } from "@/lib/ai/tools/schemas";
+import { LENGTH_THREAD, PAUSED_THREAD } from "@/stories/fixtures/chat-fixtures";
 import {
   ConnectedTray,
   StoryComposer,
@@ -203,6 +204,9 @@ const TEXT_QUESTION = message(
   "awaiting-input",
 );
 
+const [, PAUSED] = PAUSED_THREAD;
+const [, LENGTH] = LENGTH_THREAD;
+
 /** The latest answer with its waiting line, and the tray on the composer. */
 function Waiting({ message: initial }: { message: ChatUIMessage }) {
   const { messages, tray, draft } = useStoryTray([initial], {});
@@ -317,6 +321,15 @@ export const stories: StoryFile = {
           }
         />
       ),
+    },
+    {
+      name: "Paused",
+      description: "The answer reached the step limit or a timeout.",
+      render: () => (PAUSED ? <Waiting message={PAUSED} /> : null),
+    },
+    {
+      name: "Length limit",
+      render: () => (LENGTH ? <Waiting message={LENGTH} /> : null),
     },
   ],
 };

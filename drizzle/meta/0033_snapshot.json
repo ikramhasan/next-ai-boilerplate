@@ -1,5 +1,5 @@
 {
-  "id": "90325c4c-480b-4c15-9328-9fa889bd0898",
+  "id": "647abc34-b623-4646-bb24-6fda6dd1d7bf",
   "prevId": "5055f96d-599b-4ba8-82ef-2391678da06a",
   "version": "7",
   "dialect": "postgresql",
@@ -359,13 +359,6 @@
           "type": "bigint",
           "primaryKey": false,
           "notNull": false
-        },
-        "referrals_enabled": {
-          "name": "referrals_enabled",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
         },
         "updated_by": {
           "name": "updated_by",
@@ -4849,6 +4842,174 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.connection_meter": {
+      "name": "connection_meter",
+      "schema": "",
+      "columns": {
+        "composio_session_id": {
+          "name": "composio_session_id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "source": {
+          "name": "source",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'composio'"
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "run_id": {
+          "name": "run_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "sandbox_used": {
+          "name": "sandbox_used",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "active_until": {
+          "name": "active_until",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "metered_through": {
+          "name": "metered_through",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "retry_at": {
+          "name": "retry_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "sandbox_tokens_charged": {
+          "name": "sandbox_tokens_charged",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "connection_meter_user_id_idx": {
+          "name": "connection_meter_user_id_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "connection_meter_run_id_idx": {
+          "name": "connection_meter_run_id_idx",
+          "columns": [
+            {
+              "expression": "run_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "connection_meter_source_active_until_idx": {
+          "name": "connection_meter_source_active_until_idx",
+          "columns": [
+            {
+              "expression": "source",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "active_until",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "connection_meter_user_id_user_id_fk": {
+          "name": "connection_meter_user_id_user_id_fk",
+          "tableFrom": "connection_meter",
+          "tableTo": "user",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "connection_meter_run_id_run_id_fk": {
+          "name": "connection_meter_run_id_run_id_fk",
+          "tableFrom": "connection_meter",
+          "tableTo": "run",
+          "columnsFrom": [
+            "run_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "connection_meter_source_check": {
+          "name": "connection_meter_source_check",
+          "value": "\"connection_meter\".\"source\" in ('composio', 'mock')"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.connection_session": {
       "name": "connection_session",
       "schema": "",
@@ -6251,166 +6412,6 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.referral": {
-      "name": "referral",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "uuidv7()"
-        },
-        "referrer_id": {
-          "name": "referrer_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "invitee_id": {
-          "name": "invitee_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "referral_referrer_id_created_at_idx": {
-          "name": "referral_referrer_id_created_at_idx",
-          "columns": [
-            {
-              "expression": "referrer_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "created_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "referral_referrer_id_user_id_fk": {
-          "name": "referral_referrer_id_user_id_fk",
-          "tableFrom": "referral",
-          "tableTo": "user",
-          "columnsFrom": [
-            "referrer_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        },
-        "referral_invitee_id_user_id_fk": {
-          "name": "referral_invitee_id_user_id_fk",
-          "tableFrom": "referral",
-          "tableTo": "user",
-          "columnsFrom": [
-            "invitee_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "referral_invitee_id_key": {
-          "name": "referral_invitee_id_key",
-          "nullsNotDistinct": false,
-          "columns": [
-            "invitee_id"
-          ]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {
-        "referral_not_self_check": {
-          "name": "referral_not_self_check",
-          "value": "\"referral\".\"referrer_id\" <> \"referral\".\"invitee_id\""
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.referral_code": {
-      "name": "referral_code",
-      "schema": "",
-      "columns": {
-        "user_id": {
-          "name": "user_id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "code": {
-          "name": "code",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "referral_code_user_id_user_id_fk": {
-          "name": "referral_code_user_id_user_id_fk",
-          "tableFrom": "referral_code",
-          "tableTo": "user",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "referral_code_code_key": {
-          "name": "referral_code_code_key",
-          "nullsNotDistinct": false,
-          "columns": [
-            "code"
-          ]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {
-        "referral_code_code_check": {
-          "name": "referral_code_code_check",
-          "value": "\"referral_code\".\"code\" ~ '^[2-9A-Z]{8}$'"
-        }
-      },
-      "isRLSEnabled": false
-    },
     "public.revenue_archive_account": {
       "name": "revenue_archive_account",
       "schema": "",
@@ -7229,12 +7230,6 @@
         },
         "invite_token_hash": {
           "name": "invite_token_hash",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "referral_code": {
-          "name": "referral_code",
           "type": "text",
           "primaryKey": false,
           "notNull": false

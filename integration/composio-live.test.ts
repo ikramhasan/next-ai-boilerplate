@@ -166,6 +166,55 @@ describe.skipIf(!(live && env.COMPOSIO_API_KEY))("Composio (live)", () => {
       });
     }
 
+    // What we charge from: the session's log has the app calls of a batch
+    // and of sandbox code, without the failed one and the meta tools; the
+    // usage has the sandbox's model tokens. Both arrive within seconds.
+    const from = new Date(Date.now() - 60_000);
+    const hackerNews = (username?: string) => ({
+      tool_slug: "HACKERNEWS_GET_USER",
+      arguments: username ? { username } : {},
+    });
+    await backend.executeMeta(
+      session.sessionId,
+      "COMPOSIO_MULTI_EXECUTE_TOOL",
+      { tools: [hackerNews("pg"), hackerNews("dang"), hackerNews()] },
+    );
+    await backend.executeMeta(session.sessionId, "COMPOSIO_REMOTE_WORKBENCH", {
+      code_to_execute:
+        'run_composio_tool("HACKERNEWS_GET_USER", {"username": "pg"})\ninvoke_llm("Say hi")',
+    });
+    await expect
+      .poll(
+        async () => {
+          const range = { from, to: new Date() };
+          const { calls, cursor } = await backend.listAppCalls(
+            session.sessionId,
+            range,
+          );
+          // The page after the last one is empty, and ends the log.
+          if (cursor) {
+            expect(
+              await backend.listAppCalls(session.sessionId, {
+                ...range,
+                cursor,
+              }),
+            ).toEqual({ calls: [], readThrough: null, cursor: null });
+          }
+          expect(new Set(calls.map((call) => call.logId)).size).toBe(
+            calls.length,
+          );
+          return calls.map((call) => call.toolkit);
+        },
+        { timeout: 30_000, interval: 2000 },
+      )
+      .toEqual(["hackernews", "hackernews", "hackernews"]);
+    await expect
+      .poll(() => backend.sandboxModelTokens(session.sessionId, from), {
+        timeout: 30_000,
+        interval: 2000,
+      })
+      .toBeGreaterThan(0);
+
     // Tool metadata: a read, a write, and an unknown slug.
     expect((await backend.getTool("GMAIL_FETCH_EMAILS"))?.tags).toContain(
       "readOnlyHint",

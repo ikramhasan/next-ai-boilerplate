@@ -249,6 +249,11 @@ export const SHARED_STOPPED = chat(
       ],
       { status: "stopped" },
     ),
+    user("Go on."),
+    assistant(
+      [{ type: "text", text: "Where it slows down, a river", state: "done" }],
+      { status: "completed", finishReason: "length" },
+    ),
     user("Try again, shorter."),
     assistant([], { status: "failed" }),
   ],

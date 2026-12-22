@@ -15,7 +15,11 @@ import {
 import { AppHeader } from "@/components/app-shell/app-header";
 import type { RunData } from "@/components/ui/run-inspector";
 import { useLastShown } from "@/hooks/use-last-shown";
-import { type ChatUIMessage, isFullUsage } from "@/lib/ai/chat/types";
+import {
+  type ChatUIMessage,
+  cutShortOf,
+  isFullUsage,
+} from "@/lib/ai/chat/types";
 import { type Effort, MODELS, type ModelId } from "@/lib/ai/models";
 import { ASK_USER_TOOL } from "@/lib/ai/tools/schemas";
 import {
@@ -327,8 +331,15 @@ function useTurnEnd(
 ) {
   const app = useChatApp();
   const t = useTranslations("chat.screen");
+  const tMessage = useTranslations("chat.message");
   const previous = useRef(status);
   const lastShown = useLastShown();
+  function announceEnd() {
+    const cutShort = cutShortOf(session?.chat.messages.at(-1)?.metadata);
+    app.announce(
+      cutShort ? tMessage(`cutShort.${cutShort}`) : t("answerComplete"),
+    );
+  }
   const changed = useEffectEvent((next: string) => {
     // Ended before the screen was last shown: while it was out of view.
     const unseen = (session?.endedAt ?? 0) < lastShown.current;
@@ -337,7 +348,7 @@ function useTurnEnd(
     if ((was === "streaming" || was === "submitted") && next !== was) {
       onEnd();
       if (next === "ready" && !unseen) {
-        app.announce(t("answerComplete"));
+        announceEnd();
       }
       if (saved) {
         // The run's last save and the title follow through the replica.
@@ -764,18 +775,10 @@ export function ChatScreen(props: ChatScreenProps) {
     return created;
   }
 
-  function send(textOverride?: string) {
-    const text = (textOverride ?? draft.value).trim();
-    if (
-      offline.sendBlocked ||
-      attachments.uploading ||
-      (!text && attachments.ready === 0)
-    ) {
-      return;
-    }
+  /** Send a user message. Reads nothing of the composer's draft. */
+  function deliver(text: string, files: ReturnType<typeof toFileParts>) {
     const target = startSession();
     target.markLive();
-    const files = toFileParts(attachments.take());
     afterModeSaved(() => {
       target.chat.clearError();
       target.chat
@@ -785,7 +788,6 @@ export function ChatScreen(props: ChatScreenProps) {
         })
         .catch(() => undefined);
     });
-    draft.clear();
     rememberModelChoice(selection);
     // The spinner until the server's row says it runs.
     app.sync.overlay(
@@ -795,6 +797,26 @@ export function ChatScreen(props: ChatScreenProps) {
       RUN_OVERLAY_MS,
     );
     focusComposer();
+  }
+
+  function send() {
+    const text = draft.value.trim();
+    if (
+      offline.sendBlocked ||
+      attachments.uploading ||
+      (!text && attachments.ready === 0)
+    ) {
+      return;
+    }
+    deliver(text, toFileParts(attachments.take()));
+    draft.clear();
+  }
+
+  /** A "Continue" button's message: what the user was typing stays. */
+  function sendContinue(text: string) {
+    if (!offline.sendBlocked) {
+      deliver(text, []);
+    }
   }
 
   function stop() {
@@ -841,7 +863,8 @@ export function ChatScreen(props: ChatScreenProps) {
         ).catch(() => undefined);
       });
     },
-    onContinue: (text) => send(text),
+    onContinue: sendContinue,
+    sendBlocked: offline.sendBlocked,
     takeDraft,
   });
 

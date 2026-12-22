@@ -1,6 +1,11 @@
 "use client";
 
-import { ArrowRightLeftIcon, RefreshCwIcon, SquareIcon } from "lucide-react";
+import {
+  ArrowRightLeftIcon,
+  PauseIcon,
+  RefreshCwIcon,
+  SquareIcon,
+} from "lucide-react";
 import { useTranslations } from "next-intl";
 import { type ReactNode, useState } from "react";
 import { BranchNavigator } from "@/components/ui/branch-navigator";
@@ -48,6 +53,7 @@ import { Link } from "@/i18n/navigation";
 import {
   type ChatErrorKind,
   type ChatUIMessage,
+  cutShortOf,
   isFullUsage,
 } from "@/lib/ai/chat/types";
 import { modelDisplayName } from "@/lib/ai/models";
@@ -55,6 +61,7 @@ import { trackInBrowser } from "@/lib/analytics/browser";
 import { chatErrorText } from "@/lib/chat-ui/errors";
 import type { CreditOffer } from "@/lib/credits/plan";
 import { isRatableStatus } from "@/lib/feedback/types";
+import { useChatTray } from "./chat-tray";
 import { useCreditOffer } from "./credit-offer";
 import {
   AssistantParts,
@@ -236,6 +243,10 @@ function StatusNotices({
   const tReadOnly = useTranslations("chat.readOnly");
   const metadata = message.metadata;
   const usage = metadata?.usage;
+  // On the latest answer the composer's tray says it, with "Continue".
+  const tray = useChatTray();
+  const trayed = tray?.messageId === message.id && tray.cutShort;
+  const cutShort = trayed ? null : cutShortOf(metadata);
   const fellBack =
     usage?.model &&
     usage.requestedModel &&
@@ -263,6 +274,14 @@ function StatusNotices({
           <ChatNoticeText>
             {readOnly ? tReadOnly("stopped") : t("stopped")}
           </ChatNoticeText>
+        </ChatNotice>
+      ) : null}
+      {cutShort ? (
+        <ChatNotice data-notice={cutShort}>
+          <ChatNoticeIcon>
+            <PauseIcon />
+          </ChatNoticeIcon>
+          <ChatNoticeText>{t(`cutShort.${cutShort}`)}</ChatNoticeText>
         </ChatNotice>
       ) : null}
     </>

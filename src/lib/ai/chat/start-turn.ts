@@ -12,6 +12,7 @@ import { env } from "@/env";
 import { isUserBanned, readAppSettings } from "@/lib/admin/enforcement";
 import {
   MAX_REQUEST_BODY_BYTES,
+  MAX_STEPS_PER_RUN,
   PROMPT_CACHE_WARM_MS,
   TURN_RATE_LIMIT,
 } from "@/lib/ai/limits";
@@ -991,6 +992,7 @@ async function turnInput(
     ...(turn.compact ? { compaction: turn.compact } : {}),
     model: modelSpec(user.id, selection.modelId, "chat"),
     effort: selection.effort,
+    maxSteps: MAX_STEPS_PER_RUN,
     base: turn.base,
     ...(turn.continueFrom ? { continueFrom: turn.continueFrom } : {}),
     titleFrom: turn.titleFrom,
