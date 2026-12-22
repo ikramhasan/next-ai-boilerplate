@@ -1,5 +1,6 @@
 import { type BrowserContext, expect, type Page, test } from "@playwright/test";
 import type { Client } from "pg";
+import { letTimePass } from "./admin-helpers.mts";
 import {
   database,
   type Session,
@@ -248,7 +249,7 @@ test("a long thread opens at its end with its recent part, as the server rendere
 
   // Hydrated: the same messages, no more, and nothing to warn about.
   await openAtEnd(page, thread);
-  await page.waitForTimeout(500);
+  await letTimePass(page, 500);
   expect(await mountedIds(page)).toEqual(served);
   expect(problems).toEqual([]);
 });
@@ -280,7 +281,7 @@ test("scrolling up mounts earlier turns without moving the view", async ({
   await expect
     .poll(async () => (await mountedIds(page)).length)
     .toBeGreaterThan(opened);
-  await page.waitForTimeout(300);
+  await letTimePass(page, 300);
   const still = moves(await readFrames(page));
   expect(still.added).toBeGreaterThan(0);
   expect(still.down).toBeLessThanOrEqual(1);
@@ -296,9 +297,9 @@ test("scrolling up mounts earlier turns without moving the view", async ({
   await watchFrames(page);
   for (let step = 0; step < 60; step++) {
     await page.mouse.wheel(0, -100);
-    await page.waitForTimeout(16);
+    await letTimePass(page, 16);
   }
-  await page.waitForTimeout(500);
+  await letTimePass(page, 500);
   const frames = await readFrames(page);
   const wheeled = moves(frames);
   expect(wheeled.added).toBeGreaterThan(0);
@@ -443,7 +444,7 @@ test("a search result's tint does not come back with its kept chat", async ({
   const sidebar = page.getByRole("navigation", { name: "Conversations" });
   await sidebar.getByRole("link", { name: "Plain chat" }).click();
   await expect(page.getByText("Question 2", { exact: true })).toBeVisible();
-  await page.waitForTimeout(2000);
+  await letTimePass(page, 2000);
   await sidebar.getByRole("link", { name: "Tinted chat" }).click();
   await expect(target).toBeVisible();
   // At once, not after a second tint has faded.

@@ -105,6 +105,13 @@ function remember(key: string, lines: React.ReactNode[], size: number) {
   }
 }
 
+/**
+ * How long one line may take before the rest of it stays plain. Shiki's own
+ * 500 ms is too short for a language's first line on a slow device, and the
+ * half-colored line would then be kept in the cache.
+ */
+const LINE_TIME_LIMIT_MS = 2000;
+
 function highlighterFor(shiki: HighlighterCore, lang: Language) {
   // Returns one React node per line, and the grammar state after the last
   // line. Pass that state back to continue where the code left off.
@@ -114,6 +121,7 @@ function highlighterFor(shiki: HighlighterCore, lang: Language) {
         lang,
         themes: { light: "github-light", dark: "github-dark" },
         defaultColor: false,
+        tokenizeTimeLimit: LINE_TIME_LIMIT_MS,
         grammarState: state,
       }).tokens;
 

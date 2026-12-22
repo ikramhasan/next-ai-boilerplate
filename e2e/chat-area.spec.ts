@@ -1,5 +1,6 @@
 import { type BrowserContext, expect, type Page, test } from "@playwright/test";
 import type { Client } from "pg";
+import { letTimePass } from "./admin-helpers.mts";
 import {
   database,
   type Session,
@@ -166,7 +167,7 @@ test("hard loads hydrate without a warning", async ({ page, baseURL }) => {
   await expect(
     page.getByRole("heading", { name: /What's on your mind/ }),
   ).toBeVisible();
-  await page.waitForTimeout(500);
+  await letTimePass(page, 500);
   expect(problems).toEqual([]);
 });
 
@@ -188,9 +189,9 @@ test("coming back to a recent chat keeps its scroll position and draft", async (
   await page.mouse.move((box?.x ?? 0) + 200, (box?.y ?? 0) + 200);
   for (let step = 0; step < 6; step++) {
     await page.mouse.wheel(0, -240);
-    await page.waitForTimeout(30);
+    await letTimePass(page, 30);
   }
-  await page.waitForTimeout(500);
+  await letTimePass(page, 500);
   const top = await viewport(page).evaluate((element) => element.scrollTop);
   expect(top).toBeGreaterThan(0);
 
@@ -227,7 +228,7 @@ test("a chat out of view does not mark itself read", async ({
     [first],
   );
   await expect(unread).toHaveCount(1, { timeout: 15_000 });
-  await page.waitForTimeout(1500);
+  await letTimePass(page, 1500);
   await expect(unread).toHaveCount(1);
 
   await chatLink(page, "Watched first").click();
@@ -284,7 +285,7 @@ test("an answer that ends out of view is not announced when its chat shows again
     .toBe("completed");
   // The tab's stream has ended too (it reads the run to its end, which
   // the server has finished sending).
-  await page.waitForTimeout(5000);
+  await letTimePass(page, 5000);
   await announced.evaluate((element) => {
     element.textContent = "";
   });
@@ -293,7 +294,7 @@ test("an answer that ends out of view is not announced when its chat shows again
     "data-status",
     "completed",
   );
-  await page.waitForTimeout(1000);
+  await letTimePass(page, 1000);
   await expect(announced).toHaveText("");
   expect(problems).toEqual([]);
 });

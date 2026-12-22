@@ -1,6 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import type { Client } from "pg";
-import { addCookies } from "./admin-helpers.mts";
+import { addCookies, letTimePass } from "./admin-helpers.mts";
 import {
   ChatClient,
   database,
@@ -284,7 +284,7 @@ test("link tokens stay in the browser, typed addresses in the recording", async 
   ]) {
     await page.goto(path);
     await page.mouse.click(5, 5);
-    await page.waitForTimeout(3500);
+    await letTimePass(page, 3500);
   }
   // The page then names the address it wrote to.
   await page.getByRole("textbox", { name: "Email" }).fill(address);
@@ -292,7 +292,7 @@ test("link tokens stay in the browser, typed addresses in the recording", async 
   await expect(submit).toBeEnabled({ timeout: 20_000 });
   await submit.click();
   await expect(page.getByText(address)).toBeVisible({ timeout: 20_000 });
-  await page.waitForTimeout(2500);
+  await letTimePass(page, 2500);
   await page.goto("/sign-in");
   await expect
     .poll(async () => (await seen("$web_vitals")).count, { timeout: 30_000 })
@@ -325,9 +325,9 @@ test("moving into the admin area records nothing of it", async ({
   expect(
     await page.evaluate(() => (window as { stayed?: boolean }).stayed),
   ).toBe(true);
-  await page.waitForTimeout(3000);
+  await letTimePass(page, 3000);
   await page.goto("/settings/usage");
-  await page.waitForTimeout(3000);
+  await letTimePass(page, 3000);
   expect((await seen("admin-stat")).samples).toEqual([]);
   expect((await seen("/admin")).samples).toEqual([]);
 });
@@ -349,7 +349,7 @@ test("a recording is readable and styled, without the password", async ({
   // Typed after the password: once this has arrived, so would it have.
   const later = `later${Date.now()}@example.com`;
   await page.getByRole("textbox", { name: "Email" }).fill(later);
-  await page.waitForTimeout(3000);
+  await letTimePass(page, 3000);
   await page.goto("/sign-up");
   for (const text of [`"textContent":"${heading}"`, typed, later]) {
     await expect
@@ -401,7 +401,7 @@ test("two-factor secrets are not in the recording", async ({
   await expect(dialog.getByRole("heading", { name: title })).toBeVisible();
   const codes = await dialog.locator("li").allTextContents();
   expect(codes.length).toBeGreaterThan(5);
-  await page.waitForTimeout(3000);
+  await letTimePass(page, 3000);
   await page.goto("/settings/usage");
   // The dialog was recorded; what was secret in it was not.
   await expect
@@ -446,22 +446,26 @@ test("a shared chat opened from the app is not recorded", async ({
   );
   await addCookies(context, viewer);
   await openRecorded(page, "/shared");
-  // The recorder sends nothing before the user does something.
-  await page.mouse.click(5, 5);
+  // The recorder sends nothing before the user does something, and starts
+  // some time after the first events: a click before that is not seen.
   await expect
-    .poll(async () => (await seen(title, "recordings")).count, {
-      timeout: 30_000,
-    })
+    .poll(
+      async () => {
+        await page.mouse.click(5, 5);
+        return (await seen(title, "recordings")).count;
+      },
+      { timeout: 30_000 },
+    )
     .toBeGreaterThan(0);
   // Without loading a page: the recorder runs until the new one says stop.
   await page.locator('[data-slot="shared-with-me"] a').first().click();
   await expect(page).toHaveURL(/\/share\//);
   await expect(page.getByText(words).first()).toBeVisible();
   await page.mouse.click(5, 5);
-  await page.waitForTimeout(3000);
+  await letTimePass(page, 3000);
   // Back on a recorded page, everything still held is sent.
   await page.goto("/settings/usage");
-  await page.waitForTimeout(4000);
+  await letTimePass(page, 4000);
   expect((await seen(words)).samples).toEqual([]);
 });
 
@@ -473,9 +477,9 @@ test("pages off the list send nothing", async ({ page }) => {
     }
   });
   await page.goto("/storyboard");
-  await page.waitForTimeout(8000);
+  await letTimePass(page, 8000);
   await page.mouse.click(5, 5);
-  await page.waitForTimeout(4000);
+  await letTimePass(page, 4000);
   expect(sent).toEqual([]);
   // The same browser on a listed page does send: the silence was ours.
   await page.goto("/sign-in");
@@ -511,6 +515,6 @@ test("signing in on a used browser starts a new person", async ({
   expect(anonymous).toBeTruthy();
   // A visitor who has not signed in keeps their id from page to page.
   await page.goto("/sign-up");
-  await page.waitForTimeout(4000);
+  await letTimePass(page, 4000);
   expect(await id()).toBe(anonymous);
 });

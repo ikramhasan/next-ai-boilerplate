@@ -1,5 +1,6 @@
 import { type BrowserContext, expect, type Page, test } from "@playwright/test";
 import type { Client } from "pg";
+import { letTimePass } from "./admin-helpers.mts";
 import {
   database,
   type Session,
@@ -230,10 +231,10 @@ test("add replies to passages, then send them with the message", async ({
   await page.mouse.move(popup.x + 40, popup.y + popup.height / 2, {
     steps: 8,
   });
-  await page.waitForTimeout(700);
+  await letTimePass(page, 700);
   await expect(field(page)).toHaveValue("Why one?");
   await page.getByRole("button", { name: "Delete reply" }).hover();
-  await page.waitForTimeout(700);
+  await letTimePass(page, 700);
   await expect(
     page.getByRole("button", { name: "Delete reply" }),
   ).toBeVisible();
@@ -299,7 +300,7 @@ test("a selection across messages offers nothing; removing a reply clears it", a
   await page.mouse.down();
   await page.mouse.move(to.right - 1, to.y, { steps: 5 });
   await page.mouse.up();
-  await page.waitForTimeout(500);
+  await letTimePass(page, 500);
   await expect(replyButton(page)).toHaveCount(0);
 
   // The user's own words can be quoted too. (Pressing on selected text

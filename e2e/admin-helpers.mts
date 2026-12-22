@@ -13,6 +13,16 @@ import type { Session } from "./chat-helpers.mts";
  */
 export const ADMIN_READY = { waitUntil: "networkidle" } as const;
 
+/**
+ * Lets time pass, to show that something does not happen in it. Never to
+ * give something time to happen: how long that takes depends on the
+ * machine, so wait for the thing itself (`expect(...)`, `expect.poll`).
+ */
+export async function letTimePass(page: Page, ms: number) {
+  // biome-ignore lint/suspicious/noPlaywrightWaitForTimeout: nothing to wait for is the point; the one place allowed to.
+  await page.waitForTimeout(ms);
+}
+
 export async function addCookies(context: BrowserContext, session: Session) {
   await context.addCookies(
     session.cookie.split("; ").map((pair) => {

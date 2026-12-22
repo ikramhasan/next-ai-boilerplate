@@ -1,7 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
 import type { Client } from "pg";
 import sharp from "sharp";
-import { ADMIN_READY, addCookies } from "./admin-helpers.mts";
+import { ADMIN_READY, addCookies, letTimePass } from "./admin-helpers.mts";
 import {
   type AdminSession,
   ChatClient,
@@ -43,6 +43,9 @@ function messageIdOf(result: StreamResult): string {
 }
 
 test.beforeAll(async ({ baseURL }) => {
+  // Three accounts and three answers: `test.setTimeout` above is for tests
+  // only, and the default 30 s is too close on a busy machine.
+  test.setTimeout(120_000);
   const base = baseURL ?? "";
   db = await database();
   admin = await signInAdmin(db, base, "chats-admin");
@@ -155,7 +158,7 @@ test("an admin reads a user's chat, read-only, and it is recorded", async ({
   expect(await chatEvents("chat.list")).toHaveLength(1);
   // Hovering a chat (prefetch) does not open it.
   await rows.first().getByRole("link").hover();
-  await page.waitForTimeout(500);
+  await letTimePass(page, 500);
   expect(await chatEvents("chat.view")).toEqual([]);
 
   // The chat: the read-only note, the text, the files, the versions.
