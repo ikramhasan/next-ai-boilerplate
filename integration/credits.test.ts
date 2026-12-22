@@ -70,6 +70,14 @@ async function seedUser(
   return row.id;
 }
 
+/**
+ * One mailbox has one account now; two exist only from before the rule,
+ * the older kind of them without a `mailbox` (drizzle/0032).
+ */
+async function releaseMailbox(userId: string) {
+  await db.update(user).set({ mailbox: null }).where(eq(user.id, userId));
+}
+
 /** A chat with a recorded run, as `startChatTurn` leaves it. */
 async function seedRun(userId: string, { exempt = false } = {}) {
   const chatId = crypto.randomUUID();
@@ -665,6 +673,7 @@ describe("sign-up credits per email", () => {
     const [local, domain] = email.split("@");
     const first = await seedUser("claim-plus", email);
     expect((await getCreditBalance(first)).grantedMicros).toBeGreaterThan(0);
+    await releaseMailbox(first);
     const variant = await seedUser("claim-plus-2", `${local}+2@${domain}`);
     expect((await getCreditBalance(variant)).grantedMicros).toBe(0);
     expect((await signupGrants(variant))[0]?.note).toBe(
@@ -677,6 +686,7 @@ describe("sign-up credits per email", () => {
     const email = uniqueEmail("claim-race");
     const [local, domain] = email.split("@");
     const a = await seedUser("claim-race-a", email);
+    await releaseMailbox(a);
     const b = await seedUser("claim-race-b", `${local}+b@${domain}`);
     const balances = await Promise.all(
       Array.from({ length: 10 }, (_, index) =>

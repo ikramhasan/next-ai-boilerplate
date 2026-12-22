@@ -280,6 +280,16 @@ The address recovers the account and decides who sees a share: moving it is how 
 - Never say whether an address has an account: an address in use gets a notice instead of a code, and the requester sees the same answers.
 - The move is one transaction with the user row locked: the address checked free again, other sessions deleted, the user's Better Auth tokens deleted, both addresses' waitlist entries deleted. Anything new that keys on an email address (an invitation, a claim, a grant) must decide what a move does to it here.
 
+## Who may have an account
+
+Read "Who may have an account" in `docs/architecture.md`.
+
+- **One account per mailbox.** `mailboxOf` (`src/lib/auth/mailbox.ts`) folds the spellings of one inbox: `+tags` everywhere, dots and `googlemail.com` at Gmail only (elsewhere dots tell people apart). It is only ever compared: store, show and mail the address as typed. `user.mailbox` is unique and written only by the trigger in `drizzle/0032_account-email-rules.sql`, whose `mailbox_of` must stay equal to `mailboxOf` (`integration/account-rules.test.ts`): change both, with a backfill. Never write the column from app code (tests that need an account from before the rule set it to null).
+- Ask "does this address have an account" through `src/lib/auth/account-rules.ts`, never by comparing `user.email`.
+- **No disposable addresses**: `isEmailDomainRefused` (`src/lib/auth/email-domains.ts`): an admin's rule for the domain or its nearest parent (`email_domain_rule`, Admin → Settings, sudo, audited `email_domain.*`), else the list bundled in `disposable-email-domains-js`. Never send an address to a lookup service. Forwarding services real customers use (Apple's Hide My Email and the like) stay allowed: `email-domain-name.test.ts` fails when an update of the list would lock them, or a big provider, out.
+- Both rules hold at every way in: `user.create.before` in `auth.ts` (every method), the sign-up endpoint, the waitlist, an admin's typed invitation and an email change. Existing accounts keep working. A new way to set an address asks both.
+- **The answers tell nobody who has an account.** A taken mailbox gets the "check your email" a new one gets, and its owner an email at the account's own address naming the spelling to sign in with (`notifyAccountExists`, three a day). Only a Google sign-in is told on the page: it proved the inbox is theirs. A disposable domain may be refused openly, since that depends on the domain alone, but always before anything looks the address up.
+
 ## Waitlist
 
 While an admin has closed sign-ups, the sign-up page is a waitlist; admins invite people from `/admin/waitlist`. Read "Waitlist" in `docs/architecture.md`.

@@ -27,7 +27,9 @@ export type AdminAction =
   | "announcement.publish"
   | "announcement.end"
   | "waitlist.invite"
-  | "waitlist.remove";
+  | "waitlist.remove"
+  | "email_domain.set"
+  | "email_domain.remove";
 
 type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 

@@ -85,8 +85,14 @@ export function SignInForm({ googleEnabled }: { googleEnabled: boolean }) {
     return () => controller.abort();
   }, [next]);
 
+  // A Google sign-in that was refused (`errorCallbackURL` below).
+  const refused = params.get("error");
+
   return (
     <SignInView
+      defaultError={
+        refused ? describeAuthError({ code: refused }).error : undefined
+      }
       lastMethod={lastMethod}
       googleEnabled={googleEnabled}
       captcha={captcha.widget}
@@ -148,6 +154,9 @@ export function SignInForm({ googleEnabled }: { googleEnabled: boolean }) {
         const { error } = await authClient.signIn.social({
           provider: "google",
           callbackURL: next,
+          // Refusals come back here as `?error=<code>`, not to Better
+          // Auth's own error page.
+          errorCallbackURL: withReturnPath("/sign-in", returnPath),
         });
         return error
           ? { ok: false, ...describeAuthError(error) }

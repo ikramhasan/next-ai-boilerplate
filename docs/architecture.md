@@ -61,6 +61,8 @@ signup_credit_claim (HMAC of each email that had sign-up credits; outlives
               the account; no reference to user)
 app_setting  (one row: signups_enabled, chat_enabled, credit markup, sign-up
               credits; missing = on, defaults from limits.ts)
+email_domain_rule (domains an admin allowed or blocked for sign-ups, over
+              the bundled disposable list)
 announcement (what admins published; at most one live, ended_at null)
   └─ announcement_dismissal (a user closed it; cascades with the user)
 waitlist_entry (an address waiting for, or holding, an invitation; no
@@ -1350,6 +1352,43 @@ closed across client navigations, whose layout is not refetched) and saves
 an `announcement_dismissal` row through `dismissAnnouncementAction`, so it
 stays closed on every device. A new announcement shows to everyone again.
 A change reaches open tabs on their next full load; nothing polls.
+
+## Who may have an account
+
+Free credits, and later rewards for inviting people, are worth making extra
+accounts for. Two rules make that cost a real inbox each (the code is in
+`src/lib/auth/`):
+
+1. **One account per mailbox.** `sara+1@gmail.com`, `s.ara@gmail.com` and
+   `sara@googlemail.com` are one inbox, so one account. `mailboxOf`
+   (`mailbox.ts`) gives every spelling one form, and `user.mailbox` holds it
+   under a unique constraint. A trigger fills it, so sign-ups, email changes,
+   scripts and the previous release during a deploy all obey it, and two
+   sign-ups at once cannot both win. The address itself is kept as typed.
+   Accounts that shared a mailbox before the rule all keep working: the
+   confirmed, then oldest, one holds the mailbox, the others have null.
+2. **No disposable addresses.** `isEmailDomainRefused` (`email-domains.ts`)
+   looks the domain and its parents up in the admin's rules
+   (`email_domain_rule`, the nearest wins), then in the community list bundled
+   as a dependency (about 11,700 domains; Dependabot proposes updates, and a
+   unit test refuses one that names a major provider or a forwarding service).
+   No address leaves the server. No list is complete: an admin blocks what it
+   misses under Admin → Settings → Email domains.
+
+Every way of creating an account ends in `user.create.before` (`auth.ts`),
+which applies both. For `/sign-up/email`, Better Auth turns its 403 into the
+answer a new address gets, so the page says "check your email" either way; the
+mailbox's owner gets an email naming the address to sign in with (at most three
+a day, so nobody can flood them). That email also goes out for an exact
+duplicate. A refused Google sign-in returns to `/sign-in?error=ACCOUNT_EXISTS`.
+
+Someone can still sign up with an address that is not theirs and never confirm
+it. The real owner is then told an account exists, resets its password (the
+link goes to them) and signs in, which sends a new confirmation link.
+
+The sign-up credit claim (`signup_credit_claim`) is keyed by the mailbox too.
+Claims made before Gmail's dots were ignored are keyed by the older form, so
+both keys are claimed and either one refuses a second grant.
 
 ## Waitlist
 

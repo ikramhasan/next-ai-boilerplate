@@ -9,7 +9,7 @@ import { env } from "@/env";
 import { readAppSettings } from "@/lib/admin/enforcement";
 import { settleUserAllowances } from "@/lib/billing/allowance";
 import { billingEnabled, billingSource } from "@/lib/billing/config";
-import { signupClaimHash } from "./signup-claim";
+import { signupClaimHashes } from "./signup-claim";
 
 /*
  * A user's credits, recomputed from the ledger on every read (no balance
@@ -154,15 +154,14 @@ async function issueSignupGrant(userId: string): Promise<void> {
     if (existing) {
       return;
     }
+    // The auth secret keys the hash (read here, never at module load).
+    const hashes = signupClaimHashes(owner.email, env.BETTER_AUTH_SECRET);
     const claimed = await tx
       .insert(signupCreditClaim)
-      // The auth secret keys the hash (read here, never at module load).
-      .values({
-        emailHash: signupClaimHash(owner.email, env.BETTER_AUTH_SECRET),
-      })
+      .values(hashes.map((emailHash) => ({ emailHash })))
       .onConflictDoNothing()
       .returning({ emailHash: signupCreditClaim.emailHash });
-    const first = claimed.length > 0;
+    const first = claimed.length === hashes.length;
     await tx
       .insert(creditGrant)
       .values({

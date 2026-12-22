@@ -140,6 +140,33 @@ export const appSetting = pgTable(
   ],
 );
 
+const EMAIL_DOMAIN_RULES = ["allow", "block"] as const;
+export type EmailDomainRuleKind = (typeof EMAIL_DOMAIN_RULES)[number];
+
+/**
+ * An admin's decision about an email domain and its subdomains, over the
+ * bundled list of disposable ones (`src/lib/auth/email-domains.ts`).
+ */
+export const emailDomainRule = pgTable(
+  "email_domain_rule",
+  {
+    /** Lower-cased (`normalizeEmailDomain`). */
+    domain: text().primaryKey(),
+    rule: text({ enum: EMAIL_DOMAIN_RULES }).notNull(),
+    createdAt: timestamptz().notNull().defaultNow(),
+  },
+  (table) => [
+    check(
+      "email_domain_rule_rule_check",
+      sql`${table.rule} in ('allow', 'block')`,
+    ),
+    check(
+      "email_domain_rule_domain_check",
+      sql`${table.domain} = lower(btrim(${table.domain})) and length(${table.domain}) between 3 and 253`,
+    ),
+  ],
+);
+
 /**
  * The passkey check that opens the admin area to one session
  * (`src/lib/auth/admin-verification.ts`). One row per session, gone with

@@ -3,6 +3,7 @@ import {
   type AdminAnnouncementHandlers,
 } from "@/components/admin/admin-announcement";
 import { AdminCreditSettings } from "@/components/admin/admin-credit-settings";
+import { AdminEmailDomains } from "@/components/admin/admin-email-domains";
 import { AdminLimits, AdminList } from "@/components/admin/admin-settings";
 import {
   AdminSwitches,
@@ -14,6 +15,7 @@ import {
   ADMIN_NOW,
   demoRows,
   fakeCreditSettingsHandlers,
+  fakeEmailDomainsHandlers,
   worstRows,
 } from "@/stories/admin-fixtures";
 
@@ -116,6 +118,32 @@ export const stories: StoryFile = {
             chatEnabled={false}
             updatedAt={ADMIN_NOW}
             handlers={fakeHandlers()}
+          />
+        </Frame>
+      ),
+    },
+    {
+      name: "Email domains, none",
+      render: () => (
+        <Frame>
+          <AdminEmailDomains rules={[]} handlers={fakeEmailDomainsHandlers()} />
+        </Frame>
+      ),
+    },
+    {
+      name: "Email domains",
+      render: () => (
+        <Frame>
+          <AdminEmailDomains
+            rules={[
+              { domain: "burnermail.io", rule: "block" },
+              { domain: "mail.example.org", rule: "allow" },
+              {
+                domain: `${"a-very-long-subdomain-label.".repeat(5)}example.com`,
+                rule: "block",
+              },
+            ]}
+            handlers={fakeEmailDomainsHandlers()}
           />
         </Frame>
       ),

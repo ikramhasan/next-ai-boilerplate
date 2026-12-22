@@ -301,6 +301,38 @@ export function emailInUseTemplate(input: { locale: Locale }): EmailContent {
   };
 }
 
+/** To the owner of a mailbox someone tried to sign up with again. */
+export function accountExistsTemplate(input: {
+  locale: Locale;
+  name: string;
+  email: string;
+  url: string;
+}): EmailContent {
+  const { locale, email, url } = input;
+  const t = getServerTranslator(locale, "email");
+  const name = displayName(input.name);
+  const footnote = t("accountExists.footnote");
+  return {
+    subject: t("accountExists.subject", { appName }),
+    html: layout({
+      locale,
+      t,
+      preheader: t("accountExists.heading"),
+      heading: t("accountExists.heading"),
+      paragraphs: [escapeHtml(t("accountExists.intro", { name, email }))],
+      action: { label: t("accountExists.action"), url },
+      footnote,
+    }),
+    text: [
+      t("accountExists.intro", { name, email }),
+      "",
+      url,
+      "",
+      footnote,
+    ].join("\n"),
+  };
+}
+
 /** "Your email was changed", to the old address. Fire and forget. */
 export function emailChangedTemplate(input: {
   locale: Locale;

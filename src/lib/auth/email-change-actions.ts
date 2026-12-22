@@ -33,6 +33,7 @@ import { isSessionFresh } from "@/lib/auth/sudo";
 
 const REFUSAL_KEYS: Record<EmailChangeRefusalCode, MessageKey> = {
   "same-email": "settings.emailChange.errors.sameEmail",
+  disposable: "auth.errors.disposableEmail",
   cooldown: "settings.emailChange.errors.cooldown",
   expired: "settings.emailChange.errors.expired",
   "wrong-code": "settings.emailChange.errors.wrongCode",

@@ -23,7 +23,9 @@ import {
   MAX_SIGNUP_CREDITS,
   MICRO_CREDITS_PER_CREDIT,
 } from "@/lib/ai/limits";
+import { addressesWithAccounts } from "@/lib/auth/account-rules";
 import { ActionError } from "@/lib/auth/action";
+import { isEmailDomainRefused } from "@/lib/auth/email-domains";
 import {
   type AdminContext,
   assertAdmin,
@@ -474,32 +476,17 @@ async function addTypedAddress(
   email: string,
   locale: Locale,
 ): Promise<void> {
-  const [account] = await tx
-    .select({ id: user.id })
-    .from(user)
-    .where(eq(user.email, email));
-  if (account) {
+  if ((await addressesWithAccounts(tx, [email])).size > 0) {
     throw new ActionError(400, "admin.errors.waitlistHasAccount");
+  }
+  // They could not sign up with it: allow the domain in Settings first.
+  if (await isEmailDomainRefused(email)) {
+    throw new ActionError(400, "admin.errors.waitlistDisposable");
   }
   await tx
     .insert(waitlistEntry)
     .values({ email, locale })
     .onConflictDoNothing({ target: waitlistEntry.email });
-}
-
-/** The addresses among `emails` that an account already has. */
-async function addressesWithAccounts(
-  tx: Transaction,
-  emails: string[],
-): Promise<Set<string>> {
-  if (emails.length === 0) {
-    return new Set();
-  }
-  const rows = await tx
-    .select({ email: user.email })
-    .from(user)
-    .where(inArray(user.email, emails));
-  return new Set(rows.map((row) => row.email));
 }
 
 /**

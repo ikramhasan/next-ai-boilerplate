@@ -7,6 +7,7 @@ import { waitlistEntry } from "@/db/schema/waitlist";
 import { env } from "@/env";
 import type { Locale } from "@/i18n/config";
 import { readAppSettings } from "@/lib/admin/enforcement";
+import { mailboxOf } from "@/lib/auth/mailbox";
 import { normalizeWaitlistEmail } from "./email";
 
 /*
@@ -29,7 +30,8 @@ export async function joinWaitlist(input: {
   await db.execute(sql`
     insert into ${waitlistEntry} (email, locale)
     select ${email}, ${input.locale}
-    where not exists (select 1 from ${user} where ${user.email} = ${email})
+    where not exists (select 1 from ${user}
+      where ${user.email} = ${email} or ${user.mailbox} = ${mailboxOf(email)})
     on conflict (email) do nothing`);
 }
 

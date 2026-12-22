@@ -24,6 +24,10 @@ import {
 } from "@/lib/admin/enforcement";
 import { describePerson } from "@/lib/analytics/person";
 import { deleteAllUserAttachments } from "@/lib/attachments/store";
+import {
+  accountOfMailbox,
+  notifyAccountExists,
+} from "@/lib/auth/account-rules";
 import { recordAuthEvent } from "@/lib/auth/audit";
 import {
   deleteAllUserAvatars,
@@ -32,6 +36,7 @@ import {
 } from "@/lib/auth/avatar";
 import { CLIENT_IP_HEADER } from "@/lib/auth/client-ip";
 import { LAST_LOGIN_METHOD_COOKIE, PASSWORD_RULES } from "@/lib/auth/config";
+import { isEmailDomainRefused } from "@/lib/auth/email-domains";
 import {
   callbackFromVerificationUrl,
   resetPasswordUrl,
@@ -172,6 +177,10 @@ function createAuth() {
             expiresInMinutes: RESET_PASSWORD_TTL / 60,
           }),
         );
+      },
+      // The page says "check your email" either way; this is that email.
+      onExistingUserSignUp: async ({ user }, request) => {
+        await notifyAccountExists(user, request?.headers ?? null);
       },
       onPasswordReset: async ({ user }, request) => {
         // Reset links and pending sign-in challenges for this user are all
@@ -341,9 +350,29 @@ function createAuth() {
                 message: SIGNUPS_CLOSED_MESSAGE,
               });
             }
+            if (await isEmailDomainRefused(newUser.email)) {
+              throw APIError.from("BAD_REQUEST", {
+                code: "DISPOSABLE_EMAIL",
+                message: "Use a permanent email address.",
+              });
+            }
+            const headers = context?.request?.headers ?? context?.headers;
+            // The same inbox under another spelling (`+tag`, Gmail's dots).
+            // On `/sign-up/email` Better Auth turns this 403 into the
+            // answer a new address gets, so nobody learns of the account;
+            // a Google sign-in proved the inbox is theirs and is told.
+            const holder = await accountOfMailbox(newUser.email);
+            if (holder) {
+              if (context?.path === "/sign-up/email") {
+                await notifyAccountExists(holder, headers ?? null);
+              }
+              throw APIError.from("FORBIDDEN", {
+                code: "ACCOUNT_EXISTS",
+                message: "This mailbox already has an account.",
+              });
+            }
             // The language they signed up in: their emails (the
             // verification link is sent next) are written in it.
-            const headers = context?.request?.headers ?? context?.headers;
             return {
               data: {
                 ...newUser,
