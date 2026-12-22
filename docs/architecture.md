@@ -211,6 +211,46 @@ it.
 Admin power (CLI grant + verified email + no ban + two-factor) is
 recomputed from Postgres on every request in `src/lib/auth/session.ts`;
 nothing else decides it, and nothing in `src/` writes the `admin` table.
+
+**The passkey check.** The admin area (pages, `withAdmin` routes,
+`runAdminAction`, every `AdminContext`) also needs a passkey check on the
+session in the last 15 minutes (`ADMIN_VERIFICATION_WINDOW_MS`, fixed from
+the check, not extended by use; `adminAreaStatus` in `admin-status.ts`,
+read by `session.ts` in the same statement as the admin facts). The check
+is our own WebAuthn ceremony (`src/lib/auth/admin-verification.ts`, the
+only writer of `admin_verification`), not Better Auth's passkey sign-in,
+which would mint a session: the challenge is stored on the session's row
+(single use, five minutes), only the session user's passkeys are offered
+and accepted, user verification is required, and success stamps
+`verified_at` on that session (gone with it). `isAdmin` alone stays the
+account's standing (its own usage figures, credit exemption, the menu's
+link), so the local replica's epoch does not flip every 15 minutes. An
+admin without a recent check gets no shell; the page's `requireAdmin`
+sends them to `/admin/verify?next=` (the check, or "add a passkey"
+without one), which returns them where they were going, query included
+(`withSearchParams`). A `withAdmin` route answers that admin's own browser
+403 `verify_admin` (`fetchAdmin` sends the page to the check; everyone
+else still gets the ordinary 404); an admin action answers
+`code: "verify-admin"`, and `useAdminSudo` asks for the passkey in a
+dialog (the browser's prompt opens from its button: Safari wants a fresh
+click) and sends the action again. Admin sudo (the password every 10
+minutes) is unchanged.
+
+A passkey is only as strong as the way it was added, so an admin
+account's passkeys (any account with a row in `admin`) follow
+`passkeyChangeRule` (`admin-status.ts`), enforced on Better Auth's
+passkey endpoints (`security-plugin.ts`, before the fresh-session rule):
+adding or removing one needs a passkey check on that session in the last
+15 minutes, and the first one needs the password and the two-factor code
+proved on that session in the last 10 minutes (`confirmAdminEnrolment`,
+stamped as `enrolment_confirmed_at`; the "Add a passkey" screen asks for
+both, then registers the key). Without it, a stolen cookie with the
+password, a cookie stolen in the first minutes of a session, or a
+phishing proxy relaying one sign-in could add their own passkey and open
+the area. A lost passkey is recovered by an operator: `admin:revoke`, the
+user removes the old passkey in settings, `admin:grant`, and the first
+passkey again.
+
 What admins change reaches the chat like this:
 
 - **Ban.** One transaction writes `user_ban`, deletes the user's sessions

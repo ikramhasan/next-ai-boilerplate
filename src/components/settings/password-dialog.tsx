@@ -37,7 +37,7 @@ export function PasswordDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
   title: string;
-  description: ReactNode;
+  description?: ReactNode;
   confirmLabel: string;
   destructive?: boolean;
   /** Helps password managers pick the right entry. */
@@ -93,7 +93,9 @@ export function PasswordDialog({
         <form onSubmit={submit} className="contents">
           <DialogHeader>
             <DialogTitle>{title}</DialogTitle>
-            <DialogDescription>{description}</DialogDescription>
+            {description ? (
+              <DialogDescription>{description}</DialogDescription>
+            ) : null}
           </DialogHeader>
           <DialogBody className="flex flex-col gap-4">
             {children}

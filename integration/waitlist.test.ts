@@ -23,6 +23,7 @@ import {
   mayCreateAccount,
   readInvitation,
 } from "@/lib/waitlist/store";
+import { unlockAdmin } from "./admin-unlock";
 import {
   authFetch,
   Browser,
@@ -138,6 +139,7 @@ beforeAll(async () => {
   ]);
   expect(granted.stdout + granted.stderr).toMatch(/admin/i);
   as(admin);
+  await unlockAdmin(admin.id);
   await requireAdminApi();
   expect((await confirmPassword({ password: admin.password })).ok).toBe(true);
   await setSignups(false);

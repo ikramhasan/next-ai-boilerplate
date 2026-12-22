@@ -39,6 +39,20 @@
     "backToChat": "Back to chat",
     "openSecurity": "Open security settings"
   },
+  "needsPasskey": {
+    "title": "Add a passkey to use admin",
+    "add": "Add passkey",
+    "back": "Back to chat",
+    "continue": "Continue"
+  },
+  "verify": {
+    "title": "Unlock admin",
+    "use": "Use passkey",
+    "failed": "That passkey didn't work. Try again.",
+    "required": "Unlock admin with your passkey to continue.",
+    "noPasskey": "Add a passkey first.",
+    "back": "Back to chat"
+  },
   "sudo": {
     "cancelled": "Cancelled.",
     "title": "Confirm it's you",
@@ -769,6 +783,8 @@
       "sessionRevoked": "Ended a session",
       "sessionsRevoked": "Ended other sessions",
       "reauthenticated": "Confirmed password",
+      "adminVerified": "Unlocked admin",
+      "adminVerificationFailed": "Failed to unlock admin",
       "avatarChanged": "Changed avatar",
       "accountDeleted": "Deleted account"
     }
@@ -1074,5 +1090,6 @@
     },
     "searchLabel": "Search by email",
     "searchPlaceholder": "Search email"
-  }
+  },
+  "passkeyRule": "Unlock admin first, then try again."
 }

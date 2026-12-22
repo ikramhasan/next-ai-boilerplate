@@ -35,6 +35,7 @@ import { confirmPassword } from "@/lib/auth/actions";
 import { type AdminContext, requireAdminApi } from "@/lib/auth/session";
 import { getCreditBalance, readCreditBalance } from "@/lib/credits/balance";
 import { chargeMicros } from "@/lib/credits/math";
+import { unlockAdmin } from "./admin-unlock";
 import {
   authFetch,
   type Browser,
@@ -140,6 +141,7 @@ beforeAll(async () => {
     expect(granted.stdout + granted.stderr).toMatch(/admin/i);
   }
   as(full);
+  await unlockAdmin(full.id);
   fullAdmin = await requireAdminApi();
   // Fresh password confirmation (sudo) for the tests that act.
   expect((await confirmPassword({ password: full.password })).ok).toBe(true);
@@ -234,6 +236,7 @@ describe("sudo", () => {
       sudoAdmin.email,
     ]);
     as(sudoAdmin);
+    await unlockAdmin(sudoAdmin.id);
     await db
       .update(session)
       .set({ reauthenticatedAt: null })
@@ -709,6 +712,7 @@ describe("adjusting a user's credits", () => {
     await enableTwoFactor(temp);
     await run$(process.execPath, ["scripts/admin.mts", "grant", temp.email]);
     as(temp);
+    await unlockAdmin(temp.id);
     expect((await confirmPassword({ password: temp.password })).ok).toBe(true);
     expect(
       await actions.adjustUserCredits({

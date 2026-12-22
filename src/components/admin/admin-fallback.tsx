@@ -23,3 +23,8 @@ export function AdminShellMarker({ children }: { children: ReactNode }) {
 export function AdminFallback({ children }: { children: ReactNode }) {
   return use(InAdminShell) ? children : null;
 }
+
+/** Inside the admin shell (the area is open to this session)? */
+export function useInAdminShell(): boolean {
+  return use(InAdminShell);
+}

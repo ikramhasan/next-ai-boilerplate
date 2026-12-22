@@ -26,9 +26,16 @@ async function Security() {
     listUserPasskeys(user.id),
     listUserSessions(user.id, current?.session.id ?? ""),
   ]);
+  // Admin text reaches admins only: the passkey rule's refusal
+  // (`security-plugin.ts`) in words, for accounts it applies to.
+  const adminPasskeyRule =
+    user.isAdmin || user.adminNeedsTwoFactor
+      ? (await getTranslations("admin"))("passkeyRule")
+      : undefined;
   return (
     <SecurityForm
       email={user.email}
+      adminPasskeyRule={adminPasskeyRule}
       twoFactorEnabled={user.twoFactorEnabled}
       passkeys={passkeys.map(({ id, name, createdAt, deviceType }) => ({
         id,

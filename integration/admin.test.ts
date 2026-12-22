@@ -40,6 +40,7 @@ import {
   requireAdminApi,
   type SessionUser,
 } from "@/lib/auth/session";
+import { unlockAdmin } from "./admin-unlock";
 import {
   authFetch,
   BASE,
@@ -163,6 +164,7 @@ beforeAll(async () => {
   expect((await cli("grant", full.email)).code).toBe(0);
   expect((await cli("grant", noTwoFactor.email)).code).toBe(0);
   as(full);
+  await unlockAdmin(full.id);
   fullAdmin = await requireAdminApi();
 });
 
@@ -323,7 +325,14 @@ async function everyAdminCall(target: string) {
   return results;
 }
 
-function expectRefused(results: Record<string, unknown>) {
+/**
+ * `signedOut`: no session at all (anonymous, or a banned user signed out):
+ * the trace route, a chat route, answers 401 like every other one.
+ */
+function expectRefused(
+  results: Record<string, unknown>,
+  { signedOut = false } = {},
+) {
   expect(results.requireAdminApi).toBeInstanceOf(NotAdminError);
   for (const key of ["ban", "unban", "revoke", "cap", "signups", "chat"]) {
     expect(results[key], key).toEqual({
@@ -333,13 +342,13 @@ function expectRefused(results: Record<string, unknown>) {
     });
   }
   expect(results.usersRoute).toBe(404);
-  expect(results.traceRoute).toBe(404);
+  expect(results.traceRoute).toBe(signedOut ? 401 : 404);
 }
 
 describe("everyone but a full admin is refused", () => {
   it("refuses anonymous visitors", async () => {
     as(null);
-    expectRefused(await everyAdminCall(other.id));
+    expectRefused(await everyAdminCall(other.id), { signedOut: true });
   });
 
   it("refuses a normal user", async () => {
@@ -378,7 +387,7 @@ describe("everyone but a full admin is refused", () => {
     // Admins cannot ban admins; a ban row added another way still applies.
     await db.insert(userBan).values({ userId: banned.id, reason: "test" });
     expect(await getCurrentUser()).toBeNull();
-    expectRefused(await everyAdminCall(other.id));
+    expectRefused(await everyAdminCall(other.id), { signedOut: true });
   });
 
   it("does not accept a hand-made admin context", async () => {

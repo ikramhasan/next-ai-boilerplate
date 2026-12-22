@@ -1,7 +1,9 @@
 import "server-only";
 import { env } from "@/env";
+import { ADMIN_VERIFY_ERROR } from "@/lib/auth/redirect";
 import {
   type AdminContext,
+  AdminVerificationRequiredError,
   NotAdminError,
   notFoundResponse,
   requireAdminApi,
@@ -82,7 +84,9 @@ export function withUser<Context>(
  *   export const GET = withAdmin(async (request, { admin }) => { ... });
  *
  * Everyone who is not an admin (anonymous visitors included) gets a 404
- * like an unknown route, before anything else is looked at; then
+ * like an unknown route, before anything else is looked at; an admin whose
+ * session has no passkey check in the last 15 minutes gets a 403
+ * `{ error: "verify_admin" }` (their own browser, sent to the check); then
  * cross-origin state-changing requests get a 403, and unexpected errors a
  * generic 500.
  */
@@ -100,6 +104,14 @@ export function withAdmin<Context>(
       }
       return await handler(request, { ...context, admin });
     } catch (error) {
+      if (error instanceof AdminVerificationRequiredError) {
+        // Only an admin's own session gets here: their page tells them to
+        // unlock the area again (`fetchAdmin`).
+        return Response.json(
+          { error: ADMIN_VERIFY_ERROR },
+          { status: 403, headers: { "Cache-Control": "no-store" } },
+        );
+      }
       if (error instanceof NotAdminError) {
         return notFoundResponse();
       }

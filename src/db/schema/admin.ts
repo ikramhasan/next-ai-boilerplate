@@ -13,7 +13,7 @@ import {
 // Relative, not `@/`: drizzle-kit loads schema files without tsconfig paths.
 import { MAX_CREDIT_MARKUP_BPS } from "../../lib/ai/limits";
 import { primaryId, timestamptz } from "../columns";
-import { user } from "./auth";
+import { session, user } from "./auth";
 
 /*
  * The admin system (`src/lib/admin/`, AGENTS.md "Admin").
@@ -29,6 +29,8 @@ import { user } from "./auth";
  *   no active ban and two-factor on.
  * - `admin_event`: the admin audit log. Append-only from the app.
  * - `user_ban`, `user_limit`, `app_setting`: what admins change.
+ * - `admin_verification`: the passkey check that opens the admin area to
+ *   one session for a while (`src/lib/auth/admin-verification.ts`).
  */
 
 /** A row here is an admin grant. CLI-only. */
@@ -159,6 +161,33 @@ export const appSetting = pgTable(
       sql`${table.signupCreditMicros} is null or ${table.signupCreditMicros} >= 0`,
     ),
   ],
+);
+
+/**
+ * The passkey check that opens the admin area to one session
+ * (`src/lib/auth/admin-verification.ts`). One row per session, gone with
+ * it (sign-out, revocation, a ban). `challenge` is the WebAuthn challenge
+ * waiting for its answer (single use: taken back when the answer arrives);
+ * `verified_at` is when a passkey of the session's own user last answered
+ * one, with user verification; `enrolment_confirmed_at` is when the
+ * password and the two-factor code were last proved on the session to add
+ * the account's first passkey. Written only by that module.
+ */
+export const adminVerification = pgTable(
+  "admin_verification",
+  {
+    sessionId: uuid()
+      .primaryKey()
+      .references(() => session.id, { onDelete: "cascade" }),
+    userId: uuid()
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    challenge: text(),
+    challengeExpiresAt: timestamptz(),
+    verifiedAt: timestamptz(),
+    enrolmentConfirmedAt: timestamptz(),
+  },
+  (table) => [index("admin_verification_user_id_idx").on(table.userId)],
 );
 
 export type AdminEvent = typeof adminEvent.$inferSelect;

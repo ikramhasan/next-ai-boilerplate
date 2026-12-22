@@ -466,6 +466,20 @@ unknown URL gets: the app's "Page not found", status 404, same body and
 headers. The proxy (`src/proxy.ts`) answers before any admin page renders;
 the pages, actions and routes still check for themselves.
 
+Opening the admin area asks for one of the admin's passkeys (with its PIN
+or biometric), and asks again 15 minutes after that, on every device: the
+check belongs to the session, so a stolen session cookie alone never opens
+the area, for reading or for changes. An admin with no passkey sees "Add a
+passkey to use admin" and adds one right there, after their password and
+a two-step code; after you deploy this, existing admins do that before
+they can use `/admin` again. From then on an admin's passkeys change only
+from a session that just used one (Settings refuses otherwise), so a
+stolen password cannot add a passkey. There is no fallback to the
+password. A lost passkey (no other one left) is recovered with the CLI:
+revoke the admin, have them remove the old passkey in Settings > Security,
+grant them again, and they add a new one from `/admin`. Each check is in the account's
+`auth_event` log (`admin_verified`, `admin_verification_failed`).
+
 Every admin change asks for the admin's password once every 10 minutes,
 including the first one after signing in: a new session, from a password,
 a passkey or anything else, does not count as having confirmed it.
@@ -687,7 +701,7 @@ private one, CI and the deploy count against the account's Actions minutes.
 - [ ] Attach a Word file in a chat: its card shows its pages, the answer reads it, and its download is the file you attached (the converter works).
 - [ ] `AI_MOCK=false` and `ANTHROPIC_API_KEY` set; a chat answers; `/admin/usage` shows the call with a cost.
 - [ ] `TINYFISH_API_KEY` set; ask something recent: the thinking block shows the searches and the answer lists its sources.
-- [ ] The first admin granted (`node scripts/admin.mts grant <email>` in the migrate image, section 13), with two-step verification on; `/admin` opens for them and is a "Page not found" for a normal account.
+- [ ] The first admin granted (`node scripts/admin.mts grant <email>` in the migrate image, section 13), with two-step verification on and a passkey added; `/admin` opens for them after the passkey check and is a "Page not found" for a normal account.
 - [ ] Work through "Never run against real Claude" in docs/architecture.md.
 - [ ] Dictation (if `SONIOX_API_KEY` is set): `SONIOX_REGION` matches the project's region; dictate a sentence and see the text appear; `/admin/usage` shows a `soniox/stt-rt-v6` call; Soniox is in the privacy policy.
 - [ ] Billing (if `CREEM_API_KEY` is set): the key is the live store's, `pnpm billing:provision` says `exists` six times, the webhook endpoint is registered and its secret set; buy the cheapest plan with a real card, see the plan and its credits, then `pnpm billing:drift` reports no drift; refund and cancel that purchase in Creem's dashboard and see the plan end.

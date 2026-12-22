@@ -8,6 +8,7 @@ import { parseAdminEventFilters, parseAdminRange } from "@/lib/admin/filters";
 import { getAdminOverview } from "@/lib/admin/overview";
 import { getRevenueHeadline } from "@/lib/admin/revenue";
 import { getAppSettings } from "@/lib/admin/settings";
+import { withSearchParams } from "@/lib/auth/redirect";
 import { requireAdmin } from "@/lib/auth/session";
 import { billingEnabled } from "@/lib/billing/config";
 
@@ -25,9 +26,10 @@ export default function AdminOverviewPage(props: PageProps<"/[locale]/admin">) {
 async function AdminOverviewPageContent({
   searchParams,
 }: PageProps<"/[locale]/admin">) {
-  const admin = await requireAdmin("/admin");
+  const query = await searchParams;
+  const admin = await requireAdmin(withSearchParams("/admin", query));
   const t = await getTranslations("admin.pages.overview");
-  const range = parseAdminRange(await searchParams);
+  const range = parseAdminRange(query);
   const now = new Date();
   const [overview, events, settings, revenue] = await Promise.all([
     getAdminOverview(admin, range, now),

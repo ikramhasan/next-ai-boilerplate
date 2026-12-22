@@ -8,6 +8,7 @@ import {
 } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
+import { fetchAdmin } from "@/components/admin/fetch-admin";
 import {
   AssistantMessage,
   type AssistantMessageProps,
@@ -281,10 +282,10 @@ export function AdminChatTranscriptContainer({
         navigate(adminChatViewToParams({ message: siblingId }));
       }}
       loadTrace={async (messageId) => {
-        const response = await fetch(
+        const response = await fetchAdmin(
           `${base}/messages/${encodeURIComponent(messageId)}/trace`,
         );
-        return response.ok ? ((await response.json()) as RunData) : null;
+        return response?.ok ? ((await response.json()) as RunData) : null;
       }}
       attachmentSource={(attachmentId) =>
         `${base}/attachments/${encodeURIComponent(attachmentId)}`

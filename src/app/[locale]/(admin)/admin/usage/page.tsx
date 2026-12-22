@@ -7,6 +7,7 @@ import { UsageDashboard } from "@/components/usage/usage-dashboard";
 import { parseAdminRange, parseAdminUserFilters } from "@/lib/admin/filters";
 import { getAdminUsage } from "@/lib/admin/usage";
 import { listAdminUsers } from "@/lib/admin/users";
+import { withSearchParams } from "@/lib/auth/redirect";
 import { requireAdmin } from "@/lib/auth/session";
 
 /** By default the usage page's list puts the biggest spenders first. */
@@ -30,9 +31,9 @@ export default function AdminUsagePage(
 async function AdminUsagePageContent({
   searchParams,
 }: PageProps<"/[locale]/admin/usage">) {
-  const admin = await requireAdmin("/admin/usage");
-  const t = await getTranslations("admin.pages.usage");
   const params = await searchParams;
+  const admin = await requireAdmin(withSearchParams("/admin/usage", params));
+  const t = await getTranslations("admin.pages.usage");
   const range = parseAdminRange(params);
   const filters = parseAdminUserFilters(params, BY_SPEND);
   const now = new Date();

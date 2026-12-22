@@ -61,6 +61,8 @@
     "@better-auth/passkey": "1.7.30",
     "@composio/client": "2.6.1",
     "@shadcn/react": "^0.3.1",
+    "@simplewebauthn/browser": "13.3.0",
+    "@simplewebauthn/server": "13.3.3",
     "@streamdown/math": "1.1.0",
     "@t3-oss/env-nextjs": "^0.13.11",
     "@tiny-fish/sdk": "0.11.1",

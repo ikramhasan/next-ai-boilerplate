@@ -12,6 +12,7 @@ import { useAdminFormat } from "@/components/admin/use-admin-format";
 import { type AdminChatView, getAdminChat } from "@/lib/admin/chats";
 import { parseAdminChatView } from "@/lib/admin/filters";
 import { modelDisplayName } from "@/lib/ai/models";
+import { withSearchParams } from "@/lib/auth/redirect";
 import { requireAdmin } from "@/lib/auth/session";
 
 /**
@@ -34,9 +35,12 @@ async function AdminUserChatPageContent({
   searchParams,
 }: PageProps<"/[locale]/admin/users/[id]/chats/[chatId]">) {
   const { id, chatId } = await params;
-  const admin = await requireAdmin(`/admin/users/${id}/chats/${chatId}`);
+  const query = await searchParams;
+  const admin = await requireAdmin(
+    withSearchParams(`/admin/users/${id}/chats/${chatId}`, query),
+  );
   const t = await getTranslations("admin");
-  const options = parseAdminChatView(await searchParams);
+  const options = parseAdminChatView(query);
   const view = await getAdminChat(admin, id, chatId, options);
   if (!view) {
     notFound();

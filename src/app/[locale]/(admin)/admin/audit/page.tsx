@@ -5,6 +5,7 @@ import { AdminPage } from "@/components/admin/admin-page";
 import { AdminAuditSkeleton } from "@/components/admin/admin-skeletons";
 import { listAdminEventActors, listAdminEvents } from "@/lib/admin/events";
 import { parseAdminEventFilters } from "@/lib/admin/filters";
+import { withSearchParams } from "@/lib/auth/redirect";
 import { requireAdmin } from "@/lib/auth/session";
 
 /** The admin audit log (`listAdminEvents`), filtered through the URL. */
@@ -22,9 +23,10 @@ export default function AdminAuditPage(
 async function AdminAuditPageContent({
   searchParams,
 }: PageProps<"/[locale]/admin/audit">) {
-  const admin = await requireAdmin("/admin/audit");
+  const query = await searchParams;
+  const admin = await requireAdmin(withSearchParams("/admin/audit", query));
   const t = await getTranslations("admin.pages.audit");
-  const filters = parseAdminEventFilters(await searchParams);
+  const filters = parseAdminEventFilters(query);
   const [events, actors] = await Promise.all([
     listAdminEvents(admin, filters),
     listAdminEventActors(admin),

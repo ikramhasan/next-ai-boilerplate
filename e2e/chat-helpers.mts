@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { createHmac } from "node:crypto";
+import { createHmac, randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
 import { promisify } from "node:util";
 import { type ConsoleMessage, expect, type Page } from "@playwright/test";
@@ -150,7 +150,7 @@ export async function signIn(
 }
 
 /** RFC 6238 TOTP (SHA-1, 6 digits, 30 s) for a base32 secret. */
-function totp(secret: string, at = Date.now()): string {
+export function totp(secret: string, at = Date.now()): string {
   const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
   let bits = "";
   for (const char of secret.replace(/=+$/, "").toUpperCase()) {
@@ -186,12 +186,16 @@ export interface AdminSession extends Session {
 
 /**
  * A full admin: a new confirmed user, signed in, two-step verification
- * enrolled through the auth API, then granted by the CLI.
+ * enrolled through the auth API, then granted by the CLI. Unless
+ * `unlocked: false`, the session has also passed the admin passkey check
+ * (written to the database as `src/lib/auth/admin-verification.ts` leaves
+ * it; `admin-passkey.spec.ts` runs the real check in a browser).
  */
 export async function signInAdmin(
   db: Client,
   baseURL: string,
   label = "admin",
+  { unlocked = true }: { unlocked?: boolean } = {},
 ): Promise<AdminSession> {
   const { email, password, jar } = await signUp(db, baseURL, label);
   const post = async (path: string, body: unknown, extra = {}) => {
@@ -224,7 +228,10 @@ export async function signInAdmin(
     await fetch(`${baseURL}/api/auth/get-session`, {
       headers: { cookie: jar.header() },
     })
-  ).json()) as { user: { id: string } };
+  ).json()) as { user: { id: string }; session: { id: string } };
+  if (unlocked) {
+    await unlockAdminSession(db, session.user.id, session.session.id);
+  }
   return {
     baseURL,
     cookie: jar.header(),
@@ -233,6 +240,33 @@ export async function signInAdmin(
     password,
     totpSecret,
   };
+}
+
+/**
+ * Stands in for the admin passkey check on one session: a stored passkey
+ * (a key that never signs anything here) and the session's check, now.
+ */
+async function unlockAdminSession(
+  db: Client,
+  userId: string,
+  sessionId: string,
+) {
+  await db.query(
+    `insert into passkey (name, public_key, user_id, credential_id, counter, device_type, backed_up, transports)
+     select 'e2e', $2, $1, $3, 0, 'singleDevice', false, 'internal'
+     where not exists (select 1 from passkey where user_id = $1)`,
+    [
+      userId,
+      randomBytes(77).toString("base64"),
+      randomBytes(16).toString("base64url"),
+    ],
+  );
+  await db.query(
+    `insert into admin_verification (session_id, user_id, verified_at)
+     values ($1, $2, now())
+     on conflict (session_id) do update set verified_at = now()`,
+    [sessionId, userId],
+  );
 }
 
 /** A new, confirmed user (not signed in); its email and password. */

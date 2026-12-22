@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { safeRedirectPath } from "@/lib/auth/redirect";
+import {
+  adminReturnPath,
+  safeRedirectPath,
+  withSearchParams,
+} from "@/lib/auth/redirect";
 
 describe("safeRedirectPath", () => {
   it.each([
@@ -44,5 +48,49 @@ describe("safeRedirectPath", () => {
 
   it("normalises dot segments without leaving the origin", () => {
     expect(safeRedirectPath("/a/../../settings")).toBe("/settings");
+  });
+});
+
+describe("adminReturnPath", () => {
+  it("keeps an admin page, its query included", () => {
+    expect(adminReturnPath("/admin")).toBe("/admin");
+    expect(adminReturnPath("/admin/users/1?tab=chats")).toBe(
+      "/admin/users/1?tab=chats",
+    );
+  });
+
+  it("sends anything else to the admin home", () => {
+    for (const value of [
+      undefined,
+      "",
+      "/",
+      "/administrator",
+      "/settings",
+      "/admin/verify",
+      "/admin/verify?next=/admin/users",
+      "//evil.example/admin",
+      "https://evil.example/admin",
+      ["/admin/users"],
+    ]) {
+      expect(adminReturnPath(value), String(value)).toBe("/admin");
+    }
+  });
+});
+
+describe("withSearchParams", () => {
+  it("keeps the path alone without a query", () => {
+    expect(withSearchParams("/admin/users", {})).toBe("/admin/users");
+    expect(withSearchParams("/admin/users", { q: undefined })).toBe(
+      "/admin/users",
+    );
+  });
+
+  it("adds every value, encoded, and survives the passkey check", () => {
+    const path = withSearchParams("/admin/users/1/chats/2", {
+      message: "abc",
+      tag: ["a b", "c&d"],
+    });
+    expect(path).toBe("/admin/users/1/chats/2?message=abc&tag=a+b&tag=c%26d");
+    expect(adminReturnPath(path)).toBe(path);
   });
 });

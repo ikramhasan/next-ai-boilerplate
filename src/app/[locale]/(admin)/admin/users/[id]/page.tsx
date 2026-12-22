@@ -26,6 +26,7 @@ import { countAdminUserFeedback } from "@/lib/admin/feedback";
 import { parseAdminUserDetail, parseAdminUserTab } from "@/lib/admin/filters";
 import { getAppSettings } from "@/lib/admin/settings";
 import { getAdminUser } from "@/lib/admin/user-detail";
+import { withSearchParams } from "@/lib/auth/redirect";
 import { requireAdmin } from "@/lib/auth/session";
 
 /**
@@ -48,9 +49,11 @@ async function AdminUserPageContent({
   searchParams,
 }: PageProps<"/[locale]/admin/users/[id]">) {
   const { id } = await params;
-  const admin = await requireAdmin(`/admin/users/${id}`);
-  const t = await getTranslations("admin.pages.user");
   const query = await searchParams;
+  const admin = await requireAdmin(
+    withSearchParams(`/admin/users/${id}`, query),
+  );
+  const t = await getTranslations("admin.pages.user");
   const options = parseAdminUserDetail(query);
   const now = new Date();
   const [detail, settings, feedback] = await Promise.all([

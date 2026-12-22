@@ -11,6 +11,7 @@ import {
 } from "@/components/usage/usage-range-control";
 import { parseRevenueRange } from "@/lib/admin/filters";
 import { getAdminRevenue } from "@/lib/admin/revenue";
+import { withSearchParams } from "@/lib/auth/redirect";
 import { requireAdmin } from "@/lib/auth/session";
 import { billingEnabled } from "@/lib/billing/config";
 
@@ -35,12 +36,13 @@ export default function AdminRevenuePage(
 async function AdminRevenuePageContent({
   searchParams,
 }: PageProps<"/[locale]/admin/revenue">) {
-  const admin = await requireAdmin("/admin/revenue");
+  const query = await searchParams;
+  const admin = await requireAdmin(withSearchParams("/admin/revenue", query));
   if (!billingEnabled()) {
     notFound();
   }
   const t = await getTranslations("admin.pages.revenue");
-  const range = parseRevenueRange(await searchParams);
+  const range = parseRevenueRange(query);
   const revenue = await getAdminRevenue(admin, range);
   return (
     <UsageRangeProvider>

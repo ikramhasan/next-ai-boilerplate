@@ -6,6 +6,7 @@ import { AdminUserChatsSkeleton } from "@/components/admin/admin-skeletons";
 import { AdminUserChatsContainer } from "@/components/admin/admin-user-chats";
 import { listAdminUserChats } from "@/lib/admin/chats";
 import { parseAdminChatList } from "@/lib/admin/filters";
+import { withSearchParams } from "@/lib/auth/redirect";
 import { requireAdmin } from "@/lib/auth/session";
 
 /**
@@ -28,9 +29,12 @@ async function AdminUserChatsPageContent({
   searchParams,
 }: PageProps<"/[locale]/admin/users/[id]/chats">) {
   const { id } = await params;
-  const admin = await requireAdmin(`/admin/users/${id}/chats`);
+  const query = await searchParams;
+  const admin = await requireAdmin(
+    withSearchParams(`/admin/users/${id}/chats`, query),
+  );
   const t = await getTranslations("admin.pages");
-  const options = parseAdminChatList(await searchParams);
+  const options = parseAdminChatList(query);
   const list = await listAdminUserChats(admin, id, options);
   if (!list) {
     notFound();
