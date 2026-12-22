@@ -593,7 +593,10 @@ jobs:
   deploy:
     name: Deploy
     needs: ci-passed
-    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.ci-passed.result == 'success' }}
+    # `!cancelled()` replaces the implicit `success()`, which also looks at the
+    # jobs behind `CI passed`: dependency review is always skipped on main, and
+    # that alone would skip the deploy.
+    if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.ci-passed.result == 'success' }}
     permissions:
       contents: read
       checks: read
