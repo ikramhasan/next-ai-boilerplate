@@ -182,9 +182,9 @@
     "millions": "{count, number}M",
     "thousands": "{count, number}K",
     "descriptions": {
-      "claude-opus-5-5": "Most capable for everyday work: writing, analysis, code.",
+      "claude-opus-5-6": "Most capable for everyday work: writing, analysis, code.",
       "claude-fable-5-2": "Deepest reasoning for the hardest problems. Slower, pricier.",
-      "claude-sonnet-5-5": "Fast and capable, at half the price of Opus.",
+      "claude-sonnet-5-6": "Fast and capable, at half the price of Opus.",
       "claude-haiku-5-5": "Quickest and cheapest, for simple questions."
     },
     "efforts": {

@@ -137,7 +137,7 @@ async function seedAnswer(
   let model: string | null = null;
   if (!answer.noRun) {
     const runId = `wrun_fbk_${id()}`;
-    model = answer.requested ?? "claude-opus-5-5";
+    model = answer.requested ?? "claude-opus-5-6";
     await db.insert(run).values({
       id: runId,
       chatId,
@@ -188,7 +188,7 @@ async function seedChat(
     id: chatId,
     userId: owner.id,
     title: "Secret plans for the merger",
-    modelId: "claude-opus-5-5",
+    modelId: "claude-opus-5-6",
     effort: "medium",
     lastMessageAt: at(0),
   });
@@ -226,7 +226,7 @@ beforeAll(async () => {
   carl = await createOwner("Carl");
   await seedChat(ann, [
     { rating: "up" },
-    { rating: "down", comment: "Too long", served: "claude-sonnet-5-5" },
+    { rating: "down", comment: "Too long", served: "claude-sonnet-5-6" },
     { rating: "up", comment: "Spot on 👍" },
   ]);
   await seedChat(bob, [
@@ -271,7 +271,7 @@ describe("the list", () => {
     );
     expect(list.rows.find((row) => row.comment === "Too long")).toMatchObject({
       rating: "down",
-      modelId: "claude-sonnet-5-5",
+      modelId: "claude-sonnet-5-6",
       user: { id: ann.id, name: ann.name, email: ann.email },
     });
     // The requested model when no call says otherwise; none without a run.

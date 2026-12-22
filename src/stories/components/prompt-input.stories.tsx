@@ -170,16 +170,16 @@ function useRun() {
 
 const MODELS = [
   {
-    id: "claude-opus-5-5",
-    name: "Claude Opus 5.5",
-    shortName: "Opus 5.5",
+    id: "claude-opus-5-6",
+    name: "Claude Opus 5.6",
+    shortName: "Opus 5.6",
     provider: "Anthropic",
     icon: <AsteriskIcon className="text-warning" />,
   },
   {
-    id: "claude-sonnet-5-5",
-    name: "Claude Sonnet 5.5",
-    shortName: "Sonnet 5.5",
+    id: "claude-sonnet-5-6",
+    name: "Claude Sonnet 5.6",
+    shortName: "Sonnet 5.6",
     provider: "Anthropic",
     icon: <AsteriskIcon className="text-warning" />,
   },
@@ -202,7 +202,7 @@ const PROVIDERS = [...new Set(MODELS.map((model) => model.provider))];
 
 function ComposerModelPicker() {
   return (
-    <ModelSelector defaultValue="claude-opus-5-5">
+    <ModelSelector defaultValue="claude-opus-5-6">
       <ModelSelectorTrigger>
         <ModelSelectorValue>
           {(value) => {

@@ -15,7 +15,7 @@ describe("trace events", () => {
     const summary = summarizeEvent({
       callId: "call-1",
       stepNumber: 2,
-      modelId: "claude-opus-5-5",
+      modelId: "claude-opus-5-6",
       usage: { inputTokens: 10, outputTokens: 20 },
       messages: [{ role: "user", content: "a secret prompt" }],
       text: "a secret answer",

@@ -13,10 +13,10 @@ function slice(): {
 }
 
 describe("parseAnthropicSlice", () => {
-  it("reads the real models.dev entry saved on 2026-12-14", () => {
+  it("reads the real models.dev entry saved on 2026-12-22", () => {
     const { models, rejected } = parseAnthropicSlice(anthropicSlice);
     expect(rejected).toEqual([]);
-    expect(Object.keys(models)).toHaveLength(16);
+    expect(Object.keys(models)).toHaveLength(18);
 
     expect(models["claude-opus-5-5"]).toEqual({
       standard: {
@@ -41,6 +41,15 @@ describe("parseAnthropicSlice", () => {
       },
     ]);
     expect(models["claude-sonnet-5-5"]?.fast).toBeNull();
+    // Every offered model is priced; 5.6 costs what 5.5 did.
+    for (const id of MODEL_IDS) {
+      expect(models[id]).toBeDefined();
+    }
+    for (const family of ["opus", "sonnet"]) {
+      expect(models[`claude-${family}-5-6`]?.standard).toEqual(
+        models[`claude-${family}-5-5`]?.standard,
+      );
+    }
     expect(models["claude-fable-5-2"]?.standard.input).toBe(8);
   });
 
@@ -88,7 +97,7 @@ describe("parseAnthropicSlice", () => {
       "claude-opus-5-5",
       "claude-sonnet-5-5",
     ]);
-    expect(Object.keys(models)).toHaveLength(11);
+    expect(Object.keys(models)).toHaveLength(13);
   });
 
   it("throws when the provider entry itself is unusable", () => {

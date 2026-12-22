@@ -562,7 +562,7 @@ async function seedSpend(userId: string, costNanoUsd: number, at: Date) {
         costNanoUsd,
         contextTokens: 7,
         creditMicros: 3,
-        model: "claude-opus-5-5",
+        model: "claude-opus-5-6",
       },
     },
     status: "completed",
@@ -1116,7 +1116,7 @@ describe("usage stays with admins", () => {
     });
     // Credits and the context as a percentage; no tokens or cost.
     const visible = {
-      usage: { creditMicros: 3, contextPercent: 1, model: "claude-opus-5-5" },
+      usage: { creditMicros: 3, contextPercent: 1, model: "claude-opus-5-6" },
     };
     expect(loaded?.uiMessages[0]?.metadata).toEqual(visible);
     expect(loaded?.messages[0]?.message.metadata).toEqual(visible);

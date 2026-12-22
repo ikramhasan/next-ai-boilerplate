@@ -39,7 +39,7 @@ describe("fetchAnthropicCatalogue", () => {
     expect(result.status).toBe("ok");
     if (result.status === "ok") {
       expect(result.etag).toBe('W/"v2"');
-      expect(Object.keys(result.models)).toHaveLength(16);
+      expect(Object.keys(result.models)).toHaveLength(18);
       expect(result.models["claude-opus-5-5"]?.standard.input).toBe(4);
       expect(result.raw).toEqual(anthropicSlice);
     }

@@ -16,7 +16,7 @@ vi.mock("next/headers", () => import("./next-headers-mock"));
  * and anything older than the window never count.
  */
 
-const MODEL = "claude-opus-5-5";
+const MODEL = "claude-opus-5-6";
 const userIds: string[] = [];
 let seq = 0;
 

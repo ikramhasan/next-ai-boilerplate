@@ -52,9 +52,9 @@
     "billing:drift": "node scripts/billing.mts drift"
   },
   "dependencies": {
-    "@ai-sdk/anthropic": "4.0.120",
-    "@ai-sdk/react": "4.0.201",
-    "@ai-sdk/workflow": "2.0.127",
+    "@ai-sdk/anthropic": "4.0.127",
+    "@ai-sdk/react": "4.0.213",
+    "@ai-sdk/workflow": "2.0.139",
     "@aws-sdk/client-s3": "3.1189.0",
     "@aws-sdk/s3-request-presigner": "3.1189.0",
     "@base-ui/react": "^1.9.0",
@@ -67,7 +67,7 @@
     "@typstream/dom": "0.3.0",
     "@typstream/node": "0.2.0",
     "@workflow/world-postgres": "5.6.3",
-    "ai": "7.1.5",
+    "ai": "7.1.17",
     "better-auth": "1.7.30",
     "class-variance-authority": "^0.7.1",
     "cmdk": "^1.1.1",

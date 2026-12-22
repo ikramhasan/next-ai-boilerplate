@@ -98,7 +98,7 @@ async function seed() {
       id: main.chatId,
       userId: alice.id,
       title: "Trip planning",
-      modelId: "claude-opus-5-5",
+      modelId: "claude-opus-5-6",
       effort: "medium",
       lastMessageAt: at(30),
       lastReadAt: at(10),
@@ -117,7 +117,7 @@ async function seed() {
       id: others.archived,
       userId: alice.id,
       title: "Old archived",
-      modelId: "claude-opus-5-5",
+      modelId: "claude-opus-5-6",
       effort: "medium",
       lastMessageAt: at(40),
       archivedAt: at(41),
@@ -126,7 +126,7 @@ async function seed() {
       id: others.older,
       userId: alice.id,
       title: "Older trip",
-      modelId: "claude-opus-5-5",
+      modelId: "claude-opus-5-6",
       effort: "medium",
       lastMessageAt: at(3),
       activeRunId: "wrun_running",
@@ -175,7 +175,7 @@ async function seed() {
       assistantMessageId: main.answer1,
       userMessageId: main.user1,
       trigger: "submit",
-      requestedModelId: "claude-opus-5-5",
+      requestedModelId: "claude-opus-5-6",
       effort: "medium",
       status: "completed",
       startedAt: at(20),
@@ -192,7 +192,7 @@ async function seed() {
       assistantMessageId: main.answer2,
       userMessageId: main.user1,
       trigger: "regenerate",
-      requestedModelId: "claude-opus-5-5",
+      requestedModelId: "claude-opus-5-6",
       effort: "medium",
       status: "completed",
       startedAt: at(24),
@@ -208,8 +208,8 @@ async function seed() {
     callKey: id(),
     stepId: "step_1",
     attempt: 1,
-    requestedModelId: "claude-opus-5-5",
-    servedModelId: "claude-opus-5-5",
+    requestedModelId: "claude-opus-5-6",
+    servedModelId: "claude-opus-5-6",
     inputTokens: 1000,
     inputNoCacheTokens: 100,
     cacheReadTokens: 800,
@@ -230,7 +230,7 @@ async function seed() {
       callKey: id(),
       kept: false,
       attempt: 2,
-      servedModelId: "claude-sonnet-5-5",
+      servedModelId: "claude-sonnet-5-6",
       costNanoUsd: null,
       unpricedReason: "unknown-model",
       startedAt: at(19),
@@ -332,7 +332,7 @@ describe("searchChats", () => {
       id: search.chatId,
       userId: alice.id,
       title: "Comparing databases",
-      modelId: "claude-opus-5-5",
+      modelId: "claude-opus-5-6",
       effort: "medium",
       lastMessageAt: at(35),
     });
@@ -532,7 +532,7 @@ describe("run inspector", () => {
     const trace = await getRunTrace(alice.id, main.run1, "en");
     expect(trace?.requestedModel).toBeUndefined();
     expect(trace).toMatchObject({
-      model: "claude-opus-5-5",
+      model: "claude-opus-5-6",
       durationMs: 60_000,
       totalTokens: 1500,
       cost: 0.005,
@@ -551,7 +551,7 @@ describe("run inspector", () => {
         step.type === "model" && step.status === "success" && step.requestId,
     );
     expect(kept).toMatchObject({
-      model: "claude-opus-5-5",
+      model: "claude-opus-5-6",
       inputTokens: 100,
       cacheReadTokens: 800,
       cacheWriteTokens: 100,
@@ -593,9 +593,9 @@ describe("usage summary", () => {
       ["2026-12-14", 2],
     ]);
     expect(summary.byModel.map((model) => model.model)).toEqual([
-      "claude-opus-5-5",
+      "claude-opus-5-6",
       "claude-haiku-5-5",
-      "claude-sonnet-5-5",
+      "claude-sonnet-5-6",
     ]);
     const empty = await getUsageSummary(
       { userId: bob.id },
@@ -646,7 +646,7 @@ describe("routes refuse another user's chat like a missing one", () => {
     await db.insert(chat).values({
       id: bobChat,
       userId: bob.id,
-      modelId: "claude-opus-5-5",
+      modelId: "claude-opus-5-6",
       effort: "medium",
     });
     const response = await reconnectToChat(new Request(`${BASE}/x`), bob, {

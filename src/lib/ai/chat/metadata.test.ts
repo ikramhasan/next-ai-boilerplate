@@ -85,8 +85,8 @@ describe("usage metadata", () => {
 
   it("formats totals in dollars and names a fallback model", () => {
     const usage = toMessageUsage(addUsage(emptyUsage(), call()), {
-      servedModel: "claude-sonnet-5-5",
-      requestedModel: "claude-opus-5-5",
+      servedModel: "claude-sonnet-5-6",
+      requestedModel: "claude-opus-5-6",
     });
     expect(usage).toMatchObject({
       inputTokens: 10,
@@ -94,14 +94,14 @@ describe("usage metadata", () => {
       cost: 0.003,
       costNanoUsd: 3_000_000,
       currency: "USD",
-      model: "claude-sonnet-5-5",
-      requestedModel: "claude-opus-5-5",
+      model: "claude-sonnet-5-6",
+      requestedModel: "claude-opus-5-6",
       modelCalls: 1,
     });
     expect(
       toMessageUsage(emptyUsage(), {
-        servedModel: "claude-opus-5-5",
-        requestedModel: "claude-opus-5-5",
+        servedModel: "claude-opus-5-6",
+        requestedModel: "claude-opus-5-6",
       }).requestedModel,
     ).toBeUndefined();
   });
@@ -110,7 +110,7 @@ describe("usage metadata", () => {
     const sums = addUsage(emptyUsage(), call());
     sums.toolCalls = 1;
     sums.durationMs = 1234;
-    const stored = toMessageUsage(sums, { requestedModel: "claude-opus-5-5" });
+    const stored = toMessageUsage(sums, { requestedModel: "claude-opus-5-6" });
     expect(usageBaseOf(stored)).toEqual(sums);
     expect(usageBaseOf(undefined)).toBeNull();
   });

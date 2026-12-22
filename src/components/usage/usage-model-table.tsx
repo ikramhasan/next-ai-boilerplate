@@ -16,7 +16,7 @@ import {
   WidgetTitle,
 } from "@/components/ui/widget";
 import type { UsageTotals } from "@/lib/ai/chat/data";
-import { isModelId, MODELS } from "@/lib/ai/models";
+import { modelDisplayName } from "@/lib/ai/models";
 import { COST_COLOR, TOKEN_SERIES } from "./usage-series";
 import { useUsageFormat } from "./use-usage-format";
 
@@ -24,7 +24,7 @@ const NUMERIC = "text-end tabular-nums whitespace-nowrap";
 
 /** Display name for a served model id; unknown ids show as they are. */
 function modelName(id: string): string {
-  return isModelId(id) ? MODELS[id].name : id;
+  return modelDisplayName(id) ?? id;
 }
 
 /**

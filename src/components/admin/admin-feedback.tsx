@@ -28,7 +28,7 @@ import {
   adminFeedbackFiltersSchema,
   adminFeedbackFiltersToParams,
 } from "@/lib/admin/filters";
-import { isModelId, MODELS } from "@/lib/ai/models";
+import { modelDisplayName } from "@/lib/ai/models";
 import type { MessageFeedbackRating } from "@/lib/feedback/types";
 import { AdminPagination } from "./admin-pagination";
 import { AdminUserSearch } from "./admin-user-filters";
@@ -87,7 +87,7 @@ function adminFeedbackHref(row: {
 }
 
 function modelName(id: string): string {
-  return isModelId(id) ? MODELS[id].name.replace(/^Claude /, "") : id;
+  return modelDisplayName(id)?.replace(/^Claude /, "") ?? id;
 }
 
 function narrowed(filters: AdminFeedbackFilters): boolean {

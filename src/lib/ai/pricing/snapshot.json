@@ -1,8 +1,8 @@
 {
   "provider": "anthropic",
   "source": "models.dev",
-  "etag": "W/\"6f0cd9c7cb8a927cde49ae5da2b48719\"",
-  "fetchedAt": "2026-12-13T21:23:12.841Z",
+  "etag": "W/\"1a0714cb55c30dd564e57b2000c13854\"",
+  "fetchedAt": "2026-12-22T06:38:41.225Z",
   "models": {
     "claude-fable-5": {
       "standard": {
@@ -162,6 +162,16 @@
         "contextTiers": []
       }
     },
+    "claude-opus-5-6": {
+      "standard": {
+        "input": 4,
+        "output": 20,
+        "cacheRead": 0.2,
+        "cacheWrite": 5,
+        "contextTiers": []
+      },
+      "fast": null
+    },
     "claude-sonnet-4-6": {
       "standard": {
         "input": 3,
@@ -183,6 +193,16 @@
       "fast": null
     },
     "claude-sonnet-5-5": {
+      "standard": {
+        "input": 2,
+        "output": 10,
+        "cacheRead": 0.1,
+        "cacheWrite": 2.5,
+        "contextTiers": []
+      },
+      "fast": null
+    },
+    "claude-sonnet-5-6": {
       "standard": {
         "input": 2,
         "output": 10,

@@ -77,7 +77,7 @@ vi.setConfig({ testTimeout: 90_000, hookTimeout: 180_000 });
  */
 
 const run$ = promisify(execFile);
-const MODEL = "claude-opus-5-5";
+const MODEL = "claude-opus-5-6";
 const credits = (n: number) => n * MICRO_CREDITS_PER_CREDIT;
 
 type Account = Awaited<ReturnType<typeof createVerifiedUser>>;

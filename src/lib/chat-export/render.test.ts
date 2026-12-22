@@ -135,7 +135,7 @@ describe("the export template", () => {
           message({ ending: { kind: "error", text: "It failed." } }),
         ],
         formatTime: () => "12 Dec 2026, 14:02",
-        modelName: () => "Claude Opus 5.5",
+        modelName: () => "Claude Opus 5.6",
       },
       {
         kicker: "Conversation",

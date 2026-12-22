@@ -39,7 +39,7 @@ function chat(n: number, extra: Partial<SyncChat> = {}): SyncChat {
   return {
     id: uuid(n),
     title: `Chat ${n}`,
-    modelId: "claude-opus-5-5",
+    modelId: "claude-opus-5-6",
     effort: "medium",
     pinned: false,
     archived: false,

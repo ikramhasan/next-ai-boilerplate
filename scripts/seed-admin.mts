@@ -150,7 +150,7 @@ await db.query(
 // estimated price as the app does).
 await db.query(
   `insert into chat (id, user_id, title, model_id, effort, created_at, last_message_at)
-   select gen_random_uuid(), id, 'Seeded', 'claude-opus-5-5', 'medium', created_at, created_at
+   select gen_random_uuid(), id, 'Seeded', 'claude-opus-5-6', 'medium', created_at, created_at
    from "user" where email like $1 and random() < 0.7`,
   [pattern],
 );
@@ -165,7 +165,7 @@ await db.query(
      requested_model_id, effort, status, started_at, finished_at, duration_ms,
      time_to_first_token_ms, model_calls, tool_calls, error)
    select 'wrun_seed_' || gen_random_uuid(), c.id, c.user_id, m.id, 'submit',
-     (array['claude-opus-5-5','claude-sonnet-5-5','claude-haiku-5-5'])[1 + floor(random() * 3)::int],
+     (array['claude-opus-5-6','claude-sonnet-5-6','claude-haiku-5-5'])[1 + floor(random() * 3)::int],
      'medium', r.status,
      r.at, r.at + r.ms * interval '1 millisecond', r.ms, 300 + floor(random() * 2000)::int,
      1 + floor(random() * 2)::int, floor(random() * 2)::int,

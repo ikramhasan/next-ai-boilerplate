@@ -40,7 +40,7 @@ async function seedUser(
   await db.insert(chat).values({
     id: chatId,
     userId: row.id,
-    modelId: "claude-opus-5-5",
+    modelId: "claude-opus-5-6",
     effort: "medium",
   });
   await db.insert(message).values({
@@ -56,7 +56,7 @@ async function seedUser(
     userId: row.id,
     assistantMessageId: answerId,
     trigger: "submit",
-    requestedModelId: "claude-opus-5-5",
+    requestedModelId: "claude-opus-5-6",
     effort: "medium",
     status: "completed",
   });
@@ -70,8 +70,8 @@ async function seedUser(
       callKey: `${runId}:step_${index}:1`,
       stepId: `step_${index}`,
       attempt: 1,
-      requestedModelId: "claude-opus-5-5",
-      servedModelId: "claude-opus-5-5",
+      requestedModelId: "claude-opus-5-6",
+      servedModelId: "claude-opus-5-6",
       inputTokens: 1000,
       inputNoCacheTokens: 100,
       cacheReadTokens: 800,
@@ -170,14 +170,14 @@ describe("getUsageSummary isolation", () => {
       ["2026-12-14", 2_500_000_000],
     ]);
     expect(ofAlice.byModel.map((model) => model.model)).toEqual([
-      "claude-opus-5-5",
+      "claude-opus-5-6",
     ]);
     expect(ofBob.totals).toMatchObject({
       modelCalls: 2,
       costNanoUsd: 7_003_000_000,
     });
     expect(ofBob.byModel.map((model) => model.model)).toEqual([
-      "claude-opus-5-5",
+      "claude-opus-5-6",
       "claude-haiku-5-5",
     ]);
     expect(ofCarol.totals.modelCalls).toBe(0);

@@ -49,7 +49,7 @@ function Frame({
   const [selection, setSelection] = useState<{
     model: ModelId;
     effort: Effort;
-  }>({ model: "claude-opus-5-5", effort: "medium" });
+  }>({ model: "claude-opus-5-6", effort: "medium" });
   return (
     <div className="mx-auto w-full max-w-3xl pt-12">
       <Composer

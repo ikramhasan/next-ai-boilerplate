@@ -11,7 +11,7 @@ import { AdminChatSkeleton } from "@/components/admin/admin-skeletons";
 import { useAdminFormat } from "@/components/admin/use-admin-format";
 import { type AdminChatView, getAdminChat } from "@/lib/admin/chats";
 import { parseAdminChatView } from "@/lib/admin/filters";
-import { isModelId, MODELS } from "@/lib/ai/models";
+import { modelDisplayName } from "@/lib/ai/models";
 import { requireAdmin } from "@/lib/auth/session";
 
 /**
@@ -87,7 +87,7 @@ function ChatFacts({
   const facts = [
     t("started", { date: format.date(chat.createdAt) }),
     t("lastMessage", { when: format.relative(chat.lastMessageAt, now) }),
-    isModelId(chat.modelId) ? MODELS[chat.modelId].name : chat.modelId,
+    modelDisplayName(chat.modelId) ?? chat.modelId,
     chat.archived ? t("archived") : null,
     chat.running ? t("running") : null,
   ].filter((fact): fact is string => fact !== null);

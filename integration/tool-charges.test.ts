@@ -59,7 +59,7 @@ async function seed(): Promise<ToolContext> {
     id: chatId,
     userId,
     title: "Charges",
-    modelId: "claude-opus-5-5",
+    modelId: "claude-opus-5-6",
     effort: "medium",
   });
   await db.insert(message).values([
@@ -87,7 +87,7 @@ async function seed(): Promise<ToolContext> {
     assistantMessageId: answerId,
     userMessageId,
     trigger: "submit",
-    requestedModelId: "claude-opus-5-5",
+    requestedModelId: "claude-opus-5-6",
     effort: "medium",
     status: "running",
     startedAt: new Date(),

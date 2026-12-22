@@ -210,7 +210,7 @@ describe("the conversation's attachment budget", () => {
     await db.insert(chat).values({
       id: chatId,
       userId,
-      modelId: "claude-opus-5-5",
+      modelId: "claude-opus-5-6",
       effort: "medium",
     });
     await db.insert(message).values([

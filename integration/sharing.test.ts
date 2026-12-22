@@ -114,7 +114,7 @@ async function seedChat(
     id: chatId,
     userId,
     title: options.title ?? "Trip planning",
-    modelId: "claude-opus-5-5",
+    modelId: "claude-opus-5-6",
     effort: "medium",
   });
   const ids = await appendMessages(chatId, null, texts, options.firstParts);
@@ -228,7 +228,7 @@ describe("owner functions", () => {
     await db.insert(chat).values({
       id: empty,
       userId: owner.id,
-      modelId: "claude-opus-5-5",
+      modelId: "claude-opus-5-6",
       effort: "medium",
     });
     expect(await refusal(setSharePublic(owner.id, empty, true))).toBe("empty");
@@ -490,7 +490,7 @@ describe("snapshots", () => {
       .set({
         metadata: {
           runId: "wrun_secret",
-          requestedModel: "claude-opus-5-5",
+          requestedModel: "claude-opus-5-6",
           status: "completed",
           usage: { costNanoUsd: 5, creditMicros: 7, totalTokens: 9 },
         },

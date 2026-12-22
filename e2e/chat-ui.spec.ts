@@ -782,7 +782,7 @@ async function seedChat(
   const ids = Array.from({ length: count }, () => crypto.randomUUID());
   await db.query(
     `insert into chat (id, user_id, title, model_id, effort)
-     values ($1, $2, $3, 'claude-opus-5-5', 'medium')`,
+     values ($1, $2, $3, 'claude-opus-5-6', 'medium')`,
     [chatId, userId, title],
   );
   for (const [index, id] of ids.entries()) {
@@ -890,4 +890,42 @@ test.describe("on a phone", () => {
     ).toBeVisible();
     expect(problems).toEqual([]);
   });
+});
+
+test("a chat made with a retired model goes on with its successor", async ({
+  page,
+  baseURL,
+}) => {
+  const problems = watchConsole(page);
+  const session = await signedIn(page, baseURL, "retired");
+  const { chatId } = await seedChat(session.userId, "Older chat", 2, {});
+  await db.query("update chat set model_id = 'claude-opus-5-5' where id = $1", [
+    chatId,
+  ]);
+  await page.goto(`/chat/${chatId}`, HYDRATED);
+  const picker = page
+    .locator('[data-slot="model-selector-trigger"]')
+    .filter({ visible: true });
+  await expect(picker).toContainText("Opus 5.6");
+  await picker.click();
+  for (const name of ["Claude Opus 5.6", "Claude Sonnet 5.6"]) {
+    await expect(page.getByRole("option", { name })).toBeVisible();
+  }
+  await expect(page.getByRole("option", { name: /5\.5/ })).toHaveText([
+    /Haiku/,
+  ]);
+  await page.keyboard.press("Escape");
+
+  await composer(page).fill("Go on");
+  await composer(page).press("Enter");
+  await expect
+    .poll(async () => {
+      const { rows } = await db.query<{ requested_model_id: string }>(
+        "select requested_model_id from run where chat_id = $1 and status = 'completed'",
+        [chatId],
+      );
+      return rows.map((row) => row.requested_model_id);
+    })
+    .toEqual(["claude-opus-5-6"]);
+  expect(problems).toEqual([]);
 });

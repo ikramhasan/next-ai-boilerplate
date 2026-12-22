@@ -28,8 +28,8 @@ const USD = 1_000_000_000;
 
 /** USD per million tokens: input, output (cache reads 0.1x, writes 1.25x). */
 const PRICES = {
-  "claude-opus-5-5": { input: 5, output: 25, weight: 0.5 },
-  "claude-sonnet-5-5": { input: 3, output: 15, weight: 0.3 },
+  "claude-opus-5-6": { input: 5, output: 25, weight: 0.5 },
+  "claude-sonnet-5-6": { input: 3, output: 15, weight: 0.3 },
   "claude-fable-5-2": { input: 15, output: 75, weight: 0.06 },
   "claude-haiku-5-5": { input: 1, output: 5, weight: 0.14 },
 } as const;
@@ -120,7 +120,7 @@ function pickModel(): Model {
       return model;
     }
   }
-  return "claude-opus-5-5";
+  return "claude-opus-5-6";
 }
 
 const chatId = crypto.randomUUID();
@@ -128,7 +128,7 @@ const messageId = crypto.randomUUID();
 const runId = `wrun_seed_${crypto.randomUUID()}`;
 await db.query(
   `insert into chat (id, user_id, title, model_id, effort, archived_at)
-   values ($1, $2, $3, 'claude-opus-5-5', 'medium', now())`,
+   values ($1, $2, $3, 'claude-opus-5-6', 'medium', now())`,
   [chatId, userId, SEED_TITLE],
 );
 await db.query(
@@ -139,7 +139,7 @@ await db.query(
 await db.query(
   `insert into run (id, chat_id, user_id, assistant_message_id, trigger,
                     requested_model_id, effort, status)
-   values ($1, $2, $3, $4, 'submit', 'claude-opus-5-5', 'medium', 'completed')`,
+   values ($1, $2, $3, $4, 'submit', 'claude-opus-5-6', 'medium', 'completed')`,
   [runId, chatId, userId, messageId],
 );
 

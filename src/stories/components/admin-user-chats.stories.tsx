@@ -22,7 +22,7 @@ function row(
   return {
     id: chatId(index),
     title: "Plan a three-day trip to Lisbon",
-    modelId: "claude-opus-5-5",
+    modelId: "claude-opus-5-6",
     createdAt: new Date(ADMIN_NOW.getTime() - (index + 2) * 9 * HOUR),
     lastMessageAt: new Date(ADMIN_NOW.getTime() - index * 9 * HOUR - 600_000),
     messageCount: 6,
@@ -38,7 +38,7 @@ const DEMO: AdminChatListRow[] = [
   row(3, { title: null, messageCount: 2 }),
   row(4, {
     title: "Draft a note to the team about Friday's launch",
-    modelId: "claude-sonnet-5-5",
+    modelId: "claude-sonnet-5-6",
     archived: true,
   }),
   row(5),

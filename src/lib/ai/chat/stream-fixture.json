@@ -12,7 +12,7 @@
     "type": "model-call-response-metadata",
     "id": "msg_mock_b4u784zp",
     "timestamp": "2026-12-13T22:41:32.458Z",
-    "modelId": "claude-opus-5-5",
+    "modelId": "claude-opus-5-6",
     "attemptId": "5hFnHMDr"
   },
   {
@@ -142,7 +142,7 @@
         "mock": true
       },
       "app": {
-        "servedModelId": "claude-opus-5-5",
+        "servedModelId": "claude-opus-5-6",
         "costNanoUsd": 2250000,
         "latencyMs": 170,
         "timeToFirstTokenMs": 28
@@ -215,7 +215,7 @@
     "type": "model-call-response-metadata",
     "id": "msg_mock_or1zjyuf",
     "timestamp": "2026-12-13T22:41:32.769Z",
-    "modelId": "claude-opus-5-5",
+    "modelId": "claude-opus-5-6",
     "attemptId": "HRIbFc59"
   },
   {
@@ -294,7 +294,7 @@
         "mock": true
       },
       "app": {
-        "servedModelId": "claude-opus-5-5",
+        "servedModelId": "claude-opus-5-6",
         "costNanoUsd": 2262000,
         "latencyMs": 131,
         "timeToFirstTokenMs": 28
@@ -342,7 +342,7 @@
           "durationMs": 680,
           "timeToFirstTokenMs": 124
         },
-        "servedModel": "claude-opus-5-5",
+        "servedModel": "claude-opus-5-6",
         "finishReason": "stop"
       }
     }

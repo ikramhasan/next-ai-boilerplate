@@ -255,7 +255,7 @@ describe("memory cascades", () => {
     await db.insert(chat).values({
       id: chatId,
       userId: erin,
-      modelId: "claude-opus-5-5",
+      modelId: "claude-opus-5-6",
       effort: "medium",
     });
     const entry = await saveMemory({

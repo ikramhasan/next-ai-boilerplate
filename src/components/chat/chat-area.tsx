@@ -17,7 +17,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { DEFAULT_MODEL_ID, MODELS } from "@/lib/ai/models";
+import { DEFAULT_MODEL_ID, MODELS, storedModelId } from "@/lib/ai/models";
 import { chatIdFromPath } from "@/lib/chat-ui/chat-list";
 import { type ChatBodySeed, wholeOfSeed } from "@/lib/chat-ui/chat-seed";
 import {
@@ -404,7 +404,8 @@ function OpenChat({
       partial={content?.partial ?? false}
       onNeedEarlier={content?.partial ? needEarlier : undefined}
       activeRunId={content?.activeRunId ?? null}
-      model={summary?.modelId ?? session?.model ?? DEFAULT_MODEL_ID}
+      // The device's copy can name a model retired since it was stored.
+      model={storedModelId(summary?.modelId ?? session?.model)}
       effort={
         summary?.effort ??
         session?.effort ??
