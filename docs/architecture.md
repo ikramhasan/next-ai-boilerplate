@@ -538,7 +538,10 @@ balance is their difference, recomputed on each read
   and the streaming time (from `message_start`, else the first output, to
   the cut, at `ESTIMATED_OUTPUT_TOKENS_PER_SECOND`, 60: thinking is
   requested `display: "summarized"`, so Anthropic bills thinking tokens
-  that never stream), capped at the call's `max_tokens`. Tune the rate
+  that never stream), capped at the call's `max_tokens`. A call that timed
+  out (`RUN_TIMEOUTS`) is timed to the last part it sent, not to the cut: a
+  user does not pay for the silence, and what Anthropic may bill for
+  thinking in it is the app's loss. Tune the rate
   against the Anthropic console. A completion write that fails is retried
   twice (100 ms, then 400 ms) before it is logged and given up, which
   leaves the call its input-side charge.

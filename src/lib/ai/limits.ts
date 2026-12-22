@@ -155,7 +155,8 @@ export const ESTIMATED_CHARS_PER_OUTPUT_TOKEN = 3.5;
 
 /**
  * Output tokens per second in the time estimate, applied from the
- * response's start to the cut. A conservative guess at the models' output
+ * response's start to the cut (to the last part received, when the call
+ * timed out: the silence is not charged). A conservative guess at the models' output
  * speed: tune it per project against the Anthropic console (output tokens
  * of finished calls over their streaming time). Too low undercharges a
  * stopped answer; too high overcharges it.
