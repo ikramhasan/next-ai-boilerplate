@@ -11,7 +11,7 @@ import {
   vi,
 } from "vitest";
 import { closeDb, db } from "@/db/client";
-import { adminEvent, appSetting } from "@/db/schema/admin";
+import { adminEvent, appSetting, userBan } from "@/db/schema/admin";
 import { session, user } from "@/db/schema/auth";
 import { chat, message, modelCall, run } from "@/db/schema/chat";
 import { creditGrant } from "@/db/schema/credit";
@@ -764,7 +764,11 @@ describe("referrals", () => {
         confirmedAt: new Date(),
       })
       .returning({ id: referral.id });
-    return { id: row?.id ?? "", email: invitee?.email ?? "" };
+    return {
+      id: row?.id ?? "",
+      email: invitee?.email ?? "",
+      inviteeId: invitee?.id ?? "",
+    };
   }
 
   const rewardsOf = (userId: string) =>
@@ -826,6 +830,28 @@ describe("referrals", () => {
     });
     expect(await rewardsOf(target.id)).toHaveLength(1);
     expect(await eventsOf("referral.reject")).toHaveLength(1);
+  });
+
+  it("cost the invited person nothing when only the inviter is suspended", async () => {
+    as(full);
+    const suspended = await createVerifiedUser("credits-suspended");
+    await clearRateLimits();
+    await db.insert(userBan).values({ userId: suspended.id, reason: "test" });
+    const kept = await waiting(suspended.id);
+    const lost = await waiting(target.id);
+    for (const { id, inviteeId } of [kept, lost]) {
+      await db.insert(creditGrant).values({
+        userId: inviteeId,
+        kind: "referral",
+        amountMicros: credits(500),
+        referralId: id,
+      });
+      expect(await actions.rejectReferral({ id })).toMatchObject({ ok: true });
+    }
+    const left = async (userId: string) =>
+      (await readCreditBalance(userId)).remainingMicros;
+    expect(await left(kept.inviteeId)).toBe(credits(500));
+    expect(await left(lost.inviteeId)).toBe(0);
   });
 
   it("are never an admin's own to approve", async () => {

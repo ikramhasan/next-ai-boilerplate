@@ -553,6 +553,32 @@ it.each(["paid", "refunded"])(
   },
 );
 
+it("undoes a new term's payment first seen already returned", async () => {
+  const { inviter, invitee } = await pair("seen-returned");
+  await subscribe(invitee);
+  await holdOver(invitee.id);
+  const sub = await subOf(invitee.id);
+  const start = new Date(sub.currentPeriodStart.getTime() + 60_000);
+  await apply(
+    snapshot(invitee.id, {
+      id: sub.subscriptionId,
+      externalId: externalIdOf({ plan: "plus", interval: "year" }),
+      currentPeriodStart: start,
+      currentPeriodEnd: addMonths(start, 12),
+      lastTransaction: {
+        id: "tran_yearly",
+        status: "refunded",
+        periodStart: start,
+      },
+    }),
+  );
+  expect(await rowOf(invitee.id)).toMatchObject({
+    status: "void",
+    voidReason: "refunded",
+  });
+  expect(await rewards(inviter.id)).toEqual([500, -500]);
+});
+
 it("does not mind an upgrade's charge in the same month being returned", async () => {
   const { inviter, invitee } = await pair("upgrade-charge");
   await subscribe(invitee);

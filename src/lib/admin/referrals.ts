@@ -340,7 +340,10 @@ export async function approveReferral(
   return { outcome };
 }
 
-/** Pay nobody, and take back what the invited person has left of theirs. */
+/**
+ * Pay nobody, and take back what the invited person has left of theirs,
+ * unless it is only the inviter who was suspended.
+ */
 export async function rejectReferral(
   admin: AdminContext,
   input: { id: string },
@@ -350,11 +353,16 @@ export async function rejectReferral(
   const seen = await reviewable(input.id);
   refuseOwn(admin, seen);
   return db.transaction(async (tx) => {
-    const row = (await lockReferral(tx, input))?.row;
+    const locked = await lockReferral(tx, input);
+    const row = locked?.row;
     if (!(row && (row.status === "held" || row.status === "review"))) {
       throw new ActionError(404, "admin.errors.referralSettled");
     }
-    await voidReferral(tx, row, "rejected");
+    await voidReferral(tx, row, "rejected", {
+      // A suspended inviter is not the invited person's doing.
+      inviteeKeeps:
+        locked.referrer === "suspended" && locked.invitee === "good",
+    });
     await insertAdminEvent(tx, {
       admin,
       origin,

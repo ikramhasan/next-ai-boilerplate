@@ -172,15 +172,13 @@ export async function voidReferral(
   tx: Transaction,
   row: ReferralRow,
   reason: ReferralVoidReason,
+  { inviteeKeeps = INVITEE_KEEPS.has(reason) } = {},
 ): Promise<void> {
   await tx
     .update(referral)
     .set({ status: "void", voidReason: reason, dueAt: null })
     .where(eq(referral.id, row.id));
-  const losing = [
-    INVITEE_KEEPS.has(reason) ? null : row.inviteeId,
-    row.referrerId,
-  ];
+  const losing = [inviteeKeeps ? null : row.inviteeId, row.referrerId];
   for (const userId of losing) {
     if (userId) {
       await takeBack(tx, userId, row.id);
@@ -299,7 +297,10 @@ async function followPayment(
   sub: BillingSubscriptionRow,
   payment: Payment,
 ): Promise<ReferralRow> {
-  const paymentId = goodPayment(payment);
+  // Returned already when first seen: followed all the same, so that it is
+  // found returned and nobody keeps credits for it.
+  const paymentId =
+    payment?.status === "refunded" ? payment.id : goodPayment(payment);
   if (
     !(
       paymentId &&
