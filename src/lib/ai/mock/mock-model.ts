@@ -369,6 +369,9 @@ function scriptParts(
       error: { type: "overloaded_error", message: "Overloaded" },
     });
   }
+  if (script.stall) {
+    return parts;
+  }
   parts.push(
     finishPart(usage, {
       unified: script.streamError ? "error" : script.finishReason,
@@ -496,6 +499,8 @@ function streamParts(
   parts: ModelStreamPart[],
   delayMs: number,
   signal: AbortSignal | undefined,
+  /** Stay open and silent after the last part (until aborted). */
+  stall = false,
 ): ReadableStream<ModelStreamPart> {
   let index = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -515,6 +520,9 @@ function streamParts(
       });
     },
     pull(controller) {
+      if (stall && index >= parts.length) {
+        return;
+      }
       return new Promise<void>((resolve) => {
         const part = parts[index];
         timer = setTimeout(
@@ -583,7 +591,12 @@ export async function mockDoStream(
   const script = scriptFor(prompt);
   const parts = scriptParts(script, prompt.messageCount, modelId);
   return {
-    stream: streamParts(parts, script.delayMs, options.abortSignal),
+    stream: streamParts(
+      parts,
+      script.delayMs,
+      options.abortSignal,
+      script.stall,
+    ),
     response: { headers: { "request-id": `req_mock_${random()}` } },
   };
 }

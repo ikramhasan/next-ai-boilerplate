@@ -85,6 +85,8 @@
     "loading": "Loading the shared chat…",
     "notices": {
       "stopped": "This response was stopped.",
+      "paused": "Paused before the answer was finished.",
+      "length": "This answer reached its length limit.",
       "failed": "This response didn't finish.",
       "refused": "The assistant declined to answer this.",
       "streaming": "This response was still being written when the chat was shared."

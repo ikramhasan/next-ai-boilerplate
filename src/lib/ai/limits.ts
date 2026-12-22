@@ -47,21 +47,28 @@ export const MAX_MESSAGE_PARTS = 40;
 
 /**
  * Request body of `POST /api/chat`. Attachments are references, not bytes;
- * the largest legitimate body is an approval answer, which carries the
- * whole assistant message back.
+ * the largest legitimate body is a message at `MAX_MESSAGE_CHARS`. An
+ * approval or answers send only themselves (`partsToSend`).
  */
 export const MAX_REQUEST_BODY_BYTES = 2 * 1024 * 1024;
 
 /**
- * Agent steps (model calls) in one run, tool loops included. Room for a
- * researched answer (a search, the pages it found, a second search, its
- * pages, and the answer) and for a task in a connected app, which takes
- * several on its own (search, read the tools' schemas, run them, maybe
- * more). A run that hits it ends `completed` after its last tool results,
- * without a final answer. An approval or answers start a new run with a
- * fresh count.
+ * Agent steps (model calls) in one run, tool loops included. A guard
+ * against a loop nobody is watching, not a budget (credits are that): far
+ * above what real work takes. Every step sends the whole conversation
+ * again, admins have no credit limit, and a conversation is compacted only
+ * between turns. A run that hits it ends after its last tool results, and
+ * the composer says it paused and offers to continue (`cutShortOf`). An
+ * approval, answers or continuing start a new run with a fresh count.
  */
-export const MAX_STEPS_PER_RUN = 20;
+export const MAX_STEPS_PER_RUN = 100;
+
+/**
+ * The share of the model's context window at which a run pauses like at the
+ * step limit: its next turn compacts the conversation. Room above it for
+ * one step's tool results and the summary call.
+ */
+export const RUN_MAX_WINDOW_SHARE = 0.8;
 
 /**
  * Web lookups (`searchWeb` and `readWebPage` together) in one run. Each is

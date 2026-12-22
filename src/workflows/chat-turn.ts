@@ -1,9 +1,5 @@
 import type { AnthropicProviderOptions } from "@ai-sdk/anthropic";
-import {
-  type ModelCallStreamPart,
-  WorkflowAgent,
-  type WorkflowAgentStreamResult,
-} from "@ai-sdk/workflow";
+import { type ModelCallStreamPart, WorkflowAgent } from "@ai-sdk/workflow";
 import { isStepCount, type ModelMessage } from "ai";
 import { createHook, getWorkflowMetadata, getWritable } from "workflow";
 import {
@@ -12,16 +8,16 @@ import {
   type TurnCompaction,
 } from "@/lib/ai/chat/compaction";
 import { type ChatControl, chatHookToken } from "@/lib/ai/chat/control";
-import {
-  isAbortError,
-  mapChatError,
-  refusalError,
-  STOP_REASON,
-} from "@/lib/ai/chat/errors";
+import { STOP_REASON } from "@/lib/ai/chat/errors";
 import type { UsageSums } from "@/lib/ai/chat/metadata";
 import type { ChatModelSpec } from "@/lib/ai/chat/model";
 import { chatModel } from "@/lib/ai/chat/model-factory";
 import { systemInstructions } from "@/lib/ai/chat/system-prompt";
+import {
+  contextNearlyFull,
+  outcomeOf,
+  type Settled,
+} from "@/lib/ai/chat/turn-outcome";
 import {
   compactConversation,
   finalizeTurn,
@@ -30,19 +26,11 @@ import {
   type TurnOutcome,
 } from "@/lib/ai/chat/turn-steps";
 import type { ChatUIMessage } from "@/lib/ai/chat/types";
-import {
-  MAX_OUTPUT_TOKENS,
-  MAX_STEPS_PER_RUN,
-  RUN_TIMEOUTS,
-} from "@/lib/ai/limits";
+import { MAX_OUTPUT_TOKENS, RUN_TIMEOUTS } from "@/lib/ai/limits";
 import type { Effort } from "@/lib/ai/models";
 import { chatToolApproval } from "@/lib/ai/tools/approval";
 import { chatTools } from "@/lib/ai/tools/registry";
-import {
-  ASK_USER_TOOL,
-  activeToolNames,
-  type ChatToolFeatures,
-} from "@/lib/ai/tools/schemas";
+import { activeToolNames, type ChatToolFeatures } from "@/lib/ai/tools/schemas";
 import type { ToolPermissionMode } from "@/lib/connections/types";
 
 /*
@@ -103,60 +91,11 @@ export interface ChatTurnInput {
    * from that message's summary. Absent: neither (older runs too).
    */
   compaction?: TurnCompaction;
-}
-
-type Settled =
-  | { ok: true; result: WorkflowAgentStreamResult<typeof chatTools> }
-  | { ok: false; error: unknown };
-
-function outcomeOf(settled: Settled, stopped: boolean): TurnOutcome {
-  if (stopped) {
-    return { status: "stopped" };
-  }
-  if (!settled.ok) {
-    return isAbortError(settled.error)
-      ? { status: "stopped" }
-      : { status: "failed", error: mapChatError(settled.error) };
-  }
-  const { result } = settled;
-  if ("error" in result && result.error !== undefined) {
-    return {
-      status: "failed",
-      finishReason: result.finishReason,
-      error: mapChatError(result.error),
-    };
-  }
-  if (result.finishReason === "content-filter") {
-    return {
-      status: "refused",
-      finishReason: result.finishReason,
-      error: refusalError(),
-    };
-  }
-  const lastStep = result.steps.at(-1);
-  // A question waits for the user like an approval does; when the model
-  // asked and wanted approval in the same step, both are answered at once.
-  const answered = new Set(
-    lastStep?.content.flatMap((part) =>
-      part.type === "tool-result" ? [part.toolCallId] : [],
-    ),
-  );
-  const awaitingInput = lastStep?.content.some(
-    (part) =>
-      part.type === "tool-call" &&
-      part.toolName === ASK_USER_TOOL &&
-      !answered.has(part.toolCallId),
-  );
-  const awaitingApproval = lastStep?.content.some(
-    (part) => part.type === "tool-approval-request",
-  );
-  let status: TurnOutcome["status"] = "completed";
-  if (awaitingInput) {
-    status = "awaiting-input";
-  } else if (awaitingApproval) {
-    status = "awaiting-approval";
-  }
-  return { status, finishReason: result.finishReason };
+  /**
+   * The run's step limit (`MAX_STEPS_PER_RUN` when it started), so a deploy
+   * that changes it never changes a replay. Absent in older runs: 20.
+   */
+  maxSteps?: number;
 }
 
 export async function chatTurn(input: ChatTurnInput) {
@@ -274,12 +213,17 @@ export async function chatTurn(input: ChatTurnInput) {
     }
   }
 
-  const streaming: Promise<Settled> = agent
+  // A timeout ends the agent without an error: it says so only here.
+  let aborted = false;
+  const streaming: Promise<Settled<typeof chatTools>> = agent
     .stream({
       messages,
       writable: getWritable<ModelCallStreamPart>(),
       abortSignal: abort.signal,
-      stopWhen: isStepCount(MAX_STEPS_PER_RUN),
+      stopWhen: [
+        isStepCount(input.maxSteps ?? 20),
+        contextNearlyFull(input.model.modelId),
+      ],
       // The always-on tools and those of the run's features: with a feature
       // off the model sees exactly the tools it had before it existed.
       activeTools: activeToolNames(features),
@@ -288,6 +232,9 @@ export async function chatTurn(input: ChatTurnInput) {
       maxOutputTokens: MAX_OUTPUT_TOKENS,
       timeout: RUN_TIMEOUTS,
       providerOptions: { anthropic },
+      onAbort: () => {
+        aborted = true;
+      },
       // `finalizeTurn` appends the run's final metadata, then closes it.
       preventClose: true,
       runtimeContext: { runId: workflowRunId },
@@ -306,8 +253,8 @@ export async function chatTurn(input: ChatTurnInput) {
       },
     })
     .then(
-      (result): Settled => ({ ok: true, result }),
-      (error: unknown): Settled => ({ ok: false, error }),
+      (result): Settled<typeof chatTools> => ({ ok: true, result, aborted }),
+      (error: unknown): Settled<typeof chatTools> => ({ ok: false, error }),
     );
 
   const first = await Promise.race([
@@ -318,7 +265,10 @@ export async function chatTurn(input: ChatTurnInput) {
   if (stopped) {
     abort.abort(STOP_REASON);
   }
-  const outcome = outcomeOf(await streaming, stopped);
+  const outcome = outcomeOf(await streaming, {
+    stopped,
+    continuing: input.continueFrom !== undefined,
+  });
 
   const { status } = await finish(outcome);
 

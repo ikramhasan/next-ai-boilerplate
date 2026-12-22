@@ -220,6 +220,10 @@ describe("chatToMarkdown", () => {
         title: "Ends",
         messages: read([
           entry("assistant", [{ type: "text", text: "Half" }], "stopped"),
+          entry("assistant", [{ type: "text", text: "Cut" }], "completed", {
+            status: "completed",
+            finishReason: "length",
+          }),
           entry("assistant", [], "failed", {
             error: { kind: "overloaded", message: "x" },
           }),
@@ -228,6 +232,7 @@ describe("chatToMarkdown", () => {
       LABELS,
     );
     expect(markdown).toContain("Half\n\n*Stopped.*");
+    expect(markdown).toContain("Cut\n\n*Stopped.*");
     expect(markdown).toContain("## Assistant\n\n> Failed: overloaded");
   });
 
