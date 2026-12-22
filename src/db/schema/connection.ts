@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
+  bigint,
   boolean,
   check,
   index,
@@ -22,7 +23,7 @@ import {
 } from "../../lib/connections/types";
 import { primaryId, timestamps, timestamptz } from "../columns";
 import { user } from "./auth";
-import { chat } from "./chat";
+import { chat, run } from "./chat";
 
 /*
  * Connections: third-party apps a user links through Composio
@@ -123,6 +124,48 @@ export const connectionSession = pgTable(
       .where(sql`${table.chatId} is null`),
     check(
       "connection_session_source_check",
+      sql`${table.source} in (${inList(CONNECTION_SOURCES)})`,
+    ),
+  ],
+);
+
+/**
+ * How far each Composio session's usage has been charged
+ * (`src/lib/connections/metering.ts`). Written before a chat's first app or
+ * sandbox call. Unlike `connection_session` it outlives the chat and the
+ * account, so deleting either never leaves used calls uncharged.
+ */
+export const connectionMeter = pgTable(
+  "connection_meter",
+  {
+    composioSessionId: text().primaryKey(),
+    source: source(),
+    /** Null once the account was deleted. */
+    userId: uuid().references(() => user.id, { onDelete: "set null" }),
+    /** The run that used the session last: what is found is charged to it. */
+    runId: text().references(() => run.id, { onDelete: "set null" }),
+    /** Code ran in the sandbox: it can go on after its call returned. */
+    sandboxUsed: boolean().notNull().default(false),
+    /** By when the calls started so far have ended, whatever happened. */
+    activeUntil: timestamptz().notNull(),
+    /** The session's log was read, and charged, up to here. */
+    meteredThrough: timestamptz().notNull(),
+    /** Set when the log could not be read: the scheduler waits until then. */
+    retryAt: timestamptz(),
+    /** Sandbox model tokens charged so far, of the session's total. */
+    sandboxTokensCharged: bigint({ mode: "number" }).notNull().default(0),
+    ...timestamps(),
+  },
+  (table) => [
+    index("connection_meter_user_id_idx").on(table.userId),
+    index("connection_meter_run_id_idx").on(table.runId),
+    // The scheduler's search for sessions left to read.
+    index("connection_meter_source_active_until_idx").on(
+      table.source,
+      table.activeUntil,
+    ),
+    check(
+      "connection_meter_source_check",
       sql`${table.source} in (${inList(CONNECTION_SOURCES)})`,
     ),
   ],

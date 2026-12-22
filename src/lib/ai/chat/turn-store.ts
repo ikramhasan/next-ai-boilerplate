@@ -4,6 +4,7 @@ import { db } from "@/db/client";
 import { chat, message, run, toolCall, traceEvent } from "@/db/schema/chat";
 import { ASK_USER_TOOL } from "@/lib/ai/tools/schemas";
 import { reportAnswer } from "@/lib/analytics/ai";
+import { settleRun } from "@/lib/connections/metering";
 import { publicError } from "./errors";
 import type { RunEnd } from "./metadata";
 import type { TurnOutcome } from "./turn-steps";
@@ -53,6 +54,7 @@ export async function buildRunEnd(
 ): Promise<RunEnd> {
   await waitForRun(runId);
   await interruptLeftoverCalls(runId);
+  await settleRun(runId);
   await refreshRunTotals(runId);
   // The message shows the answer's calls (its summary's included); the
   // title's are billed to the run.

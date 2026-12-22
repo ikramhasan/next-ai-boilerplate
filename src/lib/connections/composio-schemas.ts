@@ -191,3 +191,34 @@ export const composioErrorBodySchema = z.object({
     slug: z.string().nullish(),
   }),
 });
+
+/** One page of `POST /api/v3.1/logs/tool_execution`. */
+export const executionLogPageSchema = z.object({
+  logs: z.array(z.unknown()),
+  next_cursor: z.string().nullish(),
+});
+
+/** An entry of that log: one execution of an app's action or a meta tool. */
+export const executionLogSchema = z
+  .object({
+    id: z.string().min(1),
+    timestamp: z.coerce.date(),
+    type: z.string(),
+    status: z.string(),
+    metadata: z.object({ toolkit: z.object({ slug: z.string().min(1) }) }),
+  })
+  .transform((entry) => ({
+    id: entry.id,
+    at: entry.timestamp,
+    type: entry.type,
+    succeeded: entry.status === "success",
+    toolkit: entry.metadata.toolkit.slug,
+  }));
+
+/** `POST /api/v3.1/project/usage/summary`. */
+export const usageSummarySchema = z.object({
+  entities: z.record(
+    z.string(),
+    z.object({ total_quantity: z.coerce.number().nonnegative() }),
+  ),
+});

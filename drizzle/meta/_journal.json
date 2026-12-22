@@ -232,6 +232,13 @@
       "when": 1797963915793,
       "tag": "0032_account-email-rules",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1797968214836,
+      "tag": "0033_connection-meter",
+      "breakpoints": true
     }
   ]
 }
