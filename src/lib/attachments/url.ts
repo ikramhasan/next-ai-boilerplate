@@ -37,10 +37,6 @@ export function attachmentIdFromUrl(url: string): string | null {
 
 const ATTACHMENT_PATH_IN_TEXT =
   /\/api\/attachments\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/g;
-const ATTACHMENT_MARKDOWN = new RegExp(
-  `!?\\[([^\\]]*)\\]\\(${ATTACHMENT_PATH_IN_TEXT.source}\\)`,
-  "g",
-);
 
 /** `text` with every attachment address in it replaced (a shared chat). */
 export function replaceAttachmentUrls(
@@ -50,11 +46,6 @@ export function replaceAttachmentUrls(
   return text.replace(ATTACHMENT_PATH_IN_TEXT, (_path, id: string) =>
     replace(id),
   );
-}
-
-/** Markdown with files and images named, not linked (an exported chat). */
-export function nameAttachments(markdown: string): string {
-  return markdown.replace(ATTACHMENT_MARKDOWN, "$1");
 }
 
 /*

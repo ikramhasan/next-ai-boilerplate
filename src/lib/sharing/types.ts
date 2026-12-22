@@ -153,6 +153,11 @@ export interface SharedMultiExecuteInput {
 export type SharedMultiExecuteOutput =
   { outcome: "done"; failed: number } | { outcome: "unknown" };
 
+/** Whether it is known that the code ran; never the code or its output. */
+export interface SharedSandboxOutput {
+  outcome: "done" | "unknown";
+}
+
 /*
  * Memory for a viewer: that something was saved, updated or removed, never
  * what or which entry. A memory is a fact about the owner, not the
@@ -193,11 +198,11 @@ export type SharedToolSchemas = {
   // Only that code ran: never the code or what it printed.
   COMPOSIO_REMOTE_WORKBENCH: {
     input: Record<string, never>;
-    output: SharedEmptyOutput;
+    output: SharedSandboxOutput;
   };
   COMPOSIO_REMOTE_BASH_TOOL: {
     input: Record<string, never>;
-    output: SharedEmptyOutput;
+    output: SharedSandboxOutput;
   };
   /** The file shows in the text; the call says only that one was saved. */
   saveFile: { input: Record<string, never>; output: SharedEmptyOutput };

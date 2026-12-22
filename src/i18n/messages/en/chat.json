@@ -256,6 +256,7 @@
     "code": "{state, select, error {Couldn't run the code} done {Ran code} other {Running code}}",
     "codeRequest": "Run this code?",
     "codeDeclined": "Didn't run the code",
+    "codeUnknown": "Couldn't confirm whether the code ran",
     "saveFile": "{state, select, error {Couldn't save the file} done {Saved a file} other {Saving the file}}",
     "saveFileNamed": "{state, select, error {Couldn't save {name}} done {Saved {name}} other {Saving {name}}}",
     "savedFiles": "{count, plural, one {Saved # file} other {Saved # files}}",

@@ -112,8 +112,7 @@ export function createComposioBackend({
           },
           // Code in the sandbox can act through the user's connections
           // (`run_composio_tool`, `proxy_execute`), so both sandbox tools
-          // ask for approval (`APPROVAL_TOOLS`). Fixed when the session is
-          // created: a chat with an older session does not have them.
+          // ask for approval (`APPROVAL_TOOLS`).
           workbench: { enable: true },
           instant: false,
         }),
@@ -129,19 +128,35 @@ export function createComposioBackend({
       );
     },
 
-    executeMeta(sessionId, slug, args) {
-      return call("execute tool", executeMetaResponseSchema, () =>
-        client.toolRouter.session.executeMeta(
-          sessionId,
-          { slug, arguments: args },
-          {
-            timeout: isSandboxTool(slug)
-              ? COMPOSIO_SANDBOX_TIMEOUT_MS
-              : COMPOSIO_EXECUTE_TIMEOUT_MS,
-            maxRetries: 0,
-          },
-        ),
-      );
+    async executeMeta(sessionId, slug, args) {
+      const execute = () =>
+        call("execute tool", executeMetaResponseSchema, () =>
+          client.toolRouter.session.executeMeta(
+            sessionId,
+            { slug, arguments: args },
+            {
+              timeout: isSandboxTool(slug)
+                ? COMPOSIO_SANDBOX_TIMEOUT_MS
+                : COMPOSIO_EXECUTE_TIMEOUT_MS,
+              maxRetries: 0,
+            },
+          ),
+        );
+      try {
+        return await execute();
+      } catch (error) {
+        // A chat's session from before the sandbox was on refuses the call
+        // before running anything: turn it on there, then run it.
+        if (!(isSandboxTool(slug) && isWorkbenchOff(error))) {
+          throw error;
+        }
+        await call("update session", null, () =>
+          client.toolRouter.session.patch(sessionId, {
+            workbench: { enable: true },
+          }),
+        );
+        return execute();
+      }
     },
 
     async createLink(sessionId, toolkit, callbackUrl): Promise<CreatedLink> {
@@ -217,6 +232,7 @@ export function createComposioBackend({
         // so a link can never point the server anywhere else.
         const link = await fetch(url, { redirect: "manual", signal });
         await link.body?.cancel();
+        assertAnswered(link);
         const target = sandboxStorageUrl(link.headers.get("location"));
         if (!target) {
           return null;
@@ -224,6 +240,7 @@ export function createComposioBackend({
         const file = await fetch(target, { redirect: "error", signal });
         if (!(file.ok && file.body)) {
           await file.body?.cancel();
+          assertAnswered(file);
           return null;
         }
         return await readCapped(file.body, maxBytes);
@@ -254,6 +271,13 @@ export function createComposioBackend({
       }
     },
   };
+}
+
+/** A busy or failing host is worth another try; a 404 is an answer. */
+function assertAnswered(response: Response) {
+  if (response.status === 429 || response.status >= 500) {
+    throw new Error(`HTTP ${response.status}`);
+  }
 }
 
 /** The whole body, or null as soon as it passes `maxBytes`. */
@@ -365,6 +389,17 @@ function isNotFound(error: unknown): boolean {
     apiError.status >= 400 &&
     apiError.status < 500 &&
     /\bnot found\b/i.test(message)
+  );
+}
+
+/** Composio's 400 for a sandbox tool in a session created without one. */
+function isWorkbenchOff(error: unknown): boolean {
+  const apiError = apiErrorOf(error);
+  return (
+    apiError?.status === 400 &&
+    /workbench is disabled/i.test(
+      apiError.details?.message ?? bodyOf(apiError)?.error.message ?? "",
+    )
   );
 }
 

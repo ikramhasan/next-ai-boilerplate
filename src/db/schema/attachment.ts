@@ -15,7 +15,8 @@ import { primaryId, timestamps } from "../columns";
 import { user } from "./auth";
 
 /**
- * A file a user uploaded for the chat (`src/lib/attachments/`).
+ * A file a user uploaded for the chat, or one the model made for its answer
+ * (`saveFile`, linked to that answer from the start): `src/lib/attachments/`.
  *
  * - `storageKey`/`thumbnailKey` are built on the server
  *   (`newAttachmentKey`); the user's filename lives only in `filename`,

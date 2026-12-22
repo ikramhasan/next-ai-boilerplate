@@ -295,7 +295,6 @@ function Markdown({
   | "children"
   | "codeBlockMaxHeight"
   | "codeBlockRawLanguages"
-  | "controls"
   | "icons"
   | "lineNumbers"
   | "linkSafety"

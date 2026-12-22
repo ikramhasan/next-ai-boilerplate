@@ -24,6 +24,7 @@ import {
   useToolWords,
 } from "./tool-presentation";
 import { ToolRow } from "./tool-row";
+import { visibleCode } from "./visible-code";
 
 /*
  * A foreground tool call that is not waiting for the user (a question or
@@ -142,7 +143,7 @@ export function ToolCodeBlock({
   code: ToolCode;
   className?: string;
 }) {
-  const lines = useHighlightedCode(code, language);
+  const lines = useHighlightedCode(visibleCode(code), language);
   return (
     <CodeBlock className="shrink-0">
       <CodeBlockActions>

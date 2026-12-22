@@ -21,6 +21,7 @@ import {
   attachmentIdFromUrl,
   sharedAttachmentFromUrl,
 } from "@/lib/attachments/url";
+import { useChatAudience } from "./chat-audience";
 import { AttachmentSourceContext } from "./message-parts";
 
 /*
@@ -137,15 +138,24 @@ function AnswerLink({ href, ...props }: ComponentProps<"a"> & ExtraProps) {
   );
 }
 
+const NO_CONTROLS = { image: { download: false } } as const;
+
 const components: Components = { a: AnswerLink, p: AnswerParagraph };
 
 export function AnswerMarkdown(props: ComponentProps<typeof Markdown>) {
   const source = use(AttachmentSourceContext);
+  const audience = useChatAudience();
   const urlTransform: StreamdownProps["urlTransform"] = (url, key, node) => {
     const id = key === "src" ? attachmentIdFromUrl(url) : null;
     return id && source ? source(id) : defaultUrlTransform(url, key, node);
   };
   return (
-    <Markdown components={components} urlTransform={urlTransform} {...props} />
+    <Markdown
+      components={components}
+      urlTransform={urlTransform}
+      // A share's viewers get no controls beyond Copy and Sources.
+      controls={audience === "shared" ? NO_CONTROLS : undefined}
+      {...props}
+    />
   );
 }

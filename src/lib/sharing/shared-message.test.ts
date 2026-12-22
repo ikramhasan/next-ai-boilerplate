@@ -301,3 +301,25 @@ describe("sharedMessage", () => {
     ]);
   });
 });
+
+describe("files in an answer's text", () => {
+  it("get the share's address, in text and reasoning", () => {
+    const text = `![Sales](/api/attachments/${IMAGE})\n\n[Report.pdf](/api/attachments/${PDF})`;
+    const shared = sharedMessage(
+      {
+        id: "0193a000-0000-7000-8000-000000000003",
+        role: "assistant",
+        parts: [
+          { type: "reasoning", text },
+          { type: "text", text },
+        ],
+      } as unknown as ChatUIMessage,
+      SHARE,
+    );
+    const expected = `![Sales](/api/share/${SHARE}/attachments/${IMAGE})\n\n[Report.pdf](/api/share/${SHARE}/attachments/${PDF})`;
+    expect(shared.parts).toEqual([
+      { type: "reasoning", text: expected },
+      { type: "text", text: expected },
+    ]);
+  });
+});

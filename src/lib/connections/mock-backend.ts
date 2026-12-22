@@ -460,6 +460,9 @@ const MOCK_TABLE_LINK = "https://backend.composio.dev/api/v3/sl/mock-table";
 
 function mockSandboxOutput(args: Record<string, unknown>): string {
   const code = String(args.code_to_execute ?? args.command ?? "");
+  if (code.includes("\\0")) {
+    return "a\u0000b\ud83d\n";
+  }
   if (!code.includes("upload_local_file")) {
     return "42\n";
   }

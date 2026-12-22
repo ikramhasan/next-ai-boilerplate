@@ -900,8 +900,8 @@ statically under Composio's own names (its answers tell the model to call
 them by name). Each `execute` is a step that forwards the call to the
 chat's Composio session, created for the run's owner on first use
 (`connection_session`; remote workbench on, Instant and connection removal
-off; fixed when the session is created, so a chat that used connections
-before the workbench was on does not have it):
+off; a session from before the workbench was on gets it on its first
+sandbox call):
 
 1. `COMPOSIO_SEARCH_TOOLS` finds tools for the task and says which apps are
    connected.
@@ -929,7 +929,8 @@ before the workbench was on does not have it):
    the model's code in Composio's sandbox, one per session. **Code there can
    act through the user's connections** (`run_composio_tool`,
    `proxy_execute`), so one approval covers everything a script does: the
-   request shows the whole code, both always ask in `ask` mode, and each call
+   request shows the whole code with characters a browser would not draw
+   written out (`visibleCode`), both always ask in `ask` mode, and each call
    runs at most once (`sandboxOnce`).
 
 **Files the model makes** (`saveFile`, `save-file-store.ts`). The sandbox can
@@ -1197,14 +1198,16 @@ read it, nothing more. Rules for changing it are in AGENTS.md ("Sharing").
   keeps a zone only when the model asked for that zone, a failed call says
   only that it failed. The web tools keep the query and each page's address
   and title, enough for the answer's sources, never a snippet or a page's
-  text. The connection tools keep which apps and which actions were
+  text. The sandbox tools and
+  `saveFile` keep only that code ran (or that it is not known) and that a
+  file was saved. The connection tools keep which apps and which actions were
   involved and whether it worked (connection statuses, a batch's failure
   count): never arguments, the model's task descriptions, what an app
   returned, account, connection or session ids, or links.
 - **Files.** Images are served to viewers by
   `/api/share/<shareId>/attachments/<id>`: access first, then the owner's
   ready WebP, in the share's chat, shown by a message on the snapshot's path
-  (matched on the file part, since an edited message's attachment row still
+  (matched on the file part, or on the `saveFile` call that made it, since an edited message's attachment row still
   points at its older sibling). `private, no-cache` with the ETag, and the
   304 only after the access check, so stopping a share cuts its images too.
   Documents are a name and a type; no route serves them to a viewer.

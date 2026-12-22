@@ -8,7 +8,30 @@ export const TRUNCATION_NOTE =
   "This result was too large and was cut off. Only the beginning is shown in partialJson, which is incomplete JSON. Do not guess the rest: repeat the request narrowed down (a smaller page size or limit, a more specific query, fewer fields, or one item at a time).";
 
 /**
- * The result as the model receives it: unchanged when its JSON fits in
+ * `data` as Postgres `jsonb` takes it: no NUL characters, no half surrogate
+ * pairs (a command can print any bytes). A refused write would lose the
+ * result of something that already ran.
+ */
+function storable(data: unknown): unknown {
+  if (typeof data === "string") {
+    return data.replaceAll("\u0000", "").toWellFormed();
+  }
+  if (Array.isArray(data)) {
+    return data.map(storable);
+  }
+  if (typeof data === "object" && data !== null) {
+    return Object.fromEntries(
+      Object.entries(data).map(([key, value]) => [
+        storable(key) as string,
+        storable(value),
+      ]),
+    );
+  }
+  return data;
+}
+
+/**
+ * The result as the model receives it: unchanged (but `storable`) when its JSON fits in
  * `maxChars`, else an object with the start of the JSON and a note saying
  * it was cut and how to ask for less. The returned value's JSON never
  * exceeds `maxChars`.
@@ -17,9 +40,10 @@ export function capToolOutput(
   data: unknown,
   maxChars: number = MAX_CONNECTION_TOOL_OUTPUT_CHARS,
 ): unknown {
-  const json = JSON.stringify(data) ?? "null";
+  const clean = storable(data);
+  const json = JSON.stringify(clean) ?? "null";
   if (json.length <= maxChars) {
-    return data;
+    return clean;
   }
   const envelope = (partialJson: string) => ({
     truncated: true,

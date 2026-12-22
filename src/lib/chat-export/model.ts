@@ -1,7 +1,7 @@
 import { sourcesOf } from "@/components/chat/sources";
 import type { ChatMessageStatus, ChatUIMessage } from "@/lib/ai/chat/types";
 import type { AskUserOutput } from "@/lib/ai/tools/schemas";
-import { nameAttachments } from "@/lib/attachments/url";
+import { nameAttachments } from "./name-attachments";
 
 /*
  * What an export holds, read once from the loaded chat and written out by

@@ -1649,6 +1649,11 @@
     }
     /* Pele diagrams (`mermaid-diagram.tsx`) in the page's tokens: nodes on
        the surface, like cards on the code block's fill. */
+    /* Streamdown shows an image's download button on hover only: show it to
+       touch and keyboard users too. */
+    & [data-streamdown="image-wrapper"] > button {
+      @apply outline-none focus-visible:opacity-100 focus-visible:focus-ring pointer-coarse:opacity-100;
+    }
     & .markdown__diagram {
       --pele-bg: var(--surface);
       --pele-fg: var(--foreground);

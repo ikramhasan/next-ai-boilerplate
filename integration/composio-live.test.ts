@@ -176,6 +176,30 @@ describe.skipIf(!(live && env.COMPOSIO_API_KEY))("Composio (live)", () => {
     expect(await backend.getTool("GMAIL_NOT_A_REAL_TOOL_XYZ")).toBeNull();
   }, 120_000);
 
+  it("turns the sandbox on in a session created without it", async () => {
+    backend ??= createComposioBackend({ apiKey });
+    const client = new Composio({
+      auth: Auth.project(apiKey),
+      baseURL: COMPOSIO_BASE_URL,
+    });
+    const old = await client.toolRouter.session.create({
+      user_id: USER_ID,
+      workbench: { enable: false },
+    });
+    try {
+      const ran = await backend.executeMeta(
+        old.session_id,
+        "COMPOSIO_REMOTE_BASH_TOOL",
+        { command: "echo $((6 * 7))" },
+      );
+      expect(ran.data).toMatchObject({
+        stdout: expect.stringContaining("42"),
+      });
+    } finally {
+      await backend.deleteSession(old.session_id);
+    }
+  }, 60_000);
+
   it("reads the whole catalogue", async () => {
     backend ??= createComposioBackend({ apiKey });
     const items = await backend.listCatalogue();

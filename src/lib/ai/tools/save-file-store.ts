@@ -4,7 +4,11 @@ import { FatalError } from "workflow";
 import { db } from "@/db/client";
 import { run, toolCall, toolEffect } from "@/db/schema/chat";
 import { sanitizeFilename } from "@/lib/attachments/filename";
-import { MAX_UPLOAD_BYTES } from "@/lib/attachments/limits";
+import { acquireUploadSlot } from "@/lib/attachments/http";
+import {
+  MAX_CONCURRENT_UPLOADS,
+  MAX_UPLOAD_BYTES,
+} from "@/lib/attachments/limits";
 import {
   AttachmentError,
   type AttachmentRejection,
@@ -97,6 +101,51 @@ export async function saveSandboxFile(
   await assertOwnLink(input.url, context);
   await assertBudget(context);
 
+  const output = await withSaveSlot(context.userId, () =>
+    fetchAndStore(input, context),
+  );
+  await db
+    .insert(toolEffect)
+    .values({
+      key,
+      userId: context.userId,
+      toolName: "saveFile",
+      status: "done",
+      result: output,
+    })
+    .onConflictDoNothing({ target: toolEffect.key });
+  return output;
+}
+
+/** A user's slots for files in memory, shared with their uploads. */
+const SLOT_POLL_MS = 250;
+const SLOT_WAIT_MS = 60_000;
+
+/** Wait for one of the user's upload slots: calls of one step run at once. */
+async function withSaveSlot<T>(
+  userId: string,
+  work: () => Promise<T>,
+): Promise<T> {
+  const deadline = Date.now() + SLOT_WAIT_MS;
+  let release = acquireUploadSlot(userId, MAX_CONCURRENT_UPLOADS);
+  while (!release) {
+    if (Date.now() > deadline) {
+      throw new Error("Other files are still being saved.");
+    }
+    await new Promise((resolve) => setTimeout(resolve, SLOT_POLL_MS));
+    release = acquireUploadSlot(userId, MAX_CONCURRENT_UPLOADS);
+  }
+  try {
+    return await work();
+  } finally {
+    release();
+  }
+}
+
+async function fetchAndStore(
+  input: SaveFileInput,
+  context: ToolContext,
+): Promise<SaveFileOutput> {
   let bytes: Uint8Array | null;
   try {
     bytes = await getBackend().downloadSandboxFile(input.url, MAX_UPLOAD_BYTES);
@@ -109,7 +158,6 @@ export async function saveSandboxFile(
     );
   }
 
-  let output: SaveFileOutput;
   try {
     const file = await processAttachment(bytes, input.name);
     const saved = await createAttachment({
@@ -118,7 +166,7 @@ export async function saveSandboxFile(
       filename: sanitizeFilename(input.name, file.extension),
       link: { chatId: context.chatId, messageId: context.messageId },
     });
-    output = savedFileOutput({ ...saved, image: file.kind === "image" });
+    return savedFileOutput({ ...saved, image: file.kind === "image" });
   } catch (error) {
     if (error instanceof QuotaExceededError) {
       throw new FatalError(
@@ -130,17 +178,6 @@ export async function saveSandboxFile(
     }
     throw error;
   }
-  await db
-    .insert(toolEffect)
-    .values({
-      key,
-      userId: context.userId,
-      toolName: "saveFile",
-      status: "done",
-      result: output,
-    })
-    .onConflictDoNothing({ target: toolEffect.key });
-  return output;
 }
 
 async function assertOwnLink(url: string, context: ToolContext) {
@@ -167,20 +204,29 @@ async function assertOwnLink(url: string, context: ToolContext) {
   }
 }
 
+/**
+ * Only the calls created before this one count (like `assertWebBudget`): of
+ * many made at once, the first ones run and the rest are refused.
+ */
 async function assertBudget(context: ToolContext) {
-  const saved = await db
+  const earlier = await db
     .select({ id: toolCall.id })
     .from(toolCall)
     .where(
       and(
         eq(toolCall.runId, context.runId),
         eq(toolCall.toolName, "saveFile"),
-        eq(toolCall.status, "succeeded"),
+        ne(toolCall.status, "failed"),
         ne(toolCall.toolCallId, context.toolCallId),
+        sql`(${toolCall.createdAt}, ${toolCall.id}) < (
+          select created_at, id from tool_call
+          where run_id = ${context.runId}
+            and tool_call_id = ${context.toolCallId}
+        )`,
       ),
     )
     .limit(MAX_SAVED_FILES_PER_RUN);
-  if (saved.length >= MAX_SAVED_FILES_PER_RUN) {
+  if (earlier.length >= MAX_SAVED_FILES_PER_RUN) {
     throw new FatalError(
       `This answer has saved ${MAX_SAVED_FILES_PER_RUN} files, the most it may. Answer with those.`,
     );

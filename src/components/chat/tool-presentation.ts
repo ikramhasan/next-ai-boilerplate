@@ -385,6 +385,16 @@ function isUnknownOutcome(output: unknown): boolean {
   return (output as { outcome?: unknown } | null)?.outcome === "unknown";
 }
 
+/** What a sandbox call did; its outcome may be unknown (a run that died). */
+function codeLabel(
+  { state, output }: { state: ToolStepState; output: unknown },
+  { t }: ToolWords,
+): string {
+  return state === "done" && isUnknownOutcome(output)
+    ? t("codeUnknown")
+    : t("code", stateArg(state));
+}
+
 /** How many of a batch's actions failed, as a viewer of a share reads it. */
 function sharedFailedCount(
   output: SharedMultiExecuteOutput | undefined,
@@ -897,14 +907,14 @@ export const TOOL_PRESENTATION: Presentations = {
       input?.code_to_execute
         ? { code: input.code_to_execute, language: "python" }
         : undefined,
-    label: ({ state }, { t }) => t("code", stateArg(state)),
+    label: codeLabel,
     approval: {
       title: (_step, { t }) => t("codeRequest"),
       approve: ({ t }) => t("run"),
       declined: (_step, { t }) => t("codeDeclined"),
     },
     shared: {
-      label: ({ state }, { t }) => t("code", stateArg(state)),
+      label: codeLabel,
       approval: {
         title: (_step, { t }) => t("codeRequest"),
         declined: (_step, { t }) => t("codeDeclined"),
@@ -916,14 +926,14 @@ export const TOOL_PRESENTATION: Presentations = {
     icon: TerminalIcon,
     code: ({ input }) =>
       input?.command ? { code: input.command, language: "bash" } : undefined,
-    label: ({ state }, { t }) => t("code", stateArg(state)),
+    label: codeLabel,
     approval: {
       title: (_step, { t }) => t("codeRequest"),
       approve: ({ t }) => t("run"),
       declined: (_step, { t }) => t("codeDeclined"),
     },
     shared: {
-      label: ({ state }, { t }) => t("code", stateArg(state)),
+      label: codeLabel,
       approval: {
         title: (_step, { t }) => t("codeRequest"),
         declined: (_step, { t }) => t("codeDeclined"),

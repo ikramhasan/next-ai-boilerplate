@@ -30,6 +30,7 @@ import { parseWebUrl } from "@/lib/ai/tools/web-urls";
 import type {
   SharedChatMessagePart,
   SharedMultiExecuteOutput,
+  SharedSandboxOutput,
   SharedToolSchemas,
 } from "./types";
 
@@ -129,6 +130,12 @@ function searchedToolkits(output: unknown): string[] | undefined {
     }
   }
   return slugsIn(found).slice(0, 20);
+}
+
+/** Only whether it is known that the code ran. */
+function sandboxOutcome(output: unknown): SharedSandboxOutput {
+  const outcome = (output as { outcome?: unknown } | null)?.outcome;
+  return { outcome: outcome === "unknown" ? "unknown" : "done" };
 }
 
 /** How a batch went, from Composio's data or our unknown-outcome output. */
@@ -286,11 +293,11 @@ const TOOL_PROJECTIONS: ToolProjections = {
   COMPOSIO_REMOTE_WORKBENCH: {
     input: (input) =>
       parsed(composioRemoteWorkbenchInput, input) ? {} : undefined,
-    output: () => ({}),
+    output: sandboxOutcome,
   },
   COMPOSIO_REMOTE_BASH_TOOL: {
     input: (input) => (parsed(composioRemoteBashInput, input) ? {} : undefined),
-    output: () => ({}),
+    output: sandboxOutcome,
   },
   saveFile: {
     input: (input) => (parsed(saveFileInput, input) ? {} : undefined),

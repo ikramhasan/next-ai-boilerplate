@@ -362,6 +362,14 @@ describe("multi-execute is at most once for a batch with a write", () => {
       result: { ok: true, output: first },
     });
 
+    // Bytes Postgres refuses must not lose the result of code that ran.
+    const binary = await sandboxOnce(
+      { ...owner, toolCallId: `toolu_${crypto.randomUUID()}` },
+      "COMPOSIO_REMOTE_BASH_TOOL",
+      { command: "printf 'a\\0b'" },
+    );
+    expect(binary).toMatchObject({ stdout: "ab\ud83d\n".toWellFormed() });
+
     const died = `toolu_${crypto.randomUUID()}`;
     await db.insert(toolEffect).values({
       key: effectKey(died, slug),

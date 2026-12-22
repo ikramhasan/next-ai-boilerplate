@@ -180,6 +180,28 @@ describe("saveFile", () => {
     expect(await filesOf(owner.chatId)).toHaveLength(0);
   });
 
+  it("saves at most ten files a run, however many are asked for at once", async () => {
+    const owner = await sandboxChat("save-many", [TABLE]);
+    const contexts = Array.from({ length: 12 }, owner.context);
+    await db.insert(toolCall).values(
+      contexts.map((context) => ({
+        runId: context.runId,
+        messageId: context.messageId,
+        userId: context.userId,
+        toolCallId: context.toolCallId,
+        toolName: "saveFile",
+        status: "running" as const,
+      })),
+    );
+    const results = await Promise.allSettled(
+      contexts.map((context) =>
+        saveSandboxFile({ url: TABLE, name: "a.csv" }, context),
+      ),
+    );
+    expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(10);
+    expect(await filesOf(owner.chatId)).toHaveLength(10);
+  });
+
   it("is shown to a share's viewers only from the snapshot that made it", async () => {
     const owner = await sandboxChat("save-share", [CHART, TABLE]);
     const image = await saveSandboxFile(
