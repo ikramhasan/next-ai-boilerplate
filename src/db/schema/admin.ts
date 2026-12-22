@@ -105,29 +105,6 @@ export const userBan = pgTable(
 );
 
 /**
- * No longer used: the per-user daily spend cap is gone (credits bound what
- * a user can spend). Kept while the release that read it may still be
- * running; drop the table in a later one.
- */
-export const userLimit = pgTable(
-  "user_limit",
-  {
-    userId: uuid()
-      .primaryKey()
-      .references(() => user.id, { onDelete: "cascade" }),
-    dailySpendCapNanoUsd: bigint({ mode: "number" }),
-    updatedBy: uuid().references(() => user.id, { onDelete: "set null" }),
-    updatedAt: timestamptz().notNull().defaultNow(),
-  },
-  (table) => [
-    check(
-      "user_limit_daily_spend_cap_check",
-      sql`${table.dailySpendCapNanoUsd} is null or ${table.dailySpendCapNanoUsd} >= 0`,
-    ),
-  ],
-);
-
-/**
  * App-wide switches: one row (`id = true`). A missing row means every
  * switch is at its default (on); the first change inserts it.
  */
