@@ -23,9 +23,12 @@ import {
 type Props = Pick<
   SecurityViewProps,
   "email" | "twoFactorEnabled" | "passkeys" | "sessions"
->;
+> & {
+  /** For admin accounts: why a passkey change was refused, in words. */
+  adminPasskeyRule?: string;
+};
 
-export function SecurityForm(props: Props) {
+export function SecurityForm({ adminPasskeyRule, ...props }: Props) {
   const t = useTranslations("settings.reauth");
   const tAuth = useTranslations("auth.errors");
   const router = useRouter();
@@ -36,6 +39,9 @@ export function SecurityForm(props: Props) {
   }): SubmitResult => {
     if (error.code === "SESSION_NOT_FRESH") {
       return { ok: false, error: t("needed"), field: REAUTH_FIELD };
+    }
+    if (error.code === "ADMIN_PASSKEY_RULE" && adminPasskeyRule) {
+      return { ok: false, error: adminPasskeyRule };
     }
     return { ok: false, ...describeAuthError(error, tAuth) };
   };

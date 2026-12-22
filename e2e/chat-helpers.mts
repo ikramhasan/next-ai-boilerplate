@@ -150,7 +150,7 @@ export async function signIn(
 }
 
 /** RFC 6238 TOTP (SHA-1, 6 digits, 30 s) for a base32 secret. */
-function totp(secret: string, at = Date.now()): string {
+export function totp(secret: string, at = Date.now()): string {
   const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
   let bits = "";
   for (const char of secret.replace(/=+$/, "").toUpperCase()) {

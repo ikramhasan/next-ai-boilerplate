@@ -169,18 +169,25 @@ export const appSetting = pgTable(
  * it (sign-out, revocation, a ban). `challenge` is the WebAuthn challenge
  * waiting for its answer (single use: taken back when the answer arrives);
  * `verified_at` is when a passkey of the session's own user last answered
- * one, with user verification. Written only by that module.
+ * one, with user verification; `enrolment_confirmed_at` is when the
+ * password and the two-factor code were last proved on the session to add
+ * the account's first passkey. Written only by that module.
  */
-export const adminVerification = pgTable("admin_verification", {
-  sessionId: uuid()
-    .primaryKey()
-    .references(() => session.id, { onDelete: "cascade" }),
-  userId: uuid()
-    .notNull()
-    .references(() => user.id, { onDelete: "cascade" }),
-  challenge: text(),
-  challengeExpiresAt: timestamptz(),
-  verifiedAt: timestamptz(),
-});
+export const adminVerification = pgTable(
+  "admin_verification",
+  {
+    sessionId: uuid()
+      .primaryKey()
+      .references(() => session.id, { onDelete: "cascade" }),
+    userId: uuid()
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    challenge: text(),
+    challengeExpiresAt: timestamptz(),
+    verifiedAt: timestamptz(),
+    enrolmentConfirmedAt: timestamptz(),
+  },
+  (table) => [index("admin_verification_user_id_idx").on(table.userId)],
+);
 
 export type AdminEvent = typeof adminEvent.$inferSelect;

@@ -5,6 +5,7 @@ import { AdminUsersSkeleton } from "@/components/admin/admin-skeletons";
 import { AdminUsersTableContainer } from "@/components/admin/admin-users-table";
 import { parseAdminUserFilters } from "@/lib/admin/filters";
 import { listAdminUsers } from "@/lib/admin/users";
+import { withSearchParams } from "@/lib/auth/redirect";
 import { requireAdmin } from "@/lib/auth/session";
 
 /** Every account, filtered, sorted and paged on the server (`listAdminUsers`). */
@@ -22,9 +23,10 @@ export default function AdminUsersPage(
 async function AdminUsersPageContent({
   searchParams,
 }: PageProps<"/[locale]/admin/users">) {
-  const admin = await requireAdmin("/admin/users");
+  const query = await searchParams;
+  const admin = await requireAdmin(withSearchParams("/admin/users", query));
   const t = await getTranslations("admin.pages.users");
-  const filters = parseAdminUserFilters(await searchParams);
+  const filters = parseAdminUserFilters(query);
   const now = new Date();
   const list = await listAdminUsers(admin, filters, now);
   return (

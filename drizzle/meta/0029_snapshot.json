@@ -1,5 +1,5 @@
 {
-  "id": "418cc81a-2605-4c01-ab7d-529cd3bc5ca8",
+  "id": "6fec8e3a-aec3-45c6-a9c9-d048db3aa7e7",
   "prevId": "665ac698-f94c-40af-86f7-265ed649e7f9",
   "version": "7",
   "dialect": "postgresql",
@@ -264,9 +264,31 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
+        },
+        "enrolment_confirmed_at": {
+          "name": "enrolment_confirmed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
         }
       },
-      "indexes": {},
+      "indexes": {
+        "admin_verification_user_id_idx": {
+          "name": "admin_verification_user_id_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
       "foreignKeys": {
         "admin_verification_session_id_session_id_fk": {
           "name": "admin_verification_session_id_session_id_fk",

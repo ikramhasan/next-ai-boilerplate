@@ -470,10 +470,14 @@ Opening the admin area asks for one of the admin's passkeys (with its PIN
 or biometric), and asks again 15 minutes after that, on every device: the
 check belongs to the session, so a stolen session cookie alone never opens
 the area, for reading or for changes. An admin with no passkey sees "Add a
-passkey to use admin", which links to Settings > Security; after you
-deploy this, existing admins add one there before they can use `/admin`
-again. A lost passkey is replaced the same way (sign in, add a new one);
-there is no fallback to the password. Each check is in the account's
+passkey to use admin" and adds one right there, after their password and
+a two-step code; after you deploy this, existing admins do that before
+they can use `/admin` again. From then on an admin's passkeys change only
+from a session that just used one (Settings refuses otherwise), so a
+stolen password cannot add a passkey. There is no fallback to the
+password. A lost passkey (no other one left) is recovered with the CLI:
+revoke the admin, have them remove the old passkey in Settings > Security,
+grant them again, and they add a new one from `/admin`. Each check is in the account's
 `auth_event` log (`admin_verified`, `admin_verification_failed`).
 
 Every admin change asks for the admin's password once every 10 minutes,

@@ -379,6 +379,5 @@ Sign in as the seeded admin (development only):
   TOTP secret    ${totpSecret}
   backup codes   ${backupCodes.join(" ")}
 Add the TOTP secret to an authenticator app (or compute a code from it),
-then sign in at /sign-in, add a passkey in Settings > Security (a password
-manager, the device's own, or Chrome DevTools' WebAuthn panel), and open
-/admin.`);
+then sign in at /sign-in, open /admin and add a passkey there (a password
+manager, the device's own, or Chrome DevTools' WebAuthn panel).`);

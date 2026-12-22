@@ -13,6 +13,7 @@ import { passkey, session, user } from "@/db/schema/auth";
 import * as actions from "@/lib/admin/actions";
 import { confirmPassword } from "@/lib/auth/actions";
 import {
+  confirmAdminEnrolment,
   finishAdminVerification,
   startAdminVerification,
 } from "@/lib/auth/admin-verification-actions";
@@ -135,6 +136,20 @@ async function registerPasskey(
   return { creation, response };
 }
 
+/**
+ * An admin's first passkey needs the password and the two-factor code
+ * proved on the session (`confirmAdminEnrolment`).
+ */
+async function enrol(browser: Browser, account: Account & { secret: string }) {
+  as(browser);
+  expect(
+    await confirmAdminEnrolment({
+      password: account.password,
+      code: totp(account.secret),
+    }),
+  ).toEqual({ ok: true, data: null });
+}
+
 async function passkeySignIn(
   authenticator: SoftAuthenticator,
   { userVerified = true } = {},
@@ -182,6 +197,7 @@ afterAll(async () => {
 describe("passkeys", () => {
   it("require user verification to register", async () => {
     const browser = await adminSignIn(admin);
+    await enrol(browser, admin);
     const authenticator = new SoftAuthenticator(BASE, RP_ID);
     const refused = await registerPasskey(browser, authenticator, {
       userVerified: false,
@@ -199,6 +215,7 @@ describe("passkeys", () => {
 
   it("refuse createSession on registration (no session minted)", async () => {
     const browser = await adminSignIn(admin);
+    await enrol(browser, admin);
     const before = await sessionsOf(admin.id);
     const authenticator = new SoftAuthenticator(BASE, RP_ID);
     const { response } = await registerPasskey(browser, authenticator, {
@@ -221,6 +238,7 @@ describe("passkeys", () => {
 
   it("refuse a sign-in without user verification; a verified one is no password", async () => {
     const browser = await adminSignIn(admin);
+    await enrol(browser, admin);
     const authenticator = new SoftAuthenticator(BASE, RP_ID);
     const registered = await registerPasskey(browser, authenticator);
     expect(registered.response.status).toBe(200);
@@ -619,5 +637,164 @@ describe("the admin passkey check", () => {
         .from(adminVerification)
         .where(eq(adminVerification.sessionId, own?.id ?? "")),
     ).toEqual([]);
+  });
+});
+
+describe("an admin account's passkeys", () => {
+  async function refusedCode(response: Response) {
+    expect(response.status).toBe(403);
+    return ((await response.json()) as { code: string }).code;
+  }
+
+  it("change only from a session that passed the check", async () => {
+    await db.delete(passkey).where(eq(passkey.userId, admin.id));
+    const unlocked = await adminSignIn(admin);
+    as(unlocked);
+    await unlockAdmin(admin.id);
+    const [stored] = await db
+      .select({ id: passkey.id })
+      .from(passkey)
+      .where(eq(passkey.userId, admin.id));
+
+    // A stolen cookie and the password: a confirmed, fresh session that
+    // never passed the check adds and removes nothing.
+    const thief = await adminSignIn(admin);
+    as(thief);
+    expect(await confirmPassword({ password: admin.password })).toMatchObject({
+      ok: true,
+    });
+    expect(
+      await refusedCode(
+        await authFetch(thief, "/passkey/generate-register-options"),
+      ),
+    ).toBe("ADMIN_PASSKEY_RULE");
+    expect(
+      await refusedCode(
+        await authFetch(thief, "/passkey/delete-passkey", {
+          body: { id: stored?.id },
+        }),
+      ),
+    ).toBe("ADMIN_PASSKEY_RULE");
+    // The enrolment proof is for a first passkey only.
+    await enrol(thief, admin);
+    expect(
+      await refusedCode(
+        await authFetch(thief, "/passkey/generate-register-options"),
+      ),
+    ).toBe("ADMIN_PASSKEY_RULE");
+
+    // The session that passed the check may.
+    const added = await registerPasskey(
+      unlocked,
+      new SoftAuthenticator(BASE, RP_ID),
+    );
+    expect(added.response.status).toBe(200);
+    expect(
+      await db.select().from(passkey).where(eq(passkey.userId, admin.id)),
+    ).toHaveLength(2);
+
+    // Not once the check ran out.
+    await db
+      .update(adminVerification)
+      .set({ verifiedAt: new Date(Date.now() - 15 * 60 * 1000 - 1000) })
+      .where(eq(adminVerification.userId, admin.id));
+    expect(
+      await refusedCode(
+        await authFetch(unlocked, "/passkey/generate-register-options"),
+      ),
+    ).toBe("ADMIN_PASSKEY_RULE");
+  });
+
+  it("adds the first one only after the password and the code on that session", async () => {
+    await db.delete(passkey).where(eq(passkey.userId, admin.id));
+    // A brand-new session (a fresh cookie) is not enough.
+    const browser = await adminSignIn(admin);
+    expect(
+      await refusedCode(
+        await authFetch(browser, "/passkey/generate-register-options"),
+      ),
+    ).toBe("ADMIN_PASSKEY_RULE");
+
+    as(browser);
+    expect(
+      await confirmAdminEnrolment({
+        password: "wrong",
+        code: totp(admin.secret),
+      }),
+    ).toMatchObject({ ok: false, status: 400 });
+    expect(
+      await confirmAdminEnrolment({ password: admin.password, code: "000000" }),
+    ).toMatchObject({ ok: false, status: 400 });
+    expect(
+      await confirmAdminEnrolment({ password: admin.password, code: "" }),
+    ).toMatchObject({ ok: false, status: 400 });
+    // Not to anyone but an admin.
+    as(target.browser);
+    expect(
+      await confirmAdminEnrolment({ password: target.password, code: "" }),
+    ).toEqual({ ok: false, status: 404, error: "Not found." });
+
+    await enrol(browser, admin);
+    // Another session of the admin is not enrolled by it.
+    const other = await adminSignIn(admin);
+    expect(
+      await refusedCode(
+        await authFetch(other, "/passkey/generate-register-options"),
+      ),
+    ).toBe("ADMIN_PASSKEY_RULE");
+    const first = await registerPasskey(
+      browser,
+      new SoftAuthenticator(BASE, RP_ID),
+    );
+    expect(first.response.status).toBe(200);
+    // The first one is not a check: the area still asks.
+    as(browser);
+    await expect(requireAdminApi()).rejects.toBeInstanceOf(
+      AdminVerificationRequiredError,
+    );
+
+    // A proof older than ten minutes no longer counts.
+    await db.delete(passkey).where(eq(passkey.userId, admin.id));
+    await db
+      .update(adminVerification)
+      .set({
+        enrolmentConfirmedAt: new Date(Date.now() - 10 * 60 * 1000 - 1000),
+      })
+      .where(eq(adminVerification.userId, admin.id));
+    expect(
+      await refusedCode(
+        await authFetch(browser, "/passkey/generate-register-options"),
+      ),
+    ).toBe("ADMIN_PASSKEY_RULE");
+  });
+
+  it("leave other accounts to the usual rule", async () => {
+    const browser = await passwordSignIn(target.email, target.password);
+    expect(browser.response.status).toBe(200);
+    const added = await registerPasskey(
+      browser.browser,
+      new SoftAuthenticator(BASE, RP_ID),
+    );
+    expect(added.response.status).toBe(200);
+    await db.delete(passkey).where(eq(passkey.userId, target.id));
+  });
+});
+
+describe("admin routes", () => {
+  it("tell an admin's own browser to unlock, and everyone else 404", async () => {
+    const { GET } = await import("@/app/api/admin/users/route");
+    const call = () => GET(new Request(`${BASE}/api/admin/users`), {});
+    const browser = await adminSignIn(admin);
+    as(browser);
+    const locked = await call();
+    expect(locked.status).toBe(403);
+    expect(await locked.json()).toEqual({ error: "verify_admin" });
+    as(target.browser);
+    expect((await call()).status).toBe(404);
+    as(null);
+    expect((await call()).status).toBe(404);
+    as(browser);
+    await unlockAdmin(admin.id);
+    expect((await call()).status).toBe(200);
   });
 });

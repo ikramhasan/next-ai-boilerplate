@@ -5,6 +5,7 @@ import { AdminPage } from "@/components/admin/admin-page";
 import { AdminFeedbackSkeleton } from "@/components/admin/admin-skeletons";
 import { listAdminFeedback } from "@/lib/admin/feedback";
 import { parseAdminFeedbackFilters } from "@/lib/admin/filters";
+import { withSearchParams } from "@/lib/auth/redirect";
 import { requireAdmin } from "@/lib/auth/session";
 
 /**
@@ -25,9 +26,10 @@ export default function AdminFeedbackPage(
 async function AdminFeedbackPageContent({
   searchParams,
 }: PageProps<"/[locale]/admin/feedback">) {
-  const admin = await requireAdmin("/admin/feedback");
+  const query = await searchParams;
+  const admin = await requireAdmin(withSearchParams("/admin/feedback", query));
   const t = await getTranslations("admin.pages.feedback");
-  const filters = parseAdminFeedbackFilters(await searchParams);
+  const filters = parseAdminFeedbackFilters(query);
   const list = await listAdminFeedback(admin, filters);
   return (
     <AdminPage title={t("title")} description={t("description")}>

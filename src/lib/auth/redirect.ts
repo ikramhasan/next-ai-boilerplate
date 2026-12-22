@@ -41,8 +41,32 @@ export function safeRedirectPath(value: unknown, fallback = "/"): string {
   return `${url.pathname}${url.search}${url.hash}`;
 }
 
+/**
+ * A page's path with its query, for `requireAdmin(returnTo)`: the admin
+ * comes back from the sign-in or the passkey check to the same filters
+ * (and, in a chat, the same message).
+ */
+export function withSearchParams(
+  path: string,
+  query: Record<string, string | string[] | undefined>,
+): string {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(query)) {
+    for (const item of Array.isArray(value) ? value : [value]) {
+      if (item !== undefined) {
+        params.append(key, item);
+      }
+    }
+  }
+  const search = params.toString();
+  return search ? `${path}?${search}` : path;
+}
+
 /** The page that asks an admin for the passkey check. */
 export const ADMIN_VERIFY_PATH = "/admin/verify";
+
+/** `withAdmin`'s answer to an admin whose passkey check ran out. */
+export const ADMIN_VERIFY_ERROR = "verify_admin";
 
 /**
  * Where the passkey check sends the admin afterwards: an admin page, never

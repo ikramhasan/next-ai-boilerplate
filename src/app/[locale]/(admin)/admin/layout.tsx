@@ -16,9 +16,9 @@ import { billingEnabled } from "@/lib/billing/config";
  * ordinary 404); a granted admin without two-factor sees only how to turn
  * it on; an admin without a passkey check on this session in the last 15
  * minutes gets no shell, and the page sends them to the check
- * (`/admin/verify`). Only an admin with a recent check gets the shell (its navigation, their name), and
- * every page and every data function checks again on its own
- * (`requireAdmin`, `assertAdmin`).
+ * (`/admin/verify`). Only an admin with a recent check gets the shell (its
+ * navigation, their name), and every page and every data function checks
+ * again on its own (`requireAdmin`, `assertAdmin`).
  */
 export default function AdminLayout({
   children,

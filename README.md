@@ -240,10 +240,11 @@ through a proxy such as Cloudflare AI Gateway, set `APP_ANTHROPIC_BASE_URL`.
 pnpm admin:grant you@example.com   # an existing, verified account
 ```
 
-Then turn on two-step verification and add a passkey in settings. For a
-ready-made dev dataset, run `pnpm admin:seed`. It prints a seeded admin's
-password and TOTP secret; add a passkey for it after signing in (a password
-manager, the device's own, or Chrome DevTools' WebAuthn panel).
+Then turn on two-step verification, open `/admin` and add a passkey there.
+For a ready-made dev dataset, run `pnpm admin:seed`. It prints a seeded
+admin's password and TOTP secret; add a passkey for it at `/admin` after
+signing in (a password manager, the device's own, or Chrome DevTools'
+WebAuthn panel).
 
 After pulling changes, run `pnpm db:migrate`.
 

@@ -2,6 +2,7 @@
 
 import { useTranslations } from "next-intl";
 import { useRef, useState } from "react";
+import { AdminPasskeyDialog } from "@/components/admin/admin-passkey-dialog";
 import {
   type AdminPasskeyCheck,
   confirmAdminPasskey,
@@ -20,7 +21,8 @@ import { confirmPassword } from "@/lib/auth/actions";
  *
  * The admin area also needs a passkey check every 15 minutes: when one
  * ran out while the page stayed open (`code: "verify-admin"`), the
- * browser's passkey prompt comes up first, then the action is sent again.
+ * passkey dialog comes up first (its button opens the browser's prompt),
+ * then the action is sent again.
  */
 
 export type SudoResult<T> =
@@ -43,7 +45,7 @@ export function useAdminSudo({
   checkPasskey?: () => Promise<AdminPasskeyCheck>;
 } = {}) {
   const t = useTranslations("admin.sudo");
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState<"password" | "passkey" | null>(null);
   const settle = useRef<((confirmed: boolean) => void) | null>(null);
 
   function finish(confirmed: boolean) {
@@ -51,12 +53,19 @@ export function useAdminSudo({
     settle.current = null;
   }
 
-  function askForPassword(): Promise<boolean> {
+  function ask(kind: "password" | "passkey"): Promise<boolean> {
     finish(false);
-    setOpen(true);
+    setOpen(kind);
     return new Promise((resolve) => {
       settle.current = resolve;
     });
+  }
+
+  function close(next: boolean) {
+    if (!next) {
+      setOpen(null);
+      finish(false);
+    }
   }
 
   async function runSudo<T>(
@@ -64,46 +73,48 @@ export function useAdminSudo({
   ): Promise<SudoResult<T>> {
     let result = await action();
     if (!result.ok && result.code === "verify-admin") {
-      const check = await checkPasskey();
-      if (check.status === "cancelled") {
+      if (!(await ask("passkey"))) {
         return { ok: false, cancelled: true, error: t("cancelled") };
-      }
-      if (check.status === "failed") {
-        return { ...result, error: check.error ?? result.error };
       }
       result = await action();
     }
     if (result.ok || result.code !== "reauthenticate") {
       return result;
     }
-    if (!(await askForPassword())) {
+    if (!(await ask("password"))) {
       return { ok: false, cancelled: true, error: t("cancelled") };
     }
     return action();
   }
 
   const dialog = (
-    <PasswordDialog
-      open={open}
-      onOpenChange={(next) => {
-        setOpen(next);
-        if (!next) {
-          finish(false);
-        }
-      }}
-      email={email}
-      title={t("title")}
-      description={t("description")}
-      confirmLabel={t("confirm")}
-      onSubmit={async (password) => {
-        const result = await confirm({ password });
-        if (!result.ok) {
-          return { ok: false, error: result.error };
-        }
-        finish(true);
-        return { ok: true };
-      }}
-    />
+    <>
+      <AdminPasskeyDialog
+        open={open === "passkey"}
+        onOpenChange={close}
+        onUnlocked={() => {
+          setOpen(null);
+          finish(true);
+        }}
+        check={checkPasskey}
+      />
+      <PasswordDialog
+        open={open === "password"}
+        onOpenChange={close}
+        email={email}
+        title={t("title")}
+        description={t("description")}
+        confirmLabel={t("confirm")}
+        onSubmit={async (password) => {
+          const result = await confirm({ password });
+          if (!result.ok) {
+            return { ok: false, error: result.error };
+          }
+          finish(true);
+          return { ok: true };
+        }}
+      />
+    </>
   );
 
   return { runSudo, dialog };

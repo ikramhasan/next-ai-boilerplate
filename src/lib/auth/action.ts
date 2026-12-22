@@ -275,7 +275,9 @@ export async function runAdminVerificationAction<Schema extends z.ZodType, T>(
     }
     const { name, ...rule } = rateLimit;
     const limit = await consumeRateLimit(
-      `action:admin:${name}:${current.user.id}`,
+      // Per session: a stolen cookie spending the limit must not lock the
+      // admin's own browser out.
+      `action:admin:${name}:${current.user.id}:${current.session.id}`,
       rule,
     );
     if (!limit.allowed) {

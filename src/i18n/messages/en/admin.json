@@ -42,7 +42,8 @@
   "needsPasskey": {
     "title": "Add a passkey to use admin",
     "add": "Add passkey",
-    "back": "Back to chat"
+    "back": "Back to chat",
+    "continue": "Continue"
   },
   "verify": {
     "title": "Unlock admin",
@@ -1089,5 +1090,6 @@
     },
     "searchLabel": "Search by email",
     "searchPlaceholder": "Search email"
-  }
+  },
+  "passkeyRule": "Unlock admin first, then try again."
 }

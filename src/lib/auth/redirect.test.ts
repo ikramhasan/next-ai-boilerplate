@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { adminReturnPath, safeRedirectPath } from "@/lib/auth/redirect";
+import {
+  adminReturnPath,
+  safeRedirectPath,
+  withSearchParams,
+} from "@/lib/auth/redirect";
 
 describe("safeRedirectPath", () => {
   it.each([
@@ -70,5 +74,23 @@ describe("adminReturnPath", () => {
     ]) {
       expect(adminReturnPath(value), String(value)).toBe("/admin");
     }
+  });
+});
+
+describe("withSearchParams", () => {
+  it("keeps the path alone without a query", () => {
+    expect(withSearchParams("/admin/users", {})).toBe("/admin/users");
+    expect(withSearchParams("/admin/users", { q: undefined })).toBe(
+      "/admin/users",
+    );
+  });
+
+  it("adds every value, encoded, and survives the passkey check", () => {
+    const path = withSearchParams("/admin/users/1/chats/2", {
+      message: "abc",
+      tag: ["a b", "c&d"],
+    });
+    expect(path).toBe("/admin/users/1/chats/2?message=abc&tag=a+b&tag=c%26d");
+    expect(adminReturnPath(path)).toBe(path);
   });
 });

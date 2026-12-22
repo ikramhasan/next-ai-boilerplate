@@ -21,6 +21,7 @@ import { localeCookie } from "@/i18n/cookie";
 import { messageKey } from "@/i18n/keys";
 import { translateKey } from "@/i18n/server";
 import { isUserBanned, SIGNUPS_CLOSED_MESSAGE } from "@/lib/admin/enforcement";
+import { passkeyChangeRuleFor } from "@/lib/auth/admin-verification";
 import { type AuthEventType, recordAuthEvent } from "@/lib/auth/audit";
 import { notifyPasswordChanged } from "@/lib/auth/notices";
 import { consumeRateLimit, emailKey } from "@/lib/auth/rate-limit";
@@ -30,7 +31,8 @@ import { mayCreateAccount } from "@/lib/waitlist/store";
 /*
  * The app's own Better Auth plugin: banned sessions refused, input rules
  * Better Auth does not have, per-account rate limits, the "recently
- * re-authenticated" gate for passkey changes, and the audit log.
+ * re-authenticated" gate for passkey changes (and, for admin accounts, the
+ * admin passkey rule), and the audit log.
  *
  * It must come after `twoFactor` in the plugin list. Plugin after-hooks run
  * in plugin order, and the two-factor plugin is what turns a password sign-in
@@ -110,7 +112,7 @@ type SessionLookup = () => Promise<{
     name: string;
     twoFactorEnabled?: boolean | null;
   };
-  session: { createdAt: unknown; reauthenticatedAt?: unknown };
+  session: { id: string; createdAt: unknown; reauthenticatedAt?: unknown };
 } | null>;
 
 function reject(code: string, message: string): never {
@@ -240,6 +242,31 @@ function refuseServerOnly(path: string, http: boolean) {
   }
 }
 
+/**
+ * Adding or removing a passkey. A passkey opens the admin area, so an
+ * admin account's passkeys change only from a session that passed the
+ * passkey check, or, for the first one, proved the password and the
+ * two-factor code (`passkeyChangeRuleFor`). Everyone needs a fresh session,
+ * except an admin adding a first passkey (the proof was just made).
+ */
+async function checkPasskeyChange(
+  session: NonNullable<Awaited<ReturnType<SessionLookup>>>,
+) {
+  const rule = await passkeyChangeRuleFor(session.user.id, session.session.id);
+  if (rule === "refused") {
+    throw APIError.from("FORBIDDEN", {
+      code: "ADMIN_PASSKEY_RULE",
+      message: "Unlock admin first.",
+    });
+  }
+  if (rule !== "enrolling" && !isSessionFresh(session.session)) {
+    throw APIError.from("FORBIDDEN", {
+      code: "SESSION_NOT_FRESH",
+      message: "Confirm your password to continue.",
+    });
+  }
+}
+
 /** Sudo gate, sign-out audit, and enrollment and step-up detection. */
 async function sessionChecks(
   path: string,
@@ -262,11 +289,8 @@ async function sessionChecks(
   if (!session) {
     return;
   }
-  if (SUDO_PATHS.has(path) && !isSessionFresh(session.session)) {
-    throw APIError.from("FORBIDDEN", {
-      code: "SESSION_NOT_FRESH",
-      message: "Confirm your password to continue.",
-    });
+  if (SUDO_PATHS.has(path)) {
+    await checkPasskeyChange(session);
   }
   if (path === "/sign-out") {
     await recordAuthEvent({

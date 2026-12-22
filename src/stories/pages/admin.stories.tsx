@@ -5,6 +5,7 @@ import { AdminFeedback } from "@/components/admin/admin-feedback";
 import { AdminNeedsTwoFactor } from "@/components/admin/admin-needs-two-factor";
 import { AdminOverviewView } from "@/components/admin/admin-overview";
 import { AdminPage, AdminSection } from "@/components/admin/admin-page";
+import { AdminPasskeyDialog } from "@/components/admin/admin-passkey-dialog";
 import { AdminRevenueView } from "@/components/admin/admin-revenue";
 import { AdminRevenueRange } from "@/components/admin/admin-revenue-range";
 import { AdminLimits, AdminList } from "@/components/admin/admin-settings";
@@ -424,7 +425,41 @@ export const stories: StoryFile = {
         />
       ),
     },
-    { name: "Needs a passkey", render: AdminNeedsPasskey },
+    {
+      name: "Needs a passkey",
+      // The password is "accepted" and the browser's prompt "cancelled",
+      // to show the dialog's pending and error states without a server.
+      render: () => (
+        <AdminNeedsPasskey
+          next="/admin"
+          email="admin@example.com"
+          enrol={() =>
+            new Promise((resolve) =>
+              setTimeout(() => resolve({ ok: true, data: null }), 600),
+            )
+          }
+          addPasskey={async () => ({
+            error: { code: "ERROR_CEREMONY_ABORTED", status: 400 },
+          })}
+        />
+      ),
+    },
+    {
+      name: "Unlock dialog",
+      // An action found the area locked: the passkey dialog over the page.
+      render: () => (
+        <AdminPasskeyDialog
+          open
+          onOpenChange={() => undefined}
+          onUnlocked={() => undefined}
+          check={() =>
+            new Promise((resolve) =>
+              setTimeout(() => resolve({ status: "failed" }), 800),
+            )
+          }
+        />
+      ),
+    },
     {
       name: "Loading overview",
       render: () => (

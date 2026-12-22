@@ -6,14 +6,16 @@ import {
   database,
   signIn,
   signInAdmin,
+  totp,
 } from "./chat-helpers.mts";
 
 /*
  * The admin passkey check, in a browser with Chromium's virtual
  * authenticator (a platform passkey that verifies its user): an admin
- * without a passkey is sent to add one, an admin with one unlocks the area
- * for 15 minutes, and when that runs out the area asks again, on a
- * navigation and on an action.
+ * without a passkey adds one there (password and two-factor code first;
+ * settings refuses it), an admin with one unlocks the area for 15 minutes,
+ * and when that runs out the area asks again, on a navigation (keeping the
+ * query) and on an action.
  */
 
 test.setTimeout(120_000);
@@ -78,23 +80,35 @@ test("an admin adds a passkey, unlocks admin, and is asked again after 15 minute
   const targetId = rows[0]?.id ?? "";
   await addCookies(page.context(), admin);
   await addAuthenticator(page);
-  const problems = collectProblems(page);
   const nav = page.getByRole("link", { name: "Users", exact: true });
 
-  // No passkey yet: only the way to add one.
+  // Settings won't add an admin's passkey: a password is not enough.
+  await page.goto("/settings/security", ADMIN_READY);
+  await page.getByRole("button", { name: "Add passkey" }).click();
+  await expect(
+    page.getByText("Unlock admin first, then try again."),
+  ).toBeVisible();
+  // From here on, no console errors or warnings (that refusal is a 403 the
+  // browser logs).
+  const problems = collectProblems(page);
+
+  // No passkey yet: only the way to add one, after the password and code.
   await page.goto("/admin", ADMIN_READY);
   await expect(page.getByTestId("admin-needs-passkey")).toBeVisible();
   await expect(nav).toHaveCount(0);
-  await page.getByRole("link", { name: "Add passkey" }).click();
-  await expect(page).toHaveURL(/\/settings\/security$/);
   await page.getByRole("button", { name: "Add passkey" }).click();
-  await expect(page.getByText("This device only")).toBeVisible();
+  const enrol = page.getByRole("dialog", { name: "Add passkey" });
+  await enrol.getByLabel("Password", { exact: true }).fill(admin.password);
+  await enrol.getByLabel("Authentication code").fill(totp(admin.totpSecret));
+  await enrol.getByRole("button", { name: "Continue" }).click();
 
   // A passkey, no check yet on this session: the check, nothing else.
+  await expect(page).toHaveURL(/\/admin\/verify\?next=%2Fadmin$/);
+  await expect(page.getByTestId("admin-unlock")).toBeVisible();
   await page.goto("/admin/users", ADMIN_READY);
   await expect(page.getByTestId("admin-unlock")).toBeVisible();
   await expect(nav).toHaveCount(0);
-  expect((await page.request.get("/api/admin/users")).status()).toBe(404);
+  expect((await page.request.get("/api/admin/users")).status()).toBe(403);
   await page.getByRole("button", { name: "Use passkey" }).click();
   await expect(page.getByRole("heading", { name: "Users" })).toBeVisible();
   await expect(nav).toBeVisible();
@@ -105,12 +119,25 @@ test("an admin adds a passkey, unlocks admin, and is asked again after 15 minute
   );
   expect(events.rows.map((row) => row.type)).toEqual(["admin_verified"]);
 
+  // Fifteen minutes on, a page asks again, then comes back to the same
+  // query.
+  await expire(admin);
+  await page.goto("/admin/users?q=passkey", ADMIN_READY);
+  await expect(page).toHaveURL(
+    /\/admin\/verify\?next=%2Fadmin%2Fusers%3Fq%3Dpasskey$/,
+  );
+  await page.getByRole("button", { name: "Use passkey" }).click();
+  await expect(page).toHaveURL(/\/admin\/users\?q=passkey$/);
+  await expect(page.getByRole("heading", { name: "Users" })).toBeVisible();
+
   // Fifteen minutes on, a navigation inside the area asks again, then
   // carries on to where the admin was going.
   await expire(admin);
   await page.getByRole("link", { name: "Overview", exact: true }).click();
   await expect(page).toHaveURL(/\/admin\/verify\?next=%2Fadmin$/);
   await expect(page.getByTestId("admin-unlock")).toBeVisible();
+  // The area's shell went with it, even on a client-side navigation.
+  await expect(nav).toHaveCount(0);
   await page.getByRole("button", { name: "Use passkey" }).click();
   await expect(page).toHaveURL(/\/admin$/);
   await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
@@ -123,6 +150,10 @@ test("an admin adds a passkey, unlocks admin, and is asked again after 15 minute
   const dialog = page.getByRole("dialog", { name: /^Ban / });
   await dialog.getByLabel("Reason").fill("e2e");
   await dialog.getByRole("button", { name: "Ban account" }).click();
+  await page
+    .getByRole("dialog", { name: "Unlock admin" })
+    .getByRole("button", { name: "Use passkey" })
+    .click();
   await passSudo(page, admin.password, page.getByText(/^Banned /).first());
   await db.query("delete from user_ban where user_id = $1", [targetId]);
   expect(problems).toEqual([]);

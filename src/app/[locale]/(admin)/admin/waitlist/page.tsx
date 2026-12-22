@@ -5,6 +5,7 @@ import { AdminWaitlistSkeleton } from "@/components/admin/admin-skeletons";
 import { AdminWaitlistContainer } from "@/components/admin/admin-waitlist";
 import { parseAdminWaitlistFilters } from "@/lib/admin/filters";
 import { listWaitlist } from "@/lib/admin/waitlist";
+import { withSearchParams } from "@/lib/auth/redirect";
 import { requireAdmin } from "@/lib/auth/session";
 
 /**
@@ -25,9 +26,10 @@ export default function AdminWaitlistPage(
 async function AdminWaitlistPageContent({
   searchParams,
 }: PageProps<"/[locale]/admin/waitlist">) {
-  const admin = await requireAdmin("/admin/waitlist");
+  const query = await searchParams;
+  const admin = await requireAdmin(withSearchParams("/admin/waitlist", query));
   const t = await getTranslations("admin.pages.waitlist");
-  const filters = parseAdminWaitlistFilters(await searchParams);
+  const filters = parseAdminWaitlistFilters(query);
   const list = await listWaitlist(admin, filters);
   return (
     <AdminPage title={t("title")}>

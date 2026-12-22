@@ -2,6 +2,8 @@
  * The admin predicate and the ban rule, as pure functions. Only
  * `src/lib/auth/session.ts` calls them, with facts it has just read from
  * Postgres for the current request; nothing else decides who is an admin.
+ * (`passkeyChangeRule` is the passkey plugin's, through
+ * `admin-verification.ts`.)
  */
 
 /** What the database says about the signed-in account, right now. */
@@ -70,6 +72,60 @@ export function adminAreaStatus(
     return "needs-verification";
   }
   return "open";
+}
+
+/** How long the password and code proved to add a first passkey count. */
+export const ADMIN_ENROLMENT_WINDOW_MS = 10 * 60 * 1000;
+
+function withinWindow(time: Date | null, windowMs: number, now: number) {
+  const at = time?.getTime();
+  return (
+    at !== undefined &&
+    !Number.isNaN(at) &&
+    at <= now + CLOCK_SKEW_MS &&
+    now - at < windowMs
+  );
+}
+
+/**
+ * Whether a session may add or remove a passkey (`security-plugin.ts`),
+ * since a passkey is what opens the admin area:
+ *
+ * - `account`: not in the `admin` table; the account's usual rule (a fresh
+ *   session) applies.
+ * - `unlocked`: an admin account with passkeys whose session passed the
+ *   passkey check in the last 15 minutes: only a passkey it already has
+ *   adds or removes one (the fresh-session rule applies too).
+ * - `enrolling`: an admin account without a passkey whose session proved
+ *   the password and the two-factor code for it in the last 10 minutes
+ *   (`confirmAdminEnrolment`).
+ * - `refused`: any other admin account.
+ */
+export type PasskeyChangeRule =
+  "account" | "unlocked" | "enrolling" | "refused";
+
+export function passkeyChangeRule(
+  facts: {
+    inAdminTable: boolean;
+    hasPasskey: boolean;
+    verifiedAt: Date | null;
+    enrolmentConfirmedAt: Date | null;
+  },
+  now: number = Date.now(),
+): PasskeyChangeRule {
+  if (!facts.inAdminTable) {
+    return "account";
+  }
+  if (facts.hasPasskey) {
+    return adminAreaStatus(facts, now) === "open" ? "unlocked" : "refused";
+  }
+  return withinWindow(
+    facts.enrolmentConfirmedAt,
+    ADMIN_ENROLMENT_WINDOW_MS,
+    now,
+  )
+    ? "enrolling"
+    : "refused";
 }
 
 /** A ban is active until it expires; one without an end never does. */

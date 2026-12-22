@@ -12,16 +12,21 @@ import {
 } from "@/lib/auth/action";
 import {
   createAdminChallenge,
+  stampAdminEnrolment,
   verifyAdminAssertion,
 } from "@/lib/auth/admin-verification";
 import { recordAuthEvent } from "@/lib/auth/audit";
 import { authRequestHeaders } from "@/lib/auth/session";
+import { provePassword, proveSecondFactor } from "@/lib/auth/step-up";
 
 /*
  * The admin passkey check (`admin-verification.ts`), as two server actions
  * the admin's browser calls around `navigator.credentials.get()`:
  * `startAdminVerification` for the challenge, `finishAdminVerification`
- * with the answer. Anyone but an admin gets the ordinary 404 result.
+ * with the answer. `confirmAdminEnrolment` proves the password and the
+ * two-factor code before an admin adds their first passkey
+ * (`security-plugin.ts` refuses it otherwise). Anyone but an admin gets the
+ * ordinary 404 result.
  */
 
 const RATE_WINDOW_SECONDS = 15 * 60;
@@ -91,5 +96,27 @@ export async function finishAdminVerification(
       return null;
     },
     { name: "verify-finish", window: RATE_WINDOW_SECONDS, max: 10 },
+  );
+}
+
+const enrolmentSchema = z.object({
+  password: z.string().min(1).max(1024),
+  code: z.string().max(64),
+});
+
+export async function confirmAdminEnrolment(
+  input: unknown,
+): Promise<ActionResult> {
+  return runAdminVerificationAction(
+    enrolmentSchema,
+    input,
+    async ({ password, code }, current) => {
+      const headers = await authRequestHeaders();
+      await provePassword(password, headers);
+      await proveSecondFactor(current.user, code, headers);
+      await stampAdminEnrolment(current.user.id, current.session.id);
+      return null;
+    },
+    { name: "enrol", window: RATE_WINDOW_SECONDS, max: 10 },
   );
 }

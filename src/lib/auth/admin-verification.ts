@@ -6,11 +6,15 @@ import {
   type PublicKeyCredentialRequestOptionsJSON,
   verifyAuthenticationResponse,
 } from "@simplewebauthn/server";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { db } from "@/db/client";
-import { adminVerification } from "@/db/schema/admin";
-import { passkey } from "@/db/schema/auth";
+import { admin, adminVerification } from "@/db/schema/admin";
+import { passkey, user } from "@/db/schema/auth";
 import { env } from "@/env";
+import {
+  type PasskeyChangeRule,
+  passkeyChangeRule,
+} from "@/lib/auth/admin-status";
 
 /*
  * The passkey check that opens the admin area to one session for
@@ -23,6 +27,13 @@ import { env } from "@/env";
  * only the session user's own passkeys are offered and accepted, and the
  * authenticator must verify the person holding it (PIN or biometric, the UV
  * flag), as for a passkey sign-in (`auth.ts`).
+ *
+ * A passkey is only as strong as the way it was added, so an admin
+ * account's passkeys change only through this module's rule
+ * (`passkeyChangeRuleFor`, enforced in `security-plugin.ts`): with a
+ * passkey already, only a session that just passed this check; the first
+ * one only after the password and the two-factor code were proved on the
+ * session (`stampAdminEnrolment`).
  */
 
 const CHALLENGE_TTL_MS = 5 * 60 * 1000;
@@ -165,9 +176,10 @@ export async function verifyAdminAssertion(
     return false;
   }
   return db.transaction(async (tx) => {
+    // Never backwards: another session may have moved it on meanwhile.
     await tx
       .update(passkey)
-      .set({ counter: newCounter })
+      .set({ counter: sql`greatest(${passkey.counter}, ${newCounter})` })
       .where(and(eq(passkey.id, key.id), eq(passkey.userId, userId)));
     // The session may have ended meanwhile (its row cascades): no stamp.
     const stamped = await tx
@@ -181,5 +193,54 @@ export async function verifyAdminAssertion(
       )
       .returning({ sessionId: adminVerification.sessionId });
     return stamped.length === 1;
+  });
+}
+
+/**
+ * The session proved the password and the two-factor code to add the
+ * account's first passkey (`confirmAdminEnrolment`), from now.
+ */
+export async function stampAdminEnrolment(
+  userId: string,
+  sessionId: string,
+): Promise<void> {
+  const now = new Date();
+  await db
+    .insert(adminVerification)
+    .values({ sessionId, userId, enrolmentConfirmedAt: now })
+    .onConflictDoUpdate({
+      target: adminVerification.sessionId,
+      set: { enrolmentConfirmedAt: now },
+      setWhere: eq(adminVerification.userId, userId),
+    });
+}
+
+/** May this session add or remove one of its user's passkeys? */
+export async function passkeyChangeRuleFor(
+  userId: string,
+  sessionId: string,
+): Promise<PasskeyChangeRule> {
+  const [row] = await db
+    .select({
+      inAdminTable: sql<boolean>`${admin.userId} is not null`,
+      hasPasskey: sql<boolean>`exists (select 1 from ${passkey} where ${passkey.userId} = ${user.id})`,
+      verifiedAt: adminVerification.verifiedAt,
+      enrolmentConfirmedAt: adminVerification.enrolmentConfirmedAt,
+    })
+    .from(user)
+    .leftJoin(admin, eq(admin.userId, user.id))
+    .leftJoin(
+      adminVerification,
+      and(
+        eq(adminVerification.sessionId, sessionId),
+        eq(adminVerification.userId, user.id),
+      ),
+    )
+    .where(eq(user.id, userId));
+  return passkeyChangeRule({
+    inAdminTable: row?.inAdminTable === true,
+    hasPasskey: row?.hasPasskey === true,
+    verifiedAt: row?.verifiedAt ?? null,
+    enrolmentConfirmedAt: row?.enrolmentConfirmedAt ?? null,
   });
 }
