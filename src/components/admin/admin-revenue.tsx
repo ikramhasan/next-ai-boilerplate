@@ -223,64 +223,64 @@ function PlansTable({
       <WidgetHeader>
         <WidgetTitle>{t("title")}</WidgetTitle>
       </WidgetHeader>
-      <WidgetContent className="p-0">
-        {plans.length === 0 && totals.freeCostNanoUsd === 0 ? (
+      {plans.length === 0 && totals.freeCostNanoUsd === 0 ? (
+        <WidgetContent className="p-0">
           <Empty size="sm">
             <EmptyHeader>
               <EmptyTitle>{t("empty")}</EmptyTitle>
             </EmptyHeader>
           </Empty>
-        ) : (
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>{t("plan")}</TableHead>
-                <TableHead className="text-end">{t("subscribers")}</TableHead>
-                <TableHead className="text-end">{t("mrr")}</TableHead>
-                <TableHead className="text-end">{t("cost")}</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {plans.map((item) => (
-                <TableRow key={`${item.plan}:${item.interval}`}>
-                  <TableCell className="font-medium">
-                    {t("planName", {
-                      plan: PLANS[item.plan].name,
-                      interval: item.interval,
-                    })}
-                  </TableCell>
-                  <TableCell className="text-end tabular-nums">
-                    {format.count(item.subscribers)}
-                  </TableCell>
-                  <TableCell className="text-end tabular-nums">
-                    {format.money(item.mrrCents)}
-                  </TableCell>
-                  <TableCell className="text-end tabular-nums">
-                    <span className="flex flex-col items-end">
-                      <span>{format.cost(monthly(item.costNanoUsd))}</span>
-                      <span className="text-muted-foreground text-xs max-sm:hidden">
-                        {perPerson(item.costNanoUsd, item.subscribersInRange)}
-                      </span>
-                    </span>
-                  </TableCell>
-                </TableRow>
-              ))}
-              <TableRow>
-                <TableCell className="font-medium">{t("free")}</TableCell>
-                <TableCell className="text-end text-muted-foreground">
-                  —
-                </TableCell>
-                <TableCell className="text-end text-muted-foreground">
-                  —
+        </WidgetContent>
+      ) : (
+        <Table variant="widget">
+          <TableHeader>
+            <TableRow>
+              <TableHead>{t("plan")}</TableHead>
+              <TableHead className="text-end">{t("subscribers")}</TableHead>
+              <TableHead className="text-end">{t("mrr")}</TableHead>
+              <TableHead className="text-end">{t("cost")}</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {plans.map((item) => (
+              <TableRow key={`${item.plan}:${item.interval}`}>
+                <TableCell className="font-medium">
+                  {t("planName", {
+                    plan: PLANS[item.plan].name,
+                    interval: item.interval,
+                  })}
                 </TableCell>
                 <TableCell className="text-end tabular-nums">
-                  {format.cost(monthly(totals.freeCostNanoUsd))}
+                  {format.count(item.subscribers)}
+                </TableCell>
+                <TableCell className="text-end tabular-nums">
+                  {format.money(item.mrrCents)}
+                </TableCell>
+                <TableCell className="text-end tabular-nums">
+                  <span className="flex flex-col items-end">
+                    <span>{format.cost(monthly(item.costNanoUsd))}</span>
+                    <span className="text-muted-foreground text-xs max-sm:hidden">
+                      {perPerson(item.costNanoUsd, item.subscribersInRange)}
+                    </span>
+                  </span>
                 </TableCell>
               </TableRow>
-            </TableBody>
-          </Table>
-        )}
-      </WidgetContent>
+            ))}
+            <TableRow>
+              <TableCell className="font-medium">{t("free")}</TableCell>
+              <TableCell className="text-end text-muted-foreground">
+                —
+              </TableCell>
+              <TableCell className="text-end text-muted-foreground">
+                —
+              </TableCell>
+              <TableCell className="text-end tabular-nums">
+                {format.cost(monthly(totals.freeCostNanoUsd))}
+              </TableCell>
+            </TableRow>
+          </TableBody>
+        </Table>
+      )}
     </Widget>
   );
 }
@@ -352,46 +352,44 @@ function ConversionTable({ revenue }: { revenue: AdminRevenue }) {
       <WidgetHeader>
         <WidgetTitle>{t("title")}</WidgetTitle>
       </WidgetHeader>
-      <WidgetContent className="p-0">
-        {cohorts.length === 0 ? (
+      {cohorts.length === 0 ? (
+        <WidgetContent className="p-0">
           <Empty size="sm">
             <EmptyHeader>
               <EmptyTitle>{t("empty")}</EmptyTitle>
             </EmptyHeader>
           </Empty>
-        ) : (
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>{t("month")}</TableHead>
-                <TableHead className="text-end">{t("signups")}</TableHead>
-                <TableHead className="text-end">{t("within30d")}</TableHead>
-                <TableHead className="text-end">{t("soFar")}</TableHead>
+        </WidgetContent>
+      ) : (
+        <Table variant="widget">
+          <TableHeader>
+            <TableRow>
+              <TableHead>{t("month")}</TableHead>
+              <TableHead className="text-end">{t("signups")}</TableHead>
+              <TableHead className="text-end">{t("within30d")}</TableHead>
+              <TableHead className="text-end">{t("soFar")}</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {cohorts.map((cohort) => (
+              <TableRow key={cohort.month}>
+                <TableCell className="whitespace-nowrap font-medium">
+                  {format.month(cohort.month)}
+                </TableCell>
+                <TableCell className="text-end tabular-nums">
+                  {format.count(cohort.signups)}
+                </TableCell>
+                <TableCell className="text-end tabular-nums">
+                  {format.percent(ratio(cohort.paidWithin30d, cohort.matured))}
+                </TableCell>
+                <TableCell className="text-end tabular-nums">
+                  {format.percent(ratio(cohort.paid, cohort.signups))}
+                </TableCell>
               </TableRow>
-            </TableHeader>
-            <TableBody>
-              {cohorts.map((cohort) => (
-                <TableRow key={cohort.month}>
-                  <TableCell className="whitespace-nowrap font-medium">
-                    {format.month(cohort.month)}
-                  </TableCell>
-                  <TableCell className="text-end tabular-nums">
-                    {format.count(cohort.signups)}
-                  </TableCell>
-                  <TableCell className="text-end tabular-nums">
-                    {format.percent(
-                      ratio(cohort.paidWithin30d, cohort.matured),
-                    )}
-                  </TableCell>
-                  <TableCell className="text-end tabular-nums">
-                    {format.percent(ratio(cohort.paid, cohort.signups))}
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        )}
-      </WidgetContent>
+            ))}
+          </TableBody>
+        </Table>
+      )}
     </Widget>
   );
 }

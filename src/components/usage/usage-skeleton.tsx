@@ -92,8 +92,8 @@ export function UsageDashboardSkeleton() {
           <WidgetHeader>
             <WidgetTitle>{t("models.title")}</WidgetTitle>
           </WidgetHeader>
+          <div className="h-9" />
           <WidgetContent className="p-0">
-            <div className="h-9 rounded-2xl bg-surface-secondary" />
             {["opus", "sonnet", "fable", "haiku"].map((key) => (
               <div
                 key={key}
