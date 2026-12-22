@@ -289,6 +289,17 @@ Read "Who may have an account" in `docs/architecture.md`.
 - Both rules hold at every way in: `user.create.before` in `auth.ts` (every method), the sign-up endpoint, the waitlist, an admin's typed invitation and an email change. Existing accounts keep working. A new way to set an address asks both.
 - **The answers tell nobody who has an account.** A taken mailbox gets the "check your email" a new one gets, and its owner an email at the account's own address naming the spelling to sign in with (`notifyAccountExists`, three a day). Only a Google sign-in is told on the page: it proved the inbox is theirs. A disposable domain may be refused openly, since that depends on the domain alone, but always before anything looks the address up.
 
+## Referrals
+
+A user's code and link bring someone in; both get credits when that person first subscribes. Read "Referrals" in `docs/architecture.md`.
+
+- **On** only when billing is on and `app_setting.referrals_enabled` is (off by default): ask `referralsEnabled()` (`src/lib/referrals/store.ts`) per request.
+- **A code is no secret and proves nothing.** It only says who invited whom; never let it open sign-ups, skip the waitlist or show anything but the inviter's first name (`lookUpReferrer`, limited per client). A link to no one's code goes on to sign-up, never a 404.
+- **The path of a code:** `/i/<code>` → the `app.invite` cookie (the proxy sets it, 30 days, the last link wins) → `recordReferral` in `auth.ts`'s `user.create.after`, for every way of signing up. A code typed on the sign-up form replaces the cookie's; one kept on a waitlist entry is used when the browser has none.
+- **One `referral` row per account**, written only by `recordReferral` when the account is created, never moved to another inviter. Only someone new counts: not a mailbox that had an account before (`mailboxHadAccount`: the sign-up credit claims, which outlive an account; an email change claims the new address too, `claimMovedMailbox`), nor a suspended inviter's code.
+- Recording never fails a sign-up, and its answer never tells a new address from a taken one.
+- **Text:** the landing page in `auth.referral`, its title (which names nobody) in `metadata.invited`.
+
 ## Waitlist
 
 While an admin has closed sign-ups, the sign-up page is a waitlist; admins invite people from `/admin/waitlist`. Read "Waitlist" in `docs/architecture.md`.
@@ -297,7 +308,7 @@ While an admin has closed sign-ups, the sign-up page is a waitlist; admins invit
 - **The invitation is the address, not the link.** The link (`/sign-up?invite=<token>`, 32 random bytes, stored as its SHA-256, replaced on every resend) only fills in and locks the email field. Someone holding a forwarded link still has to create the account with the invited address and confirm it.
 - **Joining** (`POST /api/waitlist`) is anonymous: same origin, sign-ups closed, Turnstile (`verifyTurnstile`, the same rules as Better Auth's captcha plugin), with the limits in `src/lib/waitlist/limits.ts` (attempts per address before the captcha, joins per address and overall after it). It answers `{ ok: true }` whether the address is new, waiting, invited or has an account (an address with an account is not added), and it never sends an email (the address is not proven to be the visitor's). Errors are codes; the page words them.
 - **Admin changes** go through `runAdminAction` with `sudo` (`inviteWaitlistEntries`, `inviteWaitlistEmail`, `removeWaitlistEntry`) and the mutation rules: rows locked, the change and its `admin_event` (`waitlist.invite` with the addresses, `waitlist.remove`) in one transaction, emails sent after the commit. An address that already has an account is skipped (typed: refused). At most `MAX_WAITLIST_INVITES_PER_ACTION` at once.
-- Addresses are stored trimmed and lower-cased (`normalizeWaitlistEmail`), like Better Auth's. Deleting an account deletes its entry (`afterDelete`). The entry holds an address, a language and dates, nothing else.
+- Addresses are stored trimmed and lower-cased (`normalizeWaitlistEmail`), like Better Auth's. Deleting an account deletes its entry (`afterDelete`). The entry holds an address, a language, dates and the invite code the visitor came with ("Referrals"), nothing else.
 - **Text:** the visitor's side in `auth.waitlist`, the admin page in `admin.waitlist`, the email in `email.waitlistInvite`, in the address's language (the one it joined in; a typed address takes the admin's).
 
 ## Testing the chat

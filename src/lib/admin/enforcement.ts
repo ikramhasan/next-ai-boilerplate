@@ -22,6 +22,8 @@ export interface AppSettings {
   creditMarkupBps: number;
   /** The sign-up grant in force (micro-credits): the admin's or the default. */
   signupCreditMicros: number;
+  /** Invite links and codes work (with billing on, `referralsEnabled`). */
+  referralsEnabled: boolean;
   /** What an admin set; null means "the default from limits.ts". */
   creditMarkupBpsSetting: number | null;
   signupCreditMicrosSetting: number | null;
@@ -29,7 +31,10 @@ export interface AppSettings {
   updatedBy: string | null;
 }
 
-/** The app switches; every switch is on until an admin turns it off. */
+/**
+ * The app switches: on until an admin turns one off, except referrals
+ * (off until switched on).
+ */
 export async function readAppSettings(): Promise<AppSettings> {
   const [row] = await db
     .select({
@@ -37,6 +42,7 @@ export async function readAppSettings(): Promise<AppSettings> {
       chatEnabled: appSetting.chatEnabled,
       creditMarkupBps: appSetting.creditMarkupBps,
       signupCreditMicros: appSetting.signupCreditMicros,
+      referralsEnabled: appSetting.referralsEnabled,
       updatedAt: appSetting.updatedAt,
       updatedBy: appSetting.updatedBy,
     })
@@ -47,6 +53,7 @@ export async function readAppSettings(): Promise<AppSettings> {
     chatEnabled: row?.chatEnabled ?? true,
     creditMarkupBps: row?.creditMarkupBps ?? DEFAULT_CREDIT_MARKUP_BPS,
     signupCreditMicros: row?.signupCreditMicros ?? DEFAULT_SIGNUP_CREDIT_MICROS,
+    referralsEnabled: row?.referralsEnabled ?? false,
     creditMarkupBpsSetting: row?.creditMarkupBps ?? null,
     signupCreditMicrosSetting: row?.signupCreditMicros ?? null,
     updatedAt: row?.updatedAt ?? null,

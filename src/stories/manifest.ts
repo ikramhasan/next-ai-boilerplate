@@ -147,6 +147,7 @@ export const storyManifest = [
   { slug: "voice-visualizer", title: "Voice Visualizer", group: "Voice" },
   { slug: "sign-in", title: "Sign in", group: "Pages" },
   { slug: "sign-up", title: "Sign up", group: "Pages" },
+  { slug: "invite", title: "Invite link", group: "Pages" },
   { slug: "two-factor", title: "Two-factor sign-in", group: "Pages" },
   { slug: "check-email", title: "Check your inbox", group: "Pages" },
   { slug: "verify-email", title: "Verify email", group: "Pages" },

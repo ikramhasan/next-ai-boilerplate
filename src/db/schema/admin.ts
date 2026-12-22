@@ -124,6 +124,8 @@ export const appSetting = pgTable(
      * (`DEFAULT_SIGNUP_CREDIT_MICROS`). Read when the grant is issued.
      */
     signupCreditMicros: bigint({ mode: "number" }),
+    /** Whether invite links and codes work (`src/lib/referrals/`). */
+    referralsEnabled: boolean().notNull().default(false),
     updatedBy: uuid().references(() => user.id, { onDelete: "set null" }),
     updatedAt: timestamptz().notNull().defaultNow(),
   },

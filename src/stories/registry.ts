@@ -130,6 +130,7 @@ import { stories as chatStories } from "@/stories/pages/chat.stories";
 import { stories as checkEmailStories } from "@/stories/pages/check-email.stories";
 import { stories as connectionsStories } from "@/stories/pages/connections.stories";
 import { stories as forgotPasswordStories } from "@/stories/pages/forgot-password.stories";
+import { stories as inviteStories } from "@/stories/pages/invite.stories";
 import { stories as resetPasswordStories } from "@/stories/pages/reset-password.stories";
 import { stories as settingsBillingStories } from "@/stories/pages/settings-billing.stories";
 import { stories as settingsDictationStories } from "@/stories/pages/settings-dictation.stories";
@@ -291,6 +292,7 @@ export const storyFiles: Record<StorySlug, StoryFile> = {
   chat: chatStories,
   "shared-chat": sharedChatStories,
   "sign-up": signUpStories,
+  invite: inviteStories,
   "two-factor": twoFactorStories,
   "verify-email": verifyEmailStories,
   usage: usageStories,

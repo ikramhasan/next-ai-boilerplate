@@ -61,6 +61,8 @@ signup_credit_claim (HMAC of each email that had sign-up credits; outlives
               the account; no reference to user)
 app_setting  (one row: signups_enabled, chat_enabled, credit markup, sign-up
               credits; missing = on, defaults from limits.ts)
+referral_code (a user's invite code)
+referral     (who invited whom; either side null once deleted)
 email_domain_rule (domains an admin allowed or blocked for sign-ups, over
               the bundled disposable list)
 announcement (what admins published; at most one live, ended_at null)
@@ -1389,6 +1391,32 @@ link goes to them) and signs in, which sends a new confirmation link.
 The sign-up credit claim (`signup_credit_claim`) is keyed by the mailbox too.
 Claims made before Gmail's dots were ignored are keyed by the older form, so
 both keys are claimed and either one refuses a second grant.
+
+## Referrals
+
+Someone opens `/i/<code>` and later has an account; `referral` says who
+invited them. The code is in `src/lib/referrals/`.
+
+1. **The link.** The proxy puts the code in a cookie (`app.invite`, 30 days; a
+   page render cannot set one) and the page names the inviter. An unknown code,
+   a suspended inviter's, or any code while referrals are off goes on to
+   `/sign-up` (`/` when signed in), so a mistyped link still converts.
+2. **Signing up.** The form shows whose link it was, or offers a field for a
+   code; a typed code nobody has is refused before the account exists.
+   `/api/sign-up` passes the code on in the cookie header it builds for Better
+   Auth, so an email sign-up and a Google one both reach `recordReferral` in
+   `user.create.after` the same way.
+3. **Closed sign-ups.** Joining the waitlist keeps the code on the entry, for
+   when the invited person signs up weeks later in another browser. It gives no
+   place in the line.
+
+Only someone new counts. The sign-up credit claims already remember every
+mailbox that had an account's free credits, hashed, after the account is gone.
+Moving an account to another address claims that one too; without it, changing
+the email, deleting the account and signing up again would look new (and would
+have earned the sign-up credits twice).
+
+Either side can delete their account: the row stays for the other with a null.
 
 ## Waitlist
 

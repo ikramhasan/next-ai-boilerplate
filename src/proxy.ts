@@ -1,5 +1,6 @@
 import { getSessionCookie } from "better-auth/cookies";
 import { type NextRequest, NextResponse } from "next/server";
+import { env } from "@/env";
 import { localeOfRequest } from "@/i18n/config";
 import { isPagePath } from "@/i18n/page-routes";
 import { canEnterAdminArea } from "@/lib/auth/session";
@@ -10,10 +11,15 @@ import {
 } from "@/lib/connections/config";
 import { isDictationEnabled } from "@/lib/dictation/config";
 import { log } from "@/lib/log";
+import {
+  REFERRAL_COOKIE,
+  REFERRAL_COOKIE_MAX_AGE,
+  referralCodeOfPath,
+} from "@/lib/referrals/code";
 import { HIDDEN_NOT_FOUND_PATH } from "@/request-guard/guard";
 
 /*
- * Four jobs, none of them the security boundary:
+ * Five jobs, none of them the security boundary:
  *
  * 1. Language: every page lives under `app/[locale]/`, while URLs never
  *    carry the language. Each page request is rewritten to its locale
@@ -43,6 +49,10 @@ import { HIDDEN_NOT_FOUND_PATH } from "@/request-guard/guard";
  *    This is an extra layer: every admin page still calls `requireAdmin()`
  *    and every admin action, route and data function checks for itself
  *    (a server action can be posted to any path, which this never sees).
+ *
+ * 5. Invite links (`/i/<code>`): the code is remembered in a cookie for the
+ *    sign-up, which may be days later (a page cannot set one). Whose code
+ *    it is, if anyone's, is looked up when the account is created.
  *
  * The matcher leaves out API routes, Next.js's assets and the durable
  * workflow routes under `/.well-known/` (consuming their request bodies
@@ -111,6 +121,24 @@ function inLocale(request: NextRequest, locale: string): NextResponse {
   return NextResponse.rewrite(url);
 }
 
+/** The invite page, its code remembered; the last link opened wins. */
+function withReferral(
+  request: NextRequest,
+  response: NextResponse,
+): NextResponse {
+  const code = referralCodeOfPath(request.nextUrl.pathname);
+  if (code) {
+    response.cookies.set(REFERRAL_COOKIE, code, {
+      path: "/",
+      maxAge: REFERRAL_COOKIE_MAX_AGE,
+      sameSite: "lax",
+      httpOnly: true,
+      secure: env.BETTER_AUTH_URL.startsWith("https:"),
+    });
+  }
+  return response;
+}
+
 async function mayEnterAdminArea(request: NextRequest): Promise<boolean> {
   if (!getSessionCookie(request, SESSION_COOKIE)) {
     return false;
@@ -142,7 +170,7 @@ export async function proxy(request: NextRequest) {
     url.search = next === "/" ? "" : `?next=${encodeURIComponent(next)}`;
     return NextResponse.redirect(url);
   }
-  return inLocale(request, locale);
+  return withReferral(request, inLocale(request, locale));
 }
 
 export const config = {

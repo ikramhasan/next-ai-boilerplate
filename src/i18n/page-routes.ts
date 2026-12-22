@@ -30,6 +30,7 @@ const LISTED = [
   "/connections/callback",
   "/connections/mock-authorize",
   "/forgot-password",
+  "/i/[code]",
   "/reset-password",
   "/settings",
   "/settings/billing",

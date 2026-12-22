@@ -39,6 +39,8 @@ export const waitlistEntry = pgTable(
      * the sign-up form; the address being invited is what lets it through.
      */
     inviteTokenHash: text(),
+    /** The invite code the visitor came with (`src/lib/referrals/`). */
+    referralCode: text(),
     ...timestamps(),
   },
   (table) => [

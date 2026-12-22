@@ -15,5 +15,6 @@
   "connections": "Connections",
   "connectMock": "Connect (test)",
   "sharedChat": "Shared chat",
-  "sharedWithMe": "Shared with me"
+  "sharedWithMe": "Shared with me",
+  "invited": "You’re invited to {appName}"
 }

@@ -26,6 +26,7 @@ import type {
 import { isEmailDomainRefused } from "@/lib/auth/email-domains";
 import { emailLocale } from "@/lib/auth/notices";
 import { consumeRateLimit, emailKey } from "@/lib/auth/rate-limit";
+import { claimMovedMailbox } from "@/lib/credits/mailbox-claim";
 import { queueEmail } from "@/lib/email/send";
 import {
   emailChangeCodeTemplate,
@@ -478,6 +479,7 @@ async function commit(row: Row, headers: Headers | null): Promise<void> {
         .update(userTable)
         .set({ email: row.newEmail, emailVerified: true })
         .where(eq(userTable.id, row.userId));
+      await claimMovedMailbox(tx, row.userId, row.newEmail);
       // Password reset links, sign-in challenges: Better Auth keys every
       // one of a user's tokens by the user's id.
       await tx.delete(verification).where(eq(verification.value, row.userId));
