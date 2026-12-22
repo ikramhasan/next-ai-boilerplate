@@ -149,6 +149,16 @@ async function executedCalls(userId: string): Promise<number> {
   return Number(rows[0]?.count ?? 0);
 }
 
+/** What the user's app calls were charged for, before markup. */
+async function appCharges(userId: string) {
+  const { rows } = await db.query(
+    `select operation, units, cost_nano_usd::int as cost
+     from tool_charge where user_id = $1`,
+    [userId],
+  );
+  return rows;
+}
+
 /**
  * The page's markup, minus the two things that name the provider by
  * design and are never shown: the logo host every app tile loads from and
@@ -340,6 +350,10 @@ test("bypass mode: the write runs with no card; reads never ask", async ({
   );
   await expect(approvalCard(page)).toHaveCount(0);
   expect(await executedCalls(session.userId)).toBe(1);
+  // The app call is charged by the time the answer is done.
+  expect(await appCharges(session.userId)).toEqual([
+    { operation: "composio.app", units: 1, cost: 500_000 },
+  ]);
 
   await page.goto("/", { waitUntil: "networkidle" });
   await choose(page, "ask");

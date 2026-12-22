@@ -70,7 +70,7 @@
     "tableLabel": "টুল অনুরোধ",
     "operation": "অপারেশন",
     "billed": "বিল করা",
-    "units": "{unit, select, page {{count, plural, other {#টি পেজ}}} other {{count, plural, other {#টি অনুরোধ}}}}"
+    "units": "{unit, select, page {{count, plural, other {#টি পেজ}}} call {{count, plural, other {#টি কল}}} token {{count, plural, other {#টি টোকেন}}} other {{count, plural, other {#টি অনুরোধ}}}}"
   },
   "daily": {
     "tableLabel": "দিন অনুযায়ী ব্যবহার",

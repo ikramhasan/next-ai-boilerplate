@@ -555,6 +555,8 @@ export const modelCall = pgTable(
  * call. Append-only; written by `recordToolCharge` after the provider
  * answered. A step the runtime re-ran makes its requests again, and they
  * are billed again, so each execution has its own rows (`charge_key`).
+ * Connected apps' calls are charged from Composio's log instead, one row
+ * per log entry (`src/lib/connections/metering.ts`).
  *
  * Like `model_call` it outlives its chat and its user (`run_id`, `user_id`
  * set null) and holds no content: no query, no URL, no result.
@@ -567,7 +569,10 @@ export const toolCharge = pgTable(
     runId: text().references(() => run.id, { onDelete: "set null" }),
     /** Null once the account was deleted. */
     userId: uuid().references(() => user.id, { onDelete: "set null" }),
-    /** `<runId>:<toolCallId>:<attempt>:<operation>`: one row per request kind and step execution. */
+    /**
+     * `<runId>:<toolCallId>:<attempt>:<operation>`: one row per request kind
+     * and step execution. Connections: `composio:<sessionId>:<log id>`.
+     */
     chargeKey: text().notNull(),
     toolName: text().notNull(),
     /** The priced operation (`TOOL_PRICES`), e.g. `tinyfish.search`. */

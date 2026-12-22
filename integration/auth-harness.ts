@@ -3,6 +3,7 @@ import { inArray, like, type SQL, sql } from "drizzle-orm";
 import { db } from "@/db/client";
 import { user } from "@/db/schema/auth";
 import { modelCall, toolCharge } from "@/db/schema/chat";
+import { connectionMeter } from "@/db/schema/connection";
 import { env } from "@/env";
 
 /*
@@ -261,6 +262,7 @@ export async function deleteUsersAndCalls(ids: string[]) {
   }
   await db.delete(modelCall).where(inArray(modelCall.userId, ids));
   await db.delete(toolCharge).where(inArray(toolCharge.userId, ids));
+  await db.delete(connectionMeter).where(inArray(connectionMeter.userId, ids));
   await deleteUsersQuietly(inArray(user.id, ids));
 }
 

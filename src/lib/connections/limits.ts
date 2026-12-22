@@ -3,7 +3,8 @@
  */
 
 const SECOND = 1000;
-const DAY = 24 * 60 * 60 * SECOND;
+const MINUTE = 60 * SECOND;
+const DAY = 24 * 60 * MINUTE;
 
 /** Composio's REST origin. Always passed to the client explicitly. */
 export const COMPOSIO_BASE_URL = "https://backend.composio.dev";
@@ -53,3 +54,32 @@ export const TOOL_LOOKUP_CONCURRENCY = 4;
  * note asking the model to narrow the request.
  */
 export const MAX_CONNECTION_TOOL_OUTPUT_CHARS = 60_000;
+
+/** Entries per page of Composio's execution log (its maximum). */
+export const METER_LOG_PAGE_SIZE = 100;
+/**
+ * Each read of the log starts this long before the last one ended, for
+ * entries written late and clocks that disagree. An entry is charged once
+ * however often it is read.
+ */
+export const METER_OVERLAP_MS = 5 * MINUTE;
+/** A call is over this long after it started, whatever became of it. */
+export const METER_CALL_MS = COMPOSIO_SANDBOX_TIMEOUT_MS + 10 * SECOND;
+/** The log and the token count are complete this long after a call. */
+export const METER_GRACE_MS = 2 * MINUTE;
+/** Longest an answer waits for its usage; the scheduler reads the rest. */
+export const METER_WAIT_MS = 5 * SECOND;
+/** Code left running in a sandbox is looked for this often, this long. */
+export const METER_SANDBOX_EVERY_MS = 60 * MINUTE;
+export const METER_SANDBOX_FOR_MS = DAY;
+/** A session that cannot be read is given up after this long. */
+export const METER_GIVE_UP_MS = 7 * DAY;
+/** Composio reports usage over at most 366 days. */
+export const METER_USAGE_RANGE_MS = 360 * DAY;
+/** Sessions read per scheduler pass, and how long a pass may take. */
+export const METER_BATCH = 100;
+export const METER_PASS_MS = 3 * MINUTE;
+/** Failures in a row after which a pass stops: Composio is down. */
+export const METER_PASS_FAILURES = 3;
+/** Longest wait before a session that could not be read is tried again. */
+export const METER_RETRY_MAX_MS = 60 * MINUTE;

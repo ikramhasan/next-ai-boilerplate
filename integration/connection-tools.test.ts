@@ -255,7 +255,11 @@ describe("multi-execute is at most once for a batch with a write", () => {
   async function connectedChat(label: string) {
     const owner = await seedUser(label);
     mockConnections.addAccount({ userId: owner.id, toolkit: "googledocs" });
-    return { userId: owner.id, chatId: await seedChat(owner.id) };
+    return {
+      userId: owner.id,
+      chatId: await seedChat(owner.id),
+      beforeCall: async () => undefined,
+    };
   }
 
   async function effectOf(toolCallId: string) {
@@ -392,6 +396,7 @@ describe("multi-execute is at most once for a batch with a write", () => {
         chatId: owner.chatId,
         toolCallId,
         args: writeBatch,
+        beforeCall: owner.beforeCall,
       }),
     ).rejects.toThrow("This chat no longer exists.");
     expect(await effectOf(toolCallId)).toBeUndefined();
