@@ -36,6 +36,7 @@ import { stories as chatLoaderStories } from "@/stories/components/chat-loader.s
 import { stories as chatMessageStories } from "@/stories/components/chat-message.stories";
 import { stories as chatMessageActionsStories } from "@/stories/components/chat-message-actions.stories";
 import { stories as chatNoticeStories } from "@/stories/components/chat-notice.stories";
+import { stories as chatReplyStories } from "@/stories/components/chat-reply.stories";
 import { stories as chatSourceStories } from "@/stories/components/chat-source.stories";
 import { stories as chatToolStories } from "@/stories/components/chat-tool.stories";
 import { stories as chatTurnStories } from "@/stories/components/chat-turn.stories";
@@ -265,6 +266,7 @@ export const storyFiles: Record<StorySlug, StoryFile> = {
   "email-change-dialog": emailChangeDialogStories,
   "feedback-dialog": feedbackDialogStories,
   "chat-composer": chatComposerStories,
+  "chat-reply": chatReplyStories,
   "composer-dictation": composerDictationStories,
   "conversation-list": conversationListStories,
   "share-dialog": shareDialogStories,

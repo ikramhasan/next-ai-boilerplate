@@ -692,6 +692,8 @@ export function useDictation(options: UseDictationOptions) {
     },
     switchMicrophone,
     finishThenSend,
+    /** Finish it, keeping what was said in the field. */
+    finish: () => activeRef.current?.controls?.finish(),
     speechInputProps: {
       getStream,
       onStream,

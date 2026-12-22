@@ -10,6 +10,7 @@ import type {
 import { fromMarkdown } from "mdast-util-from-markdown";
 import { gfmFromMarkdown } from "mdast-util-gfm";
 import { gfm } from "micromark-extension-gfm";
+import { messageSegments } from "@/lib/chat-ui/reply-format";
 import { type ExportMessage, hasContent } from "./model";
 
 /*
@@ -296,11 +297,19 @@ export function markdownToTypst(markdown: string): string {
 
 /**
  * A user's message as the chat shows it: plain text, a blank line between
- * paragraphs, line breaks kept.
+ * paragraphs, line breaks kept, and its quotes (the passages it replies to).
  */
 export function plainTextToTypst(text: string): string {
+  return sequence(
+    messageSegments(text).map((segment) => {
+      const body = paragraphsToTypst(segment.text);
+      return segment.kind === "quote" ? `quote(block: true, ${body})` : body;
+    }),
+  );
+}
+
+function paragraphsToTypst(text: string): string {
   const paragraphs = text
-    .replace(/\r\n?/g, "\n")
     .split(/\n\s*\n/)
     .map((paragraph) => paragraph.trim())
     .filter(Boolean)

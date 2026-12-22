@@ -10,6 +10,7 @@ import type {
   SharedMessageMetadata,
 } from "@/lib/ai/chat/types";
 import { ASK_USER_TOOL } from "@/lib/ai/tools/schemas";
+import { messageSegments } from "@/lib/chat-ui/reply-format";
 import type { SharedChatMessagePart } from "@/lib/sharing/types";
 import { ActivityBlock, type ActivityItem } from "./activity-block";
 import { AnswerMarkdown } from "./answer-markdown";
@@ -223,6 +224,7 @@ function AssistantPart({
   if (part.type === "text") {
     return part.text ? (
       <AnswerMarkdown
+        data-quotable="markdown"
         isAnimating={animating}
         animated={STREAMING_ANIMATION}
         caret={animating ? "circle" : undefined}
@@ -378,6 +380,35 @@ export function AssistantParts({
   );
 }
 
+/**
+ * A user's text as typed, except its quote lines: the passages it replies
+ * to (`reply-format.ts`), or a quote the user typed.
+ */
+function UserText({ text }: { text: string }) {
+  const segments = messageSegments(text);
+  if (segments.every((segment) => segment.kind === "text")) {
+    return text;
+  }
+  return segments.map((segment, index) =>
+    segment.kind === "quote" ? (
+      <blockquote
+        // A sent message's segments never change.
+        // biome-ignore lint/suspicious/noArrayIndexKey: positional
+        key={index}
+        dir="auto"
+        className="mb-1 border-s-2 border-separator-tertiary ps-3 text-muted-foreground not-first:mt-4"
+      >
+        {segment.text}
+      </blockquote>
+    ) : (
+      // biome-ignore lint/suspicious/noArrayIndexKey: positional
+      <div key={index} dir="auto">
+        {segment.text}
+      </div>
+    ),
+  );
+}
+
 export function UserMessage({ message }: { message: RenderableMessage }) {
   const text = textOf(message);
   const files = filesOf(message);
@@ -387,8 +418,8 @@ export function UserMessage({ message }: { message: RenderableMessage }) {
         {files.length > 0 ? <FileParts files={files} /> : null}
         {text ? (
           <Bubble align="end" className="max-w-[min(85%,36rem)]">
-            <BubbleContent className="whitespace-pre-wrap">
-              {text}
+            <BubbleContent data-quotable="text" className="whitespace-pre-wrap">
+              <UserText text={text} />
             </BubbleContent>
           </Bubble>
         ) : null}

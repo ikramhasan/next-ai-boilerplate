@@ -186,6 +186,19 @@ function Thread({
   );
 }
 
+const REPLY_THREAD: ChatUIMessage[] = [
+  {
+    id: "reply-question",
+    role: "user",
+    parts: [
+      {
+        type: "text",
+        text: "> On an SSD, a fresh, erased cell actually reads as a one. So a blank drive is basically all ones.\n\nWhy does erased mean one?\n\n> When you delete a file, the data often just sits there\n\nCan someone recover it?\n\nKeep it short please.",
+      },
+    ],
+  },
+];
+
 const ERRORS = [
   ["rate-limited", "Claude is receiving too many requests right now.", 30],
   ["overloaded", "Claude is overloaded at the moment. Try again shortly."],
@@ -212,6 +225,12 @@ export const stories: StoryFile = {
     {
       name: "Answer with markdown",
       render: () => <Thread messages={SHORT_THREAD} />,
+    },
+    {
+      name: "Reply to passages",
+      description:
+        "A question that quotes what it is about: `> ` lines are quotes, the rest is shown as typed.",
+      render: () => <Thread messages={REPLY_THREAD} />,
     },
     {
       name: "Thinking",
