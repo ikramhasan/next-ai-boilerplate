@@ -6,6 +6,7 @@ import {
   test,
 } from "@playwright/test";
 import type { Client } from "pg";
+import { letTimePass } from "./admin-helpers.mts";
 import {
   database,
   type Session,
@@ -116,7 +117,7 @@ async function openBoth(
   await expect(page).toHaveURL(new RegExp(`/chat/${second.id}$`));
   await expect(assistant(page)).toContainText(`Answer about ${second.words}`);
   // The disk writes are queued behind the fetch: give them a moment.
-  await page.waitForTimeout(500);
+  await letTimePass(page, 500);
 }
 
 async function twoChats(userId: string, label: string) {
@@ -201,7 +202,7 @@ test("switching between chats on the device asks the server for no page", async 
   await expect(assistant(page)).toContainText(`Answer about ${first.words}`);
   await page.goForward();
   await expect(assistant(page)).toContainText(`Answer about ${second.words}`);
-  await page.waitForTimeout(500);
+  await letTimePass(page, 500);
   expect(requests).toEqual([]);
 });
 
@@ -326,7 +327,7 @@ test("signing out leaves nothing of the account on the device", async ({
   await expect(
     page.getByRole("heading", { name: /What's on your mind/ }),
   ).toBeVisible();
-  await page.waitForTimeout(1000);
+  await letTimePass(page, 1000);
   await expect(sidebar(page).getByText(first.title)).toHaveCount(0);
   await expect(sidebar(page).getByText(second.title)).toHaveCount(0);
   await expect(composer(page)).toHaveValue("");

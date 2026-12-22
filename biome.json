@@ -46,7 +46,8 @@
     "domains": {
       "next": "recommended",
       "react": "recommended",
-      "test": "recommended"
+      "test": "recommended",
+      "playwright": "all"
     },
     "rules": {
       "preset": "recommended",
@@ -122,6 +123,18 @@
         "perf/**"
       ],
       "linter": { "rules": { "suspicious": { "noConsole": "off" } } }
+    },
+    {
+      "includes": ["e2e/**", "perf/**"],
+      "linter": {
+        "rules": { "suspicious": { "noPlaywrightNetworkidle": "off" } }
+      }
+    },
+    {
+      "includes": ["perf/**"],
+      "linter": {
+        "rules": { "suspicious": { "noPlaywrightWaitForTimeout": "off" } }
+      }
     },
     {
       "includes": [

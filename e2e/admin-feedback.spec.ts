@@ -1,6 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import type { Client } from "pg";
-import { ADMIN_READY, addCookies } from "./admin-helpers.mts";
+import { ADMIN_READY, addCookies, letTimePass } from "./admin-helpers.mts";
 import {
   type AdminSession,
   database,
@@ -157,7 +157,7 @@ test("a user's rating and note reach the admin, and the row opens the chat at th
 
   // Looking at feedback is not recorded; hovering the row does not open it.
   await row.hover();
-  await page.waitForTimeout(500);
+  await letTimePass(page, 500);
   expect(await chatViews()).toEqual([]);
 
   // The row opens the chat at that answer: marked, with the mark and note.

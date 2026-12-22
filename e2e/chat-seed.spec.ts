@@ -6,6 +6,7 @@ import {
   test,
 } from "@playwright/test";
 import type { Client } from "pg";
+import { letTimePass } from "./admin-helpers.mts";
 import {
   database,
   type Session,
@@ -267,7 +268,7 @@ test("a long chat shows its end at once, and the rest joins above it", async ({
   await expect.poll(() => body.count()).toBeGreaterThan(0);
   const top = await viewport(page).evaluate((element) => element.scrollTop);
   await body.release();
-  await page.waitForTimeout(1000);
+  await letTimePass(page, 1000);
   expect(await mountedIds(page)).toEqual(opened);
   expect(
     await viewport(page).evaluate((element) => element.scrollTop),
@@ -302,7 +303,7 @@ test("scrolling to the top before the rest arrived extends once it does", async 
   });
   await expect.poll(() => body.count()).toBeGreaterThan(0);
   // At the top of what is here: nothing more, no error, the end stays.
-  await page.waitForTimeout(500);
+  await letTimePass(page, 500);
   expect(await mountedIds(page)).toEqual(opened);
   await body.release();
   await expect
@@ -389,7 +390,7 @@ test("with the rest failing, the chat works and recovers", async ({
   await viewport(page).evaluate((element) => {
     element.scrollTop = 0;
   });
-  await page.waitForTimeout(500);
+  await letTimePass(page, 500);
   expect(await mountedIds(page)).toEqual(opened);
   // No error shown (Next.js's route announcer is an alert of its own).
   await expect(

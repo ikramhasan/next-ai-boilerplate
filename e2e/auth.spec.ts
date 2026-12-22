@@ -3,7 +3,11 @@ import { existsSync } from "node:fs";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { Client } from "pg";
 import sharp from "sharp";
-import { menuSettled, turnstileFrameNotLoaded } from "./chat-helpers.mts";
+import {
+  menuSettled,
+  resetSignInLimits,
+  turnstileFrameNotLoaded,
+} from "./chat-helpers.mts";
 
 /*
  * The main auth journey against the production build: sign up with a photo,
@@ -29,7 +33,7 @@ async function resetRateLimits() {
   });
   await client.connect();
   try {
-    await client.query("delete from rate_limit");
+    await resetSignInLimits(client);
   } finally {
     await client.end();
   }

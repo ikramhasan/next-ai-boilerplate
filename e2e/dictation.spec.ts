@@ -1,6 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import type { Client } from "pg";
-import { addCookies } from "./admin-helpers.mts";
+import { addCookies, letTimePass } from "./admin-helpers.mts";
 import { database, signIn } from "./chat-helpers.mts";
 
 /*
@@ -182,7 +182,7 @@ test("a dictation is charged in credits and the meter moves", async ({
   await expect(mirror(page)).toContainText("Can you draft", {
     timeout: 20_000,
   });
-  await page.waitForTimeout(1500);
+  await letTimePass(page, 1500);
   await stop(page).click();
   await expect(dictate(page)).toBeVisible();
   await expect(meter(page)).not.toHaveText(before ?? "", { timeout: 15_000 });
@@ -305,6 +305,10 @@ test("leaving a chat mid-dictation ends it, and the chat comes back ready", asyn
   // Back: the microphone is off and the field is the field again (words
   // already settled stay in it, as when the page is left).
   await sidebar.getByRole("link", { name: "Spoken here" }).click();
+  // Until this chat shows, everything below would hold for the other one's
+  // screen too, and the text would go into its field.
+  await expect(page.getByText("An answer in Spoken here")).toBeVisible();
+  await expect(page.getByText("An answer in Somewhere else")).toBeHidden();
   await expect(visible(dictate(page))).toBeVisible();
   await expect(visible(stop(page))).toHaveCount(0);
   await expect(visible(mirror(page))).toHaveCount(0);

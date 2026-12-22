@@ -329,6 +329,17 @@ While an admin has closed sign-ups, the sign-up page is a waitlist; admins invit
 - Addresses are stored trimmed and lower-cased (`normalizeWaitlistEmail`), like Better Auth's. Deleting an account deletes its entry (`afterDelete`). The entry holds an address, a language, dates and the invite code the visitor came with ("Referrals"), nothing else.
 - **Text:** the visitor's side in `auth.waitlist`, the admin page in `admin.waitlist`, the email in `email.waitlistInvite`, in the address's language (the one it joined in; a typed address takes the admin's).
 
+## End-to-end tests that stay reliable
+
+A test that passes on a retry is broken: find out why, never add a retry, a sleep or a longer timeout to quiet it. The failed attempt's trace is in CI's `playwright-report` artifact. To reproduce one, slow the browser (`Emulation.setCPUThrottlingRate`) or force the race you suspect; a fast machine hides most of them. Each of these has cost us a flaky test:
+
+- **Wait for what you caused, before the next step.** After switching chats or pages, first expect something only the new screen has: until then every check runs on the old one, and passes. (Recent chats stay mounted, hidden.)
+- **Never sleep to give something time to happen.** Wait for the thing itself with `expect(...)` or `expect.poll`. `letTimePass` is only for showing that nothing happens; Biome refuses `waitForTimeout` anywhere else.
+- **Repeat an action whose listener may not be there yet** (something that loads when the page is idle) inside the `expect.poll` that waits for its result.
+- **Touch only your own rows.** Tests run side by side on one database: a new user per test, `where` on that user in every write, `resetSignInLimits` for the shared sign-in counters. Never clear a table.
+- **Slow setup needs its own limit.** `test.setTimeout` at the top of a file does not reach `beforeAll`: call it inside the hook.
+- **Timing checks compare the fastest of several runs,** never one sample.
+
 ## Testing the chat
 
 - `AI_MOCK=true` answers with a scripted mock (`src/lib/ai/mock/`) shaped like Claude. Put a trigger in a message: `mock:long`, `mock:markdown`, `mock:math` (KaTeX and a Mermaid diagram), `mock:tool`, `mock:approval`, `mock:permission`, `mock:question`, `mock:search` (the web tools answer from fixtures under `AI_MOCK`), `mock:slow` (about 20 s, for stop and reload), `mock:endless` (tool calls until the step limit), `mock:max-tokens` (cut off at the length limit), `mock:stall` (goes silent until the 2-minute timeout), `mock:rate-limit`, `mock:overloaded`, `mock:refusal`, `mock:context-length`, `mock:spend-limit`, `mock:network`, `mock:stream-error`, `mock:fallback`, and with connections on (`COMPOSIO_MOCK=true` or a key) `mock:connect` (the Connect card), `mock:integration` (a write: asks in `ask` mode), `mock:integration-read` (a read: never asks), `mock:image` and `mock:file` (sandbox code that asks, then `saveFile`: a chart inline, a CSV to download), and with memory on for the user (the default) `mock:memory` (saves an entry), `mock:forget` (deletes the first entry of the chat's snapshot), `mock:recall` (answers with the last `<saved_memories>` block it was sent, or says it has none), `mock:remember-web` (searches, then saves: asks in `ask` mode), and `mock:compact` (compacts the conversation before answering, as a real threshold would, then answers with the summary it read). With memory off the memory triggers call no tool and say memory is off.

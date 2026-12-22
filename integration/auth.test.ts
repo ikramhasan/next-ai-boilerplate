@@ -52,10 +52,24 @@ afterAll(async () => {
 
 type Answer = { value: { status: number; body: string }; ms: number };
 
+/**
+ * The answer and how long it takes: the fastest of three. A busy machine or
+ * a slow outside service (the captcha, the breached-password check) only
+ * ever adds time to one of them; a step only some accounts take adds it to
+ * all three.
+ */
 async function timed<T>(run: () => Promise<T>) {
-  const started = performance.now();
-  const value = await run();
-  return { value, ms: performance.now() - started };
+  const values: T[] = [];
+  let ms = Number.POSITIVE_INFINITY;
+  for (let round = 0; round < 3; round++) {
+    await clearRateLimits();
+    const started = performance.now();
+    values.push(await run());
+    ms = Math.min(ms, performance.now() - started);
+  }
+  const [value] = values as [T];
+  expect(values).toEqual([value, value, value]);
+  return { value, ms };
 }
 
 async function photoWithExif(): Promise<Blob> {
@@ -186,12 +200,15 @@ describe("no account enumeration", () => {
 
     // Sign-up: same status and body for a taken and a fresh address.
     const signUps: Answer[] = [];
-    for (const email of [existing.email, uniqueEmail("enum-fresh")]) {
+    for (const emailOf of [
+      () => existing.email,
+      () => uniqueEmail("enum-fresh"),
+    ]) {
       signUps.push(
         await timed(async () => {
           const response = await signUp(new Browser(), {
             name: "Enum",
-            email,
+            email: emailOf(),
             password: strongPassword(),
           });
           return { status: response.status, body: await response.text() };
@@ -251,7 +268,7 @@ describe("no account enumeration", () => {
       const times = answers.map((entry) => entry.ms);
       expect(Math.max(...times) - Math.min(...times)).toBeLessThan(300);
     }
-  });
+  }, 60_000);
 });
 
 describe("rate limits", () => {
