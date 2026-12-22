@@ -50,14 +50,19 @@ export function useDraft(key: string) {
     load(key);
   }, [key]);
 
+  function change(next: string) {
+    setValue(next);
+    if (loadedKey === key) {
+      write(key, next);
+    }
+  }
+
   return {
     value,
-    setValue: (next: string) => {
-      setValue(next);
-      if (loadedKey === key) {
-        write(key, next);
-      }
-    },
+    setValue: change,
+    /** A message comes back to be edited: above what was typed since. */
+    putBack: (text: string) =>
+      change([text, value].filter(Boolean).join("\n\n")),
     clear: () => {
       setValue("");
       write(key, "");

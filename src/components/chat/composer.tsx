@@ -7,6 +7,8 @@ import {
   type KeyboardEvent,
   type ReactNode,
   type RefObject,
+  useEffect,
+  useEffectEvent,
   useRef,
 } from "react";
 import { useDictationMicrophone } from "@/components/dictation/use-dictation-microphone";
@@ -59,6 +61,7 @@ import {
   uploadTypeOf,
 } from "@/lib/attachments/file-types";
 import type { ConnectionState } from "@/lib/chat-ui/chat-session";
+import { withoutQuotes } from "@/lib/chat-ui/reply-format";
 import type { ToolPermissionMode } from "@/lib/connections/types";
 import type { DictationClient } from "@/lib/dictation/client";
 import {
@@ -69,6 +72,7 @@ import {
   DictationToolbarStart,
 } from "./composer-dictation";
 import { ModelPicker } from "./model-picker";
+import { ReplyChips, type ReplyChipsProps } from "./reply-chips";
 import { ComposerTrayFrame } from "./tray-parts";
 import {
   type Dictation,
@@ -129,6 +133,8 @@ export interface ComposerProps {
   onAddFiles: (files: File[]) => void;
   onRemoveAttachment: (localId: string) => void;
   onRetryAttachment: (localId: string) => void;
+  /** Replies to passages of the conversation, sent with the text. */
+  replies?: ReplyChipsProps;
   queue: readonly QueuedPrompt[];
   onRemoveQueued: (id: string) => void;
   onEditQueued: (id: string) => void;
@@ -164,6 +170,8 @@ export interface ComposerProps {
    */
   tray?: ReactNode;
   footer?: ReactNode;
+  /** Something else takes its place for now: a dictation finishes. */
+  covered?: boolean;
   /** Live dictation; absent when the server has it off (no microphone). */
   dictation?: ComposerDictation;
 }
@@ -323,7 +331,8 @@ function Queue({
             <PromptInputQueueItemBody className="ps-1">
               <PromptInputQueueItemIcon />
               <PromptInputQueueItemContent>
-                {item.text || t("queuedAttachments", { count: item.files })}
+                {withoutQuotes(item.text) ||
+                  t("queuedAttachments", { count: item.files })}
               </PromptInputQueueItemContent>
             </PromptInputQueueItemBody>
             <PromptInputQueueItemActions>
@@ -359,7 +368,7 @@ function insertNewline(
 }
 
 /** Enter sends; Shift+Enter (and Return on a touch keyboard) adds a line. */
-function onEnter(
+export function onEnter(
   event: KeyboardEvent<HTMLTextAreaElement>,
   {
     dictating,
@@ -498,15 +507,19 @@ function sendState(state: {
   };
 }
 
-/** While running the button stops or queues; undefined lets it decide. */
+/**
+ * While running the button queues what there is to send (`false`: also
+ * replies or files without a text), or stops (undefined).
+ */
 function runningSendDisabled(
   stopping: boolean,
   hasContent: boolean,
   uploading: boolean,
-): true | undefined {
-  return (stopping && !hasContent) || (hasContent && uploading)
-    ? true
-    : undefined;
+): boolean | undefined {
+  if (hasContent) {
+    return uploading;
+  }
+  return stopping ? true : undefined;
 }
 
 /** The send button's name, a key of `chat.composer`. */
@@ -551,6 +564,13 @@ function DictatingComposer(
     getStream,
     preview: props.dictation.preview,
   });
+  const finish = useEffectEvent(() => speech.finish());
+  const covered = props.covered ?? false;
+  useEffect(() => {
+    if (covered) {
+      finish();
+    }
+  }, [covered]);
   const menu: DictationMicrophoneMenu = {
     microphone,
     nudge: speech.nudge,
@@ -595,7 +615,8 @@ function ComposerBody(
   const running = status === "submitted" || status === "streaming";
   const uploading = attachments.some(isInFlight);
   const ready = attachments.some((item) => item.state === "done");
-  const hasContent = value.trim().length > 0 || ready;
+  const replying = (props.replies?.replies.length ?? 0) > 0;
+  const hasContent = value.trim().length > 0 || ready || replying;
   const canSubmit = hasContent && !uploading && !disabled && !props.sendBlocked;
   const sendButton = sendState({
     dictating,
@@ -670,7 +691,12 @@ function ComposerBody(
     <ComposerShell
       speech={speech}
       fieldRef={fieldRef}
-      attachments={attachmentCards}
+      attachments={
+        <>
+          {props.replies ? <ReplyChips {...props.replies} /> : null}
+          {attachmentCards}
+        </>
+      }
       textarea={textarea}
       toolbarStart={toolbarStart}
       toolbarEnd={

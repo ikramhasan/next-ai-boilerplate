@@ -5210,3 +5210,15 @@
     }
   }
 }
+
+/*
+ * Passages with a reply waiting in the composer (`passage-marks.ts`), and
+ * the one being replied to or pointed at.
+ */
+::highlight(chat-passage) {
+  background-color: color-mix(in oklab, var(--warning) 24%, transparent);
+}
+
+::highlight(chat-passage-active) {
+  background-color: color-mix(in oklab, var(--warning) 42%, transparent);
+}

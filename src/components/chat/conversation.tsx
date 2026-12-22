@@ -50,6 +50,7 @@ import { AssistantMessage, type BranchInfo, TurnError } from "./chat-message";
 import { ChatTrayProvider, type ChatTrayValue } from "./chat-tray";
 import { CONTENT_WIDTH } from "./content-width";
 import { UserMessage } from "./message-body";
+import { ReplyLayer, type ReplyLayerProps } from "./reply-layer";
 
 /*
  * The conversation column: the message list on the design system's
@@ -114,6 +115,8 @@ export interface ConversationProps {
    */
   focusMessageId?: string | null;
   onFocusHandled?: () => void;
+  /** Replying to passages; without it words can only be copied. */
+  reply?: Omit<ReplyLayerProps, "viewportRef">;
   /** How many messages are mounted (`message-window.ts`), as it changes. */
   onWindowChange?: (mounted: number) => void;
 }
@@ -657,6 +660,15 @@ class HoldView extends Component<HoldViewProps> {
   }
 }
 
+/** The message to mount: the one to focus, or an opened reply's. */
+function reachedBy(
+  focusId: string | null,
+  reply: ConversationProps["reply"],
+): string | null {
+  const editing = reply?.replies.editing;
+  return focusId ?? (editing?.reveal ? editing.messageId : null);
+}
+
 export function MessageList(props: ConversationProps) {
   const t = useTranslations("chat.conversation");
   const { messages, streamingId, submitted, busy } = props;
@@ -683,7 +695,9 @@ export function MessageList(props: ConversationProps) {
 
   const { focusIndex, focusPending, home } = useReach(
     messages,
-    focusId,
+    // A reply opened from the composer: its message is mounted too, and the
+    // layer scrolls to the passage.
+    reachedBy(focusId, props.reply),
     { start, more, partial },
     widen,
     needEarlier,
@@ -808,6 +822,9 @@ export function MessageList(props: ConversationProps) {
           </MessageScrollerContent>
         </MessageScrollerViewport>
         <MessageScrollerButton aria-label={t("jumpToLatest")} />
+        {props.reply ? (
+          <ReplyLayer viewportRef={viewportRef} {...props.reply} />
+        ) : null}
       </MessageScroller>
     </MessageScrollerProvider>
   );
