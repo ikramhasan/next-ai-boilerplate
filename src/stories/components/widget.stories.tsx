@@ -541,6 +541,37 @@ const MEMBERS = [
   },
 ];
 
+function WithTableHeaderStory() {
+  return (
+    <Widget className="w-full max-w-[640px]">
+      <WidgetHeader>
+        <WidgetTitle>Team Members</WidgetTitle>
+        <WidgetDescription>{MEMBERS.length} members</WidgetDescription>
+      </WidgetHeader>
+      <Table variant="widget" aria-label="Team members">
+        <TableHeader>
+          <TableRow>
+            <TableHead>Name</TableHead>
+            <TableHead>Role</TableHead>
+            <TableHead>Status</TableHead>
+            <TableHead>Email</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {MEMBERS.map((member) => (
+            <TableRow key={member.email}>
+              <TableCell>{member.name}</TableCell>
+              <TableCell>{member.role}</TableCell>
+              <TableCell>{member.status}</TableCell>
+              <TableCell>{member.email}</TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+    </Widget>
+  );
+}
+
 function WithTableStory() {
   return (
     <Widget className="w-full max-w-[640px]">
@@ -911,6 +942,7 @@ export const stories: StoryFile = {
         "A `secondary` table with its header visually hidden; `p-0` on the content lets rows run edge to edge.",
       render: WithTableStory,
     },
+    { name: "With table header", render: WithTableHeaderStory },
     {
       name: "Usage summary",
       description:

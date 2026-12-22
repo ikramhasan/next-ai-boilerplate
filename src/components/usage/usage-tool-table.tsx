@@ -9,7 +9,6 @@ import {
 } from "@/components/ui/table";
 import {
   Widget,
-  WidgetContent,
   WidgetDescription,
   WidgetHeader,
   WidgetTitle,
@@ -44,48 +43,43 @@ export function UsageToolTable({
           {t("tools.count", { count: tools.byOperation.length })}
         </WidgetDescription>
       </WidgetHeader>
-      <WidgetContent className="p-0">
-        <Table variant="secondary" aria-label={t("tools.tableLabel")}>
-          <TableHeader>
-            <TableRow>
-              <TableHead className="sticky start-0 z-10">
-                {t("tools.operation")}
-              </TableHead>
-              <TableHead className={NUMERIC}>{t("tools.billed")}</TableHead>
-              <TableHead className={NUMERIC}>{t("table.cost")}</TableHead>
-              <TableHead className={NUMERIC}>
-                {t("summary.creditsCharged")}
-              </TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {tools.byOperation.map((row) => {
-              const { label, unit } = describeOperation(row.operation);
-              return (
-                <TableRow
-                  key={row.operation}
-                  className="last:[&>td]:border-b-0"
-                >
-                  <TableCell className="sticky start-0 z-10 max-w-48 bg-surface font-medium group-data-[variant=secondary]/table:bg-surface">
-                    <span className="block truncate" title={row.operation}>
-                      {label}
-                    </span>
-                  </TableCell>
-                  <TableCell className={NUMERIC}>
-                    {t("tools.units", { unit, count: row.units })}
-                  </TableCell>
-                  <TableCell className={NUMERIC}>
-                    {format.cost(row.costNanoUsd)}
-                  </TableCell>
-                  <TableCell className={NUMERIC}>
-                    {format.credits(row.creditMicros)}
-                  </TableCell>
-                </TableRow>
-              );
-            })}
-          </TableBody>
-        </Table>
-      </WidgetContent>
+      <Table variant="widget" aria-label={t("tools.tableLabel")}>
+        <TableHeader>
+          <TableRow>
+            <TableHead className="sticky start-0 z-10">
+              {t("tools.operation")}
+            </TableHead>
+            <TableHead className={NUMERIC}>{t("tools.billed")}</TableHead>
+            <TableHead className={NUMERIC}>{t("table.cost")}</TableHead>
+            <TableHead className={NUMERIC}>
+              {t("summary.creditsCharged")}
+            </TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {tools.byOperation.map((row) => {
+            const { label, unit } = describeOperation(row.operation);
+            return (
+              <TableRow key={row.operation}>
+                <TableCell className="sticky start-0 z-10 max-w-48 font-medium">
+                  <span className="block truncate" title={row.operation}>
+                    {label}
+                  </span>
+                </TableCell>
+                <TableCell className={NUMERIC}>
+                  {t("tools.units", { unit, count: row.units })}
+                </TableCell>
+                <TableCell className={NUMERIC}>
+                  {format.cost(row.costNanoUsd)}
+                </TableCell>
+                <TableCell className={NUMERIC}>
+                  {format.credits(row.creditMicros)}
+                </TableCell>
+              </TableRow>
+            );
+          })}
+        </TableBody>
+      </Table>
     </Widget>
   );
 }

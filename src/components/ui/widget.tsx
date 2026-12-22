@@ -75,7 +75,8 @@ function WidgetDescription({
   );
 }
 
-/** The elevated white area. Use `p-0` for edge-to-edge content like tables. */
+/** The elevated white area. Use `p-0` for edge-to-edge content. A table
+ * with a visible header goes in the Widget itself: `<Table variant="widget">`. */
 function WidgetContent({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
