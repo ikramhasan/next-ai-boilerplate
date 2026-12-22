@@ -124,7 +124,10 @@ function ShellDialogs({
   const shareMounted = useMountedFrom(share.open, warm);
   return (
     <>
-      {/* Its own boundary: a dialog's code loading never hides the app. */}
+      {/*
+        One boundary each: a dialog's code loading never hides the app, nor
+        a dialog already open (the warm-up mounts the others while one is).
+      */}
       <Suspense fallback={null}>
         {searchMounted ? (
           <SearchDialog
@@ -142,6 +145,8 @@ function ShellDialogs({
             onNewChat={app.startNewChat}
           />
         ) : null}
+      </Suspense>
+      <Suspense fallback={null}>
         {archivedMounted ? (
           <ArchivedDialog
             open={archived}
@@ -154,6 +159,8 @@ function ShellDialogs({
             onDelete={actions.onDelete}
           />
         ) : null}
+      </Suspense>
+      <Suspense fallback={null}>
         {shareMounted ? (
           <ShareDialog
             chatId={share.chatId}
