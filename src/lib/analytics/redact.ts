@@ -9,13 +9,43 @@ const MAX_TEXT = 500;
 const MAX_READ = 2000;
 const WITHHELD = "[message withheld]";
 
-const SECRETS: readonly [RegExp, string][] = [
-  [/[^\s@"'<>()]+@[^\s@"'<>()]+\.[^\s@"'<>()]+/g, "[email]"],
-  [/\b(?:sk|pk|phc|phx|phs|whsec|creem)[-_][\w-]{8,}/gi, "[key]"],
-  [/\bBearer\s+\S+/gi, "Bearer [key]"],
-  [/([?&](?:token|code|invite|next|secret|key)=)[^&\s"']+/gi, "$1[redacted]"],
+const EMAIL = /[^\s@"'<>()]+@[^\s@"'<>()]+\.[^\s@"'<>()]+/g;
+const KEYS: readonly [RegExp, string][] = [
+  [
+    /-----BEGIN [A-Z ]{0,40}PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]{0,40}PRIVATE KEY-----|$)/g,
+    "[key]",
+  ],
+  [/\b(?:sk|pk|rk|phc|phx|phs|whsec|creem)[-_][\w-]{8,}/gi, "[key]"],
+  [
+    /\b(?:gh[oprsu]_|github_pat_|glpat-|hf_|npm_|xox[a-z]-|AIza)[\w-]{16,}/g,
+    "[key]",
+  ],
+  [/\b(?:AKIA|ASIA)[A-Z\d]{16}\b/g, "[key]"],
+  // A signed token (JWT).
+  [/\beyJ[\w-]{8,}\.[\w-]+(?:\.[\w-]*)?/g, "[key]"],
+  // Lower case is also an ordinary word.
+  [/\bBearer\s+\S+/g, "Bearer [key]"],
+  [/\bbearer\s+\S{16,}/gi, "Bearer [key]"],
+  [
+    /([?&](?:next|[\w-]{0,40}(?:token|code|invite|secret|key|signature|password))=)[^&\s"']+/gi,
+    "$1[redacted]",
+  ],
+  // `DB_PASSWORD=…`, `"apiKey": "…"`, `password: …`.
+  [
+    /((?:password|passwd|secret|token|(?:api|access|private|secret)[-_]?key)["']?\s{0,4}[=:]\s{0,4}["']?)[^\s"',;&[\]]{6,}/gi,
+    "$1[redacted]",
+  ],
   [/\b(\w+:\/\/)[^/\s:@]+:[^/\s@]+@/g, "$1[redacted]@"],
 ];
+
+/** Keys and tokens, known by their shape, wherever they are written. */
+export function withoutKeys(text: string): string {
+  let out = text;
+  for (const [pattern, replacement] of KEYS) {
+    out = out.replace(pattern, replacement);
+  }
+  return out;
+}
 
 /** What Postgres names in quotes; anything else it quotes is a value. */
 const NAMED =
@@ -60,10 +90,7 @@ export function redactText(text: string): string {
   if (!out.startsWith("Failed query:")) {
     out = withoutQuotes(out);
   }
-  out = out.replace(ADDRESS, "$1$2/…");
-  for (const [pattern, replacement] of SECRETS) {
-    out = out.replace(pattern, replacement);
-  }
+  out = withoutKeys(out.replace(ADDRESS, "$1$2/…").replace(EMAIL, "[email]"));
   return out.length > MAX_TEXT ? `${out.slice(0, MAX_TEXT)}…` : out;
 }
 

@@ -67,6 +67,8 @@ function InputOTPSlot({
   return (
     <div
       data-slot="input-otp-slot"
+      // A code: masked in session recordings.
+      data-replay="hide"
       data-active={isActive}
       data-filled={char != null}
       data-invalid={invalid || undefined}
