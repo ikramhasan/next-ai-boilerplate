@@ -183,6 +183,7 @@ class ChatLanguageModel implements CompatibleLanguageModel {
         maxOutputTokens,
         fingerprint,
         estimatedInputTokens,
+        abortSignal: options.abortSignal,
       }),
     };
   }
@@ -213,6 +214,18 @@ interface MeterContext {
   fingerprint: string;
   /** A summary call's input, estimated (charged if it is cut off). */
   estimatedInputTokens: number;
+  /** Aborted by the stop button or by a timeout (`RUN_TIMEOUTS`). */
+  abortSignal: AbortSignal | undefined;
+}
+
+/** Whether the call was given up on for taking too long, not stopped. */
+function timedOut(signal: AbortSignal | undefined): boolean {
+  const reason: unknown = signal?.reason;
+  return (
+    typeof reason === "object" &&
+    reason !== null &&
+    (reason as { name?: unknown }).name === "TimeoutError"
+  );
 }
 
 function logMeterError(error: unknown) {
@@ -266,6 +279,8 @@ class CallMeter {
    */
   private readonly outputChars: OutputChars = { ascii: 0, other: 0 };
   private responseStartedAt: number | undefined;
+  /** When the provider last sent anything. */
+  private lastPartAt: number | undefined;
 
   constructor(private readonly context: MeterContext) {}
 
@@ -291,6 +306,7 @@ class CallMeter {
   /** The part to pass on, or null to drop it. */
   async observe(part: ModelStreamPart): Promise<ModelStreamPart | null> {
     const now = Date.now();
+    this.lastPartAt = now;
     switch (part.type) {
       case "response-metadata":
         this.responseId = part.id ?? this.responseId;
@@ -417,6 +433,11 @@ class CallMeter {
     // Streaming time runs from the response's start; without one, from the
     // first output; with neither, nothing streamed.
     const streamStart = this.responseStartedAt ?? this.firstOutputAt;
+    // A timeout is charged up to the last part: the silence it waited
+    // through is the provider's failure, not output.
+    const streamEnd = timedOut(this.context.abortSignal)
+      ? (this.lastPartAt ?? cutAt)
+      : cutAt;
     await this.responseStart;
     const { meterInterruption } = await import("./meter");
     await meterInterruption({
@@ -425,7 +446,7 @@ class CallMeter {
       timing: this.timing(cutAt),
       output: {
         ...this.outputChars,
-        streamedMs: streamStart === undefined ? 0 : cutAt - streamStart,
+        streamedMs: streamStart === undefined ? 0 : streamEnd - streamStart,
         maxOutputTokens: this.context.maxOutputTokens,
       },
       estimatedInputTokens: this.context.estimatedInputTokens,

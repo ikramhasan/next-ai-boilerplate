@@ -75,7 +75,8 @@ export function countOutputChars(text: string, into: OutputChars): void {
 export interface StoppedOutput extends OutputChars {
   /**
    * Milliseconds from the response starting (`message_start`, else the
-   * first output) to the cut; 0 when it never started.
+   * first output) to the cut, or for a call that timed out to the last
+   * part it sent; 0 when it never started.
    */
   streamedMs: number;
   /** The call's `max_tokens`: the estimate never exceeds it. */
