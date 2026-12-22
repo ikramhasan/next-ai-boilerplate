@@ -53,7 +53,7 @@ export async function acceptWebhook(
     timer.unref?.();
   });
   const work = processEvent(stored.id).catch((error: unknown) => {
-    console.error(`[billing] event ${event.id} could not be worked on`, error);
+    console.error("[billing] event %s could not be worked on", event.id, error);
   });
   await Promise.race([work, budget]);
   clearTimeout(timer);
