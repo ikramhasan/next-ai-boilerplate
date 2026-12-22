@@ -2,11 +2,7 @@ import "server-only";
 import { sql } from "drizzle-orm";
 import type { UsageRange } from "@/components/usage/usage-range";
 import { db } from "@/db/client";
-import {
-  GLOBAL_DAILY_SPEND_CAP_NANO_USD,
-  STALE_RUN_MS,
-  utcDayStart,
-} from "@/lib/ai/limits";
+import { STALE_RUN_MS, utcDayStart } from "@/lib/ai/limits";
 import { type AdminContext, assertAdmin } from "@/lib/auth/session";
 import { type AdminUsageByUser, topSpenders } from "./usage";
 import {
@@ -57,7 +53,6 @@ export interface AdminOverview {
   failures7d: { failed: number; ended: number; rate: number | null };
   spend: {
     todayNanoUsd: number;
-    globalCapNanoUsd: number;
     last7dNanoUsd: number;
     last30dNanoUsd: number;
   };
@@ -246,7 +241,6 @@ export async function getAdminOverview(
     failures7d: { failed, ended, rate: ended > 0 ? failed / ended : null },
     spend: {
       todayNanoUsd: number("spend_today"),
-      globalCapNanoUsd: GLOBAL_DAILY_SPEND_CAP_NANO_USD,
       last7dNanoUsd: number("spend_7d"),
       last30dNanoUsd: number("spend_30d"),
     },

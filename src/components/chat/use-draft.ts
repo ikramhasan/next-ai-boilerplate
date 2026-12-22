@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useEffectEvent, useState } from "react";
+import { MAX_MESSAGE_CHARS } from "@/lib/ai/limits";
 
 /*
  * The composer's text per chat, kept in localStorage so a reload, a closed
@@ -9,7 +10,6 @@ import { useEffect, useEffectEvent, useState } from "react";
  */
 
 const PREFIX = "chat-draft:";
-const MAX_DRAFT_CHARS = 100_000;
 
 function read(key: string): string {
   try {
@@ -22,7 +22,7 @@ function read(key: string): string {
 function write(key: string, value: string) {
   try {
     if (value.trim()) {
-      localStorage.setItem(PREFIX + key, value.slice(0, MAX_DRAFT_CHARS));
+      localStorage.setItem(PREFIX + key, value.slice(0, MAX_MESSAGE_CHARS));
     } else {
       localStorage.removeItem(PREFIX + key);
     }

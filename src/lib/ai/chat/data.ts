@@ -33,8 +33,7 @@ import {
 import { chatShare } from "@/db/schema/share";
 import type { Locale } from "@/i18n/config";
 import { getServerTranslator } from "@/i18n/server";
-import { dailySpendCapFor } from "@/lib/admin/enforcement";
-import { GLOBAL_DAILY_SPEND_CAP_NANO_USD, utcDayStart } from "@/lib/ai/limits";
+import { utcDayStart } from "@/lib/ai/limits";
 import { type Effort, type ModelId, storedModelId } from "@/lib/ai/models";
 import { deleteChatAttachments } from "@/lib/attachments/model";
 import { chatErrorText } from "@/lib/chat-ui/errors";
@@ -986,33 +985,23 @@ async function toolUsage(
 }
 
 export interface TodaySpend {
-  /** Start of the current UTC day, when the spend cap's window opened. */
-  dayStart: Date;
-  /** When the cap resets (the next UTC midnight). */
-  resetsAt: Date;
-  /**
-   * Recorded spend since `dayStart` (model calls and tool requests), as the
-   * cap check counts it.
-   */
+  /** Recorded spend since UTC midnight (model calls and tool requests). */
   spentNanoUsd: number;
-  capNanoUsd: number;
   modelCalls: number;
   /** Calls today whose price was unknown (not in `spentNanoUsd`). */
   unpricedCalls: number;
 }
 
 /**
- * Spend in the current UTC day against the daily cap, counted exactly like
- * the check before each run (`spentToday`): every billed call since UTC
- * midnight. One user against their cap (an admin's override when set), or
- * everyone against the global breaker.
+ * Spend in the current UTC day: every billed call since UTC midnight, of
+ * one user or of everyone.
  */
 export async function getTodaySpend(
   scope: UsageScope,
   now = new Date(),
 ): Promise<TodaySpend> {
   const dayStart = utcDayStart(now);
-  const [[row], [spent], capNanoUsd] = await Promise.all([
+  const [[row], [spent]] = await Promise.all([
     db
       .select({
         modelCalls: sums.modelCalls,
@@ -1031,15 +1020,9 @@ export async function getTodaySpend(
           gte(charge.createdAt, dayStart),
         ),
       ),
-    "userId" in scope
-      ? dailySpendCapFor(scope.userId)
-      : GLOBAL_DAILY_SPEND_CAP_NANO_USD,
   ]);
   return {
-    dayStart,
-    resetsAt: new Date(dayStart.getTime() + 24 * 60 * 60 * 1000),
     spentNanoUsd: Number(spent?.costNanoUsd ?? 0),
-    capNanoUsd,
     modelCalls: Number(row?.modelCalls ?? 0),
     unpricedCalls: Number(row?.unpricedCalls ?? 0),
   };

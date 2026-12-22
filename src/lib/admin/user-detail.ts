@@ -14,7 +14,6 @@ import {
   type UsageSummary,
 } from "@/lib/ai/chat/data";
 import type { ChatErrorKind } from "@/lib/ai/chat/types";
-import { DAILY_SPEND_CAP_NANO_USD } from "@/lib/ai/limits";
 import { type AdminContext, assertAdmin } from "@/lib/auth/session";
 import { type CreditBalance, readCreditBalance } from "@/lib/credits/balance";
 import type { AdminEventRow } from "./events";
@@ -133,9 +132,6 @@ export interface AdminUserDetail {
     /** Live sessions, most recently used first (`ADMIN_DETAIL_SESSIONS`). */
     list: AdminSessionRow[];
   };
-  /** The cap that applies to them today. */
-  effectiveCapNanoUsd: number;
-  defaultCapNanoUsd: number;
   usage: UsageSummary;
   today: TodaySpend;
   /** How many chats they have (a count; the list is `chats.ts`). */
@@ -348,8 +344,6 @@ export async function getAdminUser(
     adminGrantedAt: granted?.grantedAt ?? null,
     passkeys: keys?.total ?? 0,
     sessions,
-    effectiveCapNanoUsd: row.customCapNanoUsd ?? DAILY_SPEND_CAP_NANO_USD,
-    defaultCapNanoUsd: DAILY_SPEND_CAP_NANO_USD,
     usage,
     today,
     chats: chats?.total ?? 0,

@@ -8,7 +8,7 @@ import type { SpendPeriod } from "./filters";
 
 /*
  * Time windows of the admin figures. Pure. Everything is whole UTC days,
- * like the usage page and the daily spend cap: "7 days" is today and the
+ * like the usage page: "7 days" is today and the
  * six days before it, and its previous period is the seven days before
  * that.
  */

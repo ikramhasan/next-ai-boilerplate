@@ -142,7 +142,7 @@ export function redactMetadata(
  * it with, or anyone with a public link). Pure. No usage of any kind (not
  * even credits or the context percentage), no run id, no model or effort,
  * and no error: its kind and sentence are about the owner's account (out
- * of credits, a spend cap, a rate limit). Only the status (a failed answer
+ * of credits, a rate limit). Only the status (a failed answer
  * says just that it failed), the finish reason and the reasoning times
  * ("Thought for 4s").
  */

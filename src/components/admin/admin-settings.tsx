@@ -5,8 +5,6 @@ import { Kbd } from "@/components/ui/kbd";
 import { Link } from "@/i18n/navigation";
 import type { AdminUserRow } from "@/lib/admin/users";
 import {
-  DAILY_SPEND_CAP_NANO_USD,
-  GLOBAL_DAILY_SPEND_CAP_NANO_USD,
   MAX_CONCURRENT_RUNS_PER_USER,
   MAX_MESSAGE_CHARS,
   MAX_MESSAGE_PARTS,
@@ -29,16 +27,6 @@ export function AdminLimits() {
   const t = useTranslations("admin.limits");
   const format = useAdminFormat();
   const limits = [
-    {
-      key: "dailyPerPerson",
-      value: format.cost(DAILY_SPEND_CAP_NANO_USD),
-      detail: t("dailyPerPerson.detail"),
-    },
-    {
-      key: "dailyEveryone",
-      value: format.cost(GLOBAL_DAILY_SPEND_CAP_NANO_USD),
-      detail: t("dailyEveryone.detail"),
-    },
     {
       key: "turnsPerMinute",
       value: t("turnsPerMinute.value", {

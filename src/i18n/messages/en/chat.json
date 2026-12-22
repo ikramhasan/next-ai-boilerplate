@@ -70,7 +70,6 @@
     "titles": {
       "outOfCredits": "You're out of credits",
       "rateLimited": "You're starting dictation too often",
-      "spendLimit": "You've reached today's limit",
       "paused": "Dictation is paused",
       "unavailable": "Dictation isn't available right now",
       "stopped": "Dictation stopped",
@@ -79,8 +78,6 @@
     "reasons": {
       "outOfCredits": "You've used all of your plan's credits, so dictation can't start.",
       "rateLimited": "Wait a moment, then try again.",
-      "userSpendLimit": "You have reached today's usage limit.",
-      "globalSpendLimit": "The service has reached today's usage limit. Try again after 00:00 UTC.",
       "paused": "Chat is paused right now. Try again later.",
       "unavailable": "Try again in a little while.",
       "connectionFailed": "Check your connection and try again.",
@@ -324,7 +321,7 @@
     "refused": "Claude declined to answer this request.",
     "contextLength": "This conversation is too long for the model. Start a new chat or remove attachments.",
     "network": "The connection to Claude was lost before the answer finished.",
-    "spendLimit": "The usage limit has been reached.",
+    "spendLimit": "Chat isn't available right now. Try again later.",
     "outOfCredits": "Your credits ran out, so this answer stopped here. What it wrote so far is kept.",
     "paused": "Chat is paused right now. Try again later.",
     "generic": "Something went wrong while answering. Try again."
@@ -356,8 +353,6 @@
     "chatPaused": "Chat is paused right now. Try again later.",
     "rateLimited": "You are sending messages too quickly.",
     "outOfCredits": "You've used all of your plan's credits, so new answers can't be written.",
-    "userSpendLimit": "You have reached today's usage limit.",
-    "globalSpendLimit": "The service has reached today's usage limit. Try again after 00:00 UTC.",
     "runActive": "An answer is already being written in this chat.",
     "concurrencyLimit": "Too many answers are being written at once. Wait for one to finish.",
     "invalidStartIndex": "startIndex must be a non-negative integer.",

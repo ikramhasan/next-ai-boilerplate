@@ -193,7 +193,7 @@ const ERRORS = [
     "This conversation is too long for the model. Start a new chat or remove attachments.",
   ],
   ["network", "The connection to Claude was lost before the answer finished."],
-  ["spend-limit", "The usage limit has been reached."],
+  ["spend-limit", "Chat isn't available right now. Try again later."],
   ["generic", "Something went wrong while answering. Try again."],
 ] as const;
 

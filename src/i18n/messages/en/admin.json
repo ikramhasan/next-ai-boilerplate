@@ -108,7 +108,7 @@
     },
     "usage": {
       "title": "Usage",
-      "description": "What everyone together spent on the model, against the global daily cap. Open a person for their own usage.",
+      "description": "What everyone together spent on the model. Open a person for their own usage.",
       "byUserTitle": "By user",
       "byUserDescription": "Turns, tokens and spend per person over the period you pick.",
       "byUserEmpty": "Usage per person shows here once people chat."
@@ -146,9 +146,7 @@
     "activeUsers7d": "Active users · 7d",
     "todayAnd30d": "Today {today} · 30 days {month}",
     "spendToday": "Spend today",
-    "ofGlobalCap": "of the {cap} global daily cap · resets 00:00 UTC",
-    "spendMeterLabel": "Spend today against the global daily cap",
-    "spentOfCap": "{spent} of {cap}",
+    "spend7dAnd30d": "{week} in 7 days · {month} in 30 days",
     "runningNow": "Running now",
     "turns30d": "{count, number} turns in the last 30 days",
     "failureRate7d": "Failure rate · 7d",
@@ -443,15 +441,13 @@
       "spend": "Spend · {period}",
       "turns": "Turns · {period}",
       "tokens": "Tokens",
-      "todayCap": "Today / cap"
+      "today": "Today"
     },
     "sortedAscending": ", sorted ascending",
     "sortedDescending": ", sorted descending",
     "never": "Never",
-    "todayOfCap": "{spent}<muted> / {cap}{custom, select, yes {*} other {}}</muted>",
     "count": "{count, plural, one {# user} other {# users}}{narrowed, select, yes { match} other {}}",
     "updating": "Updating",
-    "customCapNote": "* A custom daily cap set by an admin. Today is the UTC day.",
     "empty": {
       "pageTitle": "Nothing on page {page}",
       "pageDescription": "There are {pages} pages of results.",
@@ -515,8 +511,7 @@
       "joined": "Joined {range}",
       "lastActive": "Last active {range}",
       "neverActive": "Never active",
-      "spend": "Spend {amount}, {period}",
-      "customCap": "Custom cap"
+      "spend": "Spend {amount}, {period}"
     },
     "sheet": {
       "button": "Filters",
@@ -541,8 +536,6 @@
       "atLeast": "At least",
       "atMost": "At most",
       "spendHint": "Over the period picked above the table.",
-      "customCap": "Has a custom daily cap",
-      "customCapHint": "An admin set their own spend limit",
       "total": "{count, plural, one {# user} other {# users}}",
       "reset": "Reset"
     }
@@ -554,7 +547,6 @@
       "admin": "Admin",
       "unverified": "Unverified",
       "twoFactorOn": "Two-step on",
-      "customCap": "Custom cap",
       "active": "Active"
     }
   },
@@ -579,10 +571,6 @@
     "signedInOn": "Signed in on",
     "devices": "{count, plural, one {# device} other {# devices}}",
     "spentToday": "Spent today",
-    "spentOfCap": "<figure>{spent}</figure> <muted>of {cap}</muted>",
-    "dailyCap": "Daily cap",
-    "capDefault": "Default <muted>{cap}</muted>",
-    "capCustom": "{cap} <muted>custom</muted>",
     "allTimeSpend": "All-time spend",
     "signInMethods": "Sign-in methods",
     "methods": "Password{twoFactor, select, yes { + two-step} other {}}{passkeys, plural, =0 {} one { · # passkey} other { · # passkeys}}",
@@ -602,9 +590,7 @@
     "liftBan": "Lift ban",
     "ban": "Ban",
     "signOutEverywhere": "Sign out everywhere",
-    "spendCap": "Spend cap",
     "more": "More actions",
-    "useDefault": "Use the default",
     "banDone": "Banned {who}",
     "banDoneDetail": "{sessions, plural, one {# session} other {# sessions}} ended.",
     "banDoneDetailTurns": "{sessions, plural, one {# session} other {# sessions}} ended, {turns, plural, one {# running answer} other {# running answers}} stopped.",
@@ -616,11 +602,6 @@
     "revokeTitle": "Sign {who} out everywhere?",
     "revokeDone": "Signed {who} out",
     "revokeBody": "{sessions, plural, =0 {They have no active sessions right now; nothing changes for them.} one {Ends their only session, on every device.} other {Ends all # sessions, on every device.}} Answers already being written finish and are saved. They can sign in again; ban the account to stop that.",
-    "capResetDone": "{who} is back on the default cap",
-    "capResetDetail": "{cap} a day, like everyone else.",
-    "capSetDone": "Daily cap set for {who}",
-    "capZeroDetail": "{zero} a day: they cannot start new answers.",
-    "capSetDetail": "{cap} a day, from their next message.",
     "banEnds": "Ends",
     "banLengthDays": "{days, plural, one {# day} other {# days}}",
     "banLengthPick": "Pick a day",
@@ -638,15 +619,7 @@
     "banReason": "Reason",
     "banReasonPlaceholder": "e.g. Automated traffic from many accounts",
     "banReasonHint": "Only admins see it, in the audit log. {length, number}/{max, number}",
-    "banConfirm": "Ban account",
-    "capNowDefault": "the default, {cap} a day",
-    "capNowCustom": "{cap} a day (custom)",
-    "capNow": "Now: {current}.",
-    "capInvalid": "Enter dollars, like 25 or 2.50 (at most {max}).",
-    "capTitle": "Daily spend cap for {who}",
-    "capLabel": "Dollars per UTC day",
-    "capHint": "Checked before each message, from their next one. {zero} stops them from chatting; an answer already running may finish over it.",
-    "capSave": "Save cap"
+    "banConfirm": "Ban account"
   },
   "userCredits": {
     "amount": "{count, plural, one {{amount} credit} other {{amount} credits}}",
@@ -790,14 +763,6 @@
     }
   },
   "limits": {
-    "dailyPerPerson": {
-      "label": "Daily spend per person",
-      "detail": "Per UTC day. An admin can set a different cap for one person on their page."
-    },
-    "dailyEveryone": {
-      "label": "Daily spend, everyone",
-      "detail": "The circuit breaker: past it, every new turn is refused until 00:00 UTC."
-    },
     "turnsPerMinute": {
       "label": "Turns per minute",
       "value": "{max, number} per {window, number} s",
@@ -825,7 +790,7 @@
       "label": "Time limits",
       "detail": "Per answer; {step} per model call, {firstChunk} to the first token."
     },
-    "changeThem": "Change them in <code>{file}</code> and deploy. Per-person caps are on each person’s page."
+    "changeThem": "Change them in <code>{file}</code> and deploy."
   },
   "adminList": {
     "you": "You",
@@ -916,9 +881,6 @@
     "reasonRequired": "Give a reason (only admins see it).",
     "reasonTooLong": "Use 500 characters or fewer.",
     "invalidEndDate": "Pick a valid end date.",
-    "capNotNumber": "Enter an amount in dollars.",
-    "capNegative": "The cap cannot be negative.",
-    "capTooHigh": "Use at most 100000 dollars.",
     "markupNotNumber": "Enter a percentage.",
     "markupNegative": "The markup cannot be negative.",
     "markupTooHigh": "Use at most 1000%.",

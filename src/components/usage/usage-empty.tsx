@@ -10,19 +10,15 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty";
 import { Link } from "@/i18n/navigation";
-import { useUsageFormat } from "./use-usage-format";
 
 /** No model calls in the range (or ever). */
 export function UsageEmpty({
   days,
-  capNanoUsd,
 }: {
   /** The range's length: "the last 30 days". */
   days: number;
-  capNanoUsd: number;
 }) {
   const t = useTranslations("usage.empty");
-  const format = useUsageFormat();
   return (
     <Empty className="rounded-2xl bg-surface-secondary" size="lg">
       <EmptyHeader>
@@ -31,7 +27,7 @@ export function UsageEmpty({
         </EmptyMedia>
         <EmptyTitle>{t("title", { days })}</EmptyTitle>
         <EmptyDescription className="max-w-sm text-pretty">
-          {t("description", { cap: format.cost(capNanoUsd) })}
+          {t("description")}
         </EmptyDescription>
       </EmptyHeader>
       <EmptyContent>

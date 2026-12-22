@@ -100,7 +100,7 @@ optional Google sign-in, Cloudflare Turnstile, rate limits and an audit log.
 ### Credits and metering
 
 - Every model call, paid tool request and dictation session is metered and
-  priced from models.dev. Per-user and global daily spend caps apply.
+  priced from models.dev. Set a spend limit in each provider's console.
 - Users see **credits**, never dollars or token counts. 1 credit is $0.01 of
   marked-up price. Accounts get a sign-up grant (once per mailbox), and
   admins can adjust balances and set the markup.
@@ -264,7 +264,7 @@ switch on with their keys:
 | Google sign-in  | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`                     | Email, password and passkeys only          |
 | Storyboard      | `ENABLE_STORYBOARD`                                            | Off in production builds                   |
 
-App limits (spend caps, rates, concurrency, sizes, credit defaults) are
+App limits (rates, concurrency, sizes, credit defaults) are
 constants in [`src/lib/ai/limits.ts`](./src/lib/ai/limits.ts) and
 [`src/lib/attachments/limits.ts`](./src/lib/attachments/limits.ts).
 

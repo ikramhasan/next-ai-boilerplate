@@ -108,7 +108,7 @@
     },
     "usage": {
       "title": "ব্যবহার",
-      "description": "সবাই মিলে মডেলে কত খরচ করেছেন, সার্বিক দৈনিক সীমার তুলনায়। কারও নিজের ব্যবহার দেখতে তাকে খুলুন।",
+      "description": "সবাই মিলে মডেলে কত খরচ করেছেন। কারও নিজের ব্যবহার দেখতে তাকে খুলুন।",
       "byUserTitle": "ব্যবহারকারী অনুযায়ী",
       "byUserDescription": "আপনার বেছে নেওয়া সময়ে প্রত্যেকের টার্ন, টোকেন ও খরচ।",
       "byUserEmpty": "মানুষ চ্যাট শুরু করলে প্রত্যেকের ব্যবহার এখানে দেখা যাবে।"
@@ -146,9 +146,7 @@
     "activeUsers7d": "সক্রিয় ব্যবহারকারী · ৭ দিন",
     "todayAnd30d": "আজ {today} · ৩০ দিনে {month}",
     "spendToday": "আজকের খরচ",
-    "ofGlobalCap": "{cap} সার্বিক দৈনিক সীমার মধ্যে · 00:00 UTC-তে নতুন করে শুরু",
-    "spendMeterLabel": "সার্বিক দৈনিক সীমার তুলনায় আজকের খরচ",
-    "spentOfCap": "{cap}-এর মধ্যে {spent}",
+    "spend7dAnd30d": "৭ দিনে {week} · ৩০ দিনে {month}",
     "runningNow": "এখন চলছে",
     "turns30d": "গত ৩০ দিনে {count, number}টি টার্ন",
     "failureRate7d": "ব্যর্থতার হার · ৭ দিন",
@@ -443,15 +441,13 @@
       "spend": "খরচ · {period}",
       "turns": "টার্ন · {period}",
       "tokens": "টোকেন",
-      "todayCap": "আজ / সীমা"
+      "today": "আজ"
     },
     "sortedAscending": ", ছোট থেকে বড় ক্রমে সাজানো",
     "sortedDescending": ", বড় থেকে ছোট ক্রমে সাজানো",
     "never": "কখনো না",
-    "todayOfCap": "{spent}<muted> / {cap}{custom, select, yes {*} other {}}</muted>",
     "count": "{count, plural, other {# জন ব্যবহারকারী}}{narrowed, select, yes { মিলেছে} other {}}",
     "updating": "হালনাগাদ হচ্ছে",
-    "customCapNote": "* অ্যাডমিনের ঠিক করা নিজস্ব দৈনিক সীমা। আজ মানে UTC দিন।",
     "empty": {
       "pageTitle": "পেজ {page}-এ কিছু নেই",
       "pageDescription": "ফলাফলের মোট {pages}টি পেজ আছে।",
@@ -515,8 +511,7 @@
       "joined": "যোগদান {range}",
       "lastActive": "শেষ সক্রিয় {range}",
       "neverActive": "কখনো সক্রিয় নন",
-      "spend": "খরচ {amount}, {period}",
-      "customCap": "নিজস্ব সীমা"
+      "spend": "খরচ {amount}, {period}"
     },
     "sheet": {
       "button": "ফিল্টার",
@@ -541,8 +536,6 @@
       "atLeast": "অন্তত",
       "atMost": "সর্বোচ্চ",
       "spendHint": "টেবিলের ওপরে বেছে নেওয়া সময়ে।",
-      "customCap": "নিজস্ব দৈনিক সীমা আছে",
-      "customCapHint": "একজন অ্যাডমিন তাদের জন্য আলাদা খরচের সীমা ঠিক করেছেন",
       "total": "{count, plural, other {# জন ব্যবহারকারী}}",
       "reset": "রিসেট করুন"
     }
@@ -554,7 +547,6 @@
       "admin": "অ্যাডমিন",
       "unverified": "যাচাই হয়নি",
       "twoFactorOn": "দুই-ধাপ চালু",
-      "customCap": "নিজস্ব সীমা",
       "active": "সক্রিয়"
     }
   },
@@ -579,10 +571,6 @@
     "signedInOn": "সাইন ইন করা আছে",
     "devices": "{count, plural, other {#টি ডিভাইসে}}",
     "spentToday": "আজকের খরচ",
-    "spentOfCap": "<figure>{spent}</figure> <muted>{cap}-এর মধ্যে</muted>",
-    "dailyCap": "দৈনিক সীমা",
-    "capDefault": "ডিফল্ট <muted>{cap}</muted>",
-    "capCustom": "{cap} <muted>নিজস্ব</muted>",
     "allTimeSpend": "সব সময়ের খরচ",
     "signInMethods": "সাইন ইনের উপায়",
     "methods": "পাসওয়ার্ড{twoFactor, select, yes { + দুই-ধাপ} other {}}{passkeys, plural, =0 {} other { · #টি পাসকি}}",
@@ -602,9 +590,7 @@
     "liftBan": "নিষেধাজ্ঞা তুলে নিন",
     "ban": "নিষিদ্ধ করুন",
     "signOutEverywhere": "সব জায়গা থেকে সাইন আউট",
-    "spendCap": "খরচের সীমা",
     "more": "আরও কাজ",
-    "useDefault": "ডিফল্ট ব্যবহার করুন",
     "banDone": "{who} নিষিদ্ধ হয়েছে",
     "banDoneDetail": "{sessions, plural, other {#টি সেশন}} শেষ হয়েছে।",
     "banDoneDetailTurns": "{sessions, plural, other {#টি সেশন}} শেষ হয়েছে, {turns, plural, other {চলমান #টি উত্তর}} থামানো হয়েছে।",
@@ -616,11 +602,6 @@
     "revokeTitle": "{who}-কে সব জায়গা থেকে সাইন আউট করবেন?",
     "revokeDone": "{who}-কে সাইন আউট করা হয়েছে",
     "revokeBody": "{sessions, plural, =0 {এখন তাদের কোনো সক্রিয় সেশন নেই; তাদের জন্য কিছুই বদলাবে না।} one {তাদের একমাত্র সেশনটি শেষ হবে, সব ডিভাইসে।} other {তাদের #টি সেশনই শেষ হবে, সব ডিভাইসে।}} যে উত্তরগুলো লেখা হচ্ছে সেগুলো শেষ হয়ে সংরক্ষিত হবে। তারা আবার সাইন ইন করতে পারবেন; তা আটকাতে অ্যাকাউন্টটি নিষিদ্ধ করুন।",
-    "capResetDone": "{who} আবার ডিফল্ট সীমায় ফিরেছেন",
-    "capResetDetail": "দিনে {cap}, অন্য সবার মতো।",
-    "capSetDone": "{who}-এর দৈনিক সীমা ঠিক করা হয়েছে",
-    "capZeroDetail": "দিনে {zero}: তারা নতুন উত্তর শুরু করতে পারবেন না।",
-    "capSetDetail": "দিনে {cap}, তাদের পরের বার্তা থেকে।",
     "banEnds": "শেষ হবে",
     "banLengthDays": "{days, plural, other {# দিন}}",
     "banLengthPick": "দিন বেছে নিন",
@@ -638,15 +619,7 @@
     "banReason": "কারণ",
     "banReasonPlaceholder": "যেমন: অনেক অ্যাকাউন্ট থেকে স্বয়ংক্রিয় ট্রাফিক",
     "banReasonHint": "শুধু অ্যাডমিনরা অডিট লগে দেখবেন। {length, number}/{max, number}",
-    "banConfirm": "অ্যাকাউন্ট নিষিদ্ধ করুন",
-    "capNowDefault": "ডিফল্ট, দিনে {cap}",
-    "capNowCustom": "দিনে {cap} (নিজস্ব)",
-    "capNow": "এখন: {current}।",
-    "capInvalid": "ডলারে লিখুন, যেমন 25 বা 2.50 (সর্বোচ্চ {max})।",
-    "capTitle": "{who}-এর দৈনিক খরচের সীমা",
-    "capLabel": "UTC দিনপ্রতি ডলার",
-    "capHint": "প্রতিটি বার্তার আগে যাচাই হয়, তাদের পরের বার্তা থেকে। {zero} দিলে তারা চ্যাট করতে পারবেন না; চলমান কোনো উত্তর সীমা ছাড়িয়েও শেষ হতে পারে।",
-    "capSave": "সীমা সংরক্ষণ করুন"
+    "banConfirm": "অ্যাকাউন্ট নিষিদ্ধ করুন"
   },
   "userCredits": {
     "amount": "{count, plural, other {{amount} ক্রেডিট}}",
@@ -790,14 +763,6 @@
     }
   },
   "limits": {
-    "dailyPerPerson": {
-      "label": "জনপ্রতি দৈনিক খরচ",
-      "detail": "প্রতি UTC দিনে। কোনো একজনের পেজ থেকে অ্যাডমিন তার জন্য আলাদা সীমা ঠিক করতে পারেন।"
-    },
-    "dailyEveryone": {
-      "label": "দৈনিক খরচ, সবাই মিলে",
-      "detail": "সার্কিট ব্রেকার: এটি পেরোলে 00:00 UTC পর্যন্ত প্রতিটি নতুন টার্ন বাতিল হয়।"
-    },
     "turnsPerMinute": {
       "label": "মিনিটে টার্ন",
       "value": "{window, number} সে.-এ {max, number}টি",
@@ -825,7 +790,7 @@
       "label": "সময়সীমা",
       "detail": "উত্তরপ্রতি; মডেল কলপ্রতি {step}, প্রথম টোকেন পর্যন্ত {firstChunk}।"
     },
-    "changeThem": "<code>{file}</code>-এ বদলে ডিপ্লয় করুন। জনপ্রতি সীমা প্রত্যেকের নিজের পেজে থাকে।"
+    "changeThem": "<code>{file}</code>-এ বদলে ডিপ্লয় করুন।"
   },
   "adminList": {
     "you": "আপনি",
@@ -916,9 +881,6 @@
     "reasonRequired": "একটি কারণ লিখুন (শুধু অ্যাডমিনরা দেখবেন)।",
     "reasonTooLong": "৫০০ অক্ষর বা তার কম লিখুন।",
     "invalidEndDate": "শেষের একটি সঠিক তারিখ বেছে নিন।",
-    "capNotNumber": "ডলারে একটি পরিমাণ লিখুন।",
-    "capNegative": "সীমা ঋণাত্মক হতে পারে না।",
-    "capTooHigh": "সর্বোচ্চ ১০০০০০ ডলার দিন।",
     "markupNotNumber": "একটি শতাংশ লিখুন।",
     "markupNegative": "মার্কআপ ঋণাত্মক হতে পারে না।",
     "markupTooHigh": "সর্বোচ্চ ১০০০% দিন।",

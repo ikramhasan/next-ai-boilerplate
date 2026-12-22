@@ -26,7 +26,6 @@ const DEFAULT_REASON: Record<DictationError["error"], DictationRefusalReason> =
   {
     "out-of-credits": "outOfCredits",
     "rate-limit": "rateLimited",
-    "spend-limit": "userSpendLimit",
     paused: "paused",
     unavailable: "unavailable",
   };

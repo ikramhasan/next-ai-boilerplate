@@ -49,7 +49,6 @@ user ─┬─ chat ─┬─ message (a tree: parent_id; branches are siblings)
       │               a message once sent)
       ├─ admin       (a grant; written only by the CLI)
       ├─ user_ban    (suspension; expires_at null = until lifted)
-      ├─ user_limit  (own daily spend cap)
       ├─ user_setting (tool permission mode: ask | bypass; memory on/off)
       ├─ memory      (saved memories: one row per entry, `ref` the short id;
       │               source_chat_id set null when that chat goes)
@@ -77,8 +76,8 @@ output, step results, encrypted) in the `workflow` schema and its queue in
 
 ## One turn, from POST to saved message
 
-1. **POST** `{ id, message, model, effort }`. Rate limit, per-user and
-   global daily spend caps (`src/lib/ai/limits.ts`). The plan (submit,
+1. **POST** `{ id, message, model, effort }`. Rate limit, credits
+   (`src/lib/ai/limits.ts`). The plan (submit,
    regenerate, approval, answer) is resolved against stored messages, and
    the attachments its history carries are checked against the
    conversation's budget (see "Attachments"). Then a
@@ -273,8 +272,6 @@ What admins change reaches the chat like this:
   (`refuseBannedSession` in `security-plugin.ts`; `get-session` answers as
   signed out), and lifting the ban deletes the user's sessions too
   (`integration/admin-security.test.ts` races sign-ins against bans).
-- **Per-user cap.** `spendCapReached` uses `user_limit` instead of
-  `DAILY_SPEND_CAP_NANO_USD` when set (0 blocks spending).
 - **Switches.** `startChatTurn` refuses with `chat-paused` (kind `paused`,
   503) for everyone, admins included; sign-up is refused in `/api/sign-up`,
   in the security plugin (`/sign-up/email`, before the email is looked at)
@@ -560,7 +557,7 @@ balance is their difference, recomputed on each read
   is charged again. Free requests are recorded too, at 0, so the admin's
   usage page counts them. A failed write is retried, then logged and given
   up (the request goes uncharged rather than being made twice). Tool
-  charges count toward the balance, the daily spend caps, the run's and
+  charges count toward the balance, the run's and
   the message's cost and credits, and the admin's spend figures; tokens,
   model calls and the by-model table stay model calls only, and the
   usage page lists tools in their own table.
@@ -1170,7 +1167,7 @@ read it, nothing more. Rules for changing it are in AGENTS.md ("Sharing").
   metadata. Metadata is `sharedMetadata` (`usage-visibility.ts`): status,
   finish reason, reasoning times. No usage or credits, no model, no run id,
   no error (its kind and sentence are about the owner's account: out of
-  credits, a spend cap), and no rating (feedback lives in its own table).
+  credits), and no rating (feedback lives in its own table).
   Each tool has a projection (`tool-projection.ts`, keyed by tool name,
   default deny): the note tool loses the owner's address, the time tool
   keeps a zone only when the model asked for that zone, a failed call says
@@ -1978,8 +1975,7 @@ at the start, never on a pause later.
    `unavailable` (503); chat not paused by an admin, else `paused` (503);
    the start rate limit (`DICTATION_START_RATE_LIMIT`, 10 a minute), else
    `rate-limit` (429, `retryAfter`); a non-admin with no credits left is
-   refused `out-of-credits` (402), admins are metered, never blocked; the
-   user's and the global daily spend caps, else `spend-limit` (429). A
+   refused `out-of-credits` (402), admins are metered, never blocked. A
    banned user never gets here: the session check signs them out, so
    `withUser` answers 401.
 2. In one transaction under a per-user lock, the user's earlier sessions
@@ -2004,7 +2000,7 @@ second at settlement. `latency_ms` is the measured time, `price` records
 the rate, the billed seconds and whether it is the reserve or the
 measurement. The markup in force at start is frozen on the row, and cost
 and credits are written in one statement, recomputed from the row. The
-row counts in the balance, the spend caps and the admin usage figures
+row counts in the balance and the admin usage figures
 like any call (the "By model" table lists `soniox/stt-rt-v6`, with no
 tokens); a settled `interrupted` session is not counted among the calls
 of unknown usage, because its cost is known.
@@ -2116,13 +2112,17 @@ of unknown usage, because its cost is known.
   large database reads many rows (the planner falls back to scanning the
   user's own chats when they have few). A per-user search table is the
   next step if that becomes slow.
-- The spend caps are checked before a turn starts, not during it: up to 3
-  turns already running can each finish past the cap. The concurrency cap
-  bounds that overshoot.
+- The app has no spend cap in dollars: credits bound what each user can
+  spend, and the limits set in the providers' consoles bound everyone
+  together. When Anthropic refuses for that reason every answer fails with
+  the kind `spend-limit`, paying users included, until the limit is raised.
+  Admins are exempt from credits, so only that limit bounds them.
+- A user message holds at most `MAX_MESSAGE_CHARS` (250,000), far below the
+  model's window: Postgres refuses a search vector over 1 MB, and saving the
+  message with it. Longer text goes in as a file.
 - A run that reaches `MAX_STEPS_PER_RUN` (20) ends `completed` after its
   last tool call, with no closing answer and no notice.
-- Connection tool calls are not charged in credits and not counted toward
-  the spend caps; Composio bills the operator per executed app tool. The
+- Connection tool calls are not charged in credits; Composio bills the operator per executed app tool. The
   step limit is the only bound per turn.
 - Read-only is Composio's word (`readOnlyHint`): a tool it mislabels runs
   without asking in `ask` mode.

@@ -13,8 +13,7 @@ import { deleteUsersAndCalls, uniqueEmail } from "./auth-harness";
 
 /*
  * Charging for tool requests against the real database: a recorded request
- * is a debit in the credit balance, counts toward the spend caps and the
- * run's totals, survives its chat, and a paid request is refused once the
+ * is a debit in the credit balance, counts toward the run's totals, survives its chat, and a paid request is refused once the
  * credits are gone. A paid operation is added to the price list here, as a
  * project would add a provider.
  */

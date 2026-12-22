@@ -130,14 +130,6 @@ await db.query(
   [pattern],
 );
 
-// Custom daily caps: a few raised, a few lowered, a few blocked.
-await db.query(
-  `insert into user_limit (user_id, daily_spend_cap_nano_usd)
-   select id, (array[0, 1000000000, 2000000000, 50000000000])[1 + floor(random() * 4)::int]
-   from "user" where email like $1 and random() < 0.03`,
-  [pattern],
-);
-
 // Everyone got their sign-up credits when they joined.
 await db.query(
   `insert into credit_grant (user_id, kind, amount_micros, created_at)

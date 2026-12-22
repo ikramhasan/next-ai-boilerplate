@@ -1,6 +1,5 @@
 import { AdminDelta, AdminStat } from "@/components/admin/admin-stat";
 import type { StoryFile } from "@/components/storyboard/types";
-import { Progress } from "@/components/ui/progress";
 
 function Grid({ children }: { children: React.ReactNode }) {
   return (
@@ -32,10 +31,8 @@ function Demo() {
       <AdminStat
         label="Spend today"
         value="$83.40"
-        footer="of the $250.00 global daily cap"
-      >
-        <Progress size="sm" value={33} aria-label="Spend against the cap" />
-      </AdminStat>
+        footer="$512.90 in 7 days · $1,904.20 in 30 days"
+      />
       <AdminStat
         label="Failure rate · 7 days"
         value="0.6%"
@@ -79,15 +76,8 @@ function WorstCase() {
         label="Spend today"
         value="$987,654.00"
         tone="danger"
-        footer="of the $250.00 global daily cap"
-      >
-        <Progress
-          size="sm"
-          value={100}
-          color="danger"
-          aria-label="Spend against the cap"
-        />
-      </AdminStat>
+        footer="$5,000,000.00 in 7 days · $25,000,000.00 in 30 days"
+      />
       <AdminStat
         label="Failure rate · 7 days"
         value="99.99%"

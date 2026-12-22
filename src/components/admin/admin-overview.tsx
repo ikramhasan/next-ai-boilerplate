@@ -14,7 +14,6 @@ import {
   EmptyHeader,
   EmptyTitle,
 } from "@/components/ui/empty";
-import { Progress } from "@/components/ui/progress";
 import {
   Widget,
   WidgetContent,
@@ -58,15 +57,7 @@ export interface AdminOverviewProps {
   now: Date | number;
 }
 
-const NEAR_CAP = 0.8;
 const TOP_SHOWN = 6;
-
-function meterColor(share: number): "danger" | "warning" | "primary" {
-  if (share >= 1) {
-    return "danger";
-  }
-  return share >= NEAR_CAP ? "warning" : "primary";
-}
 
 /** Failed turns: 3% is worth a look, 10% is an incident. */
 function failureTone(rate: number | null): "default" | "warning" | "danger" {
@@ -86,10 +77,6 @@ export function AdminOverviewView({
   const t = useTranslations("admin.overview");
   const format = useAdminFormat();
   const { users, newUsers, activeUsers, spend, turns, failures7d } = overview;
-  const spendShare =
-    spend.globalCapNanoUsd > 0
-      ? spend.todayNanoUsd / spend.globalCapNanoUsd
-      : 1;
   const failureRate = failures7d.rate;
   return (
     <div className="flex flex-col gap-6">
@@ -141,21 +128,11 @@ export function AdminOverviewView({
           <AdminStat
             label={t("spendToday")}
             value={format.cost(spend.todayNanoUsd)}
-            footer={t("ofGlobalCap", {
-              cap: format.cost(spend.globalCapNanoUsd),
+            footer={t("spend7dAnd30d", {
+              week: format.cost(spend.last7dNanoUsd),
+              month: format.cost(spend.last30dNanoUsd),
             })}
-          >
-            <Progress
-              size="sm"
-              value={Math.min(100, spendShare * 100)}
-              color={meterColor(spendShare)}
-              aria-label={t("spendMeterLabel")}
-              aria-valuetext={t("spentOfCap", {
-                spent: format.cost(spend.todayNanoUsd),
-                cap: format.cost(spend.globalCapNanoUsd),
-              })}
-            />
-          </AdminStat>
+          />
           <AdminStat
             label={t("runningNow")}
             value={format.count(turns.runningNow)}

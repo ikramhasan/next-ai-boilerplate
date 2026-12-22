@@ -328,7 +328,7 @@ on every change.
 - **Usage rows.** `run` and `trace_event` are kept until the chat or user is
   deleted. `model_call` (usage, cost and credits charged per provider call;
   no message content) is kept indefinitely: deleting a chat sets its
-  `run_id` null and deleting an account its `user_id`, so the spend caps,
+  `run_id` null and deleting an account its `user_id`, so
   the admin totals and the credit ledger keep counting them.
 - **Sign-up credit claims** (`signup_credit_claim`, an HMAC of each email
   that had sign-up credits, never the address) are kept forever, so a
@@ -355,7 +355,7 @@ The app is ready for it; these must hold:
   `next.config.ts` for version-skew protection during rolling deploys (see
   `node_modules/next/dist/docs/app/guides/self-hosting.md`).
 - **Already safe:** the hourly scheduler runs each task on one instance (a
-  lease row), migrations lock, rate limits and spend caps live in Postgres,
+  lease row), migrations lock, rate limits live in Postgres,
   sessions are in the database.
 - **Load balancing:** any instance can serve any request, including a chat
   stream's reconnect. No sticky sessions.
@@ -379,12 +379,11 @@ The app is ready for it; these must hold:
 ## 11. Spend, and Anthropic's report as the source of truth
 
 The app records every model call (`model_call`), prices it from the
-models.dev catalogue, and enforces a per-user cap ($10 per UTC day) and a
-global breaker (`GLOBAL_DAILY_SPEND_CAP_NANO_USD`, $250 per UTC day for all
-users together) in `src/lib/ai/limits.ts`. When the breaker trips, new turns
-get the `spend-limit` error and the log says
-`[chat] global daily spend cap reached`. Also set a monthly spend limit in the
-Anthropic console; the app's numbers are estimates.
+models.dev catalogue, and charges it in credits: a user without credits
+cannot start an answer. The app has no spend cap of its own. **Set a monthly
+spend limit (and an alert below it) in the Anthropic console**: it is the only
+bound on what all users and admins spend together. When it is reached, every
+answer fails with "Chat isn't available right now" until you raise it.
 
 **Anthropic's usage and cost report is the billing source of truth.** The
 app's figures can be lower because:
@@ -523,7 +522,7 @@ sent with a key request (its `client_reference_id` is the session id).
 an hour at list price), including silence. Each session is charged to the
 user in credits like a model call: the full 10 minutes when it starts,
 settled to the measured time when it ends (docs/architecture.md,
-"Dictation"). It counts toward the spend caps. Set a usage limit in the
+"Dictation"). Set a usage limit in the
 Soniox console too; if Soniox refuses a key (bad key, limit reached) the
 log says `[dictation] Soniox refused a temporary key: <status> <body>` and
 users see "Dictation isn't available right now."
@@ -705,7 +704,7 @@ private one, CI and the deploy count against the account's Actions minutes.
 - [ ] Work through "Never run against real Claude" in docs/architecture.md.
 - [ ] Dictation (if `SONIOX_API_KEY` is set): `SONIOX_REGION` matches the project's region; dictate a sentence and see the text appear; `/admin/usage` shows a `soniox/stt-rt-v6` call; Soniox is in the privacy policy.
 - [ ] Billing (if `CREEM_API_KEY` is set): the key is the live store's, `pnpm billing:provision` says `exists` six times, the webhook endpoint is registered and its secret set; buy the cheapest plan with a real card, see the plan and its credits, then `pnpm billing:drift` reports no drift; refund and cancel that purchase in Creem's dashboard and see the plan end.
-- [ ] Anthropic console: monthly spend limit set; `GLOBAL_DAILY_SPEND_CAP_NANO_USD` reviewed.
+- [ ] Anthropic console: monthly spend limit and an alert below it set (the app has no cap of its own).
 - [ ] `docker compose restart app` during an answer: the answer completes.
 - [ ] Backups scheduled and one restore tested; encryption keys backed up.
 - [ ] `migrate` ran (`docker compose logs migrate` ends with the workflow bootstrap's success line).

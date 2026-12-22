@@ -7,7 +7,7 @@ import {
 } from "@/components/usage/usage-page-header";
 import { UsageDashboardSkeleton } from "@/components/usage/usage-skeleton";
 import { AppStoryFrame } from "@/stories/fixtures/app-story-frame";
-import { atCap, noUsage, typicalMonth } from "@/stories/usage-fixtures";
+import { noUsage, typicalMonth } from "@/stories/usage-fixtures";
 
 function Page({ children }: { children: ReactNode }) {
   return (
@@ -30,14 +30,6 @@ export const stories: StoryFile = {
       render: () => (
         <Page>
           <UsageDashboard {...typicalMonth} />
-        </Page>
-      ),
-    },
-    {
-      name: "At the limit",
-      render: () => (
-        <Page>
-          <UsageDashboard {...atCap} />
         </Page>
       ),
     },

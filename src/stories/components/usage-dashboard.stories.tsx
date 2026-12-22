@@ -5,11 +5,9 @@ import {
 } from "@/components/usage/usage-dashboard";
 import { UsageDashboardSkeleton } from "@/components/usage/usage-skeleton";
 import {
-  atCap,
   freeToolRequests,
   heavyUsage,
   interruptedCalls,
-  nearCap,
   noUsage,
   paidToolRequests,
   singleDay,
@@ -27,7 +25,7 @@ function Dashboard({ data }: { data: UsageDashboardProps }) {
 
 export const stories: StoryFile = {
   description:
-    "Everything under the usage page's title, from plain props: range switch, spend headline, today's spend against the daily limit, tokens by type, the chart by day and the table by model. It lays out by its own width (container queries), so it fits the app shell and narrow panels alike. Switching the range in a story writes `?range=` but the fixture stays.",
+    "Everything under the usage page's title, from plain props: range switch, spend headline, today's spend, tokens by type, the chart by day and the table by model. It lays out by its own width (container queries), so it fits the app shell and narrow panels alike. Switching the range in a story writes `?range=` but the fixture stays.",
   layout: "padded",
   stories: [
     {
@@ -36,8 +34,7 @@ export const stories: StoryFile = {
     },
     {
       name: "Heavy usage",
-      description:
-        "Billions of tokens and thousands of dollars over 90 days, under a raised limit.",
+      description: "Billions of tokens and thousands of dollars over 90 days.",
       render: () => <Dashboard data={heavyUsage} />,
     },
     {
@@ -72,16 +69,6 @@ export const stories: StoryFile = {
       description:
         "Calls cut off by the stop button or a crash before Claude reported their usage: the spend says how many, since their output is not counted.",
       render: () => <Dashboard data={interruptedCalls} />,
-    },
-    {
-      name: "Near the limit",
-      render: () => <Dashboard data={nearCap} />,
-    },
-    {
-      name: "At the limit",
-      description:
-        "Today's spend reached the cap; the chart draws the limit once a day comes near it.",
-      render: () => <Dashboard data={atCap} />,
     },
     {
       name: "Narrow (390px)",

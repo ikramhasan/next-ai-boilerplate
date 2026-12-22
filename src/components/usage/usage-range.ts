@@ -2,8 +2,7 @@ import { utcDayStart } from "@/lib/ai/limits";
 
 /*
  * The usage page's time ranges. A range is whole UTC days ending with
- * today (the same days the daily spend cap counts), so "7 days" is today
- * and the six before it. Kept in the URL as `?range=7d`. Labels come from
+ * today, so "7 days" is today and the six before it. Kept in the URL as `?range=7d`. Labels come from
  * `usage.range` (`{days, plural, ...}`).
  */
 

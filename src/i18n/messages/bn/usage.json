@@ -2,17 +2,17 @@
   "loading": "ব্যবহার লোড হচ্ছে",
   "header": {
     "title": "ব্যবহার",
-    "description": "Claude-এ আপনি কত খরচ করেছেন, কোন মডেলে, আর আজকের সীমার কতটা কাছে আছেন।"
+    "description": "Claude-এ কত খরচ হয়েছে, আর কোন মডেলে।"
   },
   "range": {
     "label": "সময়সীমা",
     "days": "{days, plural, other {# দিন}}",
     "last": "শেষ {days, plural, other {# দিন}}",
-    "utcNote": "দিনগুলো UTC অনুযায়ী, দৈনিক সীমার মতোই।"
+    "utcNote": "দিনগুলো UTC অনুযায়ী।"
   },
   "empty": {
     "title": "শেষ {days, plural, other {# দিনে}} কোনো ব্যবহার নেই",
-    "description": "আপনার পাঠানো প্রতিটি বার্তা এখানে গোনা হয়: ধরন অনুযায়ী টোকেন, খরচ আর কোন মডেল উত্তর দিয়েছে। আপনার দৈনিক সীমা {cap}, প্রতিদিন 00:00 UTC-তে নতুন করে শুরু হয়।",
+    "description": "প্রতিটি বার্তা এখানে গোনা হয়: ধরন অনুযায়ী টোকেন, খরচ আর যে মডেল উত্তর দিয়েছে।",
     "action": "চ্যাট শুরু করুন"
   },
   "notes": {
@@ -43,15 +43,7 @@
     "includesTools": "এর মধ্যে টুল অনুরোধের খরচ {cost}"
   },
   "today": {
-    "title": "আজ",
-    "resets": "00:00 UTC-তে নতুন করে শুরু",
-    "spentOfLimit": "দৈনিক সীমা থেকে খরচ",
-    "spentOfCap": "{cap}-এর মধ্যে {spent}",
-    "spentOfCapRich": "<figure>{spent}</figure> <rest>{cap}-এর মধ্যে</rest>",
-    "meterLabel": "দৈনিক সীমার তুলনায় আজকের খরচ",
-    "ok": "আজ আরও {left} বাকি।",
-    "near": "দৈনিক সীমার কাছাকাছি: আজ আরও {left} বাকি।",
-    "reached": "দৈনিক সীমা শেষ। 00:00 UTC পর্যন্ত নতুন বার্তা বন্ধ থাকবে।"
+    "title": "আজ"
   },
   "tokens": {
     "title": "ধরন অনুযায়ী টোকেন",
@@ -94,7 +86,6 @@
     "calls": "{count, plural, other {#টি কল}}",
     "callsUnpriced": "{count, plural, other {#টি কল}} · {unpriced}টির দাম অজানা",
     "tokenCount": "{count} টোকেন",
-    "dailyLimit": "দৈনিক সীমা {cap}",
     "dailyTable": "দৈনিক তালিকা"
   },
   "message": {

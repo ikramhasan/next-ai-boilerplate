@@ -33,10 +33,6 @@ function fakeHandlers(): AdminUserActionHandlers {
     banUser: sudo({ sessionsRevoked: 3, turnsStopped: 1 }),
     unbanUser: sudo({ wasBanned: true }),
     revokeUserSessions: sudo({ sessionsRevoked: 2 }),
-    setUserSpendCap: async (input) => {
-      const capUsd = (input as { capUsd: number | null }).capUsd;
-      return sudo({ capNanoUsd: capUsd === null ? null : capUsd * 1e9 })();
-    },
     confirmPassword: async ({ password }) => {
       await wait();
       if (password !== "admin") {
@@ -58,8 +54,6 @@ const TARGET: AdminUserActionTarget = {
   email: "alan@bletchley.example",
   banned: false,
   sessions: 3,
-  customCapNanoUsd: null,
-  defaultCapNanoUsd: 10e9,
 };
 
 function Actions({
@@ -90,14 +84,13 @@ export const stories: StoryFile = {
   stories: [
     { name: "Active account", render: () => <Actions /> },
     {
-      name: "Banned, custom cap",
+      name: "Banned",
       render: () => (
         <Actions
           target={{
             ...TARGET,
             banned: true,
             sessions: 0,
-            customCapNanoUsd: 25e9,
           }}
         />
       ),
@@ -105,7 +98,7 @@ export const stories: StoryFile = {
     {
       name: "An admin (disabled)",
       render: () => (
-        <Actions disabledReason="Admins can't be banned or limited here. Revoke their admin access with pnpm admin:revoke first." />
+        <Actions disabledReason="Admins can't be banned here. Revoke their admin access with pnpm admin:revoke first." />
       ),
     },
     {
@@ -117,7 +110,6 @@ export const stories: StoryFile = {
             name: worst?.name ?? "",
             email: worst?.email ?? "",
             sessions: 1284,
-            customCapNanoUsd: 0,
           }}
         />
       ),

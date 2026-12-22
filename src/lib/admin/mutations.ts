@@ -2,12 +2,7 @@ import "server-only";
 import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { resumeHook } from "workflow/api";
 import { db } from "@/db/client";
-import {
-  admin as adminTable,
-  appSetting,
-  userBan,
-  userLimit,
-} from "@/db/schema/admin";
+import { admin as adminTable, appSetting, userBan } from "@/db/schema/admin";
 import { session, user } from "@/db/schema/auth";
 import { charge, chat } from "@/db/schema/chat";
 import { creditGrant } from "@/db/schema/credit";
@@ -228,49 +223,6 @@ export async function revokeUserSessions(
     return sessions.length;
   });
   return { sessionsRevoked: revoked };
-}
-
-/**
- * The user's own daily spend cap in nano-dollars (0: cannot spend), or
- * null to go back to the default (`DAILY_SPEND_CAP_NANO_USD`).
- */
-export async function setUserSpendCap(
-  admin: AdminContext,
-  input: { userId: string; capNanoUsd: number | null },
-): Promise<{ capNanoUsd: number | null }> {
-  assertAdmin(admin);
-  const origin = await requestOrigin();
-  return db.transaction(async (tx) => {
-    const target = await lockTarget(tx, admin, input.userId);
-    const [previous] = await tx
-      .select({ cap: userLimit.dailySpendCapNanoUsd })
-      .from(userLimit)
-      .where(eq(userLimit.userId, target.id));
-    if (input.capNanoUsd === null) {
-      await tx.delete(userLimit).where(eq(userLimit.userId, target.id));
-    } else {
-      const values = {
-        dailySpendCapNanoUsd: input.capNanoUsd,
-        updatedBy: admin.user.id,
-        updatedAt: new Date(),
-      };
-      await tx
-        .insert(userLimit)
-        .values({ userId: target.id, ...values })
-        .onConflictDoUpdate({ target: userLimit.userId, set: values });
-    }
-    await insertAdminEvent(tx, {
-      admin,
-      origin,
-      action: "user.spend_cap",
-      target,
-      details: {
-        previousCapNanoUsd: previous?.cap ?? null,
-        capNanoUsd: input.capNanoUsd,
-      },
-    });
-    return { capNanoUsd: input.capNanoUsd };
-  });
 }
 
 /**
