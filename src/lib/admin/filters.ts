@@ -90,7 +90,7 @@ const pageSize = z.coerce
 /**
  * The users list: `?q=&status=&role=&twoFactor=&joinedFrom=&joinedTo=
  * &activeFrom=&activeTo=&neverActive=1&period=&spendMin=&spendMax=
- * &customLimit=1&sort=&dir=&page=&pageSize=`. Days are UTC and inclusive;
+ * &sort=&dir=&page=&pageSize=`. Days are UTC and inclusive;
  * `spendMin`/`spendMax` are dollars over `period`.
  */
 export const adminUserFiltersSchema = z.object({
@@ -114,7 +114,6 @@ export const adminUserFiltersSchema = z.object({
   period: z.enum(SPEND_PERIODS).catch("30d"),
   spendMin: optional(usd),
   spendMax: optional(usd),
-  customLimit: optional(flag),
   sort: z.enum(ADMIN_USER_SORTS).catch("joined"),
   dir: z.enum(["asc", "desc"]).catch("desc"),
   page,
@@ -193,7 +192,6 @@ export function adminUserFiltersToParams(
     "spendMax",
     filters.spendMax === undefined ? undefined : usdParam(filters.spendMax),
   );
-  set("customLimit", filters.customLimit ? "1" : undefined);
   const defaultOrder =
     filters.sort === defaults.sort && filters.dir === defaults.dir;
   set("sort", defaultOrder ? undefined : filters.sort);

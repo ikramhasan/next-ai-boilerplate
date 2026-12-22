@@ -7,7 +7,7 @@ import { chargeMicros } from "@/lib/credits/math";
  * how a price is written: `usdPerThousand` is the provider's list price in
  * US dollars for 1,000 units. Every request a tool makes is recorded in
  * `tool_charge` with this price (frozen on the row), counts toward the
- * spend caps and the admin's spend figures, and is charged in credits with
+ * admin's spend figures, and is charged in credits with
  * the app's markup, exactly like a model call (`src/lib/credits/`).
  *
  * TinyFish Search and Fetch are free, so they cost 0: their requests are

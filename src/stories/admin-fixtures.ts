@@ -20,7 +20,6 @@ import type {
 import type { AdminUserRow } from "@/lib/admin/users";
 import type { UsageSummary } from "@/lib/ai/chat/data";
 import {
-  DAILY_SPEND_CAP_NANO_USD,
   DEFAULT_CREDIT_MARKUP_BPS,
   MICRO_CREDITS_PER_CREDIT,
 } from "@/lib/ai/limits";
@@ -71,7 +70,6 @@ function row(patch: Partial<AdminUserRow>): AdminUserRow {
     tokens: 1_250_000,
     spendNanoUsd: Math.round(3.42 * USD),
     spendTodayNanoUsd: Math.round(0.37 * USD),
-    customCapNanoUsd: null,
     ...patch,
   };
 }
@@ -116,7 +114,6 @@ export const demoRows: AdminUserRow[] = [
   row({
     name: "Edsger Dijkstra",
     email: "edsger@example.nl",
-    customCapNanoUsd: 25 * USD,
     spendTodayNanoUsd: Math.round(21.5 * USD),
     turns: 97,
   }),
@@ -131,7 +128,6 @@ export const worstRows: AdminUserRow[] = [
     tokens: 98_765_432_109,
     spendNanoUsd: 987_654 * USD,
     spendTodayNanoUsd: 12_345 * USD,
-    customCapNanoUsd: 100_000 * USD,
     admin: true,
     twoFactorEnabled: true,
   }),
@@ -165,7 +161,6 @@ export const worstRows: AdminUserRow[] = [
     tokens: 0,
     spendNanoUsd: 0,
     spendTodayNanoUsd: 0,
-    customCapNanoUsd: 0,
   }),
   row({
     name: "Thurston Howell III",
@@ -198,7 +193,6 @@ export const narrowedFilters: AdminUserFilters = parseAdminUserFilters({
   activeFrom: "2026-11-01",
   spendMin: "1.5",
   spendMax: "250",
-  customLimit: "1",
   period: "7d",
   sort: "spend",
 });
@@ -245,7 +239,6 @@ export const demoOverview: AdminOverview = {
   failures7d: { failed: 31, ended: 4_870, rate: 31 / 4_870 },
   spend: {
     todayNanoUsd: Math.round(83.4 * USD),
-    globalCapNanoUsd: 250 * USD,
     last7dNanoUsd: Math.round(512.9 * USD),
     last30dNanoUsd: Math.round(1_904.2 * USD),
   },
@@ -297,7 +290,6 @@ export const worstOverview: AdminOverview = {
   failures7d: { failed: 9_999, ended: 10_000, rate: 0.9999 },
   spend: {
     todayNanoUsd: 987_654 * USD,
-    globalCapNanoUsd: 250 * USD,
     last7dNanoUsd: 5_000_000 * USD,
     last30dNanoUsd: 25_000_000 * USD,
   },
@@ -720,14 +712,8 @@ export function detailFor(
         },
       ],
     },
-    effectiveCapNanoUsd: user.customCapNanoUsd ?? DAILY_SPEND_CAP_NANO_USD,
-    defaultCapNanoUsd: DAILY_SPEND_CAP_NANO_USD,
     usage: withCredits(typicalMonth.summary),
-    today: {
-      ...typicalMonth.today,
-      dayStart: new Date("2026-12-14T00:00:00Z"),
-      resetsAt: new Date("2026-12-15T00:00:00Z"),
-    },
+    today: typicalMonth.today,
     runs: { rows: runs, total: 46, page: 1, pageSize: 20, pageCount: 3 },
     authEvents: {
       rows: [

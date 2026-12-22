@@ -40,9 +40,6 @@ interface Profile {
   unpricedShare?: number;
   /** Models whose price is never known. */
   unpricedModels?: string[];
-  capUsd?: number;
-  /** Overrides today's priced spend, in USD (cap states). */
-  todaySpentUsd?: number;
 }
 
 const DEFAULT_MODELS = [
@@ -177,20 +174,6 @@ function groupBy(calls: Call[], key: (call: Call) => string) {
 function fixture(profile: Profile): UsageDashboardProps {
   const calls = generate(profile);
   const todayDay = NOW.toISOString().slice(0, 10);
-  if (profile.todaySpentUsd !== undefined) {
-    // Scale today's priced calls so they add up to the wanted spend.
-    const today = calls.filter(
-      (call) => call.day === todayDay && call.costNanoUsd !== null,
-    );
-    const spent = today.reduce(
-      (total, call) => total + (call.costNanoUsd ?? 0),
-      0,
-    );
-    const factor = spent > 0 ? (profile.todaySpentUsd * USD) / spent : 0;
-    for (const call of today) {
-      call.costNanoUsd = Math.round((call.costNanoUsd ?? 0) * factor);
-    }
-  }
   const totalsToday = sum(calls.filter((call) => call.day === todayDay));
   const window = usageRangeWindow(profile.range, NOW);
   return {
@@ -207,7 +190,6 @@ function fixture(profile: Profile): UsageDashboardProps {
     },
     today: {
       spentNanoUsd: totalsToday.costNanoUsd,
-      capNanoUsd: (profile.capUsd ?? 10) * USD,
       modelCalls: totalsToday.modelCalls,
       unpricedCalls: totalsToday.unpricedCalls,
     },
@@ -223,13 +205,12 @@ export const typicalMonth = fixture({
   unpricedShare: 0,
 });
 
-/** A heavy team account with a raised limit: billions of tokens. */
+/** A heavy team account : billions of tokens. */
 export const heavyUsage = fixture({
   range: "90d",
   callsPerDay: [80, 160],
   scale: 40,
   models: DEFAULT_MODELS,
-  capUsd: 25_000,
   unpricedShare: 0.004,
 });
 
@@ -269,22 +250,6 @@ export const interruptedCalls: UsageDashboardProps = {
     totals: { ...typicalMonth.summary.totals, interruptedCalls: 3 },
   },
 };
-
-/** Close to today's limit: 88% spent. */
-export const nearCap = fixture({
-  range: "7d",
-  callsPerDay: [6, 12],
-  models: DEFAULT_MODELS,
-  todaySpentUsd: 8.8,
-});
-
-/** Over today's limit: new messages are refused until 00:00 UTC. */
-export const atCap = fixture({
-  range: "7d",
-  callsPerDay: [6, 12],
-  models: DEFAULT_MODELS,
-  todaySpentUsd: 10.42,
-});
 
 /** A month with web search: TinyFish's free requests, counted at $0. */
 export const freeToolRequests: UsageDashboardProps = {

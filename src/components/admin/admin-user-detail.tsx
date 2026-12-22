@@ -104,10 +104,6 @@ export function AdminUserProfile({
   const t = useTranslations("admin.userDetail");
   const format = useAdminFormat();
   const { user } = detail;
-  const capShare =
-    detail.effectiveCapNanoUsd > 0
-      ? user.spendTodayNanoUsd / detail.effectiveCapNanoUsd
-      : 1;
   return (
     <Widget data-testid="admin-user-profile">
       <WidgetContent className="flex flex-col gap-5 p-4 sm:p-5">
@@ -127,7 +123,6 @@ export function AdminUserProfile({
                 banned: user.ban !== null,
                 emailVerified: user.emailVerified,
                 twoFactorEnabled: user.twoFactorEnabled,
-                customCap: user.customCapNanoUsd !== null,
               }}
               className="pt-0.5"
             />
@@ -181,28 +176,7 @@ export function AdminUserProfile({
           {t("devices", { count: detail.sessions.active })}
         </Fact>
         <Fact label={t("spentToday")}>
-          {t.rich("spentOfCap", {
-            spent: format.cost(user.spendTodayNanoUsd),
-            cap: format.cost(detail.effectiveCapNanoUsd),
-            figure: (chunks) => (
-              <span
-                className={cn(capShare >= 1 && "text-danger-soft-foreground")}
-              >
-                {chunks}
-              </span>
-            ),
-            muted: (chunks) => (
-              <span className="text-muted-foreground">{chunks}</span>
-            ),
-          })}
-        </Fact>
-        <Fact label={t("dailyCap")}>
-          {t.rich(user.customCapNanoUsd === null ? "capDefault" : "capCustom", {
-            cap: format.cost(user.customCapNanoUsd ?? detail.defaultCapNanoUsd),
-            muted: (chunks) => (
-              <span className="text-muted-foreground">{chunks}</span>
-            ),
-          })}
+          {format.cost(user.spendTodayNanoUsd)}
         </Fact>
         <Fact label={t("allTimeSpend")}>{format.cost(user.spendNanoUsd)}</Fact>
         <Fact label={t("signInMethods")}>

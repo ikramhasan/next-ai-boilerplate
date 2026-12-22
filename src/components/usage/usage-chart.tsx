@@ -2,14 +2,7 @@
 
 import { useTranslations } from "next-intl";
 import { useState } from "react";
-import {
-  Bar,
-  BarChart,
-  CartesianGrid,
-  ReferenceLine,
-  XAxis,
-  YAxis,
-} from "recharts";
+import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from "recharts";
 import {
   type ChartConfig,
   ChartContainer,
@@ -51,21 +44,16 @@ export type UsageDay = UsageTotals & { day: string };
 
 type Metric = "cost" | "tokens";
 
-/** Draw the daily limit as a reference line once a day reaches this share. */
-const SHOW_CAP_FROM = 0.5;
-
 function usd(nanoUsd: number) {
   return nanoUsd / NANO_USD_PER_USD;
 }
 
 export function UsageChart({
   days,
-  capNanoUsd,
   className,
 }: {
   /** Every UTC day of the range, oldest first, zero-filled. */
   days: readonly UsageDay[];
-  capNanoUsd: number;
   className?: string;
 }) {
   const t = useTranslations("usage");
@@ -82,8 +70,6 @@ export function UsageChart({
   const [metric, setMetric] = useState<Metric>("cost");
   const data = days.map((day) => ({ ...day, cost: usd(day.costNanoUsd) }));
   const byDay = new Map(days.map((day) => [day.day, day]));
-  const maxCost = Math.max(0, ...days.map((day) => day.costNanoUsd));
-  const showCap = metric === "cost" && maxCost >= capNanoUsd * SHOW_CAP_FROM;
   // Label the first and last day only; the tooltip and table give the rest.
   const first = days[0]?.day;
   const last = days.at(-1)?.day;
@@ -234,23 +220,6 @@ export function UsageChart({
                 />
               ))
             )}
-            {showCap ? (
-              <ReferenceLine
-                y={usd(capNanoUsd)}
-                stroke="var(--muted-foreground)"
-                strokeWidth={1.5}
-                strokeDasharray="6 4"
-                ifOverflow="extendDomain"
-                label={{
-                  value: t("chart.dailyLimit", {
-                    cap: format.cost(capNanoUsd),
-                  }),
-                  position: "insideTopLeft",
-                  fill: "var(--muted-foreground)",
-                  fontSize: 10,
-                }}
-              />
-            ) : null}
           </BarChart>
         </ChartContainer>
       </WidgetContent>

@@ -36,8 +36,8 @@ import { user } from "./auth";
  *
 
  * Deleting a user or a chat cascades through every table here except
- * `model_call` and `tool_charge` (the credit ledger and the spend caps'
- * record, read together through the `charge` view), which keep their rows
+ * `model_call` and `tool_charge` (the credit ledger, read together
+ * through the `charge` view), which keep their rows
  * with `run_id` (and, for a deleted user, `user_id`) null. The
  * workflow
  * runtime keeps its own copy of a run (inputs, the stream) in the `workflow`
@@ -518,7 +518,7 @@ export const modelCall = pgTable(
   (table) => [
     unique("model_call_call_key_key").on(table.callKey),
     index("model_call_run_id_idx").on(table.runId),
-    // A user's spend since a time (the daily cap, the admin's user list):
+    // A user's spend since a time (the admin's user list):
     // cost and tokens are in the index, so the sums are index-only scans.
     index("model_call_user_id_created_at_cost_idx").on(
       table.userId,
@@ -609,7 +609,7 @@ export const toolCharge = pgTable(
 
 /**
  * Everything billed, model calls and tool requests together: what the
- * credit balance, the spend caps and the admin's spend figures sum. Any new
+ * credit balance and the admin's spend figures sum. Any new
  * query about money reads this, never `model_call` alone; token and model
  * figures stay on `model_call`.
  */

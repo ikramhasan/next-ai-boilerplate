@@ -36,7 +36,7 @@ import { type AdminFormat, useAdminFormat } from "./use-admin-format";
 /*
  * The users list's filters: a debounced search, the spend period, and a
  * sheet with everything else (status, role, two-step, joined and active
- * ranges, spend bounds, custom cap). Every change applies at once (the
+ * ranges, spend bounds). Every change applies at once (the
  * list behind the sheet updates); active filters show as removable chips
  * with "Clear all". Controlled: `onChange` gets the next filters with the
  * page reset to 1.
@@ -75,7 +75,6 @@ export function activeFilterCount(filters: AdminUserFilters): number {
     filters.activeFrom ?? filters.activeTo,
     filters.neverActive,
     filters.spendMin ?? filters.spendMax,
-    filters.customLimit,
   ].filter((value) => value !== undefined).length;
 }
 
@@ -353,14 +352,6 @@ const CHIPS: ((
             period: t(`periodsLower.${SPEND_PERIOD_KEYS[f.period]}`),
           }),
           clear: (n) => ({ ...n, spendMin: undefined, spendMax: undefined }),
-        }
-      : null,
-  (f, t) =>
-    f.customLimit
-      ? {
-          key: "customLimit",
-          label: t("chips.customCap"),
-          clear: (n) => ({ ...n, customLimit: undefined }),
         }
       : null,
 ];
@@ -754,17 +745,6 @@ export function AdminUserFilterSheet({
                 {t("sheet.spendHint")}
               </p>
             </fieldset>
-            <SwitchRow
-              label={t("sheet.customCap")}
-              description={t("sheet.customCapHint")}
-            >
-              <Switch
-                checked={filters.customLimit === true}
-                onCheckedChange={(checked) =>
-                  set({ customLimit: checked ? true : undefined })
-                }
-              />
-            </SwitchRow>
           </SheetBody>
           <SheetFooter className="flex-row items-center justify-between gap-3 border-separator border-t px-6 py-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
             <span

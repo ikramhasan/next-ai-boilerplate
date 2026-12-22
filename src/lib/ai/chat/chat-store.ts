@@ -1,15 +1,11 @@
 import "server-only";
-import { and, eq, gte, inArray, lt, sql } from "drizzle-orm";
+import { and, eq, inArray, lt, sql } from "drizzle-orm";
 import { db } from "@/db/client";
-import { charge, chat, message, run, turnStart } from "@/db/schema/chat";
-import { dailySpendCapFor } from "@/lib/admin/enforcement";
+import { chat, message, run, turnStart } from "@/db/schema/chat";
 import {
   isOverConcurrencyCap,
-  isOverGlobalSpendCap,
-  isOverSpendCap,
   STALE_RUN_MS,
   TURN_START_TTL_MS,
-  utcDayStart,
 } from "@/lib/ai/limits";
 import type { ChatMessageMetadata, ChatUIMessage } from "./types";
 
@@ -90,65 +86,6 @@ export async function messagePath(
   return ids
     .map((id) => byId.get(id))
     .filter((row): row is MessageRow => row !== undefined);
-}
-
-/**
- * Recorded spend of the user (model calls and tool requests) in the UTC
- * day `now` falls in.
- */
-async function spentToday(userId: string, now = new Date()) {
-  const dayStart = utcDayStart(now);
-  const [row] = await db
-    .select({ total: sql<string>`coalesce(sum(${charge.costNanoUsd}), 0)` })
-    .from(charge)
-    .where(
-      and(
-        eq(charge.userId, userId),
-        gte(charge.createdAt, dayStart),
-        lt(charge.createdAt, new Date(dayStart.getTime() + DAY_MS)),
-      ),
-    );
-  return Number(row?.total ?? 0);
-}
-
-/** Recorded spend of every user in the UTC day `now` falls in. */
-async function spentTodayByEveryone(now = new Date()) {
-  const dayStart = utcDayStart(now);
-  const [row] = await db
-    .select({ total: sql<string>`coalesce(sum(${charge.costNanoUsd}), 0)` })
-    .from(charge)
-    .where(
-      and(
-        gte(charge.createdAt, dayStart),
-        lt(charge.createdAt, new Date(dayStart.getTime() + DAY_MS)),
-      ),
-    );
-  return Number(row?.total ?? 0);
-}
-
-const DAY_MS = 24 * 60 * 60 * 1000;
-
-/**
- * Which daily spend cap a new turn would break, if any: the user's own (an
- * admin's override when set, see `user_limit`), then the global breaker
- * (`src/lib/ai/limits.ts`).
- */
-export async function spendCapReached(
-  userId: string,
-  now = new Date(),
-): Promise<{ scope: "user" | "global"; spentNanoUsd: number } | null> {
-  const [mine, cap] = await Promise.all([
-    spentToday(userId, now),
-    dailySpendCapFor(userId),
-  ]);
-  if (isOverSpendCap(mine, cap)) {
-    return { scope: "user", spentNanoUsd: mine };
-  }
-  const everyone = await spentTodayByEveryone(now);
-  if (isOverGlobalSpendCap(everyone)) {
-    return { scope: "global", spentNanoUsd: everyone };
-  }
-  return null;
 }
 
 /**

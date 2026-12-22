@@ -8,10 +8,10 @@ import {
   admin as adminTable,
   appSetting,
   userBan,
-  userLimit,
 } from "@/db/schema/admin";
 import { session, user } from "@/db/schema/auth";
 import { chat, message, modelCall, run } from "@/db/schema/chat";
+import { creditGrant } from "@/db/schema/credit";
 import * as actions from "@/lib/admin/actions";
 import { isUserBanned, readAppSettings } from "@/lib/admin/enforcement";
 import { listAdminEventActors, listAdminEvents } from "@/lib/admin/events";
@@ -26,11 +26,9 @@ import { getAppSettings } from "@/lib/admin/settings";
 import { getAdminUsage } from "@/lib/admin/usage";
 import { getAdminUser } from "@/lib/admin/user-detail";
 import { listAdminUsers } from "@/lib/admin/users";
-import { spendCapReached } from "@/lib/ai/chat/chat-store";
 import { loadChat } from "@/lib/ai/chat/data";
 import { startChatTurn } from "@/lib/ai/chat/start-turn";
 import { waitForActiveRun, waitForRun } from "@/lib/ai/chat/usage-store";
-import { DAILY_SPEND_CAP_NANO_USD, utcDayStart } from "@/lib/ai/limits";
 import { confirmPassword } from "@/lib/auth/actions";
 import { getAuth } from "@/lib/auth/auth";
 import {
@@ -72,7 +70,7 @@ vi.setConfig({ testTimeout: 90_000, hookTimeout: 180_000 });
  * The admin system against the real database and the real auth routes:
  * the CLI grant, the admin predicate, every admin function and action
  * refusing everyone but a full admin, bans at every sign-in path, the
- * per-user spend cap, the app switches, and the audit trail.
+ * app switches, and the audit trail.
  */
 
 const run$ = promisify(execFile);
@@ -307,7 +305,6 @@ async function everyAdminCall(target: string) {
   results.ban = await actions.banUser({ userId: target, reason: "x" });
   results.unban = await actions.unbanUser({ userId: target });
   results.revoke = await actions.revokeUserSessions({ userId: target });
-  results.cap = await actions.setUserSpendCap({ userId: target, capUsd: 1 });
   results.signups = await actions.setSignupsEnabled({ enabled: false });
   results.chat = await actions.setChatEnabled({ enabled: false });
   const { GET: usersRoute } = await import("@/app/api/admin/users/route");
@@ -334,7 +331,7 @@ function expectRefused(
   { signedOut = false } = {},
 ) {
   expect(results.requireAdminApi).toBeInstanceOf(NotAdminError);
-  for (const key of ["ban", "unban", "revoke", "cap", "signups", "chat"]) {
+  for (const key of ["ban", "unban", "revoke", "signups", "chat"]) {
     expect(results[key], key).toEqual({
       ok: false,
       status: 404,
@@ -498,7 +495,7 @@ describe("a full admin", () => {
     ).toBeNull();
 
     const usage = await getAdminUsage(admin, "7d");
-    expect(usage.today.capNanoUsd).toBeGreaterThan(DAILY_SPEND_CAP_NANO_USD);
+    expect(usage.today.spentNanoUsd).toBeGreaterThanOrEqual(0);
 
     const settings = await getAppSettings(admin);
     expect(settings.chatPauseAppliesToAdmins).toBe(true);
@@ -615,35 +612,33 @@ describe("actions", () => {
       .update(session)
       .set({ createdAt: old, reauthenticatedAt: null })
       .where(eq(session.userId, full.id));
-    const stale = await actions.setUserSpendCap({
-      userId: other.id,
-      capUsd: 5,
-    });
+    const adjust = { userId: other.id, credits: 5, reason: "sudo test" };
+    const grants = () =>
+      db
+        .select()
+        .from(creditGrant)
+        .where(
+          and(eq(creditGrant.userId, other.id), eq(creditGrant.kind, "admin")),
+        );
+    const stale = await actions.adjustUserCredits(adjust);
     expect(stale).toEqual({
       ok: false,
       status: 403,
       code: "reauthenticate",
       error: "Confirm your password to continue.",
     });
-    expect(
-      await db.select().from(userLimit).where(eq(userLimit.userId, other.id)),
-    ).toEqual([]);
+    expect(await grants()).toEqual([]);
     const confirmed = await confirmPassword({ password: full.password });
     expect(confirmed.ok).toBe(true);
-    const fresh = await actions.setUserSpendCap({
-      userId: other.id,
-      capUsd: 5,
-    });
-    expect(fresh).toEqual({ ok: true, data: { capNanoUsd: 5_000_000_000 } });
+    const fresh = await actions.adjustUserCredits(adjust);
+    expect(fresh).toMatchObject({ ok: true });
+    expect(await grants()).toHaveLength(1);
   });
 
   it("validate their input", async () => {
     as(full);
     expect(
       await actions.banUser({ userId: other.id, reason: "" }),
-    ).toMatchObject({ ok: false, status: 400 });
-    expect(
-      await actions.setUserSpendCap({ userId: other.id, capUsd: -1 }),
     ).toMatchObject({ ok: false, status: 400 });
     expect(
       await actions.banUser({
@@ -667,7 +662,6 @@ describe("actions", () => {
         await actions.banUser({ userId: target, reason: "x" }),
         await actions.unbanUser({ userId: target }),
         await actions.revokeUserSessions({ userId: target }),
-        await actions.setUserSpendCap({ userId: target, capUsd: 0 }),
       ]) {
         expect(result.ok).toBe(false);
         expect([400, 403]).toContain(result.ok ? 0 : result.status);
@@ -902,51 +896,6 @@ function chatRequest(): Request {
     body,
   });
 }
-
-describe("the per-user spend cap", () => {
-  it("replaces the default cap, 0 blocks, clearing restores the default", async () => {
-    const spender = await createVerifiedUser("cap");
-    await clearRateLimits();
-    // A day long past, so no server sharing this database is affected.
-    const day = new Date(Date.UTC(2003, 4, 5, 12));
-    await seedSpend(spender.id, DAILY_SPEND_CAP_NANO_USD + 1e9, day);
-    expect((await spendCapReached(spender.id, day))?.scope).toBe("user");
-    as(full);
-    expect(
-      await actions.setUserSpendCap({ userId: spender.id, capUsd: 50 }),
-    ).toMatchObject({ ok: true });
-    expect(await spendCapReached(spender.id, day)).toBeNull();
-    expect(
-      await actions.setUserSpendCap({ userId: spender.id, capUsd: 0 }),
-    ).toMatchObject({ ok: true });
-    const quiet = new Date(Date.UTC(2003, 4, 6, 12));
-    expect((await spendCapReached(spender.id, quiet))?.scope).toBe("user");
-    expect(
-      await actions.setUserSpendCap({ userId: spender.id, capUsd: null }),
-    ).toMatchObject({ ok: true });
-    expect(
-      await db.select().from(userLimit).where(eq(userLimit.userId, spender.id)),
-    ).toEqual([]);
-    expect(await spendCapReached(spender.id, quiet)).toBeNull();
-    expect((await spendCapReached(spender.id, day))?.scope).toBe("user");
-    const events = await db
-      .select({ details: adminEvent.details })
-      .from(adminEvent)
-      .where(
-        and(
-          eq(adminEvent.targetUserId, spender.id),
-          eq(adminEvent.action, "user.spend_cap"),
-        ),
-      )
-      .orderBy(adminEvent.createdAt);
-    expect(events.map((row) => row.details)).toEqual([
-      { previousCapNanoUsd: null, capNanoUsd: 50_000_000_000 },
-      { previousCapNanoUsd: 50_000_000_000, capNanoUsd: 0 },
-      { previousCapNanoUsd: 0, capNanoUsd: null },
-    ]);
-    expect(utcDayStart(day).getTime()).toBeLessThan(Date.now());
-  });
-});
 
 describe("app switches", () => {
   it("closed sign-ups refuse every way of creating an account", async () => {

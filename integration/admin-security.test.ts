@@ -1,15 +1,11 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { closeDb, db } from "@/db/client";
-import {
-  adminEvent,
-  adminVerification,
-  userBan,
-  userLimit,
-} from "@/db/schema/admin";
+import { adminEvent, adminVerification, userBan } from "@/db/schema/admin";
 import { passkey, session, user } from "@/db/schema/auth";
+import { creditGrant } from "@/db/schema/credit";
 import * as actions from "@/lib/admin/actions";
 import { confirmPassword } from "@/lib/auth/actions";
 import {
@@ -261,9 +257,11 @@ describe("passkeys", () => {
     await expect(requireAdminApi()).rejects.toBeInstanceOf(
       AdminVerificationRequiredError,
     );
-    expect(
-      await actions.setUserSpendCap({ userId: target.id, capUsd: 3 }),
-    ).toMatchObject({ ok: false, status: 403, code: "verify-admin" });
+    expect(await adjust()).toMatchObject({
+      ok: false,
+      status: 403,
+      code: "verify-admin",
+    });
     expect(await passAdminCheck(authenticator)).toEqual({
       ok: true,
       data: null,
@@ -271,36 +269,46 @@ describe("passkeys", () => {
     // ...and its admin actions still want the password: a new session is
     // not a password confirmation.
     expect((await requireAdminApi()).user.id).toBe(admin.id);
-    expect(
-      await actions.setUserSpendCap({ userId: target.id, capUsd: 3 }),
-    ).toMatchObject({ ok: false, status: 403, code: "reauthenticate" });
-    expect(
-      await db.select().from(userLimit).where(eq(userLimit.userId, target.id)),
-    ).toEqual([]);
+    expect(await adjust()).toMatchObject({
+      ok: false,
+      status: 403,
+      code: "reauthenticate",
+    });
+    expect(await adminGrants()).toEqual([]);
     await db.delete(passkey).where(eq(passkey.userId, admin.id));
   });
 });
+
+/** A sudo action on `target` whose effect is easy to see. */
+const adjust = () =>
+  actions.adjustUserCredits({
+    userId: target.id,
+    credits: 5,
+    reason: "security test",
+  });
+
+const isAdminGrant = () =>
+  and(eq(creditGrant.userId, target.id), eq(creditGrant.kind, "admin"));
+
+const adminGrants = () => db.select().from(creditGrant).where(isAdminGrant());
+
+const clearGrants = () => db.delete(creditGrant).where(isAdminGrant());
 
 describe("admin sudo", () => {
   it("asks for the password right after a fresh password and TOTP sign-in", async () => {
     const browser = await adminSignIn(admin);
     as(browser);
     await unlockAdmin(admin.id);
-    expect(
-      await actions.setUserSpendCap({ userId: target.id, capUsd: 4 }),
-    ).toEqual({
+    expect(await adjust()).toEqual({
       ok: false,
       status: 403,
       code: "reauthenticate",
       error: "Confirm your password to continue.",
     });
     expect((await confirmPassword({ password: admin.password })).ok).toBe(true);
-    expect(
-      await actions.setUserSpendCap({ userId: target.id, capUsd: 4 }),
-    ).toEqual({ ok: true, data: { capNanoUsd: 4_000_000_000 } });
-    expect(
-      await actions.setUserSpendCap({ userId: target.id, capUsd: null }),
-    ).toMatchObject({ ok: true });
+    expect(await adjust()).toMatchObject({ ok: true });
+    expect(await adminGrants()).toHaveLength(1);
+    await clearGrants();
   });
 });
 
@@ -327,21 +335,14 @@ describe("server actions need the app's Origin", () => {
         headers.delete("origin");
       }
       setRequestHeaders(headers);
-      expect(
-        await actions.setUserSpendCap({ userId: target.id, capUsd: 9 }),
-        JSON.stringify(init),
-      ).toEqual(notFound);
+      expect(await adjust(), JSON.stringify(init)).toEqual(notFound);
       expect(await actions.setChatEnabled({ enabled: true })).toEqual(notFound);
     }
-    expect(
-      await db.select().from(userLimit).where(eq(userLimit.userId, target.id)),
-    ).toEqual([]);
+    expect(await adminGrants()).toEqual([]);
     // The same admin, from the app's origin, goes through.
     as(browser);
-    expect(
-      await actions.setUserSpendCap({ userId: target.id, capUsd: 9 }),
-    ).toMatchObject({ ok: true });
-    await actions.setUserSpendCap({ userId: target.id, capUsd: null });
+    expect(await adjust()).toMatchObject({ ok: true });
+    await clearGrants();
   });
 
   it("refuses user actions without it", async () => {

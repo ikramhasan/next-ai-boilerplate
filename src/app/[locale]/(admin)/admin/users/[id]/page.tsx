@@ -84,8 +84,6 @@ async function AdminUserPageContent({
             email: user.email,
             banned: user.ban !== null,
             sessions: detail.sessions.active,
-            customCapNanoUsd: user.customCapNanoUsd,
-            defaultCapNanoUsd: detail.defaultCapNanoUsd,
           }}
           adminEmail={admin.user.email}
           disabledReason={disabledReason}

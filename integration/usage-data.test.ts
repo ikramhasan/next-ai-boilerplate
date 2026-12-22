@@ -3,12 +3,11 @@ import { closeDb, db } from "@/db/client";
 import { user } from "@/db/schema/auth";
 import { chat, message, modelCall, run } from "@/db/schema/chat";
 import { getTodaySpend, getUsageSummary } from "@/lib/ai/chat/data";
-import { DAILY_SPEND_CAP_NANO_USD } from "@/lib/ai/limits";
 import { deleteUsersAndCalls, uniqueEmail } from "./auth-harness";
 
 /*
  * The usage page's queries against the real database: today's spend
- * against the cap, by UTC day, and only ever the asking user's rows. Two
+ * by UTC day, and only ever the asking user's rows. Two
  * users get calls on the same days; each must see exactly their own.
  */
 
@@ -97,7 +96,7 @@ beforeAll(async () => {
     { costNanoUsd: 500_000_000, createdAt: TODAY_LATE },
     // Unknown price: counted as a call, not as spend.
     { costNanoUsd: null, unpricedReason: "unknown-model", createdAt: NOW },
-    // Yesterday's spend never counts against today's cap.
+    // Yesterday's spend never counts as today's.
     { costNanoUsd: 9_000_000_000, createdAt: YESTERDAY_LATE },
   ]);
   bob = await seedUser("usage-bob", [
@@ -120,10 +119,7 @@ describe("getTodaySpend", () => {
   it("counts only the user's calls since UTC midnight", async () => {
     const today = await getTodaySpend({ userId: alice }, NOW);
     expect(today).toEqual({
-      dayStart: new Date(Date.UTC(2026, 11, 14)),
-      resetsAt: new Date(Date.UTC(2026, 11, 15)),
       spentNanoUsd: 2_500_000_000,
-      capNanoUsd: DAILY_SPEND_CAP_NANO_USD,
       modelCalls: 3,
       unpricedCalls: 1,
     });

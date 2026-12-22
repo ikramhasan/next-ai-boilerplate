@@ -53,8 +53,6 @@ export interface AdminUserRow {
   tokens: number;
   spendNanoUsd: number;
   spendTodayNanoUsd: number;
-  /** Their own daily cap (null: the default). */
-  customCapNanoUsd: number | null;
 }
 
 export interface AdminUserList {
@@ -70,7 +68,7 @@ export interface AdminUserList {
 
 const ACTIVE_BAN = sql`(b.user_id is not null and (b.expires_at is null or b.expires_at > now()))`;
 
-/** Conditions on the user row alone (alias `u`, `b` the ban, `l` the limit). */
+/** Conditions on the user row alone (alias `u`, `b` the ban). */
 function userConditions(filters: AdminUserFilters): SQL[] {
   const where: SQL[] = [];
   if (filters.q) {
@@ -102,9 +100,6 @@ function userConditions(filters: AdminUserFilters): SQL[] {
   }
   if (joined.to) {
     where.push(sql`u.created_at < ${joined.to}`);
-  }
-  if (filters.customLimit) {
-    where.push(sql`l.daily_spend_cap_nano_usd is not null`);
   }
   if (filters.neverActive) {
     where.push(sql`not exists (select 1 from run r where r.user_id = u.id)`);
@@ -207,7 +202,6 @@ async function pageIdsBySql(
         select u.id, 0 as total
         from "user" u
         left join user_ban b on b.user_id = u.id
-        left join user_limit l on l.user_id = u.id
         ${whereOf(conditions)}
         order by ${order} ${direction(filters)}, u.id
         limit ${filters.pageSize} offset ${offset}`),
@@ -215,7 +209,6 @@ async function pageIdsBySql(
         select count(*) as total
         from "user" u
         left join user_ban b on b.user_id = u.id
-        left join user_limit l on l.user_id = u.id
         ${whereOf(conditions)}`),
     ]);
     return {
@@ -234,7 +227,6 @@ async function pageIdsBySql(
     select u.id, count(*) over () as total
     from "user" u
     left join user_ban b on b.user_id = u.id
-    left join user_limit l on l.user_id = u.id
     left join s on s.user_id = u.id
     left join t on t.user_id = u.id
     left join la on la.user_id = u.id
@@ -249,7 +241,6 @@ async function pageIdsBySql(
       select count(*) as total
       from "user" u
       left join user_ban b on b.user_id = u.id
-      left join user_limit l on l.user_id = u.id
       left join s on s.user_id = u.id
       ${whereOf(conditions)}`);
     total = Number(count.rows[0]?.total ?? 0);
@@ -275,7 +266,6 @@ type RowData = {
   tokens: string;
   spend: string;
   spend_today: string;
-  custom_cap: string | null;
 };
 
 function toDate(value: Date | string): Date;
@@ -318,11 +308,9 @@ export async function userRowsByIds(
       coalesce(mc.tokens, 0) as tokens,
       coalesce(mc.spend, 0) as spend,
       (select coalesce(sum(c.cost_nano_usd), 0) from charge c
-        where c.user_id = u.id and c.created_at >= ${dayStart}) as spend_today,
-      l.daily_spend_cap_nano_usd as custom_cap
+        where c.user_id = u.id and c.created_at >= ${dayStart}) as spend_today
     from "user" u
     left join user_ban b on b.user_id = u.id
-    left join user_limit l on l.user_id = u.id
     left join lateral (
       select
         (select sum(c.cost_nano_usd) from charge c
@@ -353,7 +341,6 @@ export async function userRowsByIds(
     tokens: Number(row.tokens),
     spendNanoUsd: Number(row.spend),
     spendTodayNanoUsd: Number(row.spend_today),
-    customCapNanoUsd: row.custom_cap === null ? null : Number(row.custom_cap),
   }));
 }
 

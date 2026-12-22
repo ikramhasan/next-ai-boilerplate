@@ -1,13 +1,12 @@
 import { and, eq } from "drizzle-orm";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { closeDb, db } from "@/db/client";
-import { appSetting, userLimit } from "@/db/schema/admin";
+import { appSetting } from "@/db/schema/admin";
 import { user } from "@/db/schema/auth";
-import { chat, message, modelCall, run } from "@/db/schema/chat";
+import { chat, message, modelCall, run, turnStart } from "@/db/schema/chat";
 import { creditGrant } from "@/db/schema/credit";
 import { readAppSettings } from "@/lib/admin/enforcement";
 import { topSpenders } from "@/lib/admin/usage";
-import { spendCapReached } from "@/lib/ai/chat/chat-store";
 import { getTodaySpend, getUsageSummary } from "@/lib/ai/chat/data";
 import { mapChatError } from "@/lib/ai/chat/errors";
 import type { ChatModelSpec } from "@/lib/ai/chat/model";
@@ -23,7 +22,7 @@ import {
 } from "@/lib/ai/chat/usage-store";
 import {
   DEFAULT_SIGNUP_CREDIT_MICROS,
-  GLOBAL_DAILY_SPEND_CAP_NANO_USD,
+  MAX_CONCURRENT_RUNS_PER_USER,
   MICRO_CREDITS_PER_CREDIT,
 } from "@/lib/ai/limits";
 import { calculateCost, type UsageInput } from "@/lib/ai/pricing/cost";
@@ -490,18 +489,27 @@ describe("enforcement", () => {
       error: { code: "out-of-credits", kind: "out-of-credits" },
     });
 
-    // An admin at zero passes the credit check; a zero spend cap (the next
-    // check) refuses instead, so no run is started.
+    // An admin at zero passes the credit check, and so does one who spent a
+    // lot today (there is no spend cap): with every slot taken, the next
+    // check refuses instead, so no run is started.
     const adminId = await emptyAccount("credits-admin");
+    const { runId } = await seedRun(adminId, { exempt: true });
+    const callKey = await startCall(runId, adminId);
     await db
-      .insert(userLimit)
-      .values({ userId: adminId, dailySpendCapNanoUsd: 0 });
+      .update(modelCall)
+      .set({ costNanoUsd: 1000 * 1_000_000_000 })
+      .where(eq(modelCall.callKey, callKey));
+    await db.insert(turnStart).values(
+      Array.from({ length: MAX_CONCURRENT_RUNS_PER_USER }, () => ({
+        userId: adminId,
+      })),
+    );
     const passed = await startChatTurn(
       chatRequest(),
       sessionUser(adminId, true),
     );
     expect(await passed.json()).toMatchObject({
-      error: { code: "spend-limit" },
+      error: { code: "concurrency-limit" },
     });
   });
 
@@ -575,15 +583,15 @@ describe("a deleted account", () => {
       requestId: undefined,
       timing: timing(),
     });
-    // Move the call to a day of its own, at the global breaker's cap, so
-    // nothing else counts in that day's figures (a future one: today's
+    // Move the call to a day of its own, so nothing else counts in that day's figures (a future one: today's
     // spend counts everything from the day's start on).
+    const cost = 250 * 1_000_000_000;
     const day = new Date(
       Date.UTC(2090, 0, 1 + Math.floor(Math.random() * 3000), 12),
     );
     await db
       .update(modelCall)
-      .set({ createdAt: day, costNanoUsd: GLOBAL_DAILY_SPEND_CAP_NANO_USD })
+      .set({ createdAt: day, costNanoUsd: cost })
       .where(eq(modelCall.callKey, callKey));
     const window = {
       from: new Date(day.getTime() - 12 * 3600_000),
@@ -596,25 +604,20 @@ describe("a deleted account", () => {
     const row = await callRow(callKey);
     expect(row.userId).toBeNull();
     expect(row.creditMicros).toBe(charged);
-    // The global breaker still counts it: someone else is refused that day.
+    // Everyone's spend that day still counts it.
     expect(await getTodaySpend({ allUsers: true }, day)).toMatchObject({
-      spentNanoUsd: GLOBAL_DAILY_SPEND_CAP_NANO_USD,
+      spentNanoUsd: cost,
       modelCalls: 1,
-    });
-    const other = await seedUser("credits-deleted-other");
-    expect(await spendCapReached(other, day)).toEqual({
-      scope: "global",
-      spentNanoUsd: GLOBAL_DAILY_SPEND_CAP_NANO_USD,
     });
     // The admin totals and top spenders: one row for deleted accounts.
     const summary = await getUsageSummary({ allUsers: true }, window);
-    expect(summary.totals.costNanoUsd).toBe(GLOBAL_DAILY_SPEND_CAP_NANO_USD);
+    expect(summary.totals.costNanoUsd).toBe(cost);
     expect(await topSpenders(window, 10)).toEqual([
       expect.objectContaining({
         userId: null,
         name: null,
         email: null,
-        costNanoUsd: GLOBAL_DAILY_SPEND_CAP_NANO_USD,
+        costNanoUsd: cost,
         modelCalls: 1,
       }),
     ]);

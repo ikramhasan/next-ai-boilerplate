@@ -3,7 +3,6 @@
 import {
   BanIcon,
   CircleCheckIcon,
-  GaugeIcon,
   LogOutIcon,
   MoreHorizontalIcon,
 } from "lucide-react";
@@ -34,33 +33,22 @@ import {
   FieldLabel,
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import {
-  InputGroup,
-  InputGroupAddon,
-  InputGroupInput,
-} from "@/components/ui/input-group";
 import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "@/components/ui/toast";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import {
-  banUser,
-  revokeUserSessions,
-  setUserSpendCap,
-  unbanUser,
-} from "@/lib/admin/actions";
+import { banUser, revokeUserSessions, unbanUser } from "@/lib/admin/actions";
 import type { ActionResult } from "@/lib/auth/action";
-import { toAsciiDigits } from "./admin-format";
 import { type AdminFormat, useAdminFormat } from "./use-admin-format";
 import { type ConfirmPassword, useAdminSudo } from "./use-admin-sudo";
 
 /*
  * What an admin can do to an account: ban (reason required, optional end),
- * lift a ban, sign out everywhere, set or clear the daily spend cap. Each
- * asks first and says exactly what will happen, asks for the password when
- * the server wants it (`useAdminSudo`), reports the outcome in a toast and
- * refreshes the page. When the server would refuse (the target is an admin,
- * or yourself) the buttons are disabled and the reason is shown.
+ * lift a ban, sign out everywhere. Each asks first and says exactly what
+ * will happen, asks for the password when the server wants it
+ * (`useAdminSudo`), reports the outcome in a toast and refreshes the page.
+ * When the server would refuse (the target is an admin, or yourself) the
+ * buttons are disabled and the reason is shown.
  */
 
 export interface AdminUserActionTarget {
@@ -70,15 +58,12 @@ export interface AdminUserActionTarget {
   banned: boolean;
   /** Live sessions now. */
   sessions: number;
-  customCapNanoUsd: number | null;
-  defaultCapNanoUsd: number;
 }
 
 export interface AdminUserActionHandlers {
   banUser: typeof banUser;
   unbanUser: typeof unbanUser;
   revokeUserSessions: typeof revokeUserSessions;
-  setUserSpendCap: typeof setUserSpendCap;
   confirmPassword?: ConfirmPassword;
 }
 
@@ -86,10 +71,9 @@ const SERVER_ACTIONS: AdminUserActionHandlers = {
   banUser,
   unbanUser,
   revokeUserSessions,
-  setUserSpendCap,
 };
 
-type Dialogs = "ban" | "unban" | "revoke" | "cap" | null;
+type Dialogs = "ban" | "unban" | "revoke" | null;
 
 type ActionsT = ReturnType<typeof useTranslations<"admin.actions">>;
 
@@ -112,7 +96,6 @@ export function AdminUserActions({
 }) {
   const t = useTranslations("admin.actions");
   const tErrors = useTranslations("errors");
-  const format = useAdminFormat();
   const router = useRouter();
   const [open, setOpen] = useState<Dialogs>(null);
   const { runSudo, dialog } = useAdminSudo({
@@ -174,15 +157,6 @@ export function AdminUserActions({
           <LogOutIcon aria-hidden />
           {t("signOutEverywhere")}
         </Button>
-        <Button
-          variant="tertiary"
-          disabled={disabled}
-          onClick={() => setOpen("cap")}
-          className="max-sm:hidden"
-        >
-          <GaugeIcon aria-hidden />
-          {t("spendCap")}
-        </Button>
         <DropdownMenu>
           <DropdownMenuTrigger
             disabled={disabled}
@@ -201,10 +175,6 @@ export function AdminUserActions({
             <DropdownMenuItem onClick={() => setOpen("revoke")}>
               <LogOutIcon />
               {t("signOutEverywhere")}
-            </DropdownMenuItem>
-            <DropdownMenuItem onClick={() => setOpen("cap")}>
-              <GaugeIcon />
-              {t("spendCap")}
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
@@ -283,49 +253,9 @@ export function AdminUserActions({
       >
         {t("revokeBody", { sessions: target.sessions })}
       </ConfirmDialog>
-      <CapDialog
-        open={open === "cap"}
-        onOpenChange={(next) => setOpen(next ? "cap" : null)}
-        target={target}
-        onSave={(capUsd) =>
-          perform(
-            () => handlers.setUserSpendCap({ userId: target.id, capUsd }),
-            (data) =>
-              capToast(
-                t,
-                format,
-                who,
-                data.capNanoUsd,
-                target.defaultCapNanoUsd,
-              ),
-          )
-        }
-      />
       {dialog}
     </div>
   );
-}
-
-function capToast(
-  t: ActionsT,
-  format: AdminFormat,
-  who: string,
-  cap: number | null,
-  defaultCap: number,
-) {
-  if (cap === null) {
-    return {
-      title: t("capResetDone", { who }),
-      description: t("capResetDetail", { cap: format.cost(defaultCap) }),
-    };
-  }
-  return {
-    title: t("capSetDone", { who }),
-    description:
-      cap === 0
-        ? t("capZeroDetail", { zero: format.costTick(0) })
-        : t("capSetDetail", { cap: format.cost(cap) }),
-  };
 }
 
 export function ConfirmDialog({
@@ -641,146 +571,6 @@ function BanDialog({
               {pending ? <Spinner /> : null}
               {t("banConfirm")}
             </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-const CAP_PATTERN = /^\d{1,6}(\.\d{1,2})?$/;
-/** The highest cap the server accepts, in dollars (`actions.ts`). */
-const MAX_CAP_USD = 100_000;
-
-function CapDialog({
-  open,
-  onOpenChange,
-  target,
-  onSave,
-}: {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  target: AdminUserActionTarget;
-  onSave: (capUsd: number | null) => Promise<string | null>;
-}) {
-  const t = useTranslations("admin.actions");
-  const tCommon = useTranslations("common");
-  const format = useAdminFormat();
-  const id = useId();
-  const initial =
-    target.customCapNanoUsd === null
-      ? ""
-      : String(target.customCapNanoUsd / 1e9);
-  const [value, setValue] = useState(initial);
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  // Start from the current cap each time it opens.
-  const [wasOpen, setWasOpen] = useState(open);
-  if (open !== wasOpen) {
-    setWasOpen(open);
-    if (open) {
-      setValue(initial);
-      setError(null);
-    }
-  }
-  const trimmed = toAsciiDigits(value).trim().replace(/^\$/, "");
-  const valid = CAP_PATTERN.test(trimmed) && Number(trimmed) <= MAX_CAP_USD;
-  const current =
-    target.customCapNanoUsd === null
-      ? t("capNowDefault", { cap: format.cost(target.defaultCapNanoUsd) })
-      : t("capNowCustom", { cap: format.cost(target.customCapNanoUsd) });
-
-  function close(next: boolean) {
-    if (pending) {
-      return;
-    }
-    onOpenChange(next);
-  }
-
-  async function save(capUsd: number | null) {
-    setPending(true);
-    setError(null);
-    const failure = await onSave(capUsd);
-    setPending(false);
-    if (failure) {
-      setError(failure);
-    }
-  }
-
-  return (
-    <Dialog open={open} onOpenChange={close}>
-      <DialogContent className="sm:max-w-[420px]">
-        <form
-          className="contents"
-          noValidate
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (!valid) {
-              setError(t("capInvalid", { max: format.count(MAX_CAP_USD) }));
-              return;
-            }
-            save(Number(trimmed)).catch(() => undefined);
-          }}
-        >
-          <DialogHeader>
-            <DialogIcon>
-              <GaugeIcon />
-            </DialogIcon>
-            <DialogTitle className="[overflow-wrap:anywhere]">
-              {t("capTitle", { who: sentence(target.name, t) })}
-            </DialogTitle>
-            <DialogDescription>{t("capNow", { current })}</DialogDescription>
-          </DialogHeader>
-          <DialogBody className="flex flex-col gap-3">
-            <Field data-invalid={error ? true : undefined}>
-              <FieldLabel htmlFor={`${id}-cap`}>{t("capLabel")}</FieldLabel>
-              <InputGroup>
-                <InputGroupAddon>$</InputGroupAddon>
-                <InputGroupInput
-                  id={`${id}-cap`}
-                  inputMode="decimal"
-                  autoFocus
-                  placeholder={String(target.defaultCapNanoUsd / 1e9)}
-                  value={value}
-                  onChange={(event) => setValue(event.target.value)}
-                  aria-invalid={error ? true : undefined}
-                  className="tabular-nums"
-                />
-              </InputGroup>
-              <FieldDescription>
-                {t("capHint", { zero: format.costTick(0) })}
-              </FieldDescription>
-              {error ? <FieldError>{error}</FieldError> : null}
-            </Field>
-          </DialogBody>
-          <DialogFooter className="justify-between">
-            {target.customCapNanoUsd !== null ? (
-              <Button
-                type="button"
-                variant="ghost"
-                disabled={pending}
-                onClick={() => save(null).catch(() => undefined)}
-                className="me-auto"
-              >
-                {t("useDefault")}
-              </Button>
-            ) : (
-              <span />
-            )}
-            <span className="flex gap-2">
-              <Button
-                type="button"
-                variant="tertiary"
-                disabled={pending}
-                onClick={() => close(false)}
-              >
-                {tCommon("actions.cancel")}
-              </Button>
-              <Button type="submit" disabled={pending}>
-                {pending ? <Spinner /> : null}
-                {t("capSave")}
-              </Button>
-            </span>
           </DialogFooter>
         </form>
       </DialogContent>

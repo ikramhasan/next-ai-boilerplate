@@ -44,8 +44,6 @@ const DICTATION_ERROR_CODES = [
   "out-of-credits",
   /** 429: too many sessions started; `retryAfter` seconds. */
   "rate-limit",
-  /** 429: the user's or the app's daily spend cap is reached. */
-  "spend-limit",
   /** 503: an admin paused chat. */
   "paused",
   /** 503: no provider configured, or the provider refused a key. */
@@ -59,8 +57,6 @@ const DICTATION_ERROR_CODES = [
 const DICTATION_REFUSAL_REASONS = [
   "outOfCredits",
   "rateLimited",
-  "userSpendLimit",
-  "globalSpendLimit",
   "paused",
   "unavailable",
 ] as const;

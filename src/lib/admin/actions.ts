@@ -30,10 +30,6 @@ import * as mutations from "./mutations";
  * same action again".
  */
 
-const NANO_USD_PER_USD = 1_000_000_000;
-/** The highest per-user daily cap an admin can set, in dollars. */
-const MAX_CAP_USD = 100_000;
-
 const unknownUser = messageKey("admin.errors.unknownUser");
 const reasonRequired = messageKey("admin.errors.reasonRequired");
 const reasonTooLong = messageKey("admin.errors.reasonTooLong");
@@ -89,36 +85,6 @@ export async function revokeUserSessions(
     userIdSchema,
     input,
     (data, admin) => mutations.revokeUserSessions(admin, data),
-    { sudo: true },
-  );
-}
-
-const spendCapSchema = z.object({
-  userId: z.uuid(unknownUser),
-  /** Dollars per UTC day; 0 blocks spending; null restores the default. */
-  capUsd: z
-    .number(messageKey("admin.errors.capNotNumber"))
-    .finite()
-    .min(0, messageKey("admin.errors.capNegative"))
-    .max(MAX_CAP_USD, messageKey("admin.errors.capTooHigh"))
-    .nullable(),
-});
-
-/** Set or clear a user's daily spend cap (sudo). */
-export async function setUserSpendCap(
-  input: unknown,
-): Promise<ActionResult<{ capNanoUsd: number | null }>> {
-  return runAdminAction(
-    spendCapSchema,
-    input,
-    (data, admin) =>
-      mutations.setUserSpendCap(admin, {
-        userId: data.userId,
-        capNanoUsd:
-          data.capUsd === null
-            ? null
-            : Math.round(data.capUsd * NANO_USD_PER_USD),
-      }),
     { sudo: true },
   );
 }

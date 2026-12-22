@@ -2,24 +2,16 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { closeDb, db } from "@/db/client";
 import { user } from "@/db/schema/auth";
 import { chat, message, modelCall, run } from "@/db/schema/chat";
-import { spendCapReached } from "@/lib/ai/chat/chat-store";
 import { getUsageSummary } from "@/lib/ai/chat/data";
-import {
-  DAILY_SPEND_CAP_NANO_USD,
-  GLOBAL_DAILY_SPEND_CAP_NANO_USD,
-} from "@/lib/ai/limits";
 import { deleteUsersAndCalls, uniqueEmail } from "./auth-harness";
 
 /*
- * The daily spend caps checked before every run: the user's own, then the
- * global breaker over every user's calls. Interrupted calls count with the
- * cost of their known input. The rows sit on a day long past, so they can
- * never trip the breaker of a server sharing this database.
+ * Interrupted calls in the usage summary: counted, with the cost of their
+ * known input. The rows sit on a day long past.
  */
 
 const id = () => crypto.randomUUID();
 const DAY = new Date(Date.UTC(2001, 1, 3, 12));
-const NEXT_DAY = new Date(Date.UTC(2001, 1, 4, 12));
 const USD = 1_000_000_000;
 
 const userIds: string[] = [];
@@ -77,25 +69,13 @@ async function seedUser(
   return row.id;
 }
 
-let modest: string;
-let capped: string;
+let spender: string;
 
 beforeAll(async () => {
-  // Just under the user cap: $9 completed plus an interrupted call whose
-  // known input cost $0.50.
-  modest = await seedUser("caps-modest", [
+  // $9 completed plus an interrupted call whose known input cost $0.50.
+  spender = await seedUser("interrupted", [
     { costNanoUsd: 9 * USD },
     { status: "interrupted", costNanoUsd: USD / 2, inputTokens: 5000 },
-  ]);
-  capped = await seedUser("caps-capped", [
-    { costNanoUsd: DAILY_SPEND_CAP_NANO_USD },
-  ]);
-  // Everyone else together: enough to reach the global breaker.
-  await seedUser("caps-crowd", [
-    {
-      costNanoUsd:
-        GLOBAL_DAILY_SPEND_CAP_NANO_USD - DAILY_SPEND_CAP_NANO_USD - 9 * USD,
-    },
   ]);
 });
 
@@ -104,33 +84,10 @@ afterAll(async () => {
   await closeDb();
 });
 
-describe("spendCapReached", () => {
-  it("refuses a user at their own cap before looking at everyone", async () => {
-    expect(await spendCapReached(capped, DAY)).toEqual({
-      scope: "user",
-      spentNanoUsd: DAILY_SPEND_CAP_NANO_USD,
-    });
-  });
-
-  it("trips the global breaker for a user under their own cap", async () => {
-    const result = await spendCapReached(modest, DAY);
-    expect(result?.scope).toBe("global");
-    // Everyone's calls that day, the interrupted call's known cost included.
-    expect(result?.spentNanoUsd).toBe(
-      GLOBAL_DAILY_SPEND_CAP_NANO_USD + USD / 2,
-    );
-  });
-
-  it("resets at the next UTC midnight", async () => {
-    expect(await spendCapReached(modest, NEXT_DAY)).toBeNull();
-    expect(await spendCapReached(capped, NEXT_DAY)).toBeNull();
-  });
-});
-
 describe("interrupted calls in the usage summary", () => {
   it("counts them, and their known cost, alongside completed calls", async () => {
     const summary = await getUsageSummary(
-      { userId: modest },
+      { userId: spender },
       {
         from: new Date(Date.UTC(2001, 1, 3)),
         to: new Date(Date.UTC(2001, 1, 4)),

@@ -1,7 +1,6 @@
 import { cn } from "cn";
 import {
   BanIcon,
-  GaugeIcon,
   MailWarningIcon,
   ShieldCheckIcon,
   ShieldIcon,
@@ -79,12 +78,11 @@ export interface AdminStatusFlags {
   banned: boolean;
   emailVerified: boolean;
   twoFactorEnabled: boolean;
-  customCap?: boolean;
 }
 
 /**
  * The account's state as badges, most important first: banned, admin,
- * unverified, then (when `detailed`) two-step and a custom cap. An
+ * unverified, then (when `detailed`) two-step. An
  * ordinary verified account shows a quiet "Active".
  */
 export function AdminUserBadges({
@@ -127,14 +125,6 @@ export function AdminUserBadges({
       <Badge key="2fa" variant="soft" color="success" size="sm">
         <ShieldCheckIcon aria-hidden />
         {t("twoFactorOn")}
-      </Badge>,
-    );
-  }
-  if (detailed && flags.customCap) {
-    badges.push(
-      <Badge key="cap" variant="secondary" size="sm">
-        <GaugeIcon aria-hidden />
-        {t("customCap")}
       </Badge>,
     );
   }

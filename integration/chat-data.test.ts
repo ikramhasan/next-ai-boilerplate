@@ -26,6 +26,7 @@ import {
 import { reconnectToChat, stopChat } from "@/lib/ai/chat/reconnect";
 import { searchChats } from "@/lib/ai/chat/search";
 import { startChatTurn } from "@/lib/ai/chat/start-turn";
+import { MAX_MESSAGE_CHARS } from "@/lib/ai/limits";
 import type { SessionUser } from "@/lib/auth/session";
 import {
   BASE,
@@ -318,6 +319,33 @@ describe("listChats", () => {
 });
 
 describe("searchChats", () => {
+  it("indexes the longest message allowed, even all different words", async () => {
+    // Postgres refuses a search vector over 1 MB, and the message with it:
+    // the worst case is short, distinct words in a three-byte script.
+    let text = "";
+    for (let n = 0x10000; text.length < MAX_MESSAGE_CHARS; n++) {
+      const word = [...n.toString(16)]
+        .map((digit) => "কখগঘঙচছজঝঞটঠডঢণত"[Number.parseInt(digit, 16)])
+        .join("");
+      text += `${word} `;
+    }
+    const chatId = crypto.randomUUID();
+    await db.insert(chat).values({
+      id: chatId,
+      userId: alice.id,
+      modelId: "m",
+      effort: "medium",
+    });
+    await db.insert(message).values({
+      id: crypto.randomUUID(),
+      chatId,
+      role: "user",
+      parts: [{ type: "text", text: text.slice(0, MAX_MESSAGE_CHARS) }],
+      status: "completed",
+    });
+    await db.delete(chat).where(eq(chat.id, chatId));
+  });
+
   /** A chat of its own: root -> (onBranch selected, offBranch newer). */
   const search = {
     chatId: id(),

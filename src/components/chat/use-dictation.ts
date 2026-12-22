@@ -75,13 +75,7 @@ const NUDGE_AFTER_MS = 3000;
 const NUDGE_SHOWN_MS = 6000;
 
 export interface DictationAlert {
-  kind:
-    | "out-of-credits"
-    | "rate-limited"
-    | "spend-limit"
-    | "paused"
-    | "network"
-    | "generic";
+  kind: "out-of-credits" | "rate-limited" | "paused" | "network" | "generic";
   /** The heading: `chat.dictation.titles.<title>`. */
   title: keyof Messages["chat"]["dictation"]["titles"];
   /** The sentence under it: `chat.dictation.reasons.<reason>`. */
@@ -163,7 +157,6 @@ const REFUSAL: Record<
     retryable: false,
   },
   "rate-limit": { kind: "rate-limited", title: "rateLimited", retryable: true },
-  "spend-limit": { kind: "spend-limit", title: "spendLimit", retryable: false },
   paused: { kind: "paused", title: "paused", retryable: false },
   unavailable: { kind: "generic", title: "unavailable", retryable: true },
 };

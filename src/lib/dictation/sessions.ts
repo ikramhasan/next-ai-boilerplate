@@ -2,7 +2,6 @@ import "server-only";
 import { z } from "zod";
 import { env } from "@/env";
 import { readAppSettings } from "@/lib/admin/enforcement";
-import { spendLimitReached } from "@/lib/ai/chat/spend-limit";
 import {
   DICTATION_MAX_SESSION_SECONDS,
   DICTATION_MODEL,
@@ -35,7 +34,6 @@ import { mintSonioxKey } from "./soniox-key";
 const STATUS: Record<DictationError["error"], number> = {
   "out-of-credits": 402,
   "rate-limit": 429,
-  "spend-limit": 429,
   paused: 503,
   unavailable: 503,
 };
@@ -68,9 +66,9 @@ function refuse(
 
 /**
  * Why the user may not start a session now, as the response to send, or
- * null. In order: the feature, the admin's pause, the start rate, credits
- * (admins are metered, never blocked: `SessionUser.isAdmin`, decided by
- * `session.ts`), and the daily spend caps.
+ * null. In order: the feature, the admin's pause, the start rate, and
+ * credits (admins are metered, never blocked: `SessionUser.isAdmin`,
+ * decided by `session.ts`).
  */
 async function refusal(user: SessionUser): Promise<Response | null> {
   if (!isDictationEnabled()) {
@@ -90,10 +88,6 @@ async function refusal(user: SessionUser): Promise<Response | null> {
   // Also issues the sign-up grant on an account's first use.
   if (!user.isAdmin && (await getCreditBalance(user.id)).remainingMicros <= 0) {
     return refuse("out-of-credits", "outOfCredits");
-  }
-  const spendLimit = await spendLimitReached(user.id);
-  if (spendLimit) {
-    return refuse("spend-limit", spendLimit);
   }
   return null;
 }

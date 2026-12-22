@@ -86,7 +86,6 @@ import {
   type UserMessageInput,
   userMessageSchema,
 } from "./request";
-import { spendLimitReached } from "./spend-limit";
 import {
   type ChatMessageMetadata,
   type ChatUIMessage,
@@ -489,10 +488,6 @@ async function checkLimits(user: SessionUser): Promise<Response | null> {
   // Checking also issues the sign-up grant on an account's first turn.
   if (!user.isAdmin && (await getCreditBalance(user.id)).remainingMicros <= 0) {
     return chatErrorResponse("out-of-credits", "outOfCredits");
-  }
-  const spendLimit = await spendLimitReached(user.id);
-  if (spendLimit) {
-    return chatErrorResponse("spend-limit", spendLimit);
   }
   return null;
 }

@@ -16,9 +16,8 @@ import { UsageToolTable } from "./usage-tool-table";
 
 /*
  * Everything under the usage page's title, from plain props: the range
- * switch, then (for a range with usage) the spend headline, today's spend
- * against the cap, tokens by type, the chart by day and the table by
- * model. Stories render it with fixtures; the page with the user's data.
+ * switch, then (for a range with usage) the spend headline, today's
+ * spend, tokens by type, the chart by day and the table by model. Stories render it with fixtures; the page with the user's data.
  */
 
 export interface UsageDashboardProps {
@@ -62,7 +61,7 @@ export function UsageDashboard({ range, summary, today }: UsageDashboardProps) {
         <UsageToolbar range={range} />
         <UsageRangeBody className="flex flex-col gap-3">
           {summary.totals.modelCalls === 0 ? (
-            <UsageEmpty days={days} capNanoUsd={today.capNanoUsd} />
+            <UsageEmpty days={days} />
           ) : (
             <>
               <div className="grid grid-cols-1 gap-3 @4xl:grid-cols-3">
@@ -76,10 +75,7 @@ export function UsageDashboard({ range, summary, today }: UsageDashboardProps) {
                 <UsageToday today={today} />
               </div>
               <UsageTokenBreakdown totals={summary.totals} />
-              <UsageChart
-                days={everyDay(summary)}
-                capNanoUsd={today.capNanoUsd}
-              />
+              <UsageChart days={everyDay(summary)} />
               <UsageModelTable
                 models={summary.byModel}
                 totalCostNanoUsd={summary.totals.costNanoUsd}

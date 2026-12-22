@@ -224,8 +224,6 @@ function User({
               email: user.email,
               banned: user.ban !== null,
               sessions: detail.sessions.active,
-              customCapNanoUsd: user.customCapNanoUsd,
-              defaultCapNanoUsd: detail.defaultCapNanoUsd,
             }}
             disabledReason={null}
           />

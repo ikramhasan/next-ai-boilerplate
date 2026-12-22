@@ -28,7 +28,7 @@ import { session, user } from "./auth";
  *   predicate in `src/lib/auth/session.ts` also needs a verified email,
  *   no active ban and two-factor on.
  * - `admin_event`: the admin audit log. Append-only from the app.
- * - `user_ban`, `user_limit`, `app_setting`: what admins change.
+ * - `user_ban`, `app_setting`: what admins change.
  * - `admin_verification`: the passkey check that opens the admin area to
  *   one session for a while (`src/lib/auth/admin-verification.ts`).
  */
@@ -104,17 +104,17 @@ export const userBan = pgTable(
   (table) => [index("user_ban_expires_at_idx").on(table.expiresAt)],
 );
 
-/** Per-user overrides of the limits in `src/lib/ai/limits.ts`. */
+/**
+ * No longer used: the per-user daily spend cap is gone (credits bound what
+ * a user can spend). Kept while the release that read it may still be
+ * running; drop the table in a later one.
+ */
 export const userLimit = pgTable(
   "user_limit",
   {
     userId: uuid()
       .primaryKey()
       .references(() => user.id, { onDelete: "cascade" }),
-    /**
-     * Replaces `DAILY_SPEND_CAP_NANO_USD` for this user when set (0: the
-     * user cannot spend at all). Null: the default.
-     */
     dailySpendCapNanoUsd: bigint({ mode: "number" }),
     updatedBy: uuid().references(() => user.id, { onDelete: "set null" }),
     updatedAt: timestamptz().notNull().defaultNow(),

@@ -39,7 +39,6 @@ import {
   DEFAULT_USER_SORT,
 } from "@/lib/admin/filters";
 import type { AdminUserRow } from "@/lib/admin/users";
-import { DAILY_SPEND_CAP_NANO_USD } from "@/lib/ai/limits";
 import { AdminPagination } from "./admin-pagination";
 import {
   AdminPeriodToggle,
@@ -103,13 +102,6 @@ function sortState(sort: AdminUserSort, filters: AdminUserFilters) {
     Icon: ascending ? ArrowUpIcon : ArrowDownIcon,
     ariaSort: ascending ? ("ascending" as const) : ("descending" as const),
   };
-}
-
-function meterClass(share: number) {
-  if (share >= 1) {
-    return "bg-danger";
-  }
-  return share >= 0.8 ? "bg-warning" : "bg-primary";
 }
 
 function SortHeader({
@@ -176,36 +168,6 @@ function When({ value, now }: { value: Date | string | null; now: number }) {
     >
       {format.relative(value, now)}
     </time>
-  );
-}
-
-function TodayCell({ row }: { row: AdminUserRow }) {
-  const t = useTranslations("admin.users");
-  const format = useAdminFormat();
-  const cap = row.customCapNanoUsd ?? DAILY_SPEND_CAP_NANO_USD;
-  const share = cap > 0 ? row.spendTodayNanoUsd / cap : 1;
-  return (
-    <span className="flex flex-col items-end gap-1">
-      <span>
-        {t.rich("todayOfCap", {
-          spent: format.cost(row.spendTodayNanoUsd),
-          cap: format.cost(cap),
-          custom: row.customCapNanoUsd !== null ? "yes" : "no",
-          muted: (chunks) => (
-            <span className="text-muted-foreground">{chunks}</span>
-          ),
-        })}
-      </span>
-      <span
-        aria-hidden
-        className="h-1 w-16 overflow-hidden rounded-full bg-default"
-      >
-        <span
-          className={cn("block h-full rounded-full", meterClass(share))}
-          style={{ width: `${Math.min(100, share * 100)}%` }}
-        />
-      </span>
-    </span>
   );
 }
 
@@ -311,7 +273,7 @@ export function AdminUsersTable({
               onSort={sort}
               numeric
             />
-            <TableHead className="text-end">{t("columns.todayCap")}</TableHead>
+            <TableHead className="text-end">{t("columns.today")}</TableHead>
             <SortHeader
               label={t("columns.lastActive")}
               sort="lastActive"
@@ -439,7 +401,7 @@ export function AdminUsersTable({
                         {format.cost(row.spendNanoUsd)}
                       </TableCell>
                       <TableCell className={NUMERIC}>
-                        <TodayCell row={row} />
+                        {format.cost(row.spendTodayNanoUsd)}
                       </TableCell>
                       <TableCell className="whitespace-nowrap">
                         <When value={row.lastActiveAt} now={now} />
@@ -464,10 +426,6 @@ export function AdminUsersTable({
           pageSizes={PAGE_SIZES}
           onPageSize={(pageSize) => onChange({ ...filters, pageSize, page: 1 })}
         />
-      ) : null}
-      {columns === "usage" &&
-      list.rows.some((row) => row.customCapNanoUsd !== null) ? (
-        <p className="text-muted-foreground text-xs">{t("customCapNote")}</p>
       ) : null}
     </div>
   );

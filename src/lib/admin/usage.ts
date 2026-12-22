@@ -15,7 +15,7 @@ import { type AdminContext, assertAdmin } from "@/lib/auth/session";
 
 /*
  * Usage across every user: the usage page's summary (the same code, scoped
- * to everyone), today's spend against the global breaker, and who spent
+ * to everyone), today's spend, and who spent
  * it. Account names and numbers only.
  */
 
@@ -40,7 +40,7 @@ export interface AdminUsageByUser {
 export interface AdminUsage {
   range: UsageRange;
   summary: UsageSummary;
-  /** Everyone's spend today against `GLOBAL_DAILY_SPEND_CAP_NANO_USD`. */
+  /** Everyone's spend today. */
   today: TodaySpend;
   /** The biggest spenders in the range, most expensive first. */
   byUser: AdminUsageByUser[];

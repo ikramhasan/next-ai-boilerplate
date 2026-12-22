@@ -215,16 +215,6 @@ test("an admin bans, lifts, caps and signs out an account, all audited", async (
   await expect(page.getByText("Lifted the ban on Chat Tester")).toBeVisible();
   await expect(page.getByTestId("admin-user-ban")).toHaveCount(0);
 
-  // A daily cap of $2.50.
-  await page.getByRole("button", { name: "Spend cap" }).click();
-  const cap = page.getByRole("dialog", { name: /^Daily spend cap/ });
-  await cap.getByLabel("Dollars per UTC day").fill("2.50");
-  await cap.getByRole("button", { name: "Save cap" }).click();
-  await expect(page.getByText("Daily cap set for Chat Tester")).toBeVisible();
-  await expect(page.getByTestId("admin-user-profile")).toContainText(
-    "$2.50 custom",
-  );
-
   // Sign out everywhere.
   await page.getByRole("button", { name: "Sign out everywhere" }).click();
   await page
@@ -233,13 +223,12 @@ test("an admin bans, lifts, caps and signs out an account, all audited", async (
     .click();
   await expect(page.getByText("Signed Chat Tester out")).toBeVisible();
 
-  // The audit log has all four, readable, about this account.
+  // The audit log has all three, readable, about this account.
   await page.goto(`/admin/audit?target=${target.userId}`, ADMIN_READY);
   const log = page.getByRole("table", { name: "Audit log" });
-  await expect(log.locator("tbody tr")).toHaveCount(4);
+  await expect(log.locator("tbody tr")).toHaveCount(3);
   await expect(log).toContainText("Reason: e2e: automated traffic");
   await expect(log).toContainText("lifted the ban on");
-  await expect(log).toContainText("default → $2.50/day");
   await expect(log).toContainText("signed");
   await expect(page.getByText(`About ${target.email}`)).toBeVisible();
   expect(problems).toEqual([]);
