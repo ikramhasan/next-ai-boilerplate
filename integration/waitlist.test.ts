@@ -397,3 +397,49 @@ describe("everyone but a full admin", () => {
     }
   });
 });
+
+describe("email domain rules", () => {
+  const domain = `itest-${crypto.randomUUID().slice(0, 8)}.example.org`;
+
+  it("are changed by admins only, each change in the audit log", async () => {
+    as(normal);
+    expect(
+      await actions.setEmailDomainRule({ domain, rule: "block" }),
+    ).toMatchObject(NOT_FOUND);
+    expect(await actions.removeEmailDomainRule({ domain })).toMatchObject(
+      NOT_FOUND,
+    );
+
+    as(admin);
+    expect(
+      await actions.setEmailDomainRule({ domain: "nonsense", rule: "block" }),
+    ).toMatchObject({ ok: false, status: 400 });
+    expect(
+      await actions.setEmailDomainRule({
+        domain: `@${domain.toUpperCase()}`,
+        rule: "block",
+      }),
+    ).toEqual({ ok: true, data: { domain, rule: "block" } });
+    expect((await lastEvent("email_domain.set"))?.details).toEqual({
+      domain,
+      rule: "block",
+      previousRule: null,
+    });
+    // An address there could not sign up, so it is not invited either.
+    expect(
+      await actions.inviteWaitlistEmail({ email: `someone@${domain}` }),
+    ).toMatchObject({ ok: false, status: 400 });
+
+    expect(await actions.removeEmailDomainRule({ domain })).toMatchObject({
+      ok: true,
+    });
+    expect((await lastEvent("email_domain.remove"))?.details).toEqual({
+      domain,
+      rule: "block",
+    });
+    expect(await actions.removeEmailDomainRule({ domain })).toMatchObject({
+      ok: false,
+      status: 404,
+    });
+  });
+});

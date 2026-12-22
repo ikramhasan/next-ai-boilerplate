@@ -104,7 +104,8 @@
       "limitsDescription": "Read-only here.",
       "adminsTitle": "Admins",
       "adminsDescription": "{count, plural, one {# account has} other {# accounts have}} admin access.",
-      "announcementTitle": "Announcement"
+      "announcementTitle": "Announcement",
+      "emailDomainsTitle": "Email domains"
     },
     "usage": {
       "title": "Usage",
@@ -351,7 +352,9 @@
       "announcementPublish": "Announcement",
       "announcementEnd": "Announcement ended",
       "waitlistInvite": "Waitlist invite",
-      "waitlistRemove": "Waitlist removal"
+      "waitlistRemove": "Waitlist removal",
+      "emailDomainSet": "Email domain",
+      "emailDomainRemove": "Email domain removed"
     },
     "sentences": {
       "ban": "<actor>{name}</actor> banned <target>{email}</target>",
@@ -380,7 +383,10 @@
       "announcementEnded": "<actor>{name}</actor> ended the announcement",
       "waitlistInviteOne": "<actor>{name}</actor> invited {address} from the waitlist",
       "waitlistInviteMany": "<actor>{name}</actor> invited {count} people from the waitlist",
-      "waitlistRemove": "<actor>{name}</actor> removed {address} from the waitlist"
+      "waitlistRemove": "<actor>{name}</actor> removed {address} from the waitlist",
+      "emailDomainBlocked": "<actor>{name}</actor> blocked sign-ups from {domain}",
+      "emailDomainAllowed": "<actor>{name}</actor> allowed sign-ups from {domain}",
+      "emailDomainRemoved": "<actor>{name}</actor> removed the rule for {domain}"
     },
     "facts": {
       "change": "{before} → {after}",
@@ -904,7 +910,10 @@
     "announcementLink": "Use an https:// address or a path on this site, like /settings.",
     "waitlistMissing": "That address is no longer on the waitlist.",
     "waitlistHasAccount": "That address already has an account.",
-    "waitlistTooMany": "Invite at most {max, number} at once."
+    "waitlistTooMany": "Invite at most {max, number} at once.",
+    "waitlistDisposable": "That is a disposable address. Allow its domain in Settings first.",
+    "domainInvalid": "Enter a domain, like example.com.",
+    "domainMissing": "That domain is no longer listed."
   },
   "accountMenu": {
     "link": "Admin"
@@ -1053,5 +1062,34 @@
     "searchLabel": "Search by email",
     "searchPlaceholder": "Search email"
   },
-  "passkeyRule": "Unlock admin first, then try again."
+  "passkeyRule": "Unlock admin first, then try again.",
+  "emailDomains": {
+    "add": "Add domain",
+    "empty": "Disposable addresses are blocked",
+    "domain": "Domain",
+    "rule": "Rule",
+    "rules": {
+      "block": "Block",
+      "allow": "Allow"
+    },
+    "states": {
+      "block": "Blocked",
+      "allow": "Allowed"
+    },
+    "effect": {
+      "block": "No one can sign up with an address at {domain}. Existing accounts keep working.",
+      "allow": "Anyone can sign up with an address at {domain}, even if it is on the disposable list."
+    },
+    "remove": "Remove {domain}",
+    "confirmRemove": {
+      "title": "Remove {domain}?",
+      "body": "The disposable list decides again.",
+      "confirm": "Remove"
+    },
+    "done": {
+      "block": "{domain} is blocked",
+      "allow": "{domain} is allowed",
+      "removed": "{domain} removed"
+    }
+  }
 }

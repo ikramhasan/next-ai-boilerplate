@@ -83,6 +83,10 @@ const ACTIONABLE_CODES: Record<
     field: "email",
     message: messageKey("auth.errors.invalidEmail"),
   },
+  DISPOSABLE_EMAIL: {
+    field: "email",
+    message: messageKey("auth.errors.disposableEmail"),
+  },
   INVALID_NAME: { field: "name" },
   VERIFICATION_FAILED: {
     field: "captcha",

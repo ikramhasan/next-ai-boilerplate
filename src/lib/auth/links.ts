@@ -54,6 +54,10 @@ export function resetPasswordUrl(token: string): string {
   return url.toString();
 }
 
+export function signInUrl(): string {
+  return new URL("/sign-in", origin()).toString();
+}
+
 export function forgotPasswordUrl(): string {
   return new URL("/forgot-password", origin()).toString();
 }

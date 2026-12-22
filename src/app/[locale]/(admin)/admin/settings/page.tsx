@@ -2,19 +2,21 @@ import { getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 import { AdminAnnouncement } from "@/components/admin/admin-announcement";
 import { AdminCreditSettings } from "@/components/admin/admin-credit-settings";
+import { AdminEmailDomains } from "@/components/admin/admin-email-domains";
 import { AdminPage, AdminSection } from "@/components/admin/admin-page";
 import { AdminLimits, AdminList } from "@/components/admin/admin-settings";
 import { AdminSettingsSkeleton } from "@/components/admin/admin-skeletons";
 import { AdminSwitches } from "@/components/admin/admin-switches";
 import { getLiveAnnouncement } from "@/lib/admin/announcements";
+import { listEmailDomainRules } from "@/lib/admin/email-domains";
 import { parseAdminUserFilters } from "@/lib/admin/filters";
 import { getAppSettings } from "@/lib/admin/settings";
 import { listAdminUsers } from "@/lib/admin/users";
 import { requireAdmin } from "@/lib/auth/session";
 
 /**
- * The app switches and credits (`getAppSettings`), the announcement, the
- * limits, the admins.
+ * The app switches and credits (`getAppSettings`), the email domain rules,
+ * the announcement, the limits, the admins.
  */
 export default function AdminSettingsPage() {
   // Per request: the admin check and the data stream in behind <Suspense>.
@@ -28,9 +30,10 @@ export default function AdminSettingsPage() {
 async function AdminSettingsPageContent() {
   const admin = await requireAdmin("/admin/settings");
   const t = await getTranslations("admin.pages.settings");
-  const [settings, announcement, admins] = await Promise.all([
+  const [settings, announcement, domainRules, admins] = await Promise.all([
     getAppSettings(admin),
     getLiveAnnouncement(admin),
+    listEmailDomainRules(admin),
     listAdminUsers(
       admin,
       parseAdminUserFilters({
@@ -58,6 +61,9 @@ async function AdminSettingsPageContent() {
           updatedAt={settings.updatedAt}
           adminEmail={admin.user.email}
         />
+      </AdminSection>
+      <AdminSection id="email-domains" title={t("emailDomainsTitle")}>
+        <AdminEmailDomains rules={domainRules} adminEmail={admin.user.email} />
       </AdminSection>
       <AdminSection id="announcement" title={t("announcementTitle")}>
         <AdminAnnouncement

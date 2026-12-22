@@ -17,8 +17,10 @@ import {
   normalizeAnnouncementLink,
 } from "@/lib/announcements/types";
 import { type ActionResult, runAdminAction } from "@/lib/auth/action";
+import { normalizeEmailDomain } from "@/lib/auth/email-domain-name";
 import { waitlistEmailSchema } from "@/lib/waitlist/email";
 import * as announcements from "./announcements";
+import * as emailDomains from "./email-domains";
 import * as mutations from "./mutations";
 
 /*
@@ -260,6 +262,42 @@ export async function removeWaitlistEntry(
     z.object({ id: z.uuid(waitlistMissing) }),
     input,
     (data, admin) => mutations.removeFromWaitlist(admin, data),
+    { sudo: true },
+  );
+}
+
+const emailDomainSchema = z.string().transform((value, ctx) => {
+  const domain = normalizeEmailDomain(value);
+  if (domain === null) {
+    ctx.addIssue({
+      code: "custom",
+      message: messageKey("admin.errors.domainInvalid"),
+    });
+    return z.NEVER;
+  }
+  return domain;
+});
+
+/** Allow or block sign-ups from an email domain (sudo). */
+export async function setEmailDomainRule(
+  input: unknown,
+): Promise<ActionResult<emailDomains.EmailDomainRuleRow>> {
+  return runAdminAction(
+    z.object({ domain: emailDomainSchema, rule: z.enum(["allow", "block"]) }),
+    input,
+    (data, admin) => emailDomains.setEmailDomainRule(admin, data),
+    { sudo: true },
+  );
+}
+
+/** Leave an email domain to the bundled disposable list again (sudo). */
+export async function removeEmailDomainRule(
+  input: unknown,
+): Promise<ActionResult<{ removed: true }>> {
+  return runAdminAction(
+    z.object({ domain: emailDomainSchema }),
+    input,
+    (data, admin) => emailDomains.removeEmailDomainRule(admin, data),
     { sudo: true },
   );
 }

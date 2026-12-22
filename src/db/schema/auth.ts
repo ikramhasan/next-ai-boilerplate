@@ -40,6 +40,13 @@ export const user = pgTable("user", {
   name: text().notNull(),
   /** Always stored lowercase by Better Auth. */
   email: text().notNull().unique("user_email_key"),
+  /**
+   * The inbox behind `email` (`mailboxOf`, src/lib/auth/mailbox.ts): one
+   * account each. Written only by a trigger (drizzle/0032), whoever writes
+   * the row. Null: an account from before the rule whose mailbox an older
+   * account already held.
+   */
+  mailbox: text().unique("user_mailbox_key"),
   emailVerified: boolean().notNull().default(false),
   /**
    * Our avatar route (`/api/avatar?v=...`) or null. Clients can never set it:

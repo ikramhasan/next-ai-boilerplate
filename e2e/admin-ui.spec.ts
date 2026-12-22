@@ -250,3 +250,46 @@ test("actions an admin cannot take are disabled, with the reason", async ({
   );
   await context.close();
 });
+
+test("an admin blocks an email domain, then removes the rule", async ({
+  browser,
+}) => {
+  const domain = `e2e-${crypto.randomUUID().slice(0, 8)}.example.org`;
+  const context = await browser.newContext();
+  await addCookies(context, admin);
+  const page = await context.newPage();
+  const problems = watchConsole(page);
+  await page.goto("/admin/settings", ADMIN_READY);
+  await page.getByRole("button", { name: "Add domain" }).click();
+  const dialog = page.getByRole("dialog", { name: "Add domain" });
+  await dialog.getByLabel("Domain").fill(domain);
+  await expect(dialog.getByText(/No one can sign up/)).toBeVisible();
+  await dialog
+    .getByRole("button", { name: "Block", exact: true })
+    .last()
+    .click();
+  await passSudo(
+    page,
+    admin.password,
+    page.getByText(`${domain} is blocked`, { exact: true }),
+  );
+  const remove = page.getByRole("button", { name: `Remove ${domain}` });
+  await expect(remove).toBeVisible();
+  await remove.click();
+  await page
+    .getByRole("dialog", { name: `Remove ${domain}?` })
+    .getByRole("button", { name: "Remove", exact: true })
+    .click();
+  await passSudo(
+    page,
+    admin.password,
+    page.getByText(`${domain} removed`, { exact: true }),
+  );
+  await expect(remove).toHaveCount(0);
+  await page.goto("/admin/audit", ADMIN_READY);
+  await expect(
+    page.getByText(`blocked sign-ups from ${domain}`).first(),
+  ).toBeVisible();
+  expect(problems).toEqual([]);
+  await context.close();
+});

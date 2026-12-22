@@ -23,6 +23,8 @@ import { translateKey } from "@/i18n/server";
 import { isUserBanned, SIGNUPS_CLOSED_MESSAGE } from "@/lib/admin/enforcement";
 import { passkeyChangeRuleFor } from "@/lib/auth/admin-verification";
 import { type AuthEventType, recordAuthEvent } from "@/lib/auth/audit";
+import { isEmailDomainRefused } from "@/lib/auth/email-domains";
+import { mailboxOf } from "@/lib/auth/mailbox";
 import { notifyPasswordChanged } from "@/lib/auth/notices";
 import { consumeRateLimit, emailKey } from "@/lib/auth/rate-limit";
 import { isSessionFresh } from "@/lib/auth/sudo";
@@ -195,14 +197,31 @@ async function enforceSignupsOpen(path: string, body: Body) {
   }
 }
 
+/**
+ * Disposable addresses cannot sign up. Refused here, not only when the
+ * account is created, so an address with an account from before the rule
+ * gets the same answer as a new one. It depends on the domain alone.
+ */
+async function refuseDisposableEmail(path: string, body: Body) {
+  if (
+    path === "/sign-up/email" &&
+    typeof body.email === "string" &&
+    (await isEmailDomainRefused(body.email))
+  ) {
+    reject("DISPOSABLE_EMAIL", "Use a permanent email address.");
+  }
+}
+
 /** Per-email limits, independent of the caller's IP. */
 async function enforceEmailLimit(path: string, body: Body) {
   const limit = EMAIL_LIMITS[path];
   if (!(limit && typeof body.email === "string")) {
     return;
   }
+  // Every spelling of an inbox shares its sign-up limit.
+  const email = path === "/sign-up/email" ? mailboxOf(body.email) : body.email;
   const result = await consumeRateLimit(
-    `email:${path}:${emailKey(body.email)}`,
+    `email:${path}:${emailKey(email)}`,
     limit,
   );
   if (!result.allowed) {
@@ -521,6 +540,7 @@ export const appSecurity = () =>
               headers ? localeOfRequest(headers) : DEFAULT_LOCALE,
             );
             await enforceSignupsOpen(ctx.path, body);
+            await refuseDisposableEmail(ctx.path, body);
             await enforceEmailLimit(ctx.path, body);
             await sessionChecks(
               ctx.path,

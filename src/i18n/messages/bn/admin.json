@@ -104,7 +104,8 @@
       "limitsDescription": "এখানে শুধু দেখা যায়।",
       "adminsTitle": "অ্যাডমিন",
       "adminsDescription": "{count, plural, other {#টি অ্যাকাউন্টের}} অ্যাডমিন অ্যাক্সেস আছে।",
-      "announcementTitle": "ঘোষণা"
+      "announcementTitle": "ঘোষণা",
+      "emailDomainsTitle": "ইমেইল ডোমেইন"
     },
     "usage": {
       "title": "ব্যবহার",
@@ -351,7 +352,9 @@
       "announcementPublish": "ঘোষণা",
       "announcementEnd": "ঘোষণা শেষ",
       "waitlistInvite": "ওয়েটলিস্ট আমন্ত্রণ",
-      "waitlistRemove": "ওয়েটলিস্ট থেকে সরানো"
+      "waitlistRemove": "ওয়েটলিস্ট থেকে সরানো",
+      "emailDomainSet": "ইমেইল ডোমেইন",
+      "emailDomainRemove": "ইমেইল ডোমেইন সরানো"
     },
     "sentences": {
       "ban": "<actor>{name}</actor> <target>{email}</target>-কে নিষিদ্ধ করেছেন",
@@ -380,7 +383,10 @@
       "announcementEnded": "<actor>{name}</actor> ঘোষণাটি শেষ করেছেন",
       "waitlistInviteOne": "<actor>{name}</actor> ওয়েটলিস্ট থেকে {address}-কে আমন্ত্রণ জানিয়েছেন",
       "waitlistInviteMany": "<actor>{name}</actor> ওয়েটলিস্ট থেকে {count}জনকে আমন্ত্রণ জানিয়েছেন",
-      "waitlistRemove": "<actor>{name}</actor> ওয়েটলিস্ট থেকে {address} সরিয়েছেন"
+      "waitlistRemove": "<actor>{name}</actor> ওয়েটলিস্ট থেকে {address} সরিয়েছেন",
+      "emailDomainBlocked": "<actor>{name}</actor> {domain} থেকে সাইন-আপ ব্লক করেছেন",
+      "emailDomainAllowed": "<actor>{name}</actor> {domain} থেকে সাইন-আপের অনুমতি দিয়েছেন",
+      "emailDomainRemoved": "<actor>{name}</actor> {domain}-এর নিয়ম সরিয়েছেন"
     },
     "facts": {
       "change": "{before} → {after}",
@@ -904,7 +910,10 @@
     "announcementLink": "https:// ঠিকানা বা এই সাইটের একটি পাথ দিন, যেমন /settings।",
     "waitlistMissing": "ঠিকানাটি আর ওয়েটলিস্টে নেই।",
     "waitlistHasAccount": "এই ঠিকানায় আগে থেকেই একটি অ্যাকাউন্ট আছে।",
-    "waitlistTooMany": "একবারে সর্বোচ্চ {max, number} জনকে আমন্ত্রণ জানান।"
+    "waitlistTooMany": "একবারে সর্বোচ্চ {max, number} জনকে আমন্ত্রণ জানান।",
+    "waitlistDisposable": "এটি একটি অস্থায়ী ঠিকানা। আগে সেটিংসে এর ডোমেইনের অনুমতি দিন।",
+    "domainInvalid": "একটি ডোমেইন লিখুন, যেমন example.com।",
+    "domainMissing": "ডোমেইনটি আর তালিকায় নেই।"
   },
   "accountMenu": {
     "link": "অ্যাডমিন"
@@ -1053,5 +1062,34 @@
     "searchLabel": "ইমেইল দিয়ে খুঁজুন",
     "searchPlaceholder": "ইমেইল খুঁজুন"
   },
-  "passkeyRule": "আগে অ্যাডমিন আনলক করুন, তারপর আবার চেষ্টা করুন।"
+  "passkeyRule": "আগে অ্যাডমিন আনলক করুন, তারপর আবার চেষ্টা করুন।",
+  "emailDomains": {
+    "add": "ডোমেইন যোগ করুন",
+    "empty": "অস্থায়ী ঠিকানা ব্লক করা আছে",
+    "domain": "ডোমেইন",
+    "rule": "নিয়ম",
+    "rules": {
+      "block": "ব্লক",
+      "allow": "অনুমতি"
+    },
+    "states": {
+      "block": "ব্লক করা",
+      "allow": "অনুমোদিত"
+    },
+    "effect": {
+      "block": "{domain}-এর ঠিকানা দিয়ে কেউ সাইন আপ করতে পারবেন না। পুরনো অ্যাকাউন্টগুলো আগের মতোই চলবে।",
+      "allow": "{domain} অস্থায়ী ঠিকানার তালিকায় থাকলেও এর ঠিকানা দিয়ে যে কেউ সাইন আপ করতে পারবেন।"
+    },
+    "remove": "{domain} সরান",
+    "confirmRemove": {
+      "title": "{domain} সরাবেন?",
+      "body": "আবার অস্থায়ী ঠিকানার তালিকা অনুযায়ী ঠিক হবে।",
+      "confirm": "সরান"
+    },
+    "done": {
+      "block": "{domain} ব্লক করা হয়েছে",
+      "allow": "{domain} অনুমোদিত হয়েছে",
+      "removed": "{domain} সরানো হয়েছে"
+    }
+  }
 }

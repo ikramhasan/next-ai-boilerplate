@@ -1,34 +1,31 @@
 import { describe, expect, it } from "vitest";
-import { normaliseClaimEmail, signupClaimHash } from "./signup-claim";
+import { signupClaimHashes } from "./signup-claim";
 
 const SECRET = "s".repeat(32);
 
-describe("normaliseClaimEmail", () => {
-  it("trims, lower-cases and drops the +tag of the local part", () => {
-    expect(normaliseClaimEmail("  Name@Example.COM ")).toBe("name@example.com");
-    expect(normaliseClaimEmail("name+1@example.com")).toBe("name@example.com");
-    expect(normaliseClaimEmail("Name+a+b@Example.com")).toBe(
-      "name@example.com",
-    );
+describe("signupClaimHashes", () => {
+  it("is one key, the same for every spelling of a mailbox", () => {
+    const keys = signupClaimHashes("name@example.com", SECRET);
+    expect(keys).toHaveLength(1);
+    expect(keys[0]).toMatch(/^[0-9a-f]{64}$/);
+    expect(signupClaimHashes(" NAME+2@example.com", SECRET)).toEqual(keys);
   });
 
-  it("keeps a + in the domain and an address without a tag as is", () => {
-    expect(normaliseClaimEmail("a.b@x.co")).toBe("a.b@x.co");
-    expect(normaliseClaimEmail("a@b+c.com")).toBe("a@b+c.com");
-  });
-});
-
-describe("signupClaimHash", () => {
-  it("is the same for every spelling of one mailbox", () => {
-    const hash = signupClaimHash("name@example.com", SECRET);
-    expect(hash).toMatch(/^[0-9a-f]{64}$/);
-    expect(signupClaimHash(" NAME+2@example.com", SECRET)).toBe(hash);
+  it("keeps the key of claims made before Gmail's dots were ignored", () => {
+    const plain = signupClaimHashes("ab@gmail.com", SECRET);
+    const dotted = signupClaimHashes("a.b@gmail.com", SECRET);
+    expect(plain).toHaveLength(1);
+    expect(dotted).toHaveLength(2);
+    expect(dotted).toContain(plain[0]);
+    expect(dotted).toEqual([...dotted].sort());
   });
 
   it("differs across mailboxes and secrets, and never contains the address", () => {
-    const hash = signupClaimHash("name@example.com", SECRET);
-    expect(signupClaimHash("other@example.com", SECRET)).not.toBe(hash);
-    expect(signupClaimHash("name@example.com", "t".repeat(32))).not.toBe(hash);
-    expect(hash).not.toContain("name");
+    const [key] = signupClaimHashes("name@example.com", SECRET);
+    expect(signupClaimHashes("other@example.com", SECRET)).not.toContain(key);
+    expect(signupClaimHashes("name@example.com", "t".repeat(32))).not.toContain(
+      key,
+    );
+    expect(key).not.toContain("name");
   });
 });

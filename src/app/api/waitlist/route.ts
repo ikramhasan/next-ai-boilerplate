@@ -3,6 +3,7 @@ import { env } from "@/env";
 import { localeOfRequest } from "@/i18n/config";
 import { readAppSettings } from "@/lib/admin/enforcement";
 import { resolveClientIp } from "@/lib/auth/client-ip";
+import { isEmailDomainRefused } from "@/lib/auth/email-domains";
 import { consumeRateLimit } from "@/lib/auth/rate-limit";
 import { forbiddenResponse, isSameOriginRequest } from "@/lib/auth/route";
 import { jsonResponse as json } from "@/lib/auth/upload";
@@ -97,6 +98,10 @@ export async function POST(request: Request): Promise<Response> {
   }
   if (captcha === "failed") {
     return json(400, { error: "captcha_failed" });
+  }
+  // Depends on the domain alone: says nothing about the address.
+  if (await isEmailDomainRefused(body.email)) {
+    return json(400, { error: "disposable_email" });
   }
   // Without a per-client address everyone shares one bucket (as Better
   // Auth's own limits do); the global window caps a flood either way.
