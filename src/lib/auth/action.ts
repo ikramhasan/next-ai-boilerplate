@@ -7,6 +7,9 @@ import { consumeRateLimit, type RateLimitRule } from "@/lib/auth/rate-limit";
 import { appOrigin } from "@/lib/auth/route";
 import {
   type AdminContext,
+  AdminVerificationRequiredError,
+  type CurrentSession,
+  getCurrentSession,
   NotAdminError,
   requireAdminApi,
   requireApiUser,
@@ -31,8 +34,10 @@ export type ActionResult<T = null> =
        * `reauthenticate`: the action needs the password confirmed on this
        * session in the last 10 minutes. Ask for it with `confirmPassword`
        * (`src/lib/auth/actions.ts`), then send the same action again.
+       * `verify-admin`: an admin whose session has no passkey check in the
+       * last 15 minutes. Check it (`confirmAdminPasskey`), then send again.
        */
-      code?: "reauthenticate";
+      code?: "reauthenticate" | "verify-admin";
     };
 
 /**
@@ -173,7 +178,8 @@ const ADMIN_ACTION_RATE_LIMIT = { window: 60, max: 30 } as const;
  * The body of an admin server action: first the origin (a POST without the
  * app's exact `Origin` gets the same 404 result as a non-admin), then the
  * admin check (anyone else gets a 404 result, as if the action did not
- * exist), zod validation, a per-admin rate limit, and for `sudo` actions
+ * exist; an admin without a recent passkey check gets a `verify-admin`
+ * result), zod validation, a per-admin rate limit, and for `sudo` actions
  * the password confirmed on this session in the last 10 minutes
  * (`isPasswordConfirmed`, `sudo.ts`; a new session does not count), else a
  * `reauthenticate` result:
@@ -222,6 +228,12 @@ export async function runAdminAction<Schema extends z.ZodType, T>(
     }
     return { ok: true, data: await run(parsed.data, admin) };
   } catch (error) {
+    if (error instanceof AdminVerificationRequiredError) {
+      return {
+        ...(await failure(403, "admin.verify.required")),
+        code: "verify-admin",
+      };
+    }
     if (error instanceof NotAdminError) {
       return await failure(404, "errors.notFound");
     }
@@ -232,6 +244,55 @@ export async function runAdminAction<Schema extends z.ZodType, T>(
       throw error;
     }
     console.error("[admin-action] unhandled error", error);
+    return await failure(500, "errors.generic");
+  }
+}
+
+/**
+ * The body of the admin passkey check's own actions
+ * (`admin-verification-actions.ts`): the origin and the admin check as in
+ * `runAdminAction` (anyone else gets the same 404 result), but without
+ * asking for the check they perform; then zod and a per-admin rate limit.
+ * `run` gets the current session, to bind the check to it.
+ */
+export async function runAdminVerificationAction<Schema extends z.ZodType, T>(
+  schema: Schema,
+  input: unknown,
+  run: (data: z.infer<Schema>, current: CurrentSession) => Promise<T>,
+  rateLimit: { name: string } & RateLimitRule,
+): Promise<ActionResult<T>> {
+  try {
+    if (!(await postedFromApp())) {
+      throw new NotAdminError();
+    }
+    const current = await getCurrentSession();
+    if (!current?.user.isAdmin) {
+      throw new NotAdminError();
+    }
+    const parsed = schema.safeParse(input);
+    if (!parsed.success) {
+      return await invalid(parsed.error);
+    }
+    const { name, ...rule } = rateLimit;
+    const limit = await consumeRateLimit(
+      `action:admin:${name}:${current.user.id}`,
+      rule,
+    );
+    if (!limit.allowed) {
+      return await failure(429, "errors.tooManyAttempts");
+    }
+    return { ok: true, data: await run(parsed.data, current) };
+  } catch (error) {
+    if (error instanceof NotAdminError) {
+      return await failure(404, "errors.notFound");
+    }
+    if (error instanceof ActionError) {
+      return await failure(error.status, error.key, error.values);
+    }
+    if (isNextControlFlow(error)) {
+      throw error;
+    }
+    console.error("[admin-verification] unhandled error", error);
     return await failure(500, "errors.generic");
   }
 }

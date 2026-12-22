@@ -2,6 +2,10 @@
 
 import { useTranslations } from "next-intl";
 import { useRef, useState } from "react";
+import {
+  type AdminPasskeyCheck,
+  confirmAdminPasskey,
+} from "@/components/admin/confirm-admin-passkey";
 import { PasswordDialog } from "@/components/settings/password-dialog";
 import type { ActionResult } from "@/lib/auth/action";
 import { confirmPassword } from "@/lib/auth/actions";
@@ -13,6 +17,10 @@ import { confirmPassword } from "@/lib/auth/actions";
  * password dialog (on top of whatever confirmation is open), confirms it
  * with `confirmPassword`, and sends the same action once more. Cancelling
  * the password resolves with `{ ok: false, cancelled: true }`.
+ *
+ * The admin area also needs a passkey check every 15 minutes: when one
+ * ran out while the page stayed open (`code: "verify-admin"`), the
+ * browser's passkey prompt comes up first, then the action is sent again.
  */
 
 export type SudoResult<T> =
@@ -25,11 +33,14 @@ export type ConfirmPassword = (input: {
 export function useAdminSudo({
   email,
   confirm = confirmPassword,
+  checkPasskey = confirmAdminPasskey,
 }: {
   /** The admin's email, for password managers. */
   email?: string;
   /** Stories pass a fake. */
   confirm?: ConfirmPassword;
+  /** Stories pass a fake. */
+  checkPasskey?: () => Promise<AdminPasskeyCheck>;
 } = {}) {
   const t = useTranslations("admin.sudo");
   const [open, setOpen] = useState(false);
@@ -51,9 +62,19 @@ export function useAdminSudo({
   async function runSudo<T>(
     action: () => Promise<ActionResult<T>>,
   ): Promise<SudoResult<T>> {
-    const first = await action();
-    if (first.ok || first.code !== "reauthenticate") {
-      return first;
+    let result = await action();
+    if (!result.ok && result.code === "verify-admin") {
+      const check = await checkPasskey();
+      if (check.status === "cancelled") {
+        return { ok: false, cancelled: true, error: t("cancelled") };
+      }
+      if (check.status === "failed") {
+        return { ...result, error: check.error ?? result.error };
+      }
+      result = await action();
+    }
+    if (result.ok || result.code !== "reauthenticate") {
+      return result;
     }
     if (!(await askForPassword())) {
       return { ok: false, cancelled: true, error: t("cancelled") };

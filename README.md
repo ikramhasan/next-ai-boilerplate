@@ -124,7 +124,8 @@ everyone is on the Free plan and nothing about plans appears.
 ### Admin
 
 - Admins are granted from the CLI only and must have two-step verification
-  turned on. Admin power is re-checked from Postgres on every request.
+  turned on. Admin power is re-checked from Postgres on every request, and
+  the admin area asks for a passkey every 15 minutes.
 - The admin area has an overview (users, activity, spend against the caps,
   trends, top spenders) and a users list with search, filters, sorting and
   paging in the URL.
@@ -239,9 +240,10 @@ through a proxy such as Cloudflare AI Gateway, set `APP_ANTHROPIC_BASE_URL`.
 pnpm admin:grant you@example.com   # an existing, verified account
 ```
 
-Then turn on two-step verification in settings. For a ready-made dev
-dataset, run `pnpm admin:seed`. It prints a seeded admin's password and TOTP
-secret.
+Then turn on two-step verification and add a passkey in settings. For a
+ready-made dev dataset, run `pnpm admin:seed`. It prints a seeded admin's
+password and TOTP secret; add a passkey for it after signing in (a password
+manager, the device's own, or Chrome DevTools' WebAuthn panel).
 
 After pulling changes, run `pnpm db:migrate`.
 

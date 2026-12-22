@@ -74,6 +74,13 @@ export class Browser {
       name.endsWith("session_token"),
     );
   }
+
+  /** The session row's token (the cookie holds it signed: `token.sig`). */
+  sessionToken(): string {
+    const [, value = ""] =
+      [...this.cookies].find(([name]) => name.endsWith("session_token")) ?? [];
+    return decodeURIComponent(value).split(".")[0] ?? "";
+  }
 }
 
 const authRoute = () => import("@/app/api/auth/[...all]/route");

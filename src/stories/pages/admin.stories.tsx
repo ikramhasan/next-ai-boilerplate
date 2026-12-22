@@ -19,6 +19,10 @@ import {
   AdminUsersSkeleton,
 } from "@/components/admin/admin-skeletons";
 import { AdminSwitches } from "@/components/admin/admin-switches";
+import {
+  AdminNeedsPasskey,
+  AdminUnlock,
+} from "@/components/admin/admin-unlock";
 import { AdminUserActions } from "@/components/admin/admin-user-actions";
 import { AdminUserCreditsPanel } from "@/components/admin/admin-user-credits";
 import {
@@ -405,6 +409,22 @@ export const stories: StoryFile = {
     { name: "Audit log", render: Audit },
     { name: "Settings", render: Settings },
     { name: "Needs two-step verification", render: AdminNeedsTwoFactor },
+    {
+      name: "Unlock with passkey",
+      // The check "fails" after a moment, to show the pending and error
+      // states without a server.
+      render: () => (
+        <AdminUnlock
+          next="/admin"
+          check={() =>
+            new Promise((resolve) =>
+              setTimeout(() => resolve({ status: "failed" }), 800),
+            )
+          }
+        />
+      ),
+    },
+    { name: "Needs a passkey", render: AdminNeedsPasskey },
     {
       name: "Loading overview",
       render: () => (

@@ -211,6 +211,27 @@ it.
 Admin power (CLI grant + verified email + no ban + two-factor) is
 recomputed from Postgres on every request in `src/lib/auth/session.ts`;
 nothing else decides it, and nothing in `src/` writes the `admin` table.
+
+**The passkey check.** The admin area (pages, `withAdmin` routes,
+`runAdminAction`, every `AdminContext`) also needs a passkey check on the
+session in the last 15 minutes (`ADMIN_VERIFICATION_WINDOW_MS`, fixed from
+the check, not extended by use; `adminAreaStatus` in `admin-status.ts`,
+read by `session.ts` in the same statement as the admin facts). The check
+is our own WebAuthn ceremony (`src/lib/auth/admin-verification.ts`, the
+only writer of `admin_verification`), not Better Auth's passkey sign-in,
+which would mint a session: the challenge is stored on the session's row
+(single use, five minutes), only the session user's passkeys are offered
+and accepted, user verification is required, and success stamps
+`verified_at` on that session (gone with it). `isAdmin` alone stays the
+account's standing (its own usage figures, credit exemption, the menu's
+link), so the local replica's epoch does not flip every 15 minutes. An
+admin without a recent check gets no shell; the page's `requireAdmin`
+sends them to `/admin/verify?next=` (the check, or "add a passkey"
+without one), which returns them where they were going. Routes answer the
+ordinary 404; an admin action answers `code: "verify-admin"`, and
+`useAdminSudo` runs the check in place and sends the action again. Admin
+sudo (the password every 10 minutes) is unchanged.
+
 What admins change reaches the chat like this:
 
 - **Ban.** One transaction writes `user_ban`, deletes the user's sessions

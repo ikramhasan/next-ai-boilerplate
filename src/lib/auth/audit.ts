@@ -22,6 +22,8 @@ export type AuthEventType =
   | "session_revoked"
   | "sessions_revoked"
   | "reauthenticated"
+  | "admin_verified"
+  | "admin_verification_failed"
   | "avatar_changed"
   | "account_deleted";
 

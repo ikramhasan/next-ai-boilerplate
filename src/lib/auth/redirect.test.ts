@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { safeRedirectPath } from "@/lib/auth/redirect";
+import { adminReturnPath, safeRedirectPath } from "@/lib/auth/redirect";
 
 describe("safeRedirectPath", () => {
   it.each([
@@ -44,5 +44,31 @@ describe("safeRedirectPath", () => {
 
   it("normalises dot segments without leaving the origin", () => {
     expect(safeRedirectPath("/a/../../settings")).toBe("/settings");
+  });
+});
+
+describe("adminReturnPath", () => {
+  it("keeps an admin page, its query included", () => {
+    expect(adminReturnPath("/admin")).toBe("/admin");
+    expect(adminReturnPath("/admin/users/1?tab=chats")).toBe(
+      "/admin/users/1?tab=chats",
+    );
+  });
+
+  it("sends anything else to the admin home", () => {
+    for (const value of [
+      undefined,
+      "",
+      "/",
+      "/administrator",
+      "/settings",
+      "/admin/verify",
+      "/admin/verify?next=/admin/users",
+      "//evil.example/admin",
+      "https://evil.example/admin",
+      ["/admin/users"],
+    ]) {
+      expect(adminReturnPath(value), String(value)).toBe("/admin");
+    }
   });
 });

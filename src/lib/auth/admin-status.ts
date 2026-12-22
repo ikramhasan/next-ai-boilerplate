@@ -36,6 +36,42 @@ export function adminStatus(facts: AccountFacts): AdminStatus {
   };
 }
 
+/**
+ * How long one passkey check opens the admin area to a session: fixed from
+ * the check, not extended by use. After it the area asks again.
+ */
+export const ADMIN_VERIFICATION_WINDOW_MS = 15 * 60 * 1000;
+
+/** Clock skew tolerated for a check stamped slightly in the future. */
+const CLOCK_SKEW_MS = 60_000;
+
+/**
+ * Where an admin (`isAdmin`) stands with the admin area on this session:
+ * `open` after a passkey check in the last 15 minutes, `needs-verification`
+ * when they have a passkey but no recent check, `needs-passkey` when they
+ * have none to check with.
+ */
+export type AdminArea = "open" | "needs-passkey" | "needs-verification";
+
+export function adminAreaStatus(
+  facts: { hasPasskey: boolean; verifiedAt: Date | null },
+  now: number = Date.now(),
+): AdminArea {
+  if (!facts.hasPasskey) {
+    return "needs-passkey";
+  }
+  const verified = facts.verifiedAt?.getTime();
+  if (
+    verified === undefined ||
+    Number.isNaN(verified) ||
+    verified > now + CLOCK_SKEW_MS ||
+    now - verified >= ADMIN_VERIFICATION_WINDOW_MS
+  ) {
+    return "needs-verification";
+  }
+  return "open";
+}
+
 /** A ban is active until it expires; one without an end never does. */
 export function isBanActive(
   ban: { expiresAt: Date | null } | null | undefined,

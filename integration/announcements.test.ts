@@ -18,6 +18,7 @@ import * as actions from "@/lib/admin/actions";
 import { dismissAnnouncementAction } from "@/lib/announcements/actions";
 import { getAnnouncementForUser } from "@/lib/announcements/store";
 import { confirmPassword } from "@/lib/auth/actions";
+import { unlockAdmin } from "./admin-unlock";
 import {
   authFetch,
   type Browser,
@@ -123,6 +124,7 @@ beforeAll(async () => {
   await clearRateLimits();
   await run$(process.execPath, ["scripts/admin.mts", "grant", admin.email]);
   as(admin);
+  await unlockAdmin(admin.id);
   expect((await confirmPassword({ password: admin.password })).ok).toBe(true);
   await endAnyLive();
 });

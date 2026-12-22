@@ -20,6 +20,7 @@ import {
   NotAdminError,
   requireAdminApi,
 } from "@/lib/auth/session";
+import { unlockAdmin } from "./admin-unlock";
 import {
   authFetch,
   clearRateLimits,
@@ -220,6 +221,7 @@ beforeAll(async () => {
       "user-agent": "admin-feedback-itest",
     }),
   );
+  await unlockAdmin(adminAccount.id);
   admin = await requireAdminApi();
   ann = await createOwner("Ann");
   bob = await createOwner("Bob");

@@ -22,6 +22,7 @@ import {
   NotAdminError,
   requireAdminApi,
 } from "@/lib/auth/session";
+import { unlockAdmin } from "./admin-unlock";
 import {
   authFetch,
   type Browser,
@@ -266,6 +267,7 @@ beforeAll(async () => {
     adminAccount.email,
   ]);
   as(adminAccount.browser);
+  await unlockAdmin(adminAccount.id);
   admin = await requireAdminApi();
   await seed();
 });

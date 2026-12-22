@@ -204,6 +204,13 @@
       "when": 1797859843224,
       "tag": "0028_revenue-archive",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1797863429812,
+      "tag": "0029_admin-passkey-verification",
+      "breakpoints": true
     }
   ]
 }

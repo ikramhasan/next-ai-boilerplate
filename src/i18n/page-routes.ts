@@ -22,6 +22,7 @@ const LISTED = [
   "/admin/users/[id]",
   "/admin/users/[id]/chats",
   "/admin/users/[id]/chats/[chatId]",
+  "/admin/verify",
   "/admin/waitlist",
   "/chat/[id]",
   "/check-email",

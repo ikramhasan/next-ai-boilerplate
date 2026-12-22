@@ -82,6 +82,24 @@ export class SoftAuthenticator {
     );
   }
 
+  /**
+   * The `passkey` row Better Auth would store for this authenticator
+   * (its public key as standard base64), for tests that need a passkey
+   * without going through registration.
+   */
+  passkeyRow(userId: string) {
+    return {
+      userId,
+      name: "Soft authenticator",
+      publicKey: this.coseKey.toString("base64"),
+      credentialID: b64url(this.credentialId),
+      counter: 0,
+      deviceType: "singleDevice",
+      backedUp: false,
+      transports: "internal",
+    };
+  }
+
   /** A `navigator.credentials.create()` response for these options. */
   register(options: { challenge: string }, { userVerified = true } = {}) {
     const clientData = Buffer.from(

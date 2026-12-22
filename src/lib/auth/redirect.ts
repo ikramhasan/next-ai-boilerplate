@@ -40,3 +40,17 @@ export function safeRedirectPath(value: unknown, fallback = "/"): string {
   }
   return `${url.pathname}${url.search}${url.hash}`;
 }
+
+/** The page that asks an admin for the passkey check. */
+export const ADMIN_VERIFY_PATH = "/admin/verify";
+
+/**
+ * Where the passkey check sends the admin afterwards: an admin page, never
+ * the check itself; anything else is the admin home.
+ */
+export function adminReturnPath(next: unknown): string {
+  const path = typeof next === "string" ? safeRedirectPath(next, "") : "";
+  const pathname = path.split(/[?#]/)[0] ?? "";
+  const isAdminPage = pathname === "/admin" || pathname.startsWith("/admin/");
+  return isAdminPage && pathname !== ADMIN_VERIFY_PATH ? path : "/admin";
+}

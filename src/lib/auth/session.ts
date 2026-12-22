@@ -1,18 +1,27 @@
 import "server-only";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 import { cache } from "react";
 import { db } from "@/db/client";
-import { admin, userBan } from "@/db/schema/admin";
-import { user as userTable } from "@/db/schema/auth";
+import { admin, adminVerification, userBan } from "@/db/schema/admin";
+import { passkey, user as userTable } from "@/db/schema/auth";
 import { env } from "@/env";
 import { redirectTo } from "@/i18n/navigation";
-import { adminStatus, isBanActive } from "@/lib/auth/admin-status";
+import {
+  type AdminArea,
+  adminAreaStatus,
+  adminStatus,
+  isBanActive,
+} from "@/lib/auth/admin-status";
 import { getAuth } from "@/lib/auth/auth";
 import { withTrustedClientIp } from "@/lib/auth/client-ip";
 import { SIGN_IN_PATH } from "@/lib/auth/config";
-import { safeRedirectPath } from "@/lib/auth/redirect";
+import {
+  ADMIN_VERIFY_PATH,
+  adminReturnPath,
+  safeRedirectPath,
+} from "@/lib/auth/redirect";
 
 /*
  * The session contract. Every page, layout, route handler and server action
@@ -36,6 +45,11 @@ import { safeRedirectPath } from "@/lib/auth/redirect";
  *   `isAdmin` is recomputed from Postgres for every request. Never take a
  *   role from the client, a cookie, a header or a token. The proxy asks
  *   `canEnterAdminArea`, which shares the lookup and the predicate.
+ * - The admin area (pages, admin routes, admin actions, `AdminContext`)
+ *   also needs a passkey check on this session in the last 15 minutes
+ *   (`adminArea`, `admin-status.ts`; the check is written by
+ *   `admin-verification.ts`). `isAdmin` alone is the account's standing
+ *   (its own usage figures, credit exemption, the menu's admin link).
  */
 
 /** The signed-in user, as the app sees it. `id` is a UUID string. */
@@ -60,6 +74,11 @@ export type SessionUser = {
 
 export type CurrentSession = {
   user: SessionUser;
+  /**
+   * For an admin (`user.isAdmin`): whether this session may use the admin
+   * area now, or what it needs first. Null for everyone else.
+   */
+  adminArea: AdminArea | null;
   session: {
     id: string;
     createdAt: Date;
@@ -88,10 +107,11 @@ function toDate(value: unknown): Date | null {
 }
 
 /**
- * The account's admin and ban facts, read fresh from Postgres in one
- * statement. Null when the user row is gone.
+ * The account's admin and ban facts, and this session's admin passkey
+ * check, read fresh from Postgres in one statement. Null when the user row
+ * is gone.
  */
-async function readAccountFacts(userId: string) {
+async function readAccountFacts(userId: string, sessionId: string) {
   const [row] = await db
     .select({
       emailVerified: userTable.emailVerified,
@@ -99,10 +119,19 @@ async function readAccountFacts(userId: string) {
       inAdminTable: sql<boolean>`${admin.userId} is not null`,
       banExpiresAt: userBan.expiresAt,
       banned: sql<boolean>`${userBan.userId} is not null`,
+      hasPasskey: sql<boolean>`exists (select 1 from ${passkey} where ${passkey.userId} = ${userTable.id})`,
+      adminVerifiedAt: adminVerification.verifiedAt,
     })
     .from(userTable)
     .leftJoin(admin, eq(admin.userId, userTable.id))
     .leftJoin(userBan, eq(userBan.userId, userTable.id))
+    .leftJoin(
+      adminVerification,
+      and(
+        eq(adminVerification.sessionId, sessionId),
+        eq(adminVerification.userId, userTable.id),
+      ),
+    )
     .where(eq(userTable.id, userId));
   if (!row) {
     return null;
@@ -112,6 +141,8 @@ async function readAccountFacts(userId: string) {
     twoFactorEnabled: row.twoFactorEnabled === true,
     inAdminTable: row.inAdminTable === true,
     banned: row.banned === true && isBanActive({ expiresAt: row.banExpiresAt }),
+    hasPasskey: row.hasPasskey === true,
+    adminVerifiedAt: toDate(row.adminVerifiedAt),
   };
 }
 
@@ -136,13 +167,19 @@ async function resolveSession(
     return null;
   }
   const { user, session } = result;
-  const facts = await readAccountFacts(user.id);
+  const facts = await readAccountFacts(user.id, session.id);
   // A banned account is signed out, whatever its session row says.
   if (!facts || facts.banned) {
     return null;
   }
   const status = adminStatus(facts);
   return {
+    adminArea: status.isAdmin
+      ? adminAreaStatus({
+          hasPasskey: facts.hasPasskey,
+          verifiedAt: facts.adminVerifiedAt,
+        })
+      : null,
     user: {
       id: user.id,
       name: user.name,
@@ -271,10 +308,13 @@ export type AdminContext = {
 
 const issuedAdminContexts = new WeakSet<object>();
 
-/** The admin context of this request, or null for everyone else. */
+/**
+ * The admin context of this request: an admin whose session passed a
+ * passkey check in the last 15 minutes. Null for everyone else.
+ */
 const getAdminContext = cache(async (): Promise<AdminContext | null> => {
   const current = await getCurrentSession();
-  if (!current?.user.isAdmin) {
+  if (!current?.user.isAdmin || current.adminArea !== "open") {
     return null;
   }
   const context = {
@@ -294,6 +334,19 @@ export class NotAdminError extends Error {
   }
 }
 
+/**
+ * An admin whose session has no recent passkey check (or no passkey).
+ * Still a `NotAdminError`, so admin routes answer it with the same 404;
+ * admin actions tell the admin's own browser to check the passkey
+ * (`code: "verify-admin"`).
+ */
+export class AdminVerificationRequiredError extends NotAdminError {
+  constructor() {
+    super();
+    this.name = "AdminVerificationRequiredError";
+  }
+}
+
 /** Throws unless `context` came from `getAdminContext` in this process. */
 export function assertAdmin(context: AdminContext): void {
   if (
@@ -310,6 +363,10 @@ export type AdminGate =
   | { status: "admin"; admin: AdminContext }
   /** Granted, but two-factor is off: show them how to turn it on. */
   | { status: "needs-two-factor"; user: SessionUser }
+  /** An admin without a passkey: show them where to add one. */
+  | { status: "needs-passkey"; user: SessionUser }
+  /** An admin with a passkey, no recent check on this session: ask. */
+  | { status: "needs-verification"; user: SessionUser }
   /** Anyone else (anonymous included): the pages answer for them. */
   | { status: "none" };
 
@@ -317,16 +374,21 @@ export type AdminGate =
  * For the admin layout: what to frame the page with. Never redirects or
  * throws (the page under it does: `requireAdmin`), so the 404 comes from
  * the page segment like any other not-found page. A granted admin without
- * two-factor must be shown nothing but how to turn it on.
+ * two-factor must be shown nothing but how to turn it on; an admin without
+ * a recent passkey check gets no shell (the page sends them to the check).
  */
 export async function getAdminGate(): Promise<AdminGate> {
   const context = await getAdminContext();
   if (context) {
     return { status: "admin", admin: context };
   }
-  const current = await getCurrentUser();
-  if (current?.adminNeedsTwoFactor) {
-    return { status: "needs-two-factor", user: current };
+  const current = await getCurrentSession();
+  if (current?.user.adminNeedsTwoFactor) {
+    return { status: "needs-two-factor", user: current.user };
+  }
+  if (current?.user.isAdmin && current.adminArea !== "open") {
+    const status = current.adminArea ?? "needs-verification";
+    return { status, user: current.user };
   }
   return { status: "none" };
 }
@@ -336,14 +398,21 @@ export async function getAdminGate(): Promise<AdminGate> {
  * visitors (`returnTo` as for `requireUser`), or the app's ordinary 404 for
  * everyone else, a granted admin without two-factor included (the layout
  * shows them the notice instead). The area's existence is not revealed.
+ * An admin without a recent passkey check goes to the check
+ * (`/admin/verify`), then back to `returnTo`.
  */
 export async function requireAdmin(returnTo?: string): Promise<AdminContext> {
-  await requireUser(returnTo);
+  const user = await requireUser(returnTo);
   const context = await getAdminContext();
-  if (!context) {
-    notFound();
+  if (context) {
+    return context;
   }
-  return context;
+  if (user.isAdmin) {
+    redirectTo(
+      `${ADMIN_VERIFY_PATH}?next=${encodeURIComponent(adminReturnPath(returnTo))}`,
+    );
+  }
+  notFound();
 }
 
 /**
@@ -352,10 +421,13 @@ export async function requireAdmin(returnTo?: string): Promise<AdminContext> {
  */
 export async function requireAdminApi(): Promise<AdminContext> {
   const context = await getAdminContext();
-  if (!context) {
-    throw new NotAdminError();
+  if (context) {
+    return context;
   }
-  return context;
+  if ((await getCurrentUser())?.isAdmin) {
+    throw new AdminVerificationRequiredError();
+  }
+  throw new NotAdminError();
 }
 
 /** The 404 every admin API answers non-admins with (like an unknown route). */

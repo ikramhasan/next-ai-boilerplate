@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { adminStatus, isBanActive } from "@/lib/auth/admin-status";
+import {
+  ADMIN_VERIFICATION_WINDOW_MS,
+  adminAreaStatus,
+  adminStatus,
+  isBanActive,
+} from "@/lib/auth/admin-status";
 
 const full = {
   inAdminTable: true,
@@ -79,5 +84,55 @@ describe("isBanActive", () => {
     expect(
       isBanActive({ expiresAt: new Date("2026-12-13T12:00:00Z") }, now),
     ).toBe(false);
+  });
+});
+
+describe("adminAreaStatus", () => {
+  const now = Date.parse("2026-12-21T12:00:00Z");
+  const at = (offsetMs: number) => new Date(now + offsetMs);
+
+  it("asks for a passkey first when the admin has none", () => {
+    expect(adminAreaStatus({ hasPasskey: false, verifiedAt: at(0) }, now)).toBe(
+      "needs-passkey",
+    );
+    expect(adminAreaStatus({ hasPasskey: false, verifiedAt: null }, now)).toBe(
+      "needs-passkey",
+    );
+  });
+
+  it("asks for a check when the session has none", () => {
+    expect(adminAreaStatus({ hasPasskey: true, verifiedAt: null }, now)).toBe(
+      "needs-verification",
+    );
+  });
+
+  it("stays open for 15 minutes from the check, and no longer", () => {
+    const open = { hasPasskey: true };
+    expect(adminAreaStatus({ ...open, verifiedAt: at(0) }, now)).toBe("open");
+    expect(
+      adminAreaStatus(
+        { ...open, verifiedAt: at(-ADMIN_VERIFICATION_WINDOW_MS + 1) },
+        now,
+      ),
+    ).toBe("open");
+    expect(
+      adminAreaStatus(
+        { ...open, verifiedAt: at(-ADMIN_VERIFICATION_WINDOW_MS) },
+        now,
+      ),
+    ).toBe("needs-verification");
+  });
+
+  it("refuses a check stamped in the future beyond clock skew", () => {
+    const open = { hasPasskey: true };
+    expect(adminAreaStatus({ ...open, verifiedAt: at(30_000) }, now)).toBe(
+      "open",
+    );
+    expect(adminAreaStatus({ ...open, verifiedAt: at(120_000) }, now)).toBe(
+      "needs-verification",
+    );
+    expect(
+      adminAreaStatus({ ...open, verifiedAt: new Date(Number.NaN) }, now),
+    ).toBe("needs-verification");
   });
 });

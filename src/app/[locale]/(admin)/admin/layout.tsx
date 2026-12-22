@@ -14,7 +14,9 @@ import { billingEnabled } from "@/lib/billing/config";
  * <Suspense>. For anyone who is not an admin the layout adds nothing and
  * the page's own `requireAdmin` answers (sign-in redirect, or the app's
  * ordinary 404); a granted admin without two-factor sees only how to turn
- * it on. Only an admin gets the shell (its navigation, their name), and
+ * it on; an admin without a passkey check on this session in the last 15
+ * minutes gets no shell, and the page sends them to the check
+ * (`/admin/verify`). Only an admin with a recent check gets the shell (its navigation, their name), and
  * every page and every data function checks again on its own
  * (`requireAdmin`, `assertAdmin`).
  */
@@ -40,6 +42,11 @@ async function AdminGate({ children }: { children: React.ReactNode }) {
         <AdminNeedsTwoFactor />
       </AdminMessagesProvider>
     );
+  }
+  if (gate.status === "needs-passkey" || gate.status === "needs-verification") {
+    // No shell: the page sends the admin to the passkey check
+    // (`requireAdmin` → /admin/verify), which renders it here.
+    return <AdminMessagesProvider>{children}</AdminMessagesProvider>;
   }
   const { user } = gate.admin;
   // The sidebar's collapsed state, as the app shell remembers it.

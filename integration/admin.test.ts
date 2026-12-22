@@ -40,6 +40,7 @@ import {
   requireAdminApi,
   type SessionUser,
 } from "@/lib/auth/session";
+import { unlockAdmin } from "./admin-unlock";
 import {
   authFetch,
   BASE,
@@ -163,6 +164,7 @@ beforeAll(async () => {
   expect((await cli("grant", full.email)).code).toBe(0);
   expect((await cli("grant", noTwoFactor.email)).code).toBe(0);
   as(full);
+  await unlockAdmin(full.id);
   fullAdmin = await requireAdminApi();
 });
 
