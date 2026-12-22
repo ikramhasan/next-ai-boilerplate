@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { db } from "@/db/client";
 import { attachment } from "@/db/schema/attachment";
+import { chat } from "@/db/schema/chat";
 import { ATTACHMENT_QUOTA_BYTES } from "@/lib/attachments/limits";
 import type { ProcessedAttachment } from "@/lib/attachments/process";
 import { isAttachmentId } from "@/lib/attachments/url";
@@ -79,10 +80,16 @@ export async function createAttachment({
   userId,
   file,
   filename,
+  link,
 }: {
   userId: string;
   file: ProcessedAttachment;
   filename: string;
+  /**
+   * The answer a file was made for (`saveFile`): linked from the start, so
+   * it goes with its chat and the cleanup of unattached uploads leaves it.
+   */
+  link?: { chatId: string; messageId: string };
 }) {
   const storageKey = newAttachmentKey(userId);
   const thumbnailKey = file.thumbnail ? newAttachmentKey(userId) : null;
@@ -96,6 +103,17 @@ export async function createAttachment({
     await tx.execute(
       sql`select pg_advisory_xact_lock(hashtextextended(${`attachment-quota:${userId}`}, 0))`,
     );
+    if (link) {
+      // Not while the chat is being deleted: its files would stay behind.
+      const [owned] = await tx
+        .select({ id: chat.id })
+        .from(chat)
+        .where(and(eq(chat.id, link.chatId), eq(chat.userId, userId)))
+        .for("share");
+      if (!owned) {
+        throw new Error("The chat no longer exists.");
+      }
+    }
     const [usage] = await tx
       .select({ used: bytesUsed })
       .from(attachment)
@@ -122,6 +140,7 @@ export async function createAttachment({
         height: file.height,
         contentHash,
         status: "pending",
+        ...link,
       })
       .returning({ id: attachment.id });
     return row ?? null;

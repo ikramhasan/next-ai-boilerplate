@@ -50,6 +50,7 @@ import { normalizeMathBlocks } from "@/lib/markdown-math";
 // `.markdown__block`; the wrappers add no spacing, the elements' margins
 // collapse through them, and only the answer's own first and last element
 // drop their outer margin (the `markdown.tsx` block in `globals.css`).
+// Images are the exception: they are Streamdown's.
 // `animated` fades new words in (`streamdown/styles.css`); `caret`
 // shows a caret after the last block while `isAnimating`.
 //
@@ -217,6 +218,33 @@ function plain<T extends keyof React.JSX.IntrinsicElements>(Tag: T) {
   return Element;
 }
 
+type HastNode = NonNullable<ExtraProps["node"]>;
+
+function holdsImage(node: HastNode): boolean {
+  return node.children.some(
+    (child) =>
+      child.type === "element" &&
+      (child.tagName === "img" || holdsImage(child)),
+  );
+}
+
+// Images are Streamdown's own (a placeholder while their Markdown streams, a
+// sentence when one fails, a download button). It draws them in a <div>, which
+// a <p> cannot hold.
+function MarkdownParagraph({
+  node,
+  ...props
+}: React.ComponentProps<"p"> & ExtraProps) {
+  return node && holdsImage(node) ? (
+    <div
+      data-slot="markdown-image"
+      {...(props as React.ComponentProps<"div">)}
+    />
+  ) : (
+    <p {...props} />
+  );
+}
+
 const defaultComponents: Components = {
   a: MarkdownLink,
   blockquote: plain("blockquote"),
@@ -228,10 +256,9 @@ const defaultComponents: Components = {
   h5: plain("h5"),
   h6: plain("h6"),
   hr: plain("hr"),
-  img: plain("img"),
   li: plain("li"),
   ol: plain("ol"),
-  p: plain("p"),
+  p: MarkdownParagraph,
   pre: MarkdownPre,
   strong: plain("strong"),
   sub: plain("sub"),
@@ -268,7 +295,6 @@ function Markdown({
   | "children"
   | "codeBlockMaxHeight"
   | "codeBlockRawLanguages"
-  | "controls"
   | "icons"
   | "lineNumbers"
   | "linkSafety"
@@ -289,6 +315,7 @@ function Markdown({
   /** Caret shown after the last block while `isAnimating`. */
   caret?: "block" | "circle";
 }) {
+  const t = useTranslations("ui.markdown");
   return (
     <Streamdown
       data-slot="markdown"
@@ -301,6 +328,10 @@ function Markdown({
       BlockComponent={MarkdownBlock}
       isAnimating={isAnimating}
       plugins={{ math }}
+      translations={{
+        imageNotAvailable: t("imageError"),
+        downloadImage: t("downloadImage"),
+      }}
       parseMarkdownIntoBlocksFn={normalizeMathBlocks}
       {...props}
     >
@@ -309,4 +340,4 @@ function Markdown({
   );
 }
 
-export { Markdown };
+export { Markdown, MarkdownLink, MarkdownParagraph };

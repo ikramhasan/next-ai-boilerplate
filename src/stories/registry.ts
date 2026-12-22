@@ -15,6 +15,7 @@ import { stories as agentProgressStories } from "@/stories/components/agent-prog
 import { stories as alertStories } from "@/stories/components/alert.stories";
 import { stories as alertDialogStories } from "@/stories/components/alert-dialog.stories";
 import { stories as announcementStories } from "@/stories/components/announcement.stories";
+import { stories as answerFilesStories } from "@/stories/components/answer-files.stories";
 import { stories as attachmentStories } from "@/stories/components/attachment.stories";
 import { stories as audioPlayerStories } from "@/stories/components/audio-player.stories";
 import { stories as avatarStories } from "@/stories/components/avatar.stories";
@@ -254,6 +255,7 @@ export const storyFiles: Record<StorySlug, StoryFile> = {
   "composer-tray": composerTrayStories,
   "memory-tools": memoryToolsStories,
   "credit-meter": creditMeterStories,
+  "answer-files": answerFilesStories,
   "pack-picker": packPickerStories,
   "message-credits": messageCreditsStories,
   "message-attachment": messageAttachmentStories,

@@ -9,9 +9,17 @@ import {
 describe("capToolOutput", () => {
   it("returns a result that fits unchanged", () => {
     const data = { results: [{ ok: true }] };
-    expect(capToolOutput(data)).toBe(data);
+    expect(capToolOutput(data)).toEqual(data);
     expect(capToolOutput(null)).toBeNull();
     expect(capToolOutput(undefined)).toBeUndefined();
+  });
+
+  it("drops what Postgres refuses, at any depth", () => {
+    expect(capToolOutput({ a: ["x\u0000y", { "k\u0000": "\ud83d" }] })).toEqual(
+      {
+        a: ["xy", { k: "\ufffd" }],
+      },
+    );
   });
 
   it("cuts a long result and says so", () => {

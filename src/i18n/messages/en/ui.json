@@ -134,6 +134,8 @@
     "loading": "Loading"
   },
   "markdown": {
+    "imageError": "Couldn't load image",
+    "downloadImage": "Download image",
     "table": "Table",
     "diagram": "Diagram"
   },

@@ -1,0 +1,27 @@
+import { runTool } from "./run-tool";
+import type {
+  ComposioDataOutput,
+  ComposioRemoteWorkbenchInput,
+} from "./schemas";
+
+/*
+ * `COMPOSIO_REMOTE_WORKBENCH`: run the model's Python in Composio's remote
+ * sandbox. The sandbox can act through the user's connections, so it asks
+ * for approval (`APPROVAL_TOOLS`) and runs at most once per call.
+ */
+
+export async function composioRemoteWorkbenchStep(
+  input: ComposioRemoteWorkbenchInput,
+  options: { toolCallId: string },
+): Promise<ComposioDataOutput> {
+  "use step";
+  return runTool(
+    "COMPOSIO_REMOTE_WORKBENCH",
+    input,
+    options.toolCallId,
+    async (context) => {
+      const { sandboxOnce } = await import("./multi-execute-effect");
+      return sandboxOnce(context, "COMPOSIO_REMOTE_WORKBENCH", input);
+    },
+  );
+}

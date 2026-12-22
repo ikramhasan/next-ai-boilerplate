@@ -52,6 +52,11 @@ import { MOCK_WEB_RESULTS } from "./web-fixtures";
  *                          read-only tool (GOOGLEDOCS_SEARCH_DOCUMENTS),
  *                          then answers
  *
+ *   mock:image             COMPOSIO_REMOTE_WORKBENCH (asks for approval in
+ *                          the `ask` mode), saveFile, then answers with the
+ *                          chart inline
+ *   mock:file              the same with a CSV file, shown as a download
+ *
  * Memory (needs memory on for the user, the default; one tool call per
  * model call, like the connection scenarios):
  *
@@ -100,6 +105,8 @@ export const MOCK_SCENARIOS = [
   // Before "integration": its trigger contains that one.
   "integration-read",
   "integration",
+  "image",
+  "file",
   "memory",
   "forget",
   "recall",
@@ -585,6 +592,56 @@ function connectionScript(prompt: MockPrompt): MockScript {
   return base({ reasoning: null, chunks: chunkText(connectionAnswer(prompt)) });
 }
 
+// --- Files --------------------------------------------------------------------
+
+/** Make a file in the sandbox, save it, then answer with it in the text. */
+function fileScript(prompt: MockPrompt): MockScript {
+  const image = prompt.scenario === "image";
+  if (prompt.denied) {
+    return base({
+      reasoning: null,
+      chunks: chunkText("Understood, I did not run the code."),
+    });
+  }
+  switch (prompt.toolResults ?? 0) {
+    case 0:
+      return toolStep("Make it in the sandbox.", "", {
+        toolName: "COMPOSIO_REMOTE_WORKBENCH",
+        input: {
+          code_to_execute: `path = "/mnt/files/${image ? "sales.png" : "sales.csv"}"\nresult, error = upload_local_file(path)\nprint(error or result["s3_url"])`,
+        },
+      });
+    case 1:
+      return toolStep("Save it for the user.", "", {
+        toolName: "saveFile",
+        input: {
+          url: /https:[^\s"\\]+/.exec(prompt.toolResult)?.[0] ?? "",
+          name: image ? "Monthly sales.png" : "Monthly sales.csv",
+        },
+      });
+    default: {
+      const markdown = savedMarkdown(prompt.toolResult);
+      return base({
+        reasoning: null,
+        chunks: chunkText(
+          markdown
+            ? `Here it is:\n\n${markdown}\n\nFebruary was the best month.`
+            : "I couldn't save the file.",
+        ),
+      });
+    }
+  }
+}
+
+function savedMarkdown(toolResult: string): string | null {
+  try {
+    const { markdown } = JSON.parse(toolResult) as { markdown?: unknown };
+    return typeof markdown === "string" ? markdown : null;
+  } catch {
+    return null;
+  }
+}
+
 // --- Memory -------------------------------------------------------------------
 
 const MEMORY_SCENARIOS: ReadonlySet<MockScenario> = new Set([
@@ -709,6 +766,9 @@ function memoryScript(prompt: MockPrompt): MockScript {
 export function scriptFor(prompt: MockPrompt): MockScript {
   if (CONNECTION_SCENARIOS.has(prompt.scenario)) {
     return connectionScript(prompt);
+  }
+  if (prompt.scenario === "image" || prompt.scenario === "file") {
+    return fileScript(prompt);
   }
   if (MEMORY_SCENARIOS.has(prompt.scenario)) {
     return memoryScript(prompt);

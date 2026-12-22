@@ -50,6 +50,8 @@ const RELIED_ON: Record<(typeof META_TOOL_SLUGS)[number], string[][]> = {
     ["tools", "items", "properties", "arguments"],
     ["session_id"],
   ],
+  COMPOSIO_REMOTE_WORKBENCH: [["code_to_execute"], ["session_id"]],
+  COMPOSIO_REMOTE_BASH_TOOL: [["command"], ["session_id"]],
 };
 
 const sessionToolsSchema = z.object({
@@ -152,6 +154,18 @@ describe.skipIf(!(live && env.COMPOSIO_API_KEY))("Composio (live)", () => {
       /^https:\/\/connect\.composio\.dev\/link\//,
     );
 
+    // The sandbox: both tools run and answer with what the code printed.
+    for (const [slug, args] of [
+      ["COMPOSIO_REMOTE_WORKBENCH", { code_to_execute: "print(6 * 7)" }],
+      ["COMPOSIO_REMOTE_BASH_TOOL", { command: "echo $((6 * 7))" }],
+    ] as const) {
+      const ran = await backend.executeMeta(session.sessionId, slug, args);
+      expect(ran.result_type, slug).toBe("completed");
+      expect(ran.data, slug).toMatchObject({
+        stdout: expect.stringContaining("42"),
+      });
+    }
+
     // Tool metadata: a read, a write, and an unknown slug.
     expect((await backend.getTool("GMAIL_FETCH_EMAILS"))?.tags).toContain(
       "readOnlyHint",
@@ -161,6 +175,30 @@ describe.skipIf(!(live && env.COMPOSIO_API_KEY))("Composio (live)", () => {
     );
     expect(await backend.getTool("GMAIL_NOT_A_REAL_TOOL_XYZ")).toBeNull();
   }, 120_000);
+
+  it("turns the sandbox on in a session created without it", async () => {
+    backend ??= createComposioBackend({ apiKey });
+    const client = new Composio({
+      auth: Auth.project(apiKey),
+      baseURL: COMPOSIO_BASE_URL,
+    });
+    const old = await client.toolRouter.session.create({
+      user_id: USER_ID,
+      workbench: { enable: false },
+    });
+    try {
+      const ran = await backend.executeMeta(
+        old.session_id,
+        "COMPOSIO_REMOTE_BASH_TOOL",
+        { command: "echo $((6 * 7))" },
+      );
+      expect(ran.data).toMatchObject({
+        stdout: expect.stringContaining("42"),
+      });
+    } finally {
+      await backend.deleteSession(old.session_id);
+    }
+  }, 60_000);
 
   it("reads the whole catalogue", async () => {
     backend ??= createComposioBackend({ apiKey });

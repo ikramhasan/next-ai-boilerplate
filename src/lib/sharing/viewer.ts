@@ -165,6 +165,10 @@ export async function findSharedImage(
   const shown = JSON.stringify([
     { type: "file", url: attachmentUrl(attachmentId) },
   ]);
+  // Or the answer on the path that made it (`saveFile`).
+  const made = JSON.stringify([
+    { type: "tool-saveFile", output: { url: attachmentUrl(attachmentId) } },
+  ]);
   const [row] = await db
     .select({
       storageKey: attachment.storageKey,
@@ -199,6 +203,7 @@ export async function findSharedImage(
           select 1 from path
           join ${message} shown on shown.id = path.id
           where shown.parts @> ${shown}::jsonb
+            or shown.parts @> ${made}::jsonb
         )`,
       ),
     );

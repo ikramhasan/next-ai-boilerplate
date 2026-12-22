@@ -10,6 +10,7 @@ import {
   PreviewText,
   rowBody,
   stepOfPart,
+  ToolCodeBlock,
   type ToolPartData,
 } from "./tool-part";
 import {
@@ -126,6 +127,7 @@ export function ApprovalPart({
       live={running && audience === "owner"}
     >
       {rowBody({
+        code: presentation.code?.(step),
         description: approval?.description?.(step, words),
         preview: presentation.preview?.(step, words),
         details: approval?.details?.(step, words),
@@ -143,6 +145,7 @@ function RequestBody({ part, name }: { part: ToolPartData; name: string }) {
   const presentation = presentationOf(name);
   const step = stepOfPart(part);
   const description = presentation.approval?.description?.(step, words);
+  const code = presentation.code?.(step);
   const preview = presentation.preview?.(step, words);
   const details = (presentation.approval?.details?.(step, words) ?? []).filter(
     (detail, _index, every) => detail.fields.length > 0 || every.length > 1,
@@ -152,7 +155,7 @@ function RequestBody({ part, name }: { part: ToolPartData; name: string }) {
   // A memory to forget is shown in its own words, looked up on the server
   // for the viewer's own id (never the model's words for it).
   const forgets = forgottenRef(name, step);
-  if (!(description || forgets || preview || details.length > 0)) {
+  if (!(description || code || forgets || preview || details.length > 0)) {
     return null;
   }
   return (
@@ -162,6 +165,7 @@ function RequestBody({ part, name }: { part: ToolPartData; name: string }) {
           {description}
         </p>
       ) : null}
+      {code ? <ToolCodeBlock code={code} /> : null}
       {forgets ? <MemoryEntryPreview entryRef={forgets} /> : null}
       {preview ? <PreviewText preview={preview} /> : null}
       {shownDetails.length > 0 ? (

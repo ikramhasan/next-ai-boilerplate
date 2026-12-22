@@ -82,6 +82,15 @@ export interface ConnectionsBackend {
   ): Promise<ConnectedAccount[]>;
   /** Succeeds when the account is already gone. */
   deleteAccount(connectedAccountId: string): Promise<void>;
+  /**
+   * The bytes behind a sandbox file link (`isSandboxFileUrl`), at most
+   * `maxBytes`. Null when the link is gone (they last about a day) or the
+   * file is larger.
+   */
+  downloadSandboxFile(
+    url: string,
+    maxBytes: number,
+  ): Promise<Uint8Array | null>;
   /** Null when Composio does not know the tool. */
   getTool(slug: string): Promise<ToolMetadata | null>;
 }

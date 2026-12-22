@@ -7,6 +7,8 @@ import {
   composioManageConnectionsInput,
   composioManageConnectionsOutput,
   composioMultiExecuteInput,
+  composioRemoteBashInput,
+  composioRemoteWorkbenchInput,
   currentTimeInput,
   currentTimeOutput,
   deleteMemoryInput,
@@ -15,6 +17,8 @@ import {
   readWebPageOutput,
   requestApprovalInput,
   requestApprovalOutput,
+  saveFileInput,
+  saveFileOutput,
   saveMemoryInput,
   saveMemoryOutput,
   searchWebInput,
@@ -26,6 +30,7 @@ import { parseWebUrl } from "@/lib/ai/tools/web-urls";
 import type {
   SharedChatMessagePart,
   SharedMultiExecuteOutput,
+  SharedSandboxOutput,
   SharedToolSchemas,
 } from "./types";
 
@@ -125,6 +130,12 @@ function searchedToolkits(output: unknown): string[] | undefined {
     }
   }
   return slugsIn(found).slice(0, 20);
+}
+
+/** Only whether it is known that the code ran. */
+function sandboxOutcome(output: unknown): SharedSandboxOutput {
+  const outcome = (output as { outcome?: unknown } | null)?.outcome;
+  return { outcome: outcome === "unknown" ? "unknown" : "done" };
 }
 
 /** How a batch went, from Composio's data or our unknown-outcome output. */
@@ -277,6 +288,20 @@ const TOOL_PROJECTIONS: ToolProjections = {
       };
     },
     output: (output) => multiExecuteOutcome(output),
+  },
+  // Code and what it printed may hold anything from the owner's apps.
+  COMPOSIO_REMOTE_WORKBENCH: {
+    input: (input) =>
+      parsed(composioRemoteWorkbenchInput, input) ? {} : undefined,
+    output: sandboxOutcome,
+  },
+  COMPOSIO_REMOTE_BASH_TOOL: {
+    input: (input) => (parsed(composioRemoteBashInput, input) ? {} : undefined),
+    output: sandboxOutcome,
+  },
+  saveFile: {
+    input: (input) => (parsed(saveFileInput, input) ? {} : undefined),
+    output: (output) => (parsed(saveFileOutput, output) ? {} : undefined),
   },
   // A memory is about the owner, not the conversation: a viewer learns
   // only that one was saved, updated or removed.

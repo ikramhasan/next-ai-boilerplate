@@ -17,6 +17,10 @@ export const COMPOSIO_CATALOGUE_TIMEOUT_MS = 60 * SECOND;
  * 50 tools against third-party APIs: tens of seconds is normal.
  */
 export const COMPOSIO_EXECUTE_TIMEOUT_MS = 120 * SECOND;
+/** A sandbox call: Composio stops the code itself after 180 seconds. */
+export const COMPOSIO_SANDBOX_TIMEOUT_MS = 200 * SECOND;
+/** Fetching a file the sandbox uploaded. */
+export const COMPOSIO_DOWNLOAD_TIMEOUT_MS = 30 * SECOND;
 /** Retries of idempotent requests on 429, 5xx and connection errors. */
 export const COMPOSIO_READ_RETRIES = 2;
 

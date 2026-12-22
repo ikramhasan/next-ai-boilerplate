@@ -3,7 +3,6 @@
 import { useTranslations } from "next-intl";
 import { Bubble, BubbleContent } from "@/components/ui/bubble";
 import { Loader } from "@/components/ui/loader";
-import { Markdown } from "@/components/ui/markdown";
 import { Message, MessageContent } from "@/components/ui/message";
 import { TextShimmer } from "@/components/ui/text-shimmer";
 import type {
@@ -13,6 +12,7 @@ import type {
 import { ASK_USER_TOOL } from "@/lib/ai/tools/schemas";
 import type { SharedChatMessagePart } from "@/lib/sharing/types";
 import { ActivityBlock, type ActivityItem } from "./activity-block";
+import { AnswerMarkdown } from "./answer-markdown";
 import { ApprovalPart } from "./approval-part";
 import { useChatAudience } from "./chat-audience";
 import { useChatTray } from "./chat-tray";
@@ -222,13 +222,13 @@ function AssistantPart({
   const audience = useChatAudience();
   if (part.type === "text") {
     return part.text ? (
-      <Markdown
+      <AnswerMarkdown
         isAnimating={animating}
         animated={STREAMING_ANIMATION}
         caret={animating ? "circle" : undefined}
       >
         {part.text}
-      </Markdown>
+      </AnswerMarkdown>
     ) : null;
   }
   if (isToolPart(part) && part.type === `tool-${ASK_USER_TOOL}`) {

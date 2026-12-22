@@ -500,6 +500,48 @@ describe("connection tools", () => {
   });
 });
 
+describe("sandbox tools and saved files", () => {
+  it("says code ran, or that it is not known, never the code or its output", () => {
+    for (const [name, input] of [
+      ["COMPOSIO_REMOTE_WORKBENCH", { code_to_execute: "secret()" }],
+      ["COMPOSIO_REMOTE_BASH_TOOL", { command: "secret" }],
+    ] as const) {
+      for (const [output, outcome] of [
+        [{ stdout: "secret" }, "done"],
+        [{ outcome: "unknown", message: "secret" }, "unknown"],
+      ] as const) {
+        const projected = projectToolPart({
+          type: `tool-${name}`,
+          toolCallId: "s1",
+          state: "output-available",
+          input,
+          output,
+        });
+        expect(projected).toMatchObject({ input: {}, output: { outcome } });
+        expect(JSON.stringify(projected)).not.toContain("secret");
+      }
+    }
+  });
+
+  it("says a file was saved, never its name, address or source", () => {
+    const projected = projectToolPart({
+      type: "tool-saveFile",
+      toolCallId: "s2",
+      state: "output-available",
+      input: { url: "https://secret.test/x", name: "secret.png" },
+      output: {
+        url: "/api/attachments/secret",
+        name: "secret.webp",
+        kind: "image",
+        markdown: "![secret](x)",
+        instructions: "x",
+      },
+    });
+    expect(projected).toMatchObject({ input: {}, output: {} });
+    expect(JSON.stringify(projected)).not.toContain("secret");
+  });
+});
+
 describe("memory tools", () => {
   it("says a memory was saved or updated, never what or which", () => {
     const projected = projectToolPart({

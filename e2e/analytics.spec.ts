@@ -191,6 +191,40 @@ test("a chat is reported in figures, and none of it in words", async ({
   expect(errors).toEqual([]);
 });
 
+test("code the model runs and files it saves are not sent", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const session = await signIn(db, baseURL ?? "", "analytics-files");
+  await addCookies(context, session);
+  await openRecorded(page, "/");
+  await composer(page).fill("Give me my sales mock:file");
+  await composer(page).press("Enter");
+  const request = page.locator('[data-slot="approval-request"]');
+  await expect(request).toContainText("upload_local_file", { timeout: 60_000 });
+  await request.getByRole("button", { name: "Run", exact: true }).click();
+  await expect(
+    page.locator('a[data-slot="message-attachment-file"]'),
+  ).toContainText("Monthly sales.csv", { timeout: 60_000 });
+  await expect(page.getByRole("button", { name: "Stop" })).toHaveCount(0);
+  await page.goto("/settings/usage");
+  await expect
+    .poll(
+      async () =>
+        JSON.stringify(
+          (await eventsOf(session.userId)).filter(
+            ({ event }) => event === "$snapshot",
+          ),
+        ),
+      { timeout: 30_000 },
+    )
+    .toContain("message-attachment-file");
+  for (const text of ["upload_local_file", "Monthly sales", "mock-table"]) {
+    expect((await seen(text)).samples, `"${text}" left the app`).toEqual([]);
+  }
+});
+
 test("link tokens and typed addresses stay in the browser", async ({
   page,
 }) => {

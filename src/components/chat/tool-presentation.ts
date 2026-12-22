@@ -2,6 +2,8 @@ import {
   BookOpenIcon,
   BrainIcon,
   ClockIcon,
+  CodeIcon,
+  FileDownIcon,
   GlobeIcon,
   type LucideIcon,
   MailIcon,
@@ -9,6 +11,7 @@ import {
   PlugIcon,
   SearchIcon,
   ShieldCheckIcon,
+  TerminalIcon,
   WrenchIcon,
   ZapIcon,
 } from "lucide-react";
@@ -105,6 +108,11 @@ export interface ToolPresentation<Input = unknown, Output = unknown> {
     words: ToolWords,
   ) => ToolPreview | undefined;
   /**
+   * The code a call runs, all of it: in the request while it waits, and in
+   * its row afterwards, whether it asked or not. Never for a share's viewer.
+   */
+  code?: (step: ToolStep<Input, Output>) => ToolCode | undefined;
+  /**
    * For a tool whose calls may need approval (`approval.ts`): the request in
    * the composer's tray while it waits, and the row it settles into once
    * answered. A background tool's call that ran without asking is one of the
@@ -136,6 +144,11 @@ export interface ToolPresentation<Input = unknown, Output = unknown> {
     /** The answered request's row once declined, or left unanswered. */
     declined: (step: ToolStep<Input, Output>, words: ToolWords) => string;
   };
+}
+
+export interface ToolCode {
+  code: string;
+  language: string;
 }
 
 export interface ToolLink {
@@ -370,6 +383,16 @@ function actionsOf(
 /** A stored multi-execute output that says the outcome is not known. */
 function isUnknownOutcome(output: unknown): boolean {
   return (output as { outcome?: unknown } | null)?.outcome === "unknown";
+}
+
+/** What a sandbox call did; its outcome may be unknown (a run that died). */
+function codeLabel(
+  { state, output }: { state: ToolStepState; output: unknown },
+  { t }: ToolWords,
+): string {
+  return state === "done" && isUnknownOutcome(output)
+    ? t("codeUnknown")
+    : t("code", stateArg(state));
 }
 
 /** How many of a batch's actions failed, as a viewer of a share reads it. */
@@ -876,6 +899,59 @@ export const TOOL_PRESENTATION: Presentations = {
       approve: ({ t }) => t("run"),
       declined: ({ input }, { t, locale }) => runDeclined(input, t, locale),
     },
+  },
+  COMPOSIO_REMOTE_WORKBENCH: {
+    kind: "foreground",
+    icon: CodeIcon,
+    code: ({ input }) =>
+      input?.code_to_execute
+        ? { code: input.code_to_execute, language: "python" }
+        : undefined,
+    label: codeLabel,
+    approval: {
+      title: (_step, { t }) => t("codeRequest"),
+      approve: ({ t }) => t("run"),
+      declined: (_step, { t }) => t("codeDeclined"),
+    },
+    shared: {
+      label: codeLabel,
+      approval: {
+        title: (_step, { t }) => t("codeRequest"),
+        declined: (_step, { t }) => t("codeDeclined"),
+      },
+    },
+  },
+  COMPOSIO_REMOTE_BASH_TOOL: {
+    kind: "foreground",
+    icon: TerminalIcon,
+    code: ({ input }) =>
+      input?.command ? { code: input.command, language: "bash" } : undefined,
+    label: codeLabel,
+    approval: {
+      title: (_step, { t }) => t("codeRequest"),
+      approve: ({ t }) => t("run"),
+      declined: (_step, { t }) => t("codeDeclined"),
+    },
+    shared: {
+      label: codeLabel,
+      approval: {
+        title: (_step, { t }) => t("codeRequest"),
+        declined: (_step, { t }) => t("codeDeclined"),
+      },
+    },
+  },
+  // The file itself shows in the answer's text, where the model put it. Its
+  // name is the owner's: a viewer reads only that a file was saved.
+  saveFile: {
+    kind: "background",
+    icon: FileDownIcon,
+    label: ({ state, input, output }, { t }) => {
+      const name = output?.name ?? input?.name?.trim();
+      return name
+        ? t("saveFileNamed", { ...stateArg(state), name })
+        : t("saveFile", stateArg(state));
+    },
+    shared: { label: ({ state }, { t }) => t("saveFile", stateArg(state)) },
   },
   // Memory: a side effect the user must see. The entry's text is stored
   // data, shown as written and never translated. Once answered, the card

@@ -196,6 +196,36 @@ const BYPASS = message(
   "completed",
 );
 
+const CODE = `import matplotlib.pyplot as plt
+
+months = ["Jan", "Feb", "Mar"]
+plt.bar(months, [42, 45, 51])
+plt.savefig("/mnt/files/sales.png")
+result, error = upload_local_file("/mnt/files/sales.png")  # a long comment that runs well past the edge of the block, so the line has to wrap
+print(error or result["s3_url"])`;
+
+function code(state: "approval-requested" | "output-available"): unknown {
+  return {
+    type: "tool-COMPOSIO_REMOTE_WORKBENCH",
+    toolCallId: `call-code-${state}`,
+    state,
+    input: { code_to_execute: CODE },
+    ...(state === "approval-requested"
+      ? { approval: { id: "approval-code" } }
+      : { output: { stdout: "", stderr: "", results: "" } }),
+  };
+}
+
+const CODE_REQUEST = message("code", [code("approval-requested")]);
+const CODE_BYPASS = message(
+  "code-bypass",
+  [
+    code("output-available"),
+    { type: "text", text: "The chart is ready.", state: "done" },
+  ],
+  "completed",
+);
+
 function Thread({ messages: initial }: { messages: ChatUIMessage[] }) {
   const { messages, tray } = useStoryTray(initial, {});
   const asks = initial.at(-1)?.metadata?.status === "awaiting-approval";
@@ -246,6 +276,16 @@ export const stories: StoryFile = {
     {
       name: "Non-Latin text",
       render: () => <Thread messages={[NON_LATIN]} />,
+    },
+    {
+      name: "Run code",
+      description: "All of the code, wrapped, before it runs.",
+      render: () => <Thread messages={[CODE_REQUEST]} />,
+    },
+    {
+      name: "Ran code without asking",
+      description: "The bypass mode: the row opens onto the code that ran.",
+      render: () => <Thread messages={[CODE_BYPASS]} />,
     },
     {
       name: "Acted without asking",
