@@ -151,8 +151,7 @@ export interface SharedMultiExecuteInput {
 
 /** Whether the batch worked: how many actions failed, or not known. */
 export type SharedMultiExecuteOutput =
-  | { outcome: "done"; failed: number }
-  | { outcome: "unknown" };
+  { outcome: "done"; failed: number } | { outcome: "unknown" };
 
 /*
  * Memory for a viewer: that something was saved, updated or removed, never

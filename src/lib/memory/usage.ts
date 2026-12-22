@@ -58,10 +58,7 @@ export function memoryFullReason(
 export const MEMORY_ALMOST_FULL = 0.9;
 
 export type MemoryDraftProblem =
-  | "empty"
-  | "too-long"
-  | "full-entries"
-  | "full-tokens";
+  "empty" | "too-long" | "full-entries" | "full-tokens";
 
 /**
  * Why `draft` cannot be saved as a new entry (`replacing`: undefined) or in

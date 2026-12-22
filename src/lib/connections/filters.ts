@@ -39,8 +39,7 @@ export const DEFAULT_CONNECTIONS_STATE: ConnectionsListState = {
 
 /** What Next.js gives a page (`await searchParams`) or a `URLSearchParams`. */
 export type SearchParamsInput =
-  | URLSearchParams
-  | Record<string, string | string[] | undefined>;
+  URLSearchParams | Record<string, string | string[] | undefined>;
 
 function first(input: SearchParamsInput, key: string): string | undefined {
   if (input instanceof URLSearchParams) {

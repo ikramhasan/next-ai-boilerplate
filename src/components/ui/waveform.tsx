@@ -37,12 +37,7 @@ import { resamplePeaks } from "@/lib/audio-peaks";
 
 type WaveformVariant = "live" | "static";
 type WaveformState =
-  | "idle"
-  | "listening"
-  | "processing"
-  | "muted"
-  | "playing"
-  | "scrubbing";
+  "idle" | "listening" | "processing" | "muted" | "playing" | "scrubbing";
 
 interface WaveformOwnProps {
   /** Live microphone input or a recorded clip. */

@@ -29,11 +29,7 @@ type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 /** Why a write was refused (`MemoryRefusal.code`), for the UI's words. */
 export type MemoryRefusalCode =
-  | "empty"
-  | "too-long"
-  | "full-entries"
-  | "full-tokens"
-  | "not-found";
+  "empty" | "too-long" | "full-entries" | "full-tokens" | "not-found";
 
 /**
  * A write refused for a reason the model (or the user) should read. The

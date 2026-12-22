@@ -152,8 +152,7 @@ export const pushRequestSchema = z.object({
 export type MutationRefusal = "not-found" | "invalid" | "rate-limited";
 
 export type MutationResult =
-  | { id: string; ok: true }
-  | { id: string; ok: false; code: MutationRefusal };
+  { id: string; ok: true } | { id: string; ok: false; code: MutationRefusal };
 
 export interface PushResponse {
   /** One per mutation sent, in order; stops at the first `rate-limited`. */

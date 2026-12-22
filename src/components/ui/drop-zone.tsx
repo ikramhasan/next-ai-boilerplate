@@ -108,12 +108,7 @@ function formatFileSize(bytes: number, locale: Locale) {
 }
 
 type DropZoneFormatColor =
-  | "red"
-  | "green"
-  | "blue"
-  | "orange"
-  | "purple"
-  | "gray";
+  "red" | "green" | "blue" | "orange" | "purple" | "gray";
 
 const FORMAT_COLORS: Record<string, DropZoneFormatColor> = {
   pdf: "red",

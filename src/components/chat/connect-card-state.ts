@@ -103,11 +103,7 @@ export function continuedApps(
 
 /** What the card's heading is about (`chat.connect.heading`). */
 export type HeadingKind =
-  | "connect"
-  | "failed"
-  | "connected"
-  | "ready"
-  | "unavailable";
+  "connect" | "failed" | "connected" | "ready" | "unavailable";
 
 /**
  * Nothing left to do or to explain: every app is connected or needs no

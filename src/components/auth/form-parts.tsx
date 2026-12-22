@@ -9,8 +9,7 @@ import { Input } from "@/components/ui/input";
 
 /** Result every auth form handler resolves with. */
 export type SubmitResult =
-  | { ok: true }
-  | { ok: false; error: string; field?: string };
+  { ok: true } | { ok: false; error: string; field?: string };
 
 /** A password field with a show/hide toggle that keeps focus in place. */
 export function PasswordInput({

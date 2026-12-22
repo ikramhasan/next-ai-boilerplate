@@ -34,11 +34,7 @@ import { useAudioLevels } from "@/hooks/use-audio-levels";
 // states. Styles and tokens: the `voice-visualizer.tsx` block in globals.css.
 
 type VoiceVisualizerState =
-  | "idle"
-  | "connecting"
-  | "listening"
-  | "thinking"
-  | "speaking";
+  "idle" | "connecting" | "listening" | "thinking" | "speaking";
 
 type Motion = "pulse" | "level" | "wave";
 

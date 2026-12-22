@@ -40,8 +40,7 @@ export type SavePermissionMode = (
 
 /** Why a save failed (see above). */
 export type PermissionModeFailure =
-  | { code: "offline" }
-  | { code: "refused"; message: string };
+  { code: "offline" } | { code: "refused"; message: string };
 
 export class PermissionModeError extends Error {
   readonly failure: PermissionModeFailure;

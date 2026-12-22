@@ -39,11 +39,7 @@ import { Spinner } from "@/components/ui/spinner";
 //   </div>
 
 type ConnectionState =
-  | "connected"
-  | "reconnecting"
-  | "offline"
-  | "resumed"
-  | "completed-away";
+  "connected" | "reconnecting" | "offline" | "resumed" | "completed-away";
 
 type VisibleState = Exclude<ConnectionState, "connected">;
 

@@ -33,8 +33,7 @@ type EnableTwoFactorResult =
   | { ok: false; error: string };
 
 type BackupCodesResult =
-  | { ok: true; backupCodes: string[] }
-  | { ok: false; error: string };
+  { ok: true; backupCodes: string[] } | { ok: false; error: string };
 
 export type TwoFactorSectionProps = {
   enabled: boolean;

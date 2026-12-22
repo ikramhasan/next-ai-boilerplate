@@ -121,11 +121,7 @@ export function detectScenario(text: string): MockScenario {
 
 /** Errors the mock raises instead of answering. */
 export type MockFailure =
-  | "rate-limit"
-  | "overloaded"
-  | "context-length"
-  | "spend-limit"
-  | "network";
+  "rate-limit" | "overloaded" | "context-length" | "spend-limit" | "network";
 
 export function failureOf(scenario: MockScenario): MockFailure | null {
   switch (scenario) {
