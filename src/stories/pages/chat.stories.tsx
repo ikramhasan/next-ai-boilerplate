@@ -140,7 +140,7 @@ function ChatPage({
   const [selection, setSelection] = useState<{
     model: ModelId;
     effort: Effort;
-  }>({ model: "claude-opus-5-5", effort: "medium" });
+  }>({ model: "claude-opus-5-6", effort: "medium" });
   const last = messages.at(-1);
   return (
     <AppStoryFrame

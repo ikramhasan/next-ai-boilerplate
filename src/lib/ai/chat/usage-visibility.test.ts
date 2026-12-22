@@ -12,7 +12,7 @@ import {
 
 const full: ChatMessageMetadata = {
   runId: "wrun_1",
-  requestedModel: "claude-opus-5-5",
+  requestedModel: "claude-opus-5-6",
   effort: "medium",
   status: "completed",
   finishReason: "stop",
@@ -26,8 +26,8 @@ const full: ChatMessageMetadata = {
     ...({ detail: "provider text" } as object),
   },
   usage: {
-    model: "claude-sonnet-5-5",
-    requestedModel: "claude-opus-5-5",
+    model: "claude-sonnet-5-6",
+    requestedModel: "claude-opus-5-6",
     inputTokens: 10,
     cacheReadTokens: 20,
     cacheWriteTokens: 30,
@@ -85,7 +85,7 @@ describe("redactMetadata", () => {
   it("keeps what the chat needs and nothing of the usage", () => {
     expect(redactMetadata(full)).toEqual({
       runId: "wrun_1",
-      requestedModel: "claude-opus-5-5",
+      requestedModel: "claude-opus-5-6",
       effort: "medium",
       status: "completed",
       finishReason: "stop",
@@ -95,8 +95,8 @@ describe("redactMetadata", () => {
       usage: {
         creditMicros: 1_750_000,
         contextPercent: 42,
-        model: "claude-sonnet-5-5",
-        requestedModel: "claude-opus-5-5",
+        model: "claude-sonnet-5-6",
+        requestedModel: "claude-opus-5-6",
       },
     });
     const keys = keysOf(redactMetadata(full));

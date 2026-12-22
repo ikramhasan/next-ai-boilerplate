@@ -38,7 +38,7 @@ import {
 import { StoryComposer, useStoryTray } from "@/stories/fixtures/tray-story";
 
 const RUN: RunData = {
-  model: "claude-opus-5-5",
+  model: "claude-opus-5-6",
   durationMs: 6_400,
   totalTokens: 20_116,
   cost: 0.0187,
@@ -46,7 +46,7 @@ const RUN: RunData = {
     {
       type: "model",
       id: "m1",
-      model: "claude-opus-5-5",
+      model: "claude-opus-5-6",
       status: "success",
       offsetMs: 0,
       durationMs: 6_400,

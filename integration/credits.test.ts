@@ -52,7 +52,7 @@ vi.mock("next/headers", () => import("./next-headers-mock"));
  * gets no new turn and no further model call (admins excepted).
  */
 
-const MODEL = "claude-opus-5-5";
+const MODEL = "claude-opus-5-6";
 const BASE = "http://localhost:3000";
 const userIds: string[] = [];
 

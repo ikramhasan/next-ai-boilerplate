@@ -46,8 +46,8 @@ interface Profile {
 }
 
 const DEFAULT_MODELS = [
-  { id: "claude-opus-5-5", weight: 0.5, input: 5, output: 25 },
-  { id: "claude-sonnet-5-5", weight: 0.3, input: 3, output: 15 },
+  { id: "claude-opus-5-6", weight: 0.5, input: 5, output: 25 },
+  { id: "claude-sonnet-5-6", weight: 0.3, input: 3, output: 15 },
   { id: "claude-haiku-5-5", weight: 0.15, input: 1, output: 5 },
   { id: "claude-fable-5-2", weight: 0.05, input: 15, output: 75 },
 ];

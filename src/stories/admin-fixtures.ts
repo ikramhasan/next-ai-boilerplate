@@ -668,7 +668,7 @@ export function detailFor(
     startedAt: ago(index * 7 * 60 * 60 * 1000 + 600_000),
     finishedAt: ago(index * 7 * 60 * 60 * 1000),
     trigger: index === 2 ? "regenerate" : "submit",
-    requestedModel: index % 3 === 0 ? "claude-opus-5-5" : "claude-sonnet-5-5",
+    requestedModel: index % 3 === 0 ? "claude-opus-5-6" : "claude-sonnet-5-6",
     servedModel: index === 1 ? "claude-haiku-5-5" : null,
     effort: "medium",
     status:
@@ -866,7 +866,7 @@ function feedback(
       name: "Ada Lovelace",
       email: "ada@example.com",
     },
-    modelId: "claude-opus-5-5",
+    modelId: "claude-opus-5-6",
     chatId: feedbackId(1000 + index),
     messageId: feedbackId(2000 + index),
     ...patch,
@@ -886,7 +886,7 @@ export const demoFeedback: AdminFeedbackListRow[] = [
       name: "Grace Hopper",
       email: "grace@navy.example",
     },
-    modelId: "claude-sonnet-5-5",
+    modelId: "claude-sonnet-5-6",
   }),
   feedback(3),
   feedback(4, {

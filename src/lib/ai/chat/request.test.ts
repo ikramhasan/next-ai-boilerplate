@@ -28,7 +28,7 @@ describe("chatRequestSchema", () => {
         role: "user",
         parts: [{ type: "text", text: "Hi" }],
       },
-      model: "claude-opus-5-5",
+      model: "claude-opus-5-6",
       effort: "high",
     });
     expect(parsed.id).toBe(CHAT.toLowerCase());

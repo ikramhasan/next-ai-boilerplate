@@ -74,7 +74,7 @@ async function seedChat(userId: string, title: string, words: string) {
   const ids = [crypto.randomUUID(), crypto.randomUUID()];
   await db.query(
     `insert into chat (id, user_id, title, model_id, effort)
-     values ($1, $2, $3, 'claude-opus-5-5', 'medium')`,
+     values ($1, $2, $3, 'claude-opus-5-6', 'medium')`,
     [chatId, userId, title],
   );
   await db.query(
@@ -374,4 +374,56 @@ test("a reload with the chat on the device shows the conversation", async ({
   await page.reload();
   await expect(assistant(page)).toContainText(`Answer about ${second.words}`);
   await expect(chatLink(page, first.title)).toBeVisible();
+});
+
+test("a copy that names a retired model opens on its successor", async ({
+  page,
+  baseURL,
+}) => {
+  const problems = watchConsole(page);
+  const session = await signIn(db, baseURL ?? "", "replica-retired");
+  await addSessionCookies(page.context(), session);
+  const { first, second } = await twoChats(session.userId, "Retired");
+  await openBoth(page, first, second);
+  // As stored before the model was retired: nothing has changed on the
+  // server since, so the next pull does not send the chat again.
+  const renamed = await page.evaluate(async (userId) => {
+    const idb = await new Promise<IDBDatabase>((resolve, reject) => {
+      const open = indexedDB.open(`replica-${userId}`);
+      open.onsuccess = () => resolve(open.result);
+      open.onerror = () => reject(open.error);
+    });
+    const tx = idb.transaction(["chats", "bodies"], "readwrite");
+    let count = 0;
+    for (const name of ["chats", "bodies"]) {
+      const store = tx.objectStore(name);
+      const all = store.getAll();
+      all.onsuccess = () => {
+        for (const row of all.result) {
+          (row.chat ?? row).modelId = "claude-opus-5-5";
+          store.put(row);
+          count += 1;
+        }
+      };
+    }
+    await new Promise((resolve, reject) => {
+      tx.oncomplete = resolve;
+      tx.onerror = () => reject(tx.error);
+    });
+    idb.close();
+    return count;
+  }, session.userId);
+  expect(renamed).toBe(4);
+
+  await page.goto(`/chat/${first.id}`);
+  await expect(assistant(page)).toContainText(`Answer about ${first.words}`);
+  await expect(
+    page
+      .locator('[data-slot="model-selector-trigger"]')
+      .filter({ visible: true }),
+  ).toContainText("Opus 5.6");
+  await composer(page).fill("Go on");
+  await composer(page).press("Enter");
+  await expect(assistant(page)).toHaveCount(2);
+  expect(problems).toEqual([]);
 });

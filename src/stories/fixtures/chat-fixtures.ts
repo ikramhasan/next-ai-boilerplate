@@ -29,7 +29,7 @@ function chat(
   return {
     id: id(),
     title,
-    modelId: "claude-opus-5-5",
+    modelId: "claude-opus-5-6",
     effort: "medium",
     pinned: false,
     archived: false,
@@ -79,7 +79,7 @@ export const ARCHIVED_ITEMS: ChatListItem[] = [
 // --- Messages ------------------------------------------------------------------
 
 const USAGE = {
-  model: "claude-opus-5-5",
+  model: "claude-opus-5-6",
   inputTokens: 1_204,
   cacheReadTokens: 18_400,
   cacheWriteTokens: 0,
@@ -762,8 +762,8 @@ export const FALLBACK_THREAD: ChatUIMessage[] = [
       runId: "run-5",
       usage: {
         ...USAGE,
-        model: "claude-sonnet-5-5",
-        requestedModel: "claude-opus-5-5",
+        model: "claude-sonnet-5-6",
+        requestedModel: "claude-opus-5-6",
       },
     },
   ),

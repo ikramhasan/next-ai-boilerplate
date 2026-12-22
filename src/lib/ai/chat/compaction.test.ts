@@ -59,20 +59,20 @@ const block = {
 
 describe("compactionThreshold", () => {
   it("is the app's threshold on a 1M window", () => {
-    expect(compactionThreshold("claude-opus-5-5")).toBe(
+    expect(compactionThreshold("claude-opus-5-6")).toBe(
       COMPACTION_THRESHOLD_TOKENS,
     );
   });
 });
 
 describe("compactionDue", () => {
-  const threshold = compactionThreshold("claude-opus-5-5");
+  const threshold = compactionThreshold("claude-opus-5-6");
 
   it("compacts once the latest answer's context reaches the threshold", () => {
     expect(
       compactionDue(
         [user("u1"), answer("a1", threshold), user("u2")],
-        "claude-opus-5-5",
+        "claude-opus-5-6",
       ),
     ).toBe(true);
   });
@@ -83,11 +83,11 @@ describe("compactionDue", () => {
       answer("a1", threshold - 10),
       user("u2", "x".repeat(60)),
     ];
-    expect(compactionDue(history, "claude-opus-5-5")).toBe(true);
+    expect(compactionDue(history, "claude-opus-5-6")).toBe(true);
     expect(
       compactionDue(
         [user("u1"), answer("a1", threshold - 10), user("u2", "hi")],
-        "claude-opus-5-5",
+        "claude-opus-5-6",
       ),
     ).toBe(false);
   });
@@ -102,13 +102,13 @@ describe("compactionDue", () => {
           answer("a2"),
           user("u3"),
         ],
-        "claude-opus-5-5",
+        "claude-opus-5-6",
       ),
     ).toBe(true);
     expect(
       compactionDue(
         [user("u1"), answer("a1", 1_000), user("u2")],
-        "claude-opus-5-5",
+        "claude-opus-5-6",
       ),
     ).toBe(false);
   });
@@ -122,23 +122,23 @@ describe("compactionDue", () => {
       answer("a2", latest),
       user("u3"),
     ];
-    expect(compactionDue(history(failedAt + 5_000), "claude-opus-5-5")).toBe(
+    expect(compactionDue(history(failedAt + 5_000), "claude-opus-5-6")).toBe(
       false,
     );
     expect(
       compactionDue(
         history(failedAt + COMPACTION_RETRY_GROWTH_TOKENS),
-        "claude-opus-5-5",
+        "claude-opus-5-6",
       ),
     ).toBe(true);
   });
 
   it("never fires without a measured answer or a user message last", () => {
     expect(
-      compactionDue([user("u1"), answer("a1"), user("u2")], "claude-opus-5-5"),
+      compactionDue([user("u1"), answer("a1"), user("u2")], "claude-opus-5-6"),
     ).toBe(false);
     expect(
-      compactionDue([user("u1"), answer("a1", threshold)], "claude-opus-5-5"),
+      compactionDue([user("u1"), answer("a1", threshold)], "claude-opus-5-6"),
     ).toBe(false);
   });
 });

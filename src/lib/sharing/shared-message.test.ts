@@ -36,13 +36,13 @@ const answer = {
   role: "assistant",
   metadata: {
     runId: "wrun_01M9RS31NDEKJD4D9NMS239EH3",
-    requestedModel: "claude-opus-5-5",
+    requestedModel: "claude-opus-5-6",
     effort: "medium",
     status: "completed",
     finishReason: "stop",
     reasoningMs: [1200],
     usage: {
-      model: "claude-opus-5-5",
+      model: "claude-opus-5-6",
       inputTokens: 24,
       cacheReadTokens: 3580,
       cacheWriteTokens: 360,

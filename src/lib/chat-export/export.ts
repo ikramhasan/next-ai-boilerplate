@@ -4,7 +4,7 @@ import { siteConfig } from "@/config/site";
 import { intlLocale, type Locale } from "@/i18n/config";
 import { getServerTranslator } from "@/i18n/server";
 import { loadChat } from "@/lib/ai/chat/data";
-import { MODEL_IDS, MODELS, type ModelId } from "@/lib/ai/models";
+import { modelDisplayName } from "@/lib/ai/models";
 import { appOrigin } from "@/lib/auth/route";
 import type { SessionUser } from "@/lib/auth/session";
 import { chatErrorText } from "@/lib/chat-ui/errors";
@@ -58,9 +58,7 @@ async function viewerTimeZone(): Promise<string> {
 }
 
 function modelName(id: string): string | null {
-  return (MODEL_IDS as readonly string[]).includes(id)
-    ? MODELS[id as ModelId].name
-    : null;
+  return modelDisplayName(id) ?? null;
 }
 
 /** The ten digits of `locale`, or null when they are 0-9. */

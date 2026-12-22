@@ -1,5 +1,5 @@
 import type { UIMessageChunk } from "ai";
-import { isModelId, MODELS } from "@/lib/ai/models";
+import { currentModelId, MODELS } from "@/lib/ai/models";
 import type {
   ChatErrorInfo,
   ChatMessageMetadata,
@@ -47,7 +47,7 @@ export function contextPercentOf(tokens: number, window: number): number {
 
 /** The context window of the model that answered (else the one picked). */
 function contextWindowOf(...candidates: unknown[]): number | undefined {
-  const id = candidates.find(isModelId);
+  const id = candidates.map(currentModelId).find((model) => model);
   return id ? MODELS[id].contextWindow : undefined;
 }
 

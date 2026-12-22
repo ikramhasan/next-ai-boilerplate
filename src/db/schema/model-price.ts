@@ -14,7 +14,7 @@ export const modelPrice = pgTable(
     id: primaryId(),
     /** e.g. `anthropic`. */
     provider: text().notNull(),
-    /** The provider's model id, e.g. `claude-sonnet-5-5`. */
+    /** The provider's model id, e.g. `claude-sonnet-5-6`. */
     modelId: text().notNull(),
     /** Prices as published by `source` (per-token rates, cache rates, ...). */
     pricing: jsonb().$type<Record<string, unknown>>().notNull(),

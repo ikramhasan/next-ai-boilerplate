@@ -48,7 +48,7 @@ async function seedLongChat(userId: string, turns: number) {
   const chatId = crypto.randomUUID();
   await db.query(
     `insert into chat (id, user_id, title, model_id, effort)
-     values ($1, $2, 'A long conversation', 'claude-opus-5-5', 'medium')`,
+     values ($1, $2, 'A long conversation', 'claude-opus-5-6', 'medium')`,
     [chatId, userId],
   );
   let parent: string | null = null;

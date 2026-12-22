@@ -30,7 +30,7 @@ import { MOCK_WEB_RESULTS } from "./web-fixtures";
  *   mock:spend-limit     fails with 400 "credit balance is too low"
  *   mock:network         fails as if the connection dropped
  *   mock:stream-error    streams some text, then an overloaded error event
- *   mock:fallback        answered by claude-sonnet-5-5 (a served-model swap)
+ *   mock:fallback        answered by claude-sonnet-5-6 (a served-model swap)
  *   mock:compact         compacts the conversation before answering (the
  *                        server decides it like a real threshold), then
  *                        answers with the start of the summary it read, or
@@ -802,7 +802,7 @@ export function scriptFor(prompt: MockPrompt): MockScript {
     case "fallback":
       return base({
         chunks: chunkText(defaultAnswer(prompt)),
-        servedModelId: "claude-sonnet-5-5",
+        servedModelId: "claude-sonnet-5-6",
       });
     case "compact":
       return base({

@@ -64,7 +64,7 @@ async function seedChat(
   const chatId = crypto.randomUUID();
   await db.query(
     `insert into chat (id, user_id, title, model_id, effort)
-     values ($1, $2, $3, 'claude-opus-5-5', 'medium')`,
+     values ($1, $2, $3, 'claude-opus-5-6', 'medium')`,
     [chatId, userId, title],
   );
   // Long enough that a few turns scroll.

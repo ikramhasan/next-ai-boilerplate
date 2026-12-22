@@ -25,7 +25,7 @@ import {
   type AdminChatListOptions,
   adminChatListToParams,
 } from "@/lib/admin/filters";
-import { isModelId, MODELS } from "@/lib/ai/models";
+import { modelDisplayName } from "@/lib/ai/models";
 import { AdminPagination } from "./admin-pagination";
 import { useAdminFormat } from "./use-admin-format";
 import { useAdminUrl } from "./use-admin-url";
@@ -59,7 +59,7 @@ export interface AdminChatListData {
 }
 
 function modelName(id: string): string {
-  return isModelId(id) ? MODELS[id].name.replace(/^Claude /, "") : id;
+  return modelDisplayName(id)?.replace(/^Claude /, "") ?? id;
 }
 
 function adminChatHref(userId: string, chatId: string): AppHref {

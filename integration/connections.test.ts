@@ -122,7 +122,7 @@ async function createUser(label: string): Promise<string> {
 async function createChat(userId: string): Promise<string> {
   const [row] = await db
     .insert(chat)
-    .values({ userId, modelId: "claude-opus-5-5", effort: "medium" })
+    .values({ userId, modelId: "claude-opus-5-6", effort: "medium" })
     .returning({ id: chat.id });
   if (!row) {
     throw new Error("no chat");

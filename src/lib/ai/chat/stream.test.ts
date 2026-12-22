@@ -22,7 +22,7 @@ import type {
 const decoration: StreamDecoration = {
   runId: "wrun_test",
   messageId: "0193c1d2-7e4f-7a00-8b00-0000000000aa",
-  requestedModel: "claude-opus-5-5",
+  requestedModel: "claude-opus-5-6",
   effort: "medium",
   base: null,
 };
@@ -143,7 +143,7 @@ describe("toUIChunkStream", () => {
       messageId: decoration.messageId,
       messageMetadata: {
         runId: "wrun_test",
-        requestedModel: "claude-opus-5-5",
+        requestedModel: "claude-opus-5-6",
         effort: "medium",
         status: "streaming",
       },

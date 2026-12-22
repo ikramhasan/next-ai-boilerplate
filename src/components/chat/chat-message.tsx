@@ -50,7 +50,7 @@ import {
   type ChatUIMessage,
   isFullUsage,
 } from "@/lib/ai/chat/types";
-import { isModelId, MODELS } from "@/lib/ai/models";
+import { modelDisplayName } from "@/lib/ai/models";
 import { chatErrorText } from "@/lib/chat-ui/errors";
 import type { CreditOffer } from "@/lib/credits/plan";
 import { isRatableStatus } from "@/lib/feedback/types";
@@ -82,7 +82,7 @@ function modelName(id: string | undefined, unknown: string): string {
   if (!id) {
     return unknown;
   }
-  return isModelId(id) ? MODELS[id].name : id;
+  return modelDisplayName(id) ?? id;
 }
 
 export interface BranchInfo {

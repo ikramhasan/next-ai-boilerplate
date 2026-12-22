@@ -33,7 +33,7 @@ function InComposer({
   const [selection, setSelection] = useState<{
     model: ModelId;
     effort: Effort;
-  }>({ model: "claude-opus-5-5", effort: "medium" });
+  }>({ model: "claude-opus-5-6", effort: "medium" });
   return (
     <div className="mx-auto flex min-h-dvh w-full max-w-3xl flex-col justify-end px-4 pb-6">
       <Composer
@@ -109,14 +109,14 @@ export const stories: StoryFile = {
           {(["ask", "bypass"] as const).map((mode) => (
             <ModelPicker
               key={mode}
-              model="claude-opus-5-5"
+              model="claude-opus-5-6"
               effort="medium"
               onChange={() => undefined}
               permission={{ mode, saving: false, onChange: () => undefined }}
             />
           ))}
           <ModelPicker
-            model="claude-opus-5-5"
+            model="claude-opus-5-6"
             effort="medium"
             onChange={() => undefined}
             permission={{

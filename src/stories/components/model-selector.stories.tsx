@@ -142,9 +142,9 @@ const MODELS: Model[] = [
     defaultEffort: "high",
   },
   {
-    id: "claude-opus-5-5",
-    name: "Claude Opus 5.5",
-    shortName: "Opus 5.5",
+    id: "claude-opus-5-6",
+    name: "Claude Opus 5.6",
+    shortName: "Opus 5.6",
     provider: "Anthropic",
     icon: <AnthropicMark />,
     description: "Frontier intelligence for complex coding and agents.",
@@ -155,9 +155,9 @@ const MODELS: Model[] = [
     defaultEffort: "high",
   },
   {
-    id: "claude-sonnet-5-5",
-    name: "Claude Sonnet 5.5",
-    shortName: "Sonnet 5.5",
+    id: "claude-sonnet-5-6",
+    name: "Claude Sonnet 5.6",
+    shortName: "Sonnet 5.6",
     provider: "Anthropic",
     icon: <AnthropicMark />,
     description: "Balanced speed and intelligence for everyday work.",
@@ -239,8 +239,8 @@ const MORE_MODELS: Model[] = [
 // Input / output price per 1M tokens.
 const PRICES: Record<string, string> = {
   "claude-fable-5-2": "$12 / $60",
-  "claude-opus-5-5": "$6 / $30",
-  "claude-sonnet-5-5": "$2 / $10",
+  "claude-opus-5-6": "$6 / $30",
+  "claude-sonnet-5-6": "$2 / $10",
   "claude-haiku-5-5": "$0.50 / $2.50",
   "gpt-6-1-sol": "$3 / $18",
   "gemini-4-argon": "$4 / $20",
@@ -372,7 +372,7 @@ function Composer() {
           <PlusIcon />
         </Button>
         <div className="ms-auto flex items-center gap-2">
-          <ModelSelector defaultValue="claude-opus-5-5" defaultEffort="ultra">
+          <ModelSelector defaultValue="claude-opus-5-6" defaultEffort="ultra">
             <ModelSelectorTrigger>
               <SelectedModel models={MODELS} />
             </ModelSelectorTrigger>
@@ -403,7 +403,7 @@ function Composer() {
 
 function EffortLevels() {
   return (
-    <ModelSelector defaultValue="claude-sonnet-5-5" defaultEffort="max">
+    <ModelSelector defaultValue="claude-sonnet-5-6" defaultEffort="max">
       <ModelSelectorTrigger>
         <SelectedModel models={MODELS} />
       </ModelSelectorTrigger>
@@ -423,7 +423,7 @@ function Composition() {
   return (
     <ModelSelector
       searchable
-      defaultValue="claude-opus-5-5"
+      defaultValue="claude-opus-5-6"
       defaultEffort="medium"
     >
       <ModelSelectorTrigger>
@@ -461,7 +461,7 @@ function Composition() {
 }
 
 function Controlled() {
-  const [model, setModel] = useState("claude-opus-5-5");
+  const [model, setModel] = useState("claude-opus-5-6");
   const [effort, setEffort] = useState("high");
   const current = MODELS.find((item) => item.id === model);
   const level = current?.efforts?.find((item) => item.value === effort);

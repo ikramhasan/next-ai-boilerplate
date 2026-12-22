@@ -40,7 +40,7 @@ import type {
   AdminUserDetail,
   Paged,
 } from "@/lib/admin/user-detail";
-import { isModelId, MODELS } from "@/lib/ai/models";
+import { modelDisplayName } from "@/lib/ai/models";
 import { AdminQueryPagination } from "./admin-pagination";
 import { AdminUserAvatar, AdminUserBadges } from "./admin-user-identity";
 import { useAdminFormat } from "./use-admin-format";
@@ -57,7 +57,7 @@ function modelName(id: string | null): string {
   if (!id) {
     return "—";
   }
-  return isModelId(id) ? MODELS[id].name.replace(/^Claude /, "") : id;
+  return modelDisplayName(id)?.replace(/^Claude /, "") ?? id;
 }
 
 function When({

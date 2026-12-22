@@ -35,7 +35,7 @@ import type { Locale } from "@/i18n/config";
 import { getServerTranslator } from "@/i18n/server";
 import { dailySpendCapFor } from "@/lib/admin/enforcement";
 import { GLOBAL_DAILY_SPEND_CAP_NANO_USD, utcDayStart } from "@/lib/ai/limits";
-import type { Effort, ModelId } from "@/lib/ai/models";
+import { type Effort, type ModelId, storedModelId } from "@/lib/ai/models";
 import { deleteChatAttachments } from "@/lib/attachments/model";
 import { chatErrorText } from "@/lib/chat-ui/errors";
 import {
@@ -102,7 +102,7 @@ export function summaryOf(row: ChatRow, sharing: ChatSharing): ChatSummary {
   return {
     id: row.id,
     title: row.title,
-    modelId: row.modelId as ModelId,
+    modelId: storedModelId(row.modelId),
     effort: row.effort as Effort,
     pinned: row.pinnedAt !== null,
     archived: row.archivedAt !== null,

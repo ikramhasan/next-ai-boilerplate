@@ -262,7 +262,7 @@ function chat(messages: ExportMessage[]): TypstChat {
     lang: "en",
     messages,
     formatTime: () => "12 Dec, 08:00",
-    modelName: (id) => (id === "claude-opus-5-5" ? "Claude Opus 5.5" : null),
+    modelName: (id) => (id === "claude-opus-5-6" ? "Claude Opus 5.6" : null),
   };
 }
 
@@ -278,7 +278,7 @@ describe("chatToTypst", () => {
             { name: null, kind: null },
           ],
         }),
-        message({ text: "**Hello**", modelId: "claude-opus-5-5" }),
+        message({ text: "**Hello**", modelId: "claude-opus-5-6" }),
         message({ text: "" }),
       ]),
       LABELS,
@@ -291,7 +291,7 @@ describe("chatToTypst", () => {
       'attachments: attachments(("a.pdf", "PDF"), ("File", none),)',
     );
     expect(source).toContain('initials: "AL"');
-    expect(source).toContain('model: "Claude Opus 5.5"');
+    expect(source).toContain('model: "Claude Opus 5.6"');
     // The empty answer has nothing to show.
     expect(source.match(/#assistant-message/g)).toHaveLength(1);
     for (const name of identifiers(source)) {

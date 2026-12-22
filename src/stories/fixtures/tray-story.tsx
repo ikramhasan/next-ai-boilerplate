@@ -130,7 +130,7 @@ export function StoryComposer({
   const [selection, setSelection] = useState<{
     model: ModelId;
     effort: Effort;
-  }>({ model: "claude-opus-5-5", effort: "medium" });
+  }>({ model: "claude-opus-5-6", effort: "medium" });
   return (
     <Composer
       value={draft}

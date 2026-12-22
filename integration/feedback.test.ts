@@ -57,13 +57,13 @@ async function seed() {
     {
       id: seeded.chatId,
       userId: alice,
-      modelId: "claude-opus-5-5",
+      modelId: "claude-opus-5-6",
       effort: "medium",
     },
     {
       id: seeded.doomedChat,
       userId: alice,
-      modelId: "claude-opus-5-5",
+      modelId: "claude-opus-5-6",
       effort: "medium",
     },
   ]);

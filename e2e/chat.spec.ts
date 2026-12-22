@@ -99,8 +99,8 @@ test("a turn streams and is stored exactly as the client saw it", async ({
   expect(stored.metadata).toEqual(plain(message?.metadata));
   expect(message?.metadata).toMatchObject({
     status: "completed",
-    requestedModel: "claude-opus-5-5",
-    usage: { model: "claude-opus-5-5", modelCalls: 1, currency: "USD" },
+    requestedModel: "claude-opus-5-6",
+    usage: { model: "claude-opus-5-6", modelCalls: 1, currency: "USD" },
   });
 
   const { rows: chats } = await db.query(
@@ -773,7 +773,7 @@ test("usage rows and totals match the mock's numbers exactly", async ({
       reasoning_tokens: String(turn.usage.reasoning),
       total_tokens: String(turn.usage.input + turn.usage.output),
       unpriced_reason: null,
-      served_model_id: "claude-opus-5-5",
+      served_model_id: "claude-opus-5-6",
     });
     // Only the first turn names the chat.
     const titleCalls = calls.filter((call) => call.purpose === "title");

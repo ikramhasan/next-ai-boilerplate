@@ -1,8 +1,8 @@
 import {
+  currentModelId,
   DEFAULT_MODEL_ID,
   type Effort,
   isEffort,
-  isModelId,
   MODELS,
   type ModelId,
 } from "@/lib/ai/models";
@@ -32,10 +32,11 @@ function defaultModelChoice(): ModelChoice {
   };
 }
 
-/** `claude-opus-5-5:high` → a choice the app offers, or the default. */
+/** `claude-opus-5-6:high` → a choice the app offers, or the default. */
 function parseModelChoice(value: string | undefined): ModelChoice {
-  const [model, effort] = (value ?? "").split(":");
-  if (!isModelId(model)) {
+  const [id, effort] = (value ?? "").split(":");
+  const model = currentModelId(id);
+  if (!model) {
     return defaultModelChoice();
   }
   const config = MODELS[model];
