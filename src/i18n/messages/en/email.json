@@ -81,5 +81,12 @@
     "intro": "Hi {name}, the email for your account was changed to {newEmail} on {when}. Your other devices were signed out.",
     "introText": "The email for your account was changed to {newEmail} on {when}. Your other devices were signed out.",
     "advice": "If this wasn't you, contact us right away."
+  },
+  "accountExists": {
+    "subject": "You already have a {appName} account",
+    "heading": "You already have an account",
+    "intro": "Hi {name}, someone tried to sign up with this mailbox. Your account uses {email}. Sign in with that address.",
+    "action": "Sign in",
+    "footnote": "If this was not you, you can ignore this email. Nothing changed."
   }
 }

@@ -1,4 +1,5 @@
 import type { AdminCreditSettingsHandlers } from "@/components/admin/admin-credit-settings";
+import type { AdminEmailDomainsHandlers } from "@/components/admin/admin-email-domains";
 import type { AdminEventView } from "@/components/admin/admin-event";
 import type { AdminFeedbackListRow } from "@/components/admin/admin-feedback";
 import type { AdminUserCreditsHandlers } from "@/components/admin/admin-user-credits";
@@ -808,6 +809,18 @@ export function fakeCreditSettingsHandlers(): AdminCreditSettingsHandlers {
       const micros = amount === null ? null : credits(amount);
       return { micros, inForceMicros: micros ?? credits(500) };
     }),
+    confirmPassword: sudo.confirmPassword,
+  };
+}
+
+/** Email domain rules, faked (`fakeSudo`). */
+export function fakeEmailDomainsHandlers(): AdminEmailDomainsHandlers {
+  const sudo = fakeSudo();
+  return {
+    setEmailDomainRule: sudo.action(
+      (input) => input as { domain: string; rule: "allow" | "block" },
+    ),
+    removeEmailDomainRule: sudo.action(() => ({ removed: true as const })),
     confirmPassword: sudo.confirmPassword,
   };
 }

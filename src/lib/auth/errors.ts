@@ -40,6 +40,8 @@ const MESSAGE_KEYS: Record<string, AuthErrorKey> = {
   PASSKEY_NOT_FOUND: "passkeyNotFound",
   ACCOUNT_SUSPENDED: "accountSuspended",
   SIGNUPS_CLOSED: "signupsClosed",
+  DISPOSABLE_EMAIL: "disposableEmail",
+  ACCOUNT_EXISTS: "accountExists",
   SUBSCRIPTION_NOT_ENDED: "subscriptionNotEnded",
 };
 

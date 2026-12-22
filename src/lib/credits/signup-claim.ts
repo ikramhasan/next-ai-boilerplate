@@ -1,4 +1,5 @@
 import { createHmac } from "node:crypto";
+import { mailboxOf } from "@/lib/auth/mailbox";
 
 /*
  * The key of an email's sign-up credit claim (`signup_credit_claim`): one
@@ -7,10 +8,10 @@ import { createHmac } from "node:crypto";
  */
 
 /**
- * The address as a mailbox: trimmed, lower-cased, and with any `+tag`
+ * The form of an address older claims are keyed by: trimmed, lower-cased, and with any `+tag`
  * removed from the local part (`Name+1@X.com` is `name@x.com`).
  */
-export function normaliseClaimEmail(email: string): string {
+function normaliseClaimEmail(email: string): string {
   const lowered = email.trim().toLowerCase();
   const at = lowered.lastIndexOf("@");
   if (at < 0) {
@@ -22,9 +23,19 @@ export function normaliseClaimEmail(email: string): string {
   return `${plus < 0 ? local : local.slice(0, plus)}@${domain}`;
 }
 
-/** Hex HMAC-SHA256 of the normalised email under `secret`. */
-export function signupClaimHash(email: string, secret: string): string {
-  return createHmac("sha256", secret)
-    .update(`signup-credit-claim:${normaliseClaimEmail(email)}`)
-    .digest("hex");
+/**
+ * The claim keys of an email, each the hex HMAC-SHA256 of a form of the
+ * address under `secret`: its mailbox (`mailboxOf`), and, where it differs
+ * (Gmail's dots), the form claims were keyed by before, so one made then
+ * still counts. Sorted, so concurrent claims lock in one order.
+ */
+export function signupClaimHashes(email: string, secret: string): string[] {
+  const forms = new Set([mailboxOf(email), normaliseClaimEmail(email)]);
+  return [...forms]
+    .map((form) =>
+      createHmac("sha256", secret)
+        .update(`signup-credit-claim:${form}`)
+        .digest("hex"),
+    )
+    .sort();
 }

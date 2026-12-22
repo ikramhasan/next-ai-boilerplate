@@ -11,6 +11,7 @@ import { emailChange } from "@/db/schema/email-change";
 import { waitlistEntry } from "@/db/schema/waitlist";
 import { env } from "@/env";
 import { describePerson } from "@/lib/analytics/person";
+import { mailboxTakenByAnother } from "@/lib/auth/account-rules";
 import { authEventValues, recordAuthEvent } from "@/lib/auth/audit";
 import {
   type CodeBinding,
@@ -22,6 +23,7 @@ import type {
   EmailChangeProgress,
   EmailChangeStep,
 } from "@/lib/auth/email-change-types";
+import { isEmailDomainRefused } from "@/lib/auth/email-domains";
 import { emailLocale } from "@/lib/auth/notices";
 import { consumeRateLimit, emailKey } from "@/lib/auth/rate-limit";
 import { queueEmail } from "@/lib/email/send";
@@ -52,8 +54,9 @@ import {
  *   code is then about 25 tries in a million a day, each day's tries
  *   mailing the owner five codes they did not ask for.
  * - The new address is reserved by nothing. It is checked when its code is
- *   sent (5 a day per address, across accounts) and again in the transaction that moves it (the unique index on
- *   `user.email` is the last word). An address that has an account gets a
+ *   sent (5 a day per address, across accounts) and again in the transaction
+ *   that moves it (the unique `user.email` and `user.mailbox` are the last
+ *   word). An address whose mailbox has another account gets a
  *   notice instead of a code, and the requester sees the same screen either
  *   way: no enumeration.
  * - The move, in one transaction with the user row locked: the address
@@ -80,6 +83,7 @@ const NEW_ADDRESS_LIMIT = { window: 24 * 60 * 60, max: 5 };
 
 export type EmailChangeRefusalCode =
   | "same-email"
+  | "disposable"
   | "cooldown"
   | "expired"
   | "wrong-code"
@@ -136,14 +140,6 @@ async function readOwner(userId: string) {
   return row ?? null;
 }
 
-async function emailTaken(email: string): Promise<boolean> {
-  const [row] = await db
-    .select({ id: userTable.id })
-    .from(userTable)
-    .where(eq(userTable.email, email));
-  return Boolean(row);
-}
-
 async function changedRecently(userId: string): Promise<boolean> {
   const [row] = await db
     .select({ id: authEvent.id })
@@ -175,7 +171,10 @@ async function stageCode(
   headers: Headers | null,
 ): Promise<{ codeHash: string | null; send: () => void }> {
   const locale = emailLocale(owner, headers);
-  if (row.stage === "new" && (await emailTaken(row.newEmail))) {
+  if (
+    row.stage === "new" &&
+    (await mailboxTakenByAnother(row.newEmail, binding.userId))
+  ) {
     return {
       codeHash: null,
       send: () => queueEmail(row.newEmail, emailInUseTemplate({ locale })),
@@ -224,6 +223,9 @@ export async function checkEmailChangeAllowed(
   }
   if (newEmail === account.email.toLowerCase()) {
     throw new EmailChangeRefusal("same-email");
+  }
+  if (await isEmailDomainRefused(newEmail)) {
+    throw new EmailChangeRefusal("disposable");
   }
   if (await changedRecently(userId)) {
     throw new EmailChangeRefusal("cooldown");
@@ -469,11 +471,7 @@ async function commit(row: Row, headers: Headers | null): Promise<void> {
       if (!(owner && still && owner.email === row.currentEmail)) {
         throw new EmailChangeRefusal("expired");
       }
-      const [taken] = await tx
-        .select({ id: userTable.id })
-        .from(userTable)
-        .where(eq(userTable.email, row.newEmail));
-      if (taken) {
+      if (await mailboxTakenByAnother(row.newEmail, row.userId, tx)) {
         throw new EmailChangeRefusal("unavailable");
       }
       await tx

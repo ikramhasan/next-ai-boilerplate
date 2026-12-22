@@ -1,5 +1,6 @@
 import { cn } from "cn";
 import {
+  AtSignIcon,
   BanIcon,
   CircleCheckIcon,
   CoinsIcon,
@@ -67,7 +68,9 @@ type ActionKey =
   | "adminGrant"
   | "adminRevoke"
   | "waitlistInvite"
-  | "waitlistRemove";
+  | "waitlistRemove"
+  | "emailDomainSet"
+  | "emailDomainRemove";
 
 interface ActionInfo {
   /** `admin.events.actions.<key>`. */
@@ -140,6 +143,16 @@ const ADMIN_ACTIONS: Record<string, ActionInfo> = {
   "waitlist.remove": {
     key: "waitlistRemove",
     icon: UserRoundMinusIcon,
+    tone: "default",
+  },
+  "email_domain.set": {
+    key: "emailDomainSet",
+    icon: AtSignIcon,
+    tone: "accent",
+  },
+  "email_domain.remove": {
+    key: "emailDomainRemove",
+    icon: AtSignIcon,
     tone: "default",
   },
 };
@@ -360,6 +373,17 @@ const SENTENCES: Record<
   "waitlist.remove": (details) => ({
     key: "sentences.waitlistRemove",
     values: { address: text(details.email) ?? "" },
+  }),
+  "email_domain.set": (details) => ({
+    key:
+      details.rule === "allow"
+        ? "sentences.emailDomainAllowed"
+        : "sentences.emailDomainBlocked",
+    values: { domain: text(details.domain) ?? "" },
+  }),
+  "email_domain.remove": (details) => ({
+    key: "sentences.emailDomainRemoved",
+    values: { domain: text(details.domain) ?? "" },
   }),
 };
 

@@ -437,6 +437,35 @@ describe("changing the email", () => {
     expect((await emailOf(owner.id))?.email).toBe(owner.email);
   });
 
+  it("treats another spelling of someone's mailbox as theirs", async () => {
+    const account = await createVerifiedUser("spelling");
+    const owner = await createVerifiedUser("spelling-owner");
+    const variant = owner.email.replace("@", "+mine@");
+    const { verified, next } = await throughCurrent(account, variant);
+    expect(verified).toMatchObject({ ok: true, data: { kind: "code" } });
+    await waitForEmail(variant, /tried to use this email/, { after: next });
+    expect((await emailOf(account.id))?.email).toBe(account.email);
+  });
+
+  it("moves to another spelling of the account's own mailbox", async () => {
+    const account = await createVerifiedUser("respell");
+    const variant = account.email.replace("@", "+new@");
+    const { next } = await throughCurrent(account, variant);
+    const code = await codeFrom(variant, NEW_SUBJECT, next);
+    expect(await verifyEmailChangeCodeAction({ code })).toEqual({
+      ok: true,
+      data: { kind: "done", email: variant },
+    });
+  });
+
+  it("refuses a disposable address before asking for proof", async () => {
+    const account = await createVerifiedUser("throwaway");
+    as(account.browser);
+    expect(
+      await startEmailChangeAction({ newEmail: "someone@mailinator.com" }),
+    ).toMatchObject({ ok: false, error: "Use a permanent email address." });
+  });
+
   it("re-checks the address when it moves", async () => {
     const account = await createVerifiedUser("race");
     const rival = await createVerifiedUser("race-rival");

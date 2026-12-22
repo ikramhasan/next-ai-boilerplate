@@ -9,6 +9,7 @@ import { useAppRouter } from "@/i18n/use-app-router";
 /** `/api/waitlist`'s error codes, in this page's words. */
 const ERROR_KEYS = {
   invalid_email: { key: "errors.invalidEmail", field: "email" },
+  disposable_email: { key: "errors.disposableEmail", field: "email" },
   captcha_missing: { key: "errors.captchaMissing", field: "captcha" },
   captcha_failed: { key: "errors.captchaFailed", field: "captcha" },
   rate_limited: { key: "waitlist.rateLimited", field: undefined },

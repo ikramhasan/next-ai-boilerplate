@@ -381,3 +381,25 @@ test("a shared chat link explains which address to use", async ({ page }) => {
 
   expect(problems).toEqual([]);
 });
+
+test("a disposable address is refused on the form, a refused Google sign-in on arrival", async ({
+  page,
+}) => {
+  await page.goto("/sign-up");
+  await page.getByLabel("Name").fill("Throwaway");
+  await page.getByLabel("Email").fill("someone@mailinator.com");
+  await page
+    .getByLabel("Password", { exact: true })
+    .fill(`e2e ${crypto.randomUUID()} pass`);
+  await waitForCaptcha(page);
+  await page.getByRole("button", { name: "Create account" }).click();
+  await expect(page.getByText("Use a permanent email address.")).toBeVisible();
+  await expect(page.getByLabel("Email")).toHaveAttribute(
+    "aria-invalid",
+    "true",
+  );
+
+  // Where Better Auth sends it (`errorCallbackURL`).
+  await page.goto("/sign-in?error=ACCOUNT_EXISTS");
+  await expect(page.getByText(/You already have an account/)).toBeVisible();
+});
