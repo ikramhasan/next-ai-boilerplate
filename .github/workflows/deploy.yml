@@ -30,7 +30,9 @@ permissions:
 
 jobs:
   deploy:
-    if: vars.DEPLOY_HOST != ''
+    # `!cancelled()`: a job skipped earlier in the calling CI run must not skip
+    # this one (see the deploy job in ci.yml).
+    if: ${{ !cancelled() && vars.DEPLOY_HOST != '' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     # Deploys queue, never overlap (the server holds a lock as well).
