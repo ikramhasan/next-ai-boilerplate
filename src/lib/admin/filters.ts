@@ -302,6 +302,49 @@ export function adminFeedbackFiltersToParams(
 }
 
 /**
+ * The referral list (`/admin/referrals`): `?status=joined|held|review|
+ * rewarded|void&page=&pageSize=`, beside the figures' own range keys.
+ */
+export const REFERRAL_FILTER_STATUSES = [
+  "review",
+  "joined",
+  "held",
+  "rewarded",
+  "void",
+] as const;
+
+export const adminReferralFiltersSchema = z.object({
+  status: optional(z.enum(REFERRAL_FILTER_STATUSES)),
+  page,
+  pageSize,
+});
+
+export type AdminReferralFilters = z.infer<typeof adminReferralFiltersSchema>;
+
+export function parseAdminReferralFilters(
+  input: SearchParamsInput,
+): AdminReferralFilters {
+  return adminReferralFiltersSchema.parse(toRecord(input));
+}
+
+/** The referral list's URL query: the inverse of the parser. */
+export function adminReferralFiltersToParams(
+  filters: AdminReferralFilters,
+): URLSearchParams {
+  const params = new URLSearchParams();
+  if (filters.status !== undefined) {
+    params.set("status", filters.status);
+  }
+  if (filters.page !== 1) {
+    params.set("page", String(filters.page));
+  }
+  if (filters.pageSize !== DEFAULT_PAGE_SIZE) {
+    params.set("pageSize", String(filters.pageSize));
+  }
+  return params;
+}
+
+/**
  * The waitlist (`/admin/waitlist`): `?status=invited|joined&q=&page=
  * &pageSize=`. No `status` is the people still waiting; `q` matches the
  * address.

@@ -36,11 +36,13 @@ type SignUpValues = {
   email: string;
   password: string;
   photo: File | null;
+  /** An invite code, when one was typed. */
+  code: string;
 };
 
 export type SignUpViewProps = {
   captcha: ReactNode;
-  defaultValues?: Partial<Omit<SignUpValues, "photo">>;
+  defaultValues?: Partial<Omit<SignUpValues, "photo" | "code">>;
   /** Preview shown before any file is picked (stories). */
   defaultPhotoUrl?: string | null;
   defaultError?: { message: string; field?: string };
@@ -50,6 +52,10 @@ export type SignUpViewProps = {
   signInHref?: AppHref;
   /** An invitation's address: shown, not editable. */
   emailLocked?: boolean;
+  /** Whose invite link brought them. */
+  referrerName?: string;
+  /** Offer a field for an invite code. */
+  askForCode?: boolean;
   onSubmit: (values: SignUpValues) => Promise<SubmitResult>;
 };
 
@@ -61,6 +67,8 @@ export function SignUpView({
   notice,
   signInHref = "/sign-in",
   emailLocked = false,
+  referrerName,
+  askForCode = false,
   onSubmit,
 }: SignUpViewProps) {
   const t = useTranslations("auth.signUp");
@@ -76,6 +84,8 @@ export function SignUpView({
   useEarlyInput(nameInput, name, setName);
   useEarlyInput(emailInput, email, setEmail);
   useEarlyInput(passwordInput, password, setPassword);
+  const [code, setCode] = useState("");
+  const [codeShown, setCodeShown] = useState(defaultError?.field === "code");
   const [photo, setPhoto] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(defaultPhotoUrl);
   const [pending, setPending] = useState(false);
@@ -106,7 +116,13 @@ export function SignUpView({
     setPending(true);
     setError(null);
     try {
-      const result = await onSubmit({ name, email, password, photo });
+      const result = await onSubmit({
+        name,
+        email,
+        password,
+        photo,
+        code: code.trim(),
+      });
       if (!result.ok) {
         setError({ message: result.error, field: result.field });
         setPending(false);
@@ -132,6 +148,7 @@ export function SignUpView({
       })}
     >
       {notice ? <FormMessage tone="info">{notice}</FormMessage> : null}
+      <InvitedBy name={referrerName} />
       {error && !error.field ? (
         <FormMessage>{error.message}</FormMessage>
       ) : null}
@@ -210,6 +227,36 @@ export function SignUpView({
             </FieldDescription>
           )}
         </Field>
+        {askForCode && codeShown ? (
+          <Field data-invalid={invalid("code")}>
+            <FieldLabel htmlFor="sign-up-code">{t("code")}</FieldLabel>
+            <Input
+              id="sign-up-code"
+              name="code"
+              autoComplete="off"
+              autoCapitalize="characters"
+              spellCheck={false}
+              autoFocus
+              maxLength={20}
+              value={code}
+              onChange={(event) => setCode(event.target.value)}
+              aria-invalid={invalid("code")}
+            />
+            {fieldError("code")}
+          </Field>
+        ) : null}
+        {askForCode && !codeShown ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            // Its text lines up with the labels above.
+            className="-ms-3 self-start"
+            onClick={() => setCodeShown(true)}
+          >
+            {t("haveCode")}
+          </Button>
+        ) : null}
         {captcha}
         {fieldError("captcha")}
         <Button type="submit" className="w-full" disabled={pending}>
@@ -218,5 +265,15 @@ export function SignUpView({
         </Button>
       </form>
     </AuthCard>
+  );
+}
+
+/** Whose invite link brought them; nothing without one. */
+function InvitedBy({ name }: { name: string | undefined }) {
+  const t = useTranslations("auth");
+  return name === undefined ? null : (
+    <FormMessage tone="info">
+      {t("signUp.notices.referrer", { name: name || t("referral.friend") })}
+    </FormMessage>
   );
 }

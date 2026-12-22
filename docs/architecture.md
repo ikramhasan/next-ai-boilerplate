@@ -61,6 +61,11 @@ signup_credit_claim (HMAC of each email that had sign-up credits; outlives
               the account; no reference to user)
 app_setting  (one row: signups_enabled, chat_enabled, credit markup, sign-up
               credits; missing = on, defaults from limits.ts)
+referral_code (a user's invite code)
+referral     (who invited whom, on what terms, and what became of it; either
+              side null once deleted)
+referral_invite (an address a user invited by email)
+referral_day (invite links opened, a number a day)
 email_domain_rule (domains an admin allowed or blocked for sign-ups, over
               the bundled disposable list)
 announcement (what admins published; at most one live, ended_at null)
@@ -1463,6 +1468,77 @@ link goes to them) and signs in, which sends a new confirmation link.
 The sign-up credit claim (`signup_credit_claim`) is keyed by the mailbox too.
 Claims made before Gmail's dots were ignored are keyed by the older form, so
 both keys are claimed and either one refuses a second grant.
+
+## Referrals
+
+Someone opens `/i/<code>` and later has an account; `referral` says who
+invited them. The code is in `src/lib/referrals/`.
+
+1. **The link.** The proxy puts the code in a cookie (`app.invite`, 30 days; a
+   page render cannot set one) and the page names the inviter. An unknown code,
+   a suspended inviter's, or any code while referrals are off goes on to
+   `/sign-up` (`/` when signed in), so a mistyped link still converts.
+2. **Signing up.** The form shows whose link it was, or offers a field for a
+   code; a typed code nobody has is refused before the account exists.
+   `/api/sign-up` passes the code on in the cookie header it builds for Better
+   Auth, so an email sign-up and a Google one both reach `recordReferral` in
+   `user.create.after` the same way.
+3. **Closed sign-ups.** Joining the waitlist keeps the code on the entry, for
+   when the invited person signs up weeks later in another browser. It gives no
+   place in the line.
+
+Only someone new counts. The sign-up credit claims already remember every
+mailbox that had an account's free credits, hashed, after the account is gone.
+Moving an account to another address claims that one too; without it, changing
+the email, deleting the account and signing up again would look new (and would
+have earned the sign-up credits twice).
+
+Either side can delete their account: the row stays for the other with a null.
+
+### What it pays
+
+`referral.status` goes `joined` → `held` → `rewarded`, with `review` and
+`void` beside it.
+
+- **Confirming.** The row is written when the account is created, but nobody is
+  shown it until the address is confirmed. Otherwise signing up with someone
+  else's address through one's own link, and looking whether they "joined",
+  would tell whether that address ever had an account.
+- **Converting.** `applySnapshot` writes a subscription and settles its
+  credits in one transaction; `settleReferral` runs there too. The first time
+  it sees the invited person's subscription paid (a payment of more than
+  nothing, not a trial), it grants their credits, remembers that payment and
+  starts the hold. Nothing is decided from a webhook, so repeats and late or
+  missing deliveries pay once.
+- **Holding.** The inviter's credits wait (7 days by default), because a card
+  payment is easiest to return in its first days and spent credits cannot be.
+  When the hold ends the scheduler asks the provider about the subscription
+  and that payment once more, which catches a refund whose webhook was lost.
+  If the provider cannot be asked, that one is put off an hour and the pass
+  ends, so an outage does not hold up billing's other work.
+- **Which payment.** A subscription shows only its latest payment, so after a
+  renewal it says nothing about the first; the payment is asked for by id.
+  Going from monthly to yearly restarts the period: the provider refunds the
+  first payment and takes a new one, and the reward moves to that one. The new
+  payment shows a few seconds after the new period; until it does, the old one
+  being returned decides nothing, and the refund's event is tried again.
+- **Asking an admin.** One person with two real mailboxes and two cards cannot
+  be told from two people. What can be seen is a shared network address and a
+  shared customer at the provider; those, an inviter paid more than 20 times in
+  30 days, a suspended account, and a payment the provider does not know wait in `/admin/referrals`
+  instead of paying.
+- **Taking back.** That payment refunded in full or disputed voids the referral
+  whenever it happens, whether or not the subscription still runs. Referral
+  credits are spent after the plan's month, so what is left of them is the
+  smaller of the grant and the balance without that month. An inviter whose
+  account is gone is not paid; the person they invited keeps their credits.
+
+Referral credits do not expire. Expiring ones would be spent before the plan's
+own monthly credits, which are then lost at the month's end: a subscriber who
+does not use up their plan would gain nothing from inviting someone.
+
+The terms (credits for each side, the hold) are frozen on the row when someone
+joins, so an admin's change is never retroactive; the cap applies at once.
 
 ## Waitlist
 

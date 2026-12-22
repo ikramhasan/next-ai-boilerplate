@@ -11,13 +11,15 @@ import {
   vi,
 } from "vitest";
 import { closeDb, db } from "@/db/client";
-import { adminEvent, appSetting } from "@/db/schema/admin";
+import { adminEvent, appSetting, userBan } from "@/db/schema/admin";
 import { session, user } from "@/db/schema/auth";
 import { chat, message, modelCall, run } from "@/db/schema/chat";
 import { creditGrant } from "@/db/schema/credit";
+import { referral } from "@/db/schema/referral";
 import * as actions from "@/lib/admin/actions";
 import { readAppSettings } from "@/lib/admin/enforcement";
 import { parseAdminUserDetail } from "@/lib/admin/filters";
+import { getReferralFigures, listAdminReferrals } from "@/lib/admin/referrals";
 import { getAdminUsage } from "@/lib/admin/usage";
 import { getAdminUser } from "@/lib/admin/user-detail";
 import type { ModelFinishPart } from "@/lib/ai/chat/model-types";
@@ -43,6 +45,7 @@ import {
   createVerifiedUser,
   deleteTestUsers,
   totp,
+  uniqueEmail,
 } from "./auth-harness";
 import { setRequestHeaders } from "./next-headers-mock";
 
@@ -166,6 +169,7 @@ afterAll(async () => {
         inArray(adminEvent.action, [
           "settings.credit_markup",
           "settings.signup_credits",
+          "settings.referral_terms",
         ]),
       ),
     );
@@ -732,5 +736,187 @@ describe("adjusting a user's credits", () => {
         (grant) => grant.note === "by a temporary admin",
       ),
     ).toMatchObject({ amountMicros: credits(3), createdByEmail: null });
+  });
+});
+
+describe("referrals", () => {
+  /** Someone who subscribed through the inviter; their reward waits. */
+  async function waiting(referrerId: string) {
+    const [invitee] = await db
+      .insert(user)
+      .values({
+        name: "Omar Ali",
+        email: uniqueEmail("credits-invited"),
+        emailVerified: true,
+      })
+      .returning({ id: user.id, email: user.email });
+    const [row] = await db
+      .insert(referral)
+      .values({
+        referrerId,
+        inviteeId: invitee?.id,
+        status: "review",
+        flags: ["same-network"],
+        referrerRewardMicros: credits(500),
+        inviteeRewardMicros: credits(500),
+        holdDays: 7,
+        convertedAt: new Date(),
+        confirmedAt: new Date(),
+      })
+      .returning({ id: referral.id });
+    return {
+      id: row?.id ?? "",
+      email: invitee?.email ?? "",
+      inviteeId: invitee?.id ?? "",
+    };
+  }
+
+  const rewardsOf = (userId: string) =>
+    db
+      .select({ amount: creditGrant.amountMicros })
+      .from(creditGrant)
+      .where(
+        and(eq(creditGrant.userId, userId), eq(creditGrant.kind, "referral")),
+      );
+
+  it("are nobody else's to change", async () => {
+    const { id } = await waiting(target.id);
+    for (const who of [null, normal]) {
+      as(who);
+      expect(await actions.approveReferral({ id })).toEqual(NOT_FOUND);
+      expect(await actions.rejectReferral({ id })).toEqual(NOT_FOUND);
+      expect(await actions.setReferralsEnabled({ enabled: false })).toEqual(
+        NOT_FOUND,
+      );
+      expect(
+        await actions.setReferralTerms({
+          referrerCredits: 1,
+          inviteeCredits: 1,
+          holdDays: 0,
+          monthlyCap: 1,
+        }),
+      ).toEqual(NOT_FOUND);
+    }
+    expect(await rewardsOf(target.id)).toEqual([]);
+    expect((await readAppSettings()).referralsEnabled).toBe(true);
+  });
+
+  it("are approved and rejected once, on the record", async () => {
+    as(full);
+    const yes = await waiting(target.id);
+    const no = await waiting(target.id);
+    const both = await Promise.all([
+      actions.approveReferral({ id: yes.id }),
+      actions.approveReferral({ id: yes.id }),
+    ]);
+    expect(both.filter((result) => result.ok)).toHaveLength(1);
+    expect(await eventsOf("referral.approve")).toHaveLength(1);
+    expect(await rewardsOf(target.id)).toEqual([{ amount: credits(500) }]);
+    expect((await eventsOf("referral.approve"))[0]).toMatchObject({
+      targetEmail: target.email,
+      details: { inviteeEmail: yes.email, micros: credits(500) },
+    });
+
+    expect(await actions.rejectReferral({ id: no.id })).toMatchObject({
+      ok: true,
+    });
+    expect(await actions.rejectReferral({ id: no.id })).toMatchObject({
+      ok: false,
+      status: 404,
+    });
+    expect(await actions.approveReferral({ id: no.id })).toMatchObject({
+      ok: false,
+      status: 404,
+    });
+    expect(await rewardsOf(target.id)).toHaveLength(1);
+    expect(await eventsOf("referral.reject")).toHaveLength(1);
+  });
+
+  it("cost the invited person nothing when only the inviter is suspended", async () => {
+    as(full);
+    const suspended = await createVerifiedUser("credits-suspended");
+    await clearRateLimits();
+    await db.insert(userBan).values({ userId: suspended.id, reason: "test" });
+    const kept = await waiting(suspended.id);
+    const lost = await waiting(target.id);
+    for (const { id, inviteeId } of [kept, lost]) {
+      await db.insert(creditGrant).values({
+        userId: inviteeId,
+        kind: "referral",
+        amountMicros: credits(500),
+        referralId: id,
+      });
+      expect(await actions.rejectReferral({ id })).toMatchObject({ ok: true });
+    }
+    const left = async (userId: string) =>
+      (await readCreditBalance(userId)).remainingMicros;
+    expect(await left(kept.inviteeId)).toBe(credits(500));
+    expect(await left(lost.inviteeId)).toBe(0);
+  });
+
+  it("are never an admin's own to approve", async () => {
+    as(full);
+    const { id } = await waiting(full.id);
+    expect(await actions.approveReferral({ id })).toMatchObject({
+      ok: false,
+      status: 400,
+    });
+    expect(await rewardsOf(full.id)).toEqual([]);
+  });
+
+  it("have terms within bounds, null for the default", async () => {
+    as(full);
+    const set = (values: Partial<Record<string, number | null>>) =>
+      actions.setReferralTerms({
+        referrerCredits: null,
+        inviteeCredits: null,
+        holdDays: null,
+        monthlyCap: null,
+        ...values,
+      });
+    for (const bad of [
+      { referrerCredits: -1 },
+      { inviteeCredits: 1.5 },
+      { holdDays: 91 },
+      { monthlyCap: 1_000_000 },
+    ]) {
+      expect(await set(bad)).toMatchObject({ ok: false, status: 400 });
+    }
+    expect(await set({ referrerCredits: 250, holdDays: 0 })).toMatchObject({
+      ok: true,
+      data: { referrerRewardMicros: credits(250), holdDays: 0 },
+    });
+    expect((await readAppSettings()).referralTerms).toEqual({
+      referrerRewardMicros: credits(250),
+      inviteeRewardMicros: credits(500),
+      holdDays: 0,
+      monthlyCap: 20,
+    });
+    expect(await set({})).toMatchObject({ ok: true });
+    expect((await eventsOf("settings.referral_terms"))[0]?.details).toEqual({
+      previous: expect.objectContaining({ holdDays: 0 }),
+      terms: expect.objectContaining({ holdDays: 7 }),
+    });
+  });
+
+  it("add up on the admin page", async () => {
+    as(full);
+    const figures = await getReferralFigures(fullAdmin, { preset: "30d" });
+    expect(figures.joined).toBeGreaterThanOrEqual(4);
+    expect(figures.converted).toBeGreaterThanOrEqual(4);
+    expect(figures.creditMicros).toBeGreaterThanOrEqual(credits(500));
+    // 500 credits at the default markup of 75%.
+    expect(figures.costNanoUsd / figures.creditMicros).toBeCloseTo(
+      10 / 1.75,
+      1,
+    );
+    expect(figures.topInviters.map((row) => row.id)).toContain(target.id);
+    const review = await listAdminReferrals(fullAdmin, {
+      status: "review",
+      page: 1,
+      pageSize: 100,
+    });
+    expect(review.rows.every((row) => row.status === "review")).toBe(true);
+    expect(review.inReview).toBe(review.total);
   });
 });

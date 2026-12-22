@@ -10,7 +10,8 @@
       "audit": "অডিট লগ",
       "settings": "সেটিংস",
       "feedback": "মতামত",
-      "waitlist": "ওয়েটলিস্ট"
+      "waitlist": "ওয়েটলিস্ট",
+      "referrals": "রেফারেল"
     },
     "backToChat": "চ্যাটে ফিরে যান",
     "signedInAs": "{name} হিসেবে সাইন ইন করা আছে",
@@ -105,7 +106,8 @@
       "adminsTitle": "অ্যাডমিন",
       "adminsDescription": "{count, plural, other {#টি অ্যাকাউন্টের}} অ্যাডমিন অ্যাক্সেস আছে।",
       "announcementTitle": "ঘোষণা",
-      "emailDomainsTitle": "ইমেইল ডোমেইন"
+      "emailDomainsTitle": "ইমেইল ডোমেইন",
+      "referralsTitle": "রেফারেল পুরস্কার"
     },
     "usage": {
       "title": "ব্যবহার",
@@ -133,6 +135,9 @@
     },
     "waitlist": {
       "title": "ওয়েটলিস্ট"
+    },
+    "referrals": {
+      "title": "রেফারেল"
     }
   },
   "overview": {
@@ -354,7 +359,11 @@
       "waitlistInvite": "ওয়েটলিস্ট আমন্ত্রণ",
       "waitlistRemove": "ওয়েটলিস্ট থেকে সরানো",
       "emailDomainSet": "ইমেইল ডোমেইন",
-      "emailDomainRemove": "ইমেইল ডোমেইন সরানো"
+      "emailDomainRemove": "ইমেইল ডোমেইন সরানো",
+      "settingsReferralsEnabled": "রেফারেল",
+      "settingsReferralTerms": "রেফারেল পুরস্কার",
+      "referralApprove": "রেফারেল অনুমোদিত",
+      "referralReject": "রেফারেল প্রত্যাখ্যাত"
     },
     "sentences": {
       "ban": "<actor>{name}</actor> <target>{email}</target>-কে নিষিদ্ধ করেছেন",
@@ -386,7 +395,12 @@
       "waitlistRemove": "<actor>{name}</actor> ওয়েটলিস্ট থেকে {address} সরিয়েছেন",
       "emailDomainBlocked": "<actor>{name}</actor> {domain} থেকে সাইন-আপ ব্লক করেছেন",
       "emailDomainAllowed": "<actor>{name}</actor> {domain} থেকে সাইন-আপের অনুমতি দিয়েছেন",
-      "emailDomainRemoved": "<actor>{name}</actor> {domain}-এর নিয়ম সরিয়েছেন"
+      "emailDomainRemoved": "<actor>{name}</actor> {domain}-এর নিয়ম সরিয়েছেন",
+      "referralsOff": "<actor>{name}</actor> রেফারেল বন্ধ করেছেন",
+      "referralsOn": "<actor>{name}</actor> রেফারেল চালু করেছেন",
+      "referralTerms": "<actor>{name}</actor> রেফারেল পুরস্কার বদলেছেন",
+      "referralApproved": "<actor>{name}</actor> <target>{email}</target>-এর জন্য {amount} রেফারেল ক্রেডিট অনুমোদন করেছেন",
+      "referralRejected": "<actor>{name}</actor> <target>{email}</target>-এর একটি রেফারেল প্রত্যাখ্যান করেছেন"
     },
     "facts": {
       "change": "{before} → {after}",
@@ -407,7 +421,14 @@
       "grantedBy": "{by} দিয়েছেন",
       "chatDeleted": "চ্যাটটি মুছে ফেলা হয়েছে",
       "resent": "{count, plural, other {#টি আবার পাঠানো}}",
-      "wasInvited": "আমন্ত্রিত ছিলেন"
+      "wasInvited": "আমন্ত্রিত ছিলেন",
+      "on": "চালু",
+      "off": "বন্ধ",
+      "inviterCredits": "আমন্ত্রণকারী: {change}",
+      "invitedCredits": "আমন্ত্রিত: {change}",
+      "holdDays": "অপেক্ষার দিন: {change}",
+      "monthlyCap": "মাসিক সীমা: {change}",
+      "invited": "আমন্ত্রিত {email}"
     }
   },
   "audit": {
@@ -675,7 +696,9 @@
     "submitAdd": "{amount} যোগ করুন",
     "submitRemove": "{amount} বাদ দিন",
     "submitAddAny": "ক্রেডিট যোগ করুন",
-    "submitRemoveAny": "ক্রেডিট বাদ দিন"
+    "submitRemoveAny": "ক্রেডিট বাদ দিন",
+    "referralGrant": "রেফারেল পুরস্কার",
+    "referralRefund": "রেফারেল পুরস্কার ফিরিয়ে নেওয়া"
   },
   "runs": {
     "emptyTitle": "এখনো কোনো রান নেই",
@@ -845,6 +868,25 @@
         "confirm": "চ্যাট চালু করুন",
         "done": "চ্যাট আবার চালু হয়েছে"
       }
+    },
+    "referrals": {
+      "title": "রেফারেল",
+      "on": "চালু",
+      "off": "বন্ধ",
+      "effectOn": "মানুষ বন্ধুদের আমন্ত্রণ জানিয়ে ক্রেডিট পেতে পারেন।",
+      "effectOff": "আমন্ত্রণ লিংক ও কোড কাজ করে না। যারা আগেই যোগ দিয়েছেন তাদের পুরস্কার তবু দেওয়া হয়।",
+      "turnOff": {
+        "title": "রেফারেল বন্ধ করবেন?",
+        "body": "আমন্ত্রণ লিংক ও কোড আর কাজ করবে না। যারা আগেই যোগ দিয়েছেন তাদের পুরস্কার তবু দেওয়া হবে।",
+        "confirm": "বন্ধ করুন",
+        "done": "রেফারেল বন্ধ"
+      },
+      "turnOn": {
+        "title": "রেফারেল চালু করবেন?",
+        "body": "মানুষ এখনই আবার বন্ধুদের আমন্ত্রণ জানিয়ে ক্রেডিট পেতে পারবেন।",
+        "confirm": "চালু করুন",
+        "done": "রেফারেল চালু"
+      }
     }
   },
   "credits": {
@@ -913,7 +955,9 @@
     "waitlistTooMany": "একবারে সর্বোচ্চ {max, number} জনকে আমন্ত্রণ জানান।",
     "waitlistDisposable": "এটি একটি অস্থায়ী ঠিকানা। আগে সেটিংসে এর ডোমেইনের অনুমতি দিন।",
     "domainInvalid": "একটি ডোমেইন লিখুন, যেমন example.com।",
-    "domainMissing": "ডোমেইনটি আর তালিকায় নেই।"
+    "domainMissing": "ডোমেইনটি আর তালিকায় নেই।",
+    "referralSettled": "এই রেফারেলের নিষ্পত্তি হয়ে গেছে।",
+    "referralTerms": "সীমার মধ্যে একটি পূর্ণ সংখ্যা দিন।"
   },
   "accountMenu": {
     "link": "অ্যাডমিন"
@@ -1091,5 +1135,85 @@
       "allow": "{domain} অনুমোদিত হয়েছে",
       "removed": "{domain} সরানো হয়েছে"
     }
+  },
+  "referrals": {
+    "stats": {
+      "opened": "লিংক খোলা হয়েছে",
+      "joined": "যোগ দিয়েছেন",
+      "converted": "সাবস্ক্রাইব করেছেন",
+      "rate": "রূপান্তর",
+      "others": "বাকি সবাই: {rate}",
+      "credits": "দেওয়া ক্রেডিট",
+      "cost": "সর্বোচ্চ খরচ {cost}",
+      "revenue": "আমন্ত্রিতদের থেকে আয়"
+    },
+    "top": "শীর্ষ আমন্ত্রণকারী",
+    "topCounts": "{joined, plural, other {# জন যোগ দিয়েছেন}} · {converted, plural, other {# জন সাবস্ক্রাইব করেছেন}}",
+    "list": "মানুষ",
+    "statusLabel": "অবস্থা",
+    "statuses": {
+      "all": "সব",
+      "review": "পর্যালোচনা",
+      "joined": "যোগ দিয়েছেন",
+      "held": "অপেক্ষায়",
+      "rewarded": "দেওয়া হয়েছে",
+      "void": "দেওয়া হয়নি"
+    },
+    "invitedBy": "<person>{name}</person> আমন্ত্রণ জানিয়েছেন",
+    "deleted": "মুছে ফেলা অ্যাকাউন্ট",
+    "due": "{date}-এ দেওয়া হবে",
+    "empty": "এখনো কেউ নেই",
+    "flags": {
+      "same-network": "আমন্ত্রণকারীর একই নেটওয়ার্ক",
+      "same-customer": "একই পেমেন্ট গ্রাহক",
+      "cap": "মাসিক সীমার বেশি",
+      "payment-unknown": "পেমেন্ট পাওয়া যায়নি",
+      "suspended": "অ্যাকাউন্ট স্থগিত"
+    },
+    "reasons": {
+      "refunded": "ফেরত দেওয়া হয়েছে",
+      "ended": "আগেই শেষ হয়েছে",
+      "disputed": "বিরোধ আছে",
+      "deleted": "অ্যাকাউন্ট মুছে ফেলা",
+      "rejected": "প্রত্যাখ্যাত"
+    },
+    "approve": "অনুমোদন",
+    "reject": "প্রত্যাখ্যান",
+    "confirmApprove": {
+      "title": "{name}-কে এখনই দেবেন?",
+      "body": "তিনি সঙ্গে সঙ্গে ক্রেডিট পাবেন।"
+    },
+    "confirmReject": {
+      "title": "এই রেফারেল প্রত্যাখ্যান করবেন?",
+      "body": "আমন্ত্রণকারী কিছু পাবেন না, আর আমন্ত্রিতের অব্যবহৃত ক্রেডিট ফিরিয়ে নেওয়া হবে।"
+    },
+    "done": {
+      "rewarded": "ক্রেডিট দেওয়া হয়েছে",
+      "refunded": "দেওয়া হয়নি: পেমেন্ট ফেরত গেছে",
+      "disputed": "দেওয়া হয়নি: পেমেন্ট নিয়ে বিরোধ আছে",
+      "ended": "দেওয়া হয়নি: প্ল্যান আগেই শেষ হয়েছে",
+      "suspended": "দেওয়া হয়নি: একটি অ্যাকাউন্ট স্থগিত",
+      "deleted": "দেওয়া হয়নি: একটি অ্যাকাউন্ট মুছে ফেলা হয়েছে",
+      "rejected": "রেফারেল প্রত্যাখ্যাত"
+    }
+  },
+  "referralTerms": {
+    "edit": "সম্পাদনা",
+    "title": "রেফারেল পুরস্কার",
+    "referrer": "আমন্ত্রণকারী পান",
+    "invitee": "আমন্ত্রিত পান",
+    "hold": "অপেক্ষা",
+    "cap": "প্রতি আমন্ত্রণকারীর সীমা",
+    "credits": "{amount} ক্রেডিট",
+    "days": "{count, plural, other {# দিন}}",
+    "perMonth": "প্রতি ৩০ দিনে {count, number}টি",
+    "fields": {
+      "referrer": "আমন্ত্রণকারীর ক্রেডিট",
+      "invitee": "আমন্ত্রিতের ক্রেডিট",
+      "hold": "অপেক্ষার দিন",
+      "cap": "৩০ দিনে প্রতি আমন্ত্রণকারীর পুরস্কার"
+    },
+    "effect": "এখন থেকে যারা যোগ দেবেন তাদের জন্য। সীমা সঙ্গে সঙ্গে কার্যকর হয়।",
+    "done": "রেফারেল পুরস্কার সংরক্ষিত হয়েছে"
   }
 }

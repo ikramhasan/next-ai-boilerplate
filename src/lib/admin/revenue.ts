@@ -108,6 +108,31 @@ function paidMonths(source: string): SQL {
   )`;
 }
 
+/**
+ * Revenue in cents over a range from the accounts `whose` picks (a
+ * condition on `user_id`), counted as the page counts it: only the time
+ * served of each paid month, at the price in force.
+ */
+export async function paidCentsOf(
+  whose: SQL,
+  from: Date,
+  to: Date,
+): Promise<number> {
+  const result = await db.execute<{ cents: string }>(sql`
+    with ${paidMonths(billingSource())}
+    select ${servedCents(from, to)} as cents
+    from paid where start < ${to} and finish > ${from} and ${whose}`);
+  return Math.round(Number(result.rows[0]?.cents ?? 0));
+}
+
+/** The served share of each span of `paid` within a range, summed. */
+function servedCents(from: Date, to: Date): SQL {
+  return sql`coalesce(sum(
+    mrr * extract(epoch from least(finish, period_end, ${to}) - greatest(start, ${from}))
+      / extract(epoch from period_end - month_start)
+  ), 0)`;
+}
+
 /** How many months after the first payment the retention cohorts follow. */
 const COHORT_OFFSETS = 12;
 
@@ -522,10 +547,7 @@ async function planEconomics(source: string, from: Date, to: Date) {
       group by 1, 2`),
     db.execute<Row>(sql`
       with ${paidMonths(source)}
-      select coalesce(sum(
-        mrr * extract(epoch from least(finish, period_end, ${to}) - greatest(start, ${from}))
-          / extract(epoch from period_end - month_start)
-      ), 0) as cents
+      select ${servedCents(from, to)} as cents
       from paid where start < ${to} and finish > ${from}`),
   ]);
   const key = (row: Row) => `${row.plan}:${row.interval}`;

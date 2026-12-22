@@ -245,10 +245,16 @@ async function lockSettings(tx: Transaction) {
   return row;
 }
 
+const SWITCH_ACTIONS = {
+  signupsEnabled: "settings.signups_enabled",
+  chatEnabled: "settings.chat_enabled",
+  referralsEnabled: "settings.referrals_enabled",
+} as const;
+
 /** Flip one app switch; read per request by everything it gates. */
 export async function setAppSwitch(
   admin: AdminContext,
-  input: { name: "signupsEnabled" | "chatEnabled"; enabled: boolean },
+  input: { name: keyof typeof SWITCH_ACTIONS; enabled: boolean },
 ): Promise<{ enabled: boolean }> {
   assertAdmin(admin);
   const origin = await requestOrigin();
@@ -265,10 +271,7 @@ export async function setAppSwitch(
     await insertAdminEvent(tx, {
       admin,
       origin,
-      action:
-        input.name === "signupsEnabled"
-          ? "settings.signups_enabled"
-          : "settings.chat_enabled",
+      action: SWITCH_ACTIONS[input.name],
       details: {
         previous: previous?.[input.name] ?? true,
         enabled: input.enabled,

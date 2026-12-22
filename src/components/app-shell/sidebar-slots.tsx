@@ -1,4 +1,4 @@
-import { PlugIcon, ShieldIcon } from "lucide-react";
+import { GiftIcon, PlugIcon, ShieldIcon } from "lucide-react";
 import { cookies } from "next/headers";
 import { getLocale, getTranslations } from "next-intl/server";
 import {
@@ -18,6 +18,7 @@ import { getToolPermissionMode } from "@/lib/connections/permission";
 import { getCreditBalance } from "@/lib/credits/balance";
 import { getUserPlan } from "@/lib/credits/user-plan";
 import { isDictationEnabled } from "@/lib/dictation/config";
+import { referralsEnabled } from "@/lib/referrals/store";
 import { countNewSharedWithMe } from "@/lib/sharing/viewer";
 import { listSeedChats } from "@/lib/sync/server/feed";
 import { AnnouncementBanner } from "./announcement-banner";
@@ -100,9 +101,10 @@ export async function SidebarAccount() {
   const user = await requireUser();
   // Admin text, rendered on the server for admins only: it is not in the
   // messages every browser gets.
-  const [t, tMenu, sharedWithMeNew] = await Promise.all([
+  const [t, tMenu, referrals, sharedWithMeNew] = await Promise.all([
     getTranslations("admin.accountMenu"),
     getTranslations("shell.userMenu"),
+    referralsEnabled(),
     countNewSharedWithMe({
       id: user.id,
       email: user.email,
@@ -118,8 +120,15 @@ export async function SidebarAccount() {
         image: user.image,
       }}
       items={
-        connectionsEnabled() ? (
-          <ConnectionsMenuItem label={tMenu("connections")} />
+        connectionsEnabled() || referrals ? (
+          <>
+            {connectionsEnabled() ? (
+              <ConnectionsMenuItem label={tMenu("connections")} />
+            ) : null}
+            {referrals ? (
+              <ReferralsMenuItem label={tMenu("referrals")} />
+            ) : null}
+          </>
         ) : null
       }
       adminItems={user.isAdmin ? <AdminMenuItems label={adminLabel} /> : null}
@@ -133,6 +142,16 @@ function ConnectionsMenuItem({ label }: { label: string }) {
   return (
     <DropdownMenuItem render={<Link href="/connections" />}>
       <PlugIcon />
+      {label}
+    </DropdownMenuItem>
+  );
+}
+
+/** The account menu's Invite friends entry (rendered only when on). */
+function ReferralsMenuItem({ label }: { label: string }) {
+  return (
+    <DropdownMenuItem render={<Link href="/referrals" />}>
+      <GiftIcon />
       {label}
     </DropdownMenuItem>
   );

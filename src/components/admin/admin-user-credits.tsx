@@ -343,6 +343,8 @@ const SYSTEM_GRANT_LABEL = {
   subscription_expiry: "planExpiry",
   credit_pack: "packGrant",
   credit_pack_refund: "packRefund",
+  referral: "referralGrant",
+  referral_refund: "referralRefund",
   admin: null,
 } as const satisfies Record<Grant["kind"], string | null>;
 

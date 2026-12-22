@@ -7,6 +7,7 @@ import { isEmailDomainRefused } from "@/lib/auth/email-domains";
 import { consumeRateLimit } from "@/lib/auth/rate-limit";
 import { forbiddenResponse, isSameOriginRequest } from "@/lib/auth/route";
 import { jsonResponse as json } from "@/lib/auth/upload";
+import { referralCodeOfCookies } from "@/lib/referrals/code";
 import { waitlistEmailSchema } from "@/lib/waitlist/email";
 import {
   WAITLIST_ATTEMPTS_PER_IP,
@@ -118,6 +119,7 @@ export async function POST(request: Request): Promise<Response> {
   await joinWaitlist({
     email: body.email,
     locale: localeOfRequest(request.headers),
+    referralCode: referralCodeOfCookies(request.headers.get("cookie")),
   });
   return json(200, { ok: true });
 }

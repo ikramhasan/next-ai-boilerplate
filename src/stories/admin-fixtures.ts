@@ -2,6 +2,8 @@ import type { AdminCreditSettingsHandlers } from "@/components/admin/admin-credi
 import type { AdminEmailDomainsHandlers } from "@/components/admin/admin-email-domains";
 import type { AdminEventView } from "@/components/admin/admin-event";
 import type { AdminFeedbackListRow } from "@/components/admin/admin-feedback";
+import type { AdminReferralTermsHandlers } from "@/components/admin/admin-referral-terms";
+import type { AdminReferralHandlers } from "@/components/admin/admin-referrals";
 import type { AdminUserCreditsHandlers } from "@/components/admin/admin-user-credits";
 import type { AdminUserListData } from "@/components/admin/admin-users-table";
 import type {
@@ -26,6 +28,7 @@ import {
 } from "@/lib/ai/limits";
 import type { ActionResult } from "@/lib/auth/action";
 import { chargeMicros } from "@/lib/credits/math";
+import { DEFAULT_REFERRAL_TERMS } from "@/lib/referrals/limits";
 import { typicalMonth } from "@/stories/usage-fixtures";
 
 /*
@@ -809,6 +812,24 @@ export function fakeCreditSettingsHandlers(): AdminCreditSettingsHandlers {
       const micros = amount === null ? null : credits(amount);
       return { micros, inForceMicros: micros ?? credits(500) };
     }),
+    confirmPassword: sudo.confirmPassword,
+  };
+}
+
+/** The referral terms and decisions, faked (`fakeSudo`). */
+export function fakeReferralTermsHandlers(): AdminReferralTermsHandlers {
+  const sudo = fakeSudo();
+  return {
+    setReferralTerms: sudo.action(() => DEFAULT_REFERRAL_TERMS),
+    confirmPassword: sudo.confirmPassword,
+  };
+}
+
+export function fakeReferralHandlers(): AdminReferralHandlers {
+  const sudo = fakeSudo();
+  return {
+    approveReferral: sudo.action(() => ({ outcome: "rewarded" as const })),
+    rejectReferral: sudo.action(() => ({ rejected: true as const })),
     confirmPassword: sudo.confirmPassword,
   };
 }

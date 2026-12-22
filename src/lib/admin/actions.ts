@@ -18,10 +18,17 @@ import {
 } from "@/lib/announcements/types";
 import { type ActionResult, runAdminAction } from "@/lib/auth/action";
 import { normalizeEmailDomain } from "@/lib/auth/email-domain-name";
+import {
+  MAX_REFERRAL_CREDITS,
+  MAX_REFERRAL_HOLD_DAYS,
+  MAX_REFERRAL_MONTHLY_CAP,
+  type ReferralTerms,
+} from "@/lib/referrals/limits";
 import { waitlistEmailSchema } from "@/lib/waitlist/email";
 import * as announcements from "./announcements";
 import * as emailDomains from "./email-domains";
 import * as mutations from "./mutations";
+import * as referrals from "./referrals";
 
 /*
  * The admin's server actions. Every one is a public POST endpoint, so each
@@ -121,6 +128,83 @@ export async function setChatEnabled(
         name: "chatEnabled",
         enabled: data.enabled,
       }),
+    { sudo: true },
+  );
+}
+
+/** Turn referrals on or off for everyone (sudo). */
+export async function setReferralsEnabled(
+  input: unknown,
+): Promise<ActionResult<{ enabled: boolean }>> {
+  return runAdminAction(
+    switchSchema,
+    input,
+    (data, admin) =>
+      mutations.setAppSwitch(admin, {
+        name: "referralsEnabled",
+        enabled: data.enabled,
+      }),
+    { sudo: true },
+  );
+}
+
+/** A whole number from 0 to `max`, or null for the default. */
+function termSchema(max: number) {
+  const message = messageKey("admin.errors.referralTerms");
+  return z.number(message).int(message).min(0, message).max(max, message);
+}
+
+const referralTermsSchema = z.object({
+  referrerCredits: termSchema(MAX_REFERRAL_CREDITS).nullable(),
+  inviteeCredits: termSchema(MAX_REFERRAL_CREDITS).nullable(),
+  holdDays: termSchema(MAX_REFERRAL_HOLD_DAYS).nullable(),
+  monthlyCap: termSchema(MAX_REFERRAL_MONTHLY_CAP).nullable(),
+});
+
+/** What a referral is worth, for people who join from now on (sudo). */
+export async function setReferralTerms(
+  input: unknown,
+): Promise<ActionResult<ReferralTerms>> {
+  const micros = (credits: number | null) =>
+    credits === null ? null : credits * MICRO_CREDITS_PER_CREDIT;
+  return runAdminAction(
+    referralTermsSchema,
+    input,
+    (data, admin) =>
+      referrals.setReferralTerms(admin, {
+        referrerRewardMicros: micros(data.referrerCredits),
+        inviteeRewardMicros: micros(data.inviteeCredits),
+        holdDays: data.holdDays,
+        monthlyCap: data.monthlyCap,
+      }),
+    { sudo: true },
+  );
+}
+
+const referralIdSchema = z.object({
+  id: z.uuid(messageKey("admin.errors.referralSettled")),
+});
+
+/** Pay a waiting referral reward now (sudo). */
+export async function approveReferral(
+  input: unknown,
+): Promise<ActionResult<{ outcome: referrals.ApprovalOutcome }>> {
+  return runAdminAction(
+    referralIdSchema,
+    input,
+    (data, admin) => referrals.approveReferral(admin, data),
+    { sudo: true },
+  );
+}
+
+/** Refuse a waiting referral reward (sudo). */
+export async function rejectReferral(
+  input: unknown,
+): Promise<ActionResult<{ rejected: true }>> {
+  return runAdminAction(
+    referralIdSchema,
+    input,
+    (data, admin) => referrals.rejectReferral(admin, data),
     { sudo: true },
   );
 }

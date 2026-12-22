@@ -29,7 +29,11 @@ export type AdminAction =
   | "waitlist.invite"
   | "waitlist.remove"
   | "email_domain.set"
-  | "email_domain.remove";
+  | "email_domain.remove"
+  | "settings.referrals_enabled"
+  | "settings.referral_terms"
+  | "referral.approve"
+  | "referral.reject";
 
 type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 

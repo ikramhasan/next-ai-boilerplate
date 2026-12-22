@@ -14,9 +14,15 @@ import {
 
 export function SignUpForm({
   invitedEmail,
+  referrerName,
+  askForCode = false,
 }: {
   /** From a valid invitation link: the address the account must use. */
   invitedEmail?: string;
+  /** Whose invite link this browser opened. */
+  referrerName?: string;
+  /** Offer a field for an invite code. */
+  askForCode?: boolean;
 } = {}) {
   const router = useAppRouter();
   const params = useSearchParams();
@@ -37,7 +43,9 @@ export function SignUpForm({
           ? t("signUp.notices.sharedChat")
           : undefined
       }
-      onSubmit={async ({ name, email, password, photo }) => {
+      referrerName={referrerName}
+      askForCode={askForCode}
+      onSubmit={async ({ name, email, password, photo, code }) => {
         if (!captcha.token) {
           return {
             ok: false,
@@ -52,6 +60,9 @@ export function SignUpForm({
         form.set("captcha", captcha.token);
         if (returnPath) {
           form.set("next", returnPath);
+        }
+        if (code) {
+          form.set("code", code);
         }
         if (photo) {
           form.set("photo", photo);

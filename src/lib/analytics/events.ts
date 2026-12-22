@@ -36,6 +36,8 @@ export interface ServerEvents {
   answer_rated: { rating: "up" | "down" | "cleared"; $ai_trace_id?: string };
   turn_refused: { reason: string };
   checkout_started: { kind: "plan" | "credit_pack"; product: string };
+  /** About the invited person. */
+  referral_joined: { via: "sign_up" | "code" };
   feature_used: {
     feature:
       | "attachment"
@@ -43,6 +45,7 @@ export interface ServerEvents {
       | "dictation"
       | "export"
       | "memory"
+      | "referral_invite"
       | "search"
       | "share";
   };
@@ -75,6 +78,8 @@ export interface BillingEvents {
   plan_month_shortened: RevenueFields & { interval: Interval };
   credit_pack_purchased: RevenueFields;
   credit_pack_refunded: RevenueFields;
+  /** An invited person's first paid subscription; about them. */
+  referral_converted: { product: string; interval: Interval };
 }
 
 interface RevenueFields {

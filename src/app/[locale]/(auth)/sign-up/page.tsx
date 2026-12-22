@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { cookies, headers } from "next/headers";
 import { connection } from "next/server";
 import { getTranslations } from "next-intl/server";
 import { Suspense } from "react";
@@ -6,6 +7,8 @@ import { AuthCardSkeleton } from "@/components/auth/auth-card-skeleton";
 import { ForgetDevice } from "@/components/auth/forget-device";
 import { readAppSettings } from "@/lib/admin/enforcement";
 import { returnPathFrom, withReturnPath } from "@/lib/auth/return-path";
+import { REFERRAL_COOKIE } from "@/lib/referrals/code";
+import { lookUpReferrer, referralsEnabled } from "@/lib/referrals/store";
 import { readInvitation } from "@/lib/waitlist/store";
 import { SignUpForm } from "./sign-up-form";
 import { WaitlistForm } from "./waitlist-form";
@@ -46,7 +49,18 @@ async function SignUpGate({
     readInvitation(invite),
   ]);
   if (signupsEnabled || invitation) {
-    return <SignUpForm invitedEmail={invitation?.email} />;
+    const code = (await cookies()).get(REFERRAL_COOKIE)?.value;
+    const [referrer, referrals] = await Promise.all([
+      lookUpReferrer(code, await headers()),
+      referralsEnabled(),
+    ]);
+    return (
+      <SignUpForm
+        invitedEmail={invitation?.email}
+        referrerName={referrer?.firstName}
+        askForCode={referrals && !referrer}
+      />
+    );
   }
   return (
     <WaitlistForm
