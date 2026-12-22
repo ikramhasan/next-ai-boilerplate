@@ -1,3 +1,4 @@
+import { log } from "@/lib/log";
 import type { CatalogueFetchResult } from "./fetch-catalogue.mts";
 import { guardPriceUpdate, type PriceRejection } from "./sanity.mts";
 import {
@@ -160,9 +161,9 @@ interface MemoryState {
 const HOUR = 60 * 60 * 1000;
 
 const consoleLogger: PriceLogger = {
-  info: (message) => console.info(`[prices] ${message}`),
-  warn: (message) => console.warn(`[prices] ${message}`),
-  error: (message, error) => console.error(`[prices] ${message}`, error ?? ""),
+  info: (message) => log.info(`[prices] ${message}`),
+  warn: (message) => log.warn(`[prices] ${message}`),
+  error: (message, error) => log.error(`[prices] ${message}`, error ?? ""),
 };
 
 function errorMessage(error: unknown): string {

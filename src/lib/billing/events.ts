@@ -1,3 +1,4 @@
+import { localOnly, log } from "@/lib/log";
 import "server-only";
 import { and, asc, eq, inArray, lte, sql } from "drizzle-orm";
 import { db } from "@/db/client";
@@ -114,7 +115,7 @@ async function endDisputed(userId: string, subscriptionId: string) {
   if (row?.subscriptionId !== subscriptionId) {
     return;
   }
-  console.error(
+  log.error(
     `[billing] subscription ${subscriptionId} of user ${userId} was disputed: ending it`,
   );
   try {
@@ -142,7 +143,7 @@ async function endDisputed(userId: string, subscriptionId: string) {
  */
 async function handlePack(event: BillingEventRow, checkoutId: string) {
   if (event.type === "dispute.created") {
-    console.error(`[billing] credit pack checkout ${checkoutId} was disputed`);
+    log.error(`[billing] credit pack checkout ${checkoutId} was disputed`);
   }
   const result = await syncPackCheckout(checkoutId);
   switch (result.outcome) {
@@ -231,13 +232,14 @@ export async function processEvent(id: string): Promise<void> {
       )
       .where(eq(billingEvent.id, id));
     if (gaveUp) {
-      console.error(
+      log.error(
         `[billing] gave up on event ${event.eventId} (${event.type}) after ${event.attempts} attempts`,
         error,
       );
     } else {
-      console.warn(
-        `[billing] event ${event.eventId} (${event.type}) failed, attempt ${event.attempts}: ${message}`,
+      log.warn(
+        `[billing] event ${event.eventId} (${event.type}) failed, attempt ${event.attempts}`,
+        localOnly(message),
       );
     }
   }

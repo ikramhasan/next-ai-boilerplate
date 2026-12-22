@@ -19,6 +19,8 @@ on:
     secrets:
       DEPLOY_SSH_KEY:
         required: false
+      POSTHOG_SOURCEMAPS_KEY:
+        required: false
   workflow_dispatch:
     inputs:
       sha:
@@ -53,6 +55,11 @@ jobs:
       # Public values baked into the browser bundle (Dockerfile build args).
       NEXT_PUBLIC_APP_URL: ${{ vars.NEXT_PUBLIC_APP_URL }}
       NEXT_PUBLIC_TURNSTILE_SITE_KEY: ${{ vars.NEXT_PUBLIC_TURNSTILE_SITE_KEY }}
+      # Optional: analytics (docs/deployment.md, "Analytics").
+      NEXT_PUBLIC_POSTHOG_KEY: ${{ vars.NEXT_PUBLIC_POSTHOG_KEY }}
+      NEXT_PUBLIC_POSTHOG_HOST: ${{ vars.NEXT_PUBLIC_POSTHOG_HOST }}
+      POSTHOG_PROJECT_ID: ${{ vars.POSTHOG_PROJECT_ID }}
+      POSTHOG_APP_HOST: ${{ vars.POSTHOG_APP_HOST }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -99,6 +106,13 @@ jobs:
           build-args: |
             NEXT_PUBLIC_APP_URL=${{ env.NEXT_PUBLIC_APP_URL }}
             NEXT_PUBLIC_TURNSTILE_SITE_KEY=${{ env.NEXT_PUBLIC_TURNSTILE_SITE_KEY }}
+            NEXT_PUBLIC_POSTHOG_KEY=${{ env.NEXT_PUBLIC_POSTHOG_KEY }}
+            NEXT_PUBLIC_POSTHOG_HOST=${{ env.NEXT_PUBLIC_POSTHOG_HOST }}
+            POSTHOG_PROJECT_ID=${{ env.POSTHOG_PROJECT_ID }}
+            POSTHOG_APP_HOST=${{ env.POSTHOG_APP_HOST }}
+            APP_RELEASE=${{ env.SHA }}
+          secrets: |
+            posthog_sourcemaps_key=${{ secrets.POSTHOG_SOURCEMAPS_KEY }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
@@ -115,6 +129,13 @@ jobs:
           build-args: |
             NEXT_PUBLIC_APP_URL=${{ env.NEXT_PUBLIC_APP_URL }}
             NEXT_PUBLIC_TURNSTILE_SITE_KEY=${{ env.NEXT_PUBLIC_TURNSTILE_SITE_KEY }}
+            NEXT_PUBLIC_POSTHOG_KEY=${{ env.NEXT_PUBLIC_POSTHOG_KEY }}
+            NEXT_PUBLIC_POSTHOG_HOST=${{ env.NEXT_PUBLIC_POSTHOG_HOST }}
+            POSTHOG_PROJECT_ID=${{ env.POSTHOG_PROJECT_ID }}
+            POSTHOG_APP_HOST=${{ env.POSTHOG_APP_HOST }}
+            APP_RELEASE=${{ env.SHA }}
+          secrets: |
+            posthog_sourcemaps_key=${{ secrets.POSTHOG_SOURCEMAPS_KEY }}
           cache-from: type=gha
 
       # One archive for both: their shared layers are stored once.

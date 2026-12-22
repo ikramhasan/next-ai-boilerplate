@@ -1,3 +1,4 @@
+import { log } from "@/lib/log";
 import "server-only";
 import type { AnthropicProviderOptions } from "@ai-sdk/anthropic";
 import { type ModelMessage, streamText, type ToolSet } from "ai";
@@ -92,7 +93,7 @@ export async function runCompaction(input: {
     });
     const summary = compactionOf(await result.content);
     if (!summary) {
-      console.warn(
+      log.warn(
         `[chat] compaction returned no summary (${input.spec.modelId}, finish ${await result.finishReason})`,
       );
       return null;
@@ -106,7 +107,7 @@ export async function runCompaction(input: {
   } catch (error) {
     // The error's name only: a failed insert's message would carry the
     // summary (conversation content) into the server log.
-    console.error(
+    log.error(
       `[chat] compaction failed (${input.spec.modelId}): ${error instanceof Error ? error.name : typeof error}`,
     );
     return null;

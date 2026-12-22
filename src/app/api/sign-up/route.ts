@@ -16,6 +16,7 @@ import {
   readPhoto,
   translate,
 } from "@/lib/auth/upload";
+import { log } from "@/lib/log";
 import { mayCreateAccount } from "@/lib/waitlist/store";
 
 /*
@@ -195,7 +196,7 @@ async function toClientResponse(
           translate(locale, messageKey("auth.server.checkForm"))),
     });
   }
-  console.error(
+  log.error(
     "[sign-up] unexpected response",
     response.status,
     code,
@@ -247,7 +248,7 @@ export async function POST(request: Request): Promise<Response> {
     // so a new and an existing email take the same time.
     return await signUp(request, locale);
   } catch (error) {
-    console.error("[sign-up] error", error);
+    log.error("[sign-up] error", error);
     return serverError(locale);
   }
 }

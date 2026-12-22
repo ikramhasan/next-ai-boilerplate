@@ -1,3 +1,4 @@
+import { trackFeature } from "@/lib/analytics/server";
 import { sanitizeFilename } from "@/lib/attachments/filename";
 import {
   acquireUploadSlot,
@@ -137,6 +138,7 @@ export const POST = withUser(async (request, { user }) => {
       file,
       filename: sanitizeFilename(checked.rawFilename, file.extension),
     });
+    trackFeature(user.id, "attachment");
     return json(201, {
       id: created.id,
       url: attachmentUrl(created.id),

@@ -1,3 +1,4 @@
+import { trackFeature } from "@/lib/analytics/server";
 import { withUser } from "@/lib/auth/route";
 import { startDictationSession } from "@/lib/dictation/sessions";
 
@@ -7,6 +8,10 @@ import { startDictationSession } from "@/lib/dictation/sessions";
  * session under `AI_MOCK`). 201 `DictationSession`, or a `DictationError`
  * (`src/lib/dictation/protocol.ts`). The audio never comes here.
  */
-export const POST = withUser(async (_request, { user }) =>
-  startDictationSession(user),
-);
+export const POST = withUser(async (_request, { user }) => {
+  const response = await startDictationSession(user);
+  if (response.ok) {
+    trackFeature(user.id, "dictation");
+  }
+  return response;
+});

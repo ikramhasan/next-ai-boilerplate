@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import { identifyAnalyticsUser } from "@/lib/analytics/browser";
 import type { AdminMessages, SessionFacts } from "@/lib/chat-ui/session-facts";
 import { useChatApp } from "./chat-app-provider";
 
@@ -16,6 +17,7 @@ export function SessionFactsSink({ facts }: { facts: SessionFacts }) {
   const { facts: store } = useChatApp();
   useEffect(() => {
     store.receive(facts);
+    identifyAnalyticsUser(facts.userId);
   }, [store, facts]);
   return null;
 }

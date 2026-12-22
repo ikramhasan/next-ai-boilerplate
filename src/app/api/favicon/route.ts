@@ -3,6 +3,7 @@ import { loadFavicon } from "@/lib/ai/tools/favicon";
 import { faviconDomainOf } from "@/lib/ai/tools/web-urls";
 import { consumeRateLimit } from "@/lib/auth/rate-limit";
 import { getCurrentUser } from "@/lib/auth/session";
+import { localOnly, log } from "@/lib/log";
 
 /*
  * `GET /api/favicon?domain=news.example.com`: a source's site icon
@@ -54,7 +55,7 @@ export async function GET(request: Request): Promise<Response> {
   try {
     favicon = await loadFavicon(domain);
   } catch (error) {
-    console.warn("[favicon] lookup failed", domain, error);
+    log.warn("[favicon] lookup failed", localOnly(domain), error);
     return noIcon();
   }
   if (!favicon) {

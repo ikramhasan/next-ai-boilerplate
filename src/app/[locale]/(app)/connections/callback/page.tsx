@@ -13,6 +13,7 @@ import { ownAccounts } from "@/lib/connections/accounts";
 import { getToolkit } from "@/lib/connections/catalogue";
 import { connectionsEnabled } from "@/lib/connections/config";
 import { safeReturnPath, toolkitSlugSchema } from "@/lib/connections/requests";
+import { log } from "@/lib/log";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("metadata");
@@ -79,7 +80,7 @@ async function Callback({
         ? "success"
         : "failed";
     } catch (error) {
-      console.error("[connections] callback check failed", error);
+      log.error("[connections] callback check failed", error);
       result = "unverified";
     }
   }

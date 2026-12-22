@@ -4,6 +4,7 @@ import { db } from "@/db/client";
 import { modelCall } from "@/db/schema/chat";
 import { readAppSettings } from "@/lib/admin/enforcement";
 import { DEFAULT_CREDIT_MARKUP_BPS, DICTATION_MODEL_ID } from "@/lib/ai/limits";
+import { reportGeneration } from "@/lib/analytics/ai";
 import { dictationReserve, dictationSettlement } from "./charge";
 
 /*
@@ -68,7 +69,7 @@ export async function openDictationSession(
   // The markup in force now is frozen on the row, as `startModelCall` does.
   const { creditMarkupBps } = await readAppSettings();
   const reserve = dictationReserve(creditMarkupBps);
-  return db.transaction(async (tx) => {
+  const opened = await db.transaction(async (tx) => {
     await tx.execute(
       sql`select pg_advisory_xact_lock(hashtextextended(${`dictation:${userId}`}, 0))`,
     );
@@ -95,7 +96,7 @@ export async function openDictationSession(
       id,
       runId: null,
       userId,
-      callKey: `dictation:${id}`,
+      callKey: keyOf(id),
       stepId: PURPOSE,
       attempt: 1,
       purpose: PURPOSE,
@@ -108,9 +109,15 @@ export async function openDictationSession(
       price: reserve.price as unknown as Record<string, unknown>,
       startedAt: now,
     });
-    return id;
+    return { id, settled: earlier.map((row) => row.id) };
   });
+  for (const id of opened.settled) {
+    reportGeneration(keyOf(id));
+  }
+  return opened.id;
 }
+
+const keyOf = (id: string) => `dictation:${id}`;
 
 /** A time-ordered id from Postgres (`uuidv7()`, like `primaryId()`). */
 async function newId(tx: Transaction): Promise<string> {
@@ -133,7 +140,7 @@ export async function endDictationSession(
   id: string,
   now = new Date(),
 ): Promise<boolean> {
-  return db.transaction(async (tx) => {
+  const found = await db.transaction(async (tx) => {
     const [row] = await tx
       .select({
         id: modelCall.id,
@@ -152,6 +159,10 @@ export async function endDictationSession(
     }
     return true;
   });
+  if (found) {
+    reportGeneration(keyOf(id));
+  }
+  return found;
 }
 
 /**

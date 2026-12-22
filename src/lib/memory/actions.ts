@@ -2,6 +2,7 @@
 
 import { z } from "zod";
 import type { MessageKey } from "@/i18n/keys";
+import { trackFeature } from "@/lib/analytics/server";
 import { ActionError, type ActionResult, runAction } from "@/lib/auth/action";
 import { MAX_MEMORY_ENTRY_CHARS } from "./limits";
 import {
@@ -71,14 +72,17 @@ export async function addMemoryAction(
   return runAction(
     z.object({ content }),
     input,
-    (data, user) =>
-      refusalsAsErrors(() =>
+    async (data, user) => {
+      const saved = await refusalsAsErrors(() =>
         saveMemory({
           userId: user.id,
           content: data.content,
           sourceChatId: null,
         }),
-      ),
+      );
+      trackFeature(user.id, "memory");
+      return saved;
+    },
     { rateLimit: RATE },
   );
 }

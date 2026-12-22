@@ -17,6 +17,7 @@ import {
   parseConnectionsState,
 } from "@/lib/connections/filters";
 import { parseConnectNotice } from "@/lib/connections/requests";
+import { log } from "@/lib/log";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("metadata");
@@ -62,7 +63,7 @@ async function Catalogue({ searchParams }: PageProps<"/[locale]/connections">) {
   } catch (error) {
     // The provider (or the first catalogue sync) failed: a calm notice
     // with a retry instead of the error page. Logged, never shown.
-    console.error(
+    log.error(
       error instanceof ConnectionsUpstreamError
         ? "[connections] the provider failed; catalogue not loaded"
         : "[connections] catalogue failed to load",

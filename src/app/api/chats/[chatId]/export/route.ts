@@ -1,4 +1,5 @@
 import { getRequestLocale } from "@/i18n/server";
+import { trackFeature } from "@/lib/analytics/server";
 import { consumeRateLimit } from "@/lib/auth/rate-limit";
 import { withUser } from "@/lib/auth/route";
 import {
@@ -62,6 +63,7 @@ export const GET = withUser<RouteContext<"/api/chats/[chatId]/export">>(
     if (!file) {
       return errorResponse("not_found", 404);
     }
+    trackFeature(user.id, "export");
     return new Response(file.body, {
       headers: {
         "Content-Type": file.type,

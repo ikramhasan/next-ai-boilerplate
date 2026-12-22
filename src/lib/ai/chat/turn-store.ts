@@ -3,6 +3,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { db } from "@/db/client";
 import { chat, message, run, toolCall, traceEvent } from "@/db/schema/chat";
 import { ASK_USER_TOOL } from "@/lib/ai/tools/schemas";
+import { reportAnswer } from "@/lib/analytics/ai";
 import { publicError } from "./errors";
 import type { RunEnd } from "./metadata";
 import type { TurnOutcome } from "./turn-steps";
@@ -321,5 +322,16 @@ export async function saveTurn(input: {
         updatedAt: now,
       })
       .where(and(eq(chat.id, chatId), eq(chat.activeRunId, runId)));
+  });
+  reportAnswer({
+    runId,
+    chatId,
+    userId: owner.userId,
+    status: runEnd.status,
+    errorKind: input.error?.kind ?? null,
+    durationMs: runEnd.usage.durationMs ?? null,
+    timeToFirstTokenMs: runEnd.usage.timeToFirstTokenMs ?? null,
+    toolCalls: runEnd.usage.toolCalls,
+    creditMicros: runEnd.usage.creditMicros ?? 0,
   });
 }

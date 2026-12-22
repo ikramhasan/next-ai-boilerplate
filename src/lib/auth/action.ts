@@ -1,8 +1,10 @@
+import { log } from "@/lib/log";
 import "server-only";
 import { headers } from "next/headers";
 import type { z } from "zod";
 import type { MessageKey } from "@/i18n/keys";
 import { getRequestLocale, translateKey } from "@/i18n/server";
+import { withAnalyticsUser } from "@/lib/analytics/server";
 import { consumeRateLimit, type RateLimitRule } from "@/lib/auth/rate-limit";
 import { appOrigin } from "@/lib/auth/route";
 import {
@@ -145,7 +147,14 @@ export async function runAction<Schema extends z.ZodType, T>(
         return await failure(429, "errors.tooManyAttempts");
       }
     }
-    return { ok: true, data: await run(parsed.data, user) };
+    const data = await withAnalyticsUser(
+      user.id,
+      await headers(),
+      `action ${options.rateLimit?.name ?? "unnamed"}`,
+      () => run(parsed.data, user),
+      logUnhandled,
+    );
+    return { ok: true, data };
   } catch (error) {
     if (error instanceof UnauthorizedError) {
       return await failure(401, "errors.sessionEnded");
@@ -157,9 +166,32 @@ export async function runAction<Schema extends z.ZodType, T>(
     if (isNextControlFlow(error)) {
       throw error;
     }
-    console.error("[action] unhandled error", error);
+    logUnhandled(error);
     return await failure(500, "errors.generic");
   }
+}
+
+const logged = new WeakSet<object>();
+
+/**
+ * Once per error, from inside the user's analytics context when the action
+ * threw it. What an action throws on purpose is not logged.
+ */
+function logUnhandled(error: unknown): void {
+  if (
+    error instanceof ActionError ||
+    error instanceof UnauthorizedError ||
+    isNextControlFlow(error)
+  ) {
+    return;
+  }
+  if (typeof error === "object" && error !== null) {
+    if (logged.has(error)) {
+      return;
+    }
+    logged.add(error);
+  }
+  log.error("[action] unhandled error", error);
 }
 
 function isNextControlFlow(error: unknown): boolean {
@@ -243,7 +275,7 @@ export async function runAdminAction<Schema extends z.ZodType, T>(
     if (isNextControlFlow(error)) {
       throw error;
     }
-    console.error("[admin-action] unhandled error", error);
+    log.error("[admin-action] unhandled error", error);
     return await failure(500, "errors.generic");
   }
 }
@@ -294,7 +326,7 @@ export async function runAdminVerificationAction<Schema extends z.ZodType, T>(
     if (isNextControlFlow(error)) {
       throw error;
     }
-    console.error("[admin-verification] unhandled error", error);
+    log.error("[admin-verification] unhandled error", error);
     return await failure(500, "errors.generic");
   }
 }

@@ -1,3 +1,4 @@
+import { log } from "@/lib/log";
 import "server-only";
 import { billingEnabled, webhookSecret } from "./config";
 import { parseWebhookEvent, type WebhookEvent } from "./creem-schemas";
@@ -53,7 +54,7 @@ export async function acceptWebhook(
     timer.unref?.();
   });
   const work = processEvent(stored.id).catch((error: unknown) => {
-    console.error("[billing] event %s could not be worked on", event.id, error);
+    log.error("[billing] event %s could not be worked on", event.id, error);
   });
   await Promise.race([work, budget]);
   clearTimeout(timer);

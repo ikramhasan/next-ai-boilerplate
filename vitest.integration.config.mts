@@ -14,6 +14,8 @@ process.env.COMPOSIO_MOCK = "true";
 // And the mock billing provider: no test ever reaches Creem, whatever key
 // `.env.local` holds (the live contract test builds its own client).
 process.env.CREEM_MOCK = "true";
+// And no analytics: test users never reach a real project.
+process.env.NEXT_PUBLIC_POSTHOG_KEY = "";
 if (existsSync(".env.local")) {
   process.loadEnvFile(".env.local");
 }

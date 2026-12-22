@@ -3,6 +3,7 @@ import { and, eq, inArray, ne, sql } from "drizzle-orm";
 import { db } from "@/db/client";
 import { run, toolCall } from "@/db/schema/chat";
 import { waitForActiveRun } from "@/lib/ai/chat/usage-store";
+import { reportToolCall } from "@/lib/analytics/ai";
 import type { ToolContext } from "./run-tool";
 import type { ChatToolName } from "./schemas";
 
@@ -121,6 +122,7 @@ export async function finishToolCall(input: {
       finishedAt: new Date(),
     })
     .where(where(input.runId, input.toolCallId));
+  reportToolCall(input.runId, input.toolCallId);
 }
 
 export async function failToolCall(input: {
@@ -138,4 +140,5 @@ export async function failToolCall(input: {
       finishedAt: new Date(),
     })
     .where(where(input.runId, input.toolCallId));
+  reportToolCall(input.runId, input.toolCallId);
 }

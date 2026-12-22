@@ -1,3 +1,4 @@
+import { log } from "@/lib/log";
 import "server-only";
 import {
   and,
@@ -78,7 +79,7 @@ async function writeListed(
     }
   } catch (error) {
     summary.failed += 1;
-    console.error(
+    log.error(
       `[billing] the sweep could not write subscription ${snapshot.id}`,
       error,
     );
@@ -91,7 +92,7 @@ async function writeEveryListed(summary: SweepSummary): Promise<void> {
   let page: number | null = 1;
   for (let pages = 1; page !== null; pages += 1) {
     if (pages > SWEEP_MAX_PAGES) {
-      console.error(
+      log.error(
         `[billing] the sweep stopped after ${SWEEP_MAX_PAGES} pages: later subscriptions were not compared`,
       );
       return;
@@ -132,7 +133,7 @@ async function refetchUnseen(
       }
     } catch (error) {
       summary.failed += 1;
-      console.error(
+      log.error(
         `[billing] the sweep could not fetch subscription ${subscriptionId}`,
         error,
       );
@@ -159,7 +160,7 @@ export async function sweepSubscriptions(): Promise<SweepSummary> {
   await writeEveryListed(summary);
   await refetchUnseen(startedAt, summary);
   if (summary.missing.length > 0) {
-    console.error(
+    log.error(
       `[billing] the provider no longer knows ${summary.missing.length} subscription(s) we hold as live: ${summary.missing.join(", ")}`,
     );
   }
@@ -200,7 +201,7 @@ export async function syncOverdueSubscriptions(): Promise<number> {
           .where(eq(billingSubscription.subscriptionId, subscriptionId));
       }
     } catch (error) {
-      console.error(
+      log.error(
         `[billing] the overdue subscription ${subscriptionId} could not be fetched (tried again next minute)`,
         error,
       );
@@ -263,7 +264,7 @@ export async function applyDuePendingChanges(): Promise<number> {
       await syncSubscription(subscriptionId);
       applied += 1;
     } catch (error) {
-      console.error(
+      log.error(
         `[billing] the waiting plan change of ${subscriptionId} could not be sent (tried again next minute)`,
         error,
       );
@@ -300,7 +301,7 @@ export async function endSubscriptionsOfBannedUsers(): Promise<number> {
       await syncSubscription(subscriptionId);
       ended += 1;
     } catch (error) {
-      console.error(
+      log.error(
         `[billing] the subscription ${subscriptionId} of a banned user could not be ended`,
         error,
       );

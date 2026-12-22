@@ -2023,6 +2023,74 @@ of unknown usage, because its cost is known.
   start a turn or another session meanwhile); the settlement gives the
   unused part back.
 
+## Analytics
+
+Everything the operator watches the app with is in PostHog: product
+events, masked session recordings, errors, logs, traces and AI
+observability, under one person per user (`src/lib/analytics/`). It is off
+until a build has a project key and a host. The host is the region the data
+lives in, so nothing else depends on that choice.
+
+| What           | Where it comes from                                                                                                    |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| Product events | `track` and `trackFeature` in routes and actions; clicks and page views from the browser                               |
+| Billing events | the outbox, written with the change they describe                                                                      |
+| AI traces      | our `model_call`, `tool_call` and `run` rows, once final                                                               |
+| Errors         | `log.error` with an `Error`, uncaught ones in the process and the browser, and what Next.js catches (`onRequestError`) |
+| Logs           | every `log` line, redacted                                                                                             |
+| Traces         | one span per signed-in request, server action and scheduled task that did something                                    |
+
+**Who.** The person is our user id. Their address, language and sign-up
+date are set by the server at each sign-in and when the address moves; the
+plan comes with billing events. The browser names itself when the session
+facts arrive, and forgets the user with the rest of the device
+(`wipeLocalData`). A visitor who never signed in keeps their anonymous id
+across the sign-in pages, so a sign-up joins the visit it came from. The
+browser sends its recording's id with each request, as a label, so a server
+error links to the recording.
+
+**What never leaves.** Admins read a conversation only through an audited
+view, and PostHog is not that view, so no content goes there. The events are
+typed maps. Only the messages of error classes known to be ours or the runtime's are
+sent at all. Error messages and log lines are cut where they quote (a
+database error lists its parameters, a parse error its input) and stripped of
+addresses and keys. URLs lose their ids and tokens. A recording masks every
+text, field, label and image in the browser, before sending, except inside
+`data-replay="show"`. The project's own settings cannot loosen that.
+`e2e/analytics.spec.ts` runs a real browser and server against a stand-in
+provider (`e2e/analytics-server.mts`), unpacks everything it receives and
+searches it for planted text.
+
+**AI observability** is built from the ledger rather than PostHog's AI SDK
+integration: the ledger has the cost actually charged, and knows about calls
+that were stopped, re-run after a crash or answered by another model. A
+trace is a run, a session a chat. A stopped call's estimated cost is included
+and marked `cost_estimated`.
+
+**Billing events** must survive a crash, so they are rows in
+`analytics_outbox`, inserted in the transaction that wrote the subscription
+or the month, and sent by the `analytics-outbox` task every minute, with
+backoff, for up to 30 days. The row's id is the event's id: a repeat is
+counted once. What happened is read from the row before and after a snapshot
+(`src/lib/billing/analytics.ts`), so syncing again says nothing new. PostHog
+does not spread event revenue over time, so a yearly payment is sent as its
+twelve months, each when it is granted, at the price `/admin/revenue` uses.
+A month upgraded in its course or ended early is corrected by the share of
+time left, as that page counts it; the corrections name no subscription, so
+that PostHog does not take them for its recurring price.
+
+**Deleting an account** fires a trigger on `user` that drops the user's
+unsent events and queues the deletion of the person with their events and
+recordings, an hour later so that events in flight cannot bring them back.
+
+**Known differences and limits.** PostHog's revenue leaves out deleted
+accounts, which the admin page keeps anonymously. It starts when analytics does: a month paid before then can be shortened
+or upgraded there without its payment. AI events, product
+events and logs are queued in memory: a `kill -9` loses the last few
+seconds of them. Automated browsers are not counted, by the SDK's own
+filter. An error thrown before our first script has loaded is not
+caught.
+
 ## Known limits
 
 - Billing: a real renewal, a real failed renewal and a real dispute have

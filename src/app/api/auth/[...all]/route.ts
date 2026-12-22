@@ -2,6 +2,7 @@ import { env } from "@/env";
 import { getAuth } from "@/lib/auth/auth";
 import { withTrustedClientIp } from "@/lib/auth/client-ip";
 import { clientGoneResponse, isClientAbort } from "@/lib/http/client-abort";
+import { log } from "@/lib/log";
 
 /*
  * Better Auth's HTTP endpoints, behind three extra guards:
@@ -112,7 +113,7 @@ async function handle(request: Request): Promise<Response> {
   try {
     return await getAuth().handler(forwarded);
   } catch (error) {
-    console.error("[auth] handler error", error);
+    log.error("[auth] handler error", error);
     return Response.json(
       { code: "SERVER_ERROR", message: "Something went wrong." },
       { status: 500, headers: { "Cache-Control": "no-store" } },

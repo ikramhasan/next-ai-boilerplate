@@ -2,6 +2,7 @@
 
 import { z } from "zod";
 import { messageKey } from "@/i18n/keys";
+import { reportRating } from "@/lib/analytics/ai";
 import { ActionError, type ActionResult, runAction } from "@/lib/auth/action";
 import {
   type RatingResult,
@@ -39,8 +40,16 @@ export async function rateMessageAction(
       rating: z.enum(MESSAGE_FEEDBACK_RATINGS).nullable(),
     }),
     input,
-    async (data, user) =>
-      found(await setMessageRating(user.id, data.messageId, data.rating)),
+    async (data, user) => {
+      const result = found(
+        await setMessageRating(user.id, data.messageId, data.rating),
+      );
+      if (result.state === "saved") {
+        // The rating, never the note.
+        reportRating(user.id, data.messageId, data.rating ?? "cleared");
+      }
+      return result;
+    },
     { rateLimit: RATE },
   );
 }

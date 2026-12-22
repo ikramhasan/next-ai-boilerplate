@@ -40,7 +40,9 @@ function redirectTarget(response: Response): URL {
     target?.protocol !== "https:" ||
     !target.hostname.endsWith(".gstatic.com")
   ) {
-    throw new Error(`favicon service redirected to ${location ?? "nowhere"}`);
+    throw new Error(
+      `favicon service redirected to ${target?.hostname ?? "nowhere"}`,
+    );
   }
   return target;
 }

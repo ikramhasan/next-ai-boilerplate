@@ -34,6 +34,7 @@ import {
   type Transcript,
   type TranscriptStream,
 } from "@/lib/dictation/transcript";
+import { log } from "@/lib/log";
 
 /*
  * Live dictation into the composer: one session per press of the mic.
@@ -572,7 +573,7 @@ export function useDictation(options: UseDictationOptions) {
     active.switching = previous
       .then(() => replaceMicrophone(active, deviceId))
       .catch((error: unknown) => {
-        console.warn("[dictation] could not switch microphones", error);
+        log.warn("[dictation] could not switch microphones", error);
       });
   }
 

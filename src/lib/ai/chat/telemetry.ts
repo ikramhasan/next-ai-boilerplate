@@ -1,4 +1,5 @@
 import type { Telemetry } from "ai";
+import { log } from "@/lib/log";
 
 /*
  * The AI SDK telemetry sink for chat turns, registered once per server
@@ -152,7 +153,7 @@ function record(type: TraceEventType, event: Loose) {
       }),
     )
     .catch((error: unknown) => {
-      console.error("[chat] could not record a trace event", type, error);
+      log.error("[chat] could not record a trace event", type, error);
     });
 }
 

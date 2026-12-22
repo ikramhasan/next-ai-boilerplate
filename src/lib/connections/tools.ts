@@ -1,3 +1,4 @@
+import { log } from "@/lib/log";
 import "server-only";
 import { and, eq, gt, inArray, sql } from "drizzle-orm";
 import { db } from "@/db/client";
@@ -164,7 +165,7 @@ async function lookUp(slug: string): Promise<ToolMetadata | null> {
     // Only trust an answer about the tool we asked for.
     return tool?.slug === slug ? tool : null;
   } catch (error) {
-    console.error(`[connections] tool lookup failed for ${slug}`, error);
+    log.error(`[connections] tool lookup failed for ${slug}`, error);
     return null;
   }
 }

@@ -1,3 +1,4 @@
+import { log } from "@/lib/log";
 import "server-only";
 import { APIError, Auth, Composio } from "@composio/client";
 import type { z } from "zod";
@@ -82,7 +83,7 @@ export function createComposioBackend({
         if (!cursor || body.items.length === 0) {
           const { items, rejected } = parseCatalogue(raw);
           if (rejected > 0) {
-            console.warn(
+            log.warn(
               `[connections] skipped ${rejected} unreadable catalogue item(s)`,
             );
           }

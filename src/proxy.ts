@@ -9,6 +9,7 @@ import {
   connectionsMocked,
 } from "@/lib/connections/config";
 import { isDictationEnabled } from "@/lib/dictation/config";
+import { log } from "@/lib/log";
 import { HIDDEN_NOT_FOUND_PATH } from "@/request-guard/guard";
 
 /*
@@ -118,7 +119,7 @@ async function mayEnterAdminArea(request: NextRequest): Promise<boolean> {
     return await canEnterAdminArea(request.headers);
   } catch (error) {
     // Fail closed: the pages would fail the same lookup.
-    console.error("[proxy] admin check failed", error);
+    log.error("[proxy] admin check failed", error);
     return false;
   }
 }

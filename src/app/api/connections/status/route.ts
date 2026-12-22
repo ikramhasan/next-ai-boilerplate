@@ -9,6 +9,7 @@ import {
 } from "@/lib/connections/errors";
 import { parseStatusToolkits } from "@/lib/connections/requests";
 import type { ConnectionStatus } from "@/lib/connections/types";
+import { log } from "@/lib/log";
 
 /*
  * `GET /api/connections/status?toolkits=a,b,c` (at most 10 slugs): the
@@ -79,7 +80,7 @@ const read = withUser(async (request, { user }) => {
       error instanceof ConnectionsUpstreamError ||
       error instanceof ConnectionsUnavailableError
     ) {
-      console.error("[connections] status lookup failed", error);
+      log.error("[connections] status lookup failed", error);
       return json({ error: "unavailable" }, 503);
     }
     throw error;

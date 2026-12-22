@@ -3,6 +3,7 @@
 import { useTranslations } from "next-intl";
 import { useEffect } from "react";
 import { Button } from "@/components/ui/button";
+import { log } from "@/lib/log";
 
 export default function ErrorPage({
   error,
@@ -13,8 +14,7 @@ export default function ErrorPage({
 }) {
   const t = useTranslations("common.error");
   useEffect(() => {
-    // Replace with your error reporting service (Sentry, PostHog, …).
-    console.error(error);
+    log.error("[page] rendering failed", error);
   }, [error]);
 
   return (

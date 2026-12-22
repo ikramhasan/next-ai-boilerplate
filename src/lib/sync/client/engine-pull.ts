@@ -1,3 +1,4 @@
+import { log } from "@/lib/log";
 import {
   type PullResponse,
   SYNC_PROTOCOL,
@@ -233,7 +234,7 @@ async function runPulls(ctx: EngineContext) {
     try {
       ok = await pullToHead(ctx);
     } catch (error) {
-      console.error("sync: a pull failed", error);
+      log.error("sync: a pull failed", error);
       ok = false;
     }
     if (!ok) {

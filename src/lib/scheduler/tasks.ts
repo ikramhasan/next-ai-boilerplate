@@ -1,4 +1,5 @@
 import "server-only";
+import { deliverOutbox } from "@/lib/analytics/outbox";
 import { cleanupUnattachedAttachments } from "@/lib/attachments/cleanup";
 import { settleDueAllowances } from "@/lib/billing/allowance";
 import { billingEnabled } from "@/lib/billing/config";
@@ -89,6 +90,18 @@ export const TASKS: readonly ScheduledTaskDefinition[] = [
       const pruned = await pruneEvents();
       const packs = await sweepPackRefunds();
       return `${sweep.seen} seen, ${sweep.written} written, ${sweep.refetched} refetched, ${sweep.missing.length} missing, ${sweep.failed} failed, ${banned} ended for bans, ${pruned} old event(s) removed, ${packs} pack payment(s) read`;
+    },
+  },
+  {
+    // Billing events and person deletions waiting for the analytics
+    // provider (src/lib/analytics/outbox.ts).
+    name: "analytics-outbox",
+    intervalMs: MINUTE,
+    leaseMs: 5 * MINUTE,
+    retryMs: MINUTE,
+    run: async () => {
+      const delivered = await deliverOutbox();
+      return delivered === 0 ? "" : `delivered ${delivered} item(s)`;
     },
   },
   {

@@ -51,6 +51,7 @@ import {
   isFullUsage,
 } from "@/lib/ai/chat/types";
 import { modelDisplayName } from "@/lib/ai/models";
+import { trackInBrowser } from "@/lib/analytics/browser";
 import { chatErrorText } from "@/lib/chat-ui/errors";
 import type { CreditOffer } from "@/lib/credits/plan";
 import { isRatableStatus } from "@/lib/feedback/types";
@@ -140,14 +141,22 @@ function errorAction(
   // chat: the plans on the Free plan, a credit pack on a paid one.
   if (kind === "out-of-credits" && offer === "upgrade") {
     return (
-      <Link href="/settings/billing" className={ERROR_LINK}>
+      <Link
+        href="/settings/billing"
+        className={ERROR_LINK}
+        onClick={() => trackInBrowser("upgrade_clicked", { from: "chat" })}
+      >
         {labels.upgrade}
       </Link>
     );
   }
   if (kind === "out-of-credits" && offer === "buy-credits") {
     return (
-      <Link href="/settings/billing#credits" className={ERROR_LINK}>
+      <Link
+        href="/settings/billing#credits"
+        className={ERROR_LINK}
+        onClick={() => trackInBrowser("buy_credits_clicked", { from: "chat" })}
+      >
         {labels.buyCredits}
       </Link>
     );

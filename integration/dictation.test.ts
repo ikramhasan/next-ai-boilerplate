@@ -400,6 +400,8 @@ describe("starting a session", () => {
 
       expect(errors).toHaveBeenCalledWith(
         expect.stringContaining("Soniox refused a temporary key: 401"),
+        // What Soniox answered: on the console only.
+        expect.any(String),
       );
       for (const [line] of errors.mock.calls) {
         expect(String(line)).not.toContain("test-project-key");

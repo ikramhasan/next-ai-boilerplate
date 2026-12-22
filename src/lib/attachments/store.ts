@@ -1,3 +1,4 @@
+import { log } from "@/lib/log";
 import "server-only";
 import { createHash } from "node:crypto";
 import { and, eq, isNull, sql } from "drizzle-orm";
@@ -62,7 +63,7 @@ export async function deleteStoredObjects(rows: readonly StoredKeys[]) {
   await Promise.all(
     keys.map((key) =>
       deleteObject(storedStorageKey(key)).catch((error: unknown) => {
-        console.error("[attachments] failed to delete object", error);
+        log.error("[attachments] failed to delete object", error);
       }),
     ),
   );

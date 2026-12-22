@@ -99,10 +99,7 @@
         "useThrowOnlyError": "error"
       },
       "suspicious": {
-        "noConsole": {
-          "level": "error",
-          "options": { "allow": ["error", "warn", "info"] }
-        },
+        "noConsole": "error",
         "noEmptyBlockStatements": "error",
         "noExplicitAny": "error",
         "noEvolvingTypes": "error"
@@ -110,6 +107,22 @@
     }
   },
   "overrides": [
+    {
+      "includes": [
+        "src/lib/log.ts",
+        "src/lib/analytics/server.ts",
+        "src/lib/analytics/ai.ts",
+        "src/request-guard/**",
+        "src/instrumentation-node.ts",
+        "src/stories/**",
+        "**/*.test.{ts,tsx,mts}",
+        "scripts/**",
+        "integration/**",
+        "e2e/**",
+        "perf/**"
+      ],
+      "linter": { "rules": { "suspicious": { "noConsole": "off" } } }
+    },
     {
       "includes": [
         "src/app/**/{page,layout,template,default,loading,error,global-error,not-found,forbidden,unauthorized,route,opengraph-image,twitter-image,icon,apple-icon,sitemap,robots,manifest}.{ts,tsx}",

@@ -10,6 +10,7 @@ import {
 import { emailChange } from "@/db/schema/email-change";
 import { waitlistEntry } from "@/db/schema/waitlist";
 import { env } from "@/env";
+import { describePerson } from "@/lib/analytics/person";
 import { authEventValues, recordAuthEvent } from "@/lib/auth/audit";
 import {
   type CodeBinding,
@@ -517,6 +518,7 @@ async function commit(row: Row, headers: Headers | null): Promise<void> {
   // A reset link requested for the old address while the move committed
   // (its token written after the delete above) dies too.
   await db.delete(verification).where(eq(verification.value, row.userId));
+  await describePerson(row.userId);
 }
 
 /** A new code for the stage in progress; the previous one stops working. */

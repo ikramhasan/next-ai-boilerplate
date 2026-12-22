@@ -2,6 +2,7 @@ import "server-only";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import { env } from "@/env";
+import { aboutNobody, log } from "@/lib/log";
 
 /*
  * The app's one Postgres pool and Drizzle instance.
@@ -42,7 +43,7 @@ function createDatabase(): Database {
   // Without a listener that error would crash the process; the pool already
   // discards the broken client, so log and carry on.
   pool.on("error", (error) => {
-    console.error("[db] idle client error", error);
+    log.error("[db] idle client error", error, aboutNobody());
   });
   return drizzle({ client: pool, casing: "snake_case" });
 }

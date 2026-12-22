@@ -136,6 +136,9 @@ everyone is on the Free plan and nothing about plans appears.
   audit log before anything is shown.
 - Admin pages also cover usage across users, feedback, the audit log and
   the app's switches (sign-ups, chat, credit settings).
+- **Analytics** (PostHog, optional): product events, revenue, masked session
+  recordings, errors, logs, traces and AI observability. Nothing a user
+  writes or reads is sent.
 - **Announcements.** An admin publishes one line (info or warning, per
   language, with an optional link) that every signed-in user sees at the
   top of the app until they close it. No redeploy needed.

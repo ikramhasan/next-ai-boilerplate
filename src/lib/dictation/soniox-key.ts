@@ -1,3 +1,4 @@
+import { localOnly, log } from "@/lib/log";
 import "server-only";
 import { z } from "zod";
 import { env } from "@/env";
@@ -55,15 +56,17 @@ export async function mintSonioxKey(sessionId: string): Promise<string | null> {
       cache: "no-store",
     });
   } catch (error) {
-    console.error(
-      `[dictation] could not reach Soniox to mint a key: ${error instanceof Error ? error.message : String(error)}`,
+    log.error(
+      "[dictation] could not reach Soniox to mint a key",
+      localOnly(error instanceof Error ? error.message : String(error)),
     );
     return null;
   }
   if (response.status !== 201 && response.status !== 200) {
     const body = await response.text().catch(() => "");
-    console.error(
-      `[dictation] Soniox refused a temporary key: ${response.status} ${body.slice(0, 500)}`,
+    log.error(
+      `[dictation] Soniox refused a temporary key: ${response.status}`,
+      localOnly(body.slice(0, 500)),
     );
     return null;
   }
@@ -71,7 +74,7 @@ export async function mintSonioxKey(sessionId: string): Promise<string | null> {
     await response.json().catch(() => null),
   );
   if (!parsed.success) {
-    console.error(
+    log.error(
       `[dictation] Soniox answered ${response.status} without a temporary key`,
     );
     return null;

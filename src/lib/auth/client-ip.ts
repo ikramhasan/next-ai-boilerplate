@@ -1,4 +1,5 @@
 import { isIP } from "node:net";
+import { log } from "@/lib/log";
 import { PEER_IP_HEADER } from "@/request-guard/guard";
 
 /**
@@ -107,7 +108,7 @@ function warnIfBehindCloudflare(headers: Headers) {
     return;
   }
   misconfigurationLoggedAt = now;
-  console.warn(
+  log.warn(
     "[auth] requests carry Cloudflare headers but TRUST_CLOUDFLARE_PROXY=false: per-IP rate limits are off for them. Set TRUST_CLOUDFLARE_PROXY=true if every request comes through Cloudflare (docs/deployment.md, section 4).",
   );
 }

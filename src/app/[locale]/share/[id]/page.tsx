@@ -37,9 +37,12 @@ export default function SharedChatPage({
   params,
 }: PageProps<"/[locale]/share/[id]">) {
   return (
-    <Suspense fallback={<SharedChatSkeleton />}>
-      <SharedConversation params={params} />
-    </Suspense>
+    // Left out of session recordings, in the moment before they stop too.
+    <div className="contents" data-replay="block">
+      <Suspense fallback={<SharedChatSkeleton />}>
+        <SharedConversation params={params} />
+      </Suspense>
+    </div>
   );
 }
 
