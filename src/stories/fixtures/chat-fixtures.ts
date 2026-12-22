@@ -753,6 +753,51 @@ export const STOPPED_THREAD: ChatUIMessage[] = [
   ),
 ];
 
+/** The step limit, or a timeout after some work: no closing answer. */
+export const PAUSED_THREAD: ChatUIMessage[] = [
+  user("What time is it for each of our offices?"),
+  assistant(
+    Array.from({ length: 12 }, (_, index) => ({
+      type: "tool-getCurrentTime" as const,
+      toolCallId: `paused-${index}`,
+      state: "output-available" as const,
+      input: {},
+      output: {
+        timeZone: "Asia/Tokyo",
+        iso: "2026-12-14T15:30:00.000Z",
+        local: "Tuesday, 15 December 2026, 00:30",
+        utcOffset: "GMT+09:00",
+      },
+    })),
+    {
+      status: "completed",
+      finishReason: "tool-calls",
+      runId: "run-6",
+      usage: USAGE,
+    },
+  ),
+];
+
+/** Cut off at `max_tokens`. */
+export const LENGTH_THREAD: ChatUIMessage[] = [
+  user("Write a long essay about rivers."),
+  assistant(
+    [
+      {
+        type: "text",
+        text: "Rivers shape the land they cross. Over thousands of years a river",
+        state: "done",
+      },
+    ],
+    {
+      status: "completed",
+      finishReason: "length",
+      runId: "run-7",
+      usage: USAGE,
+    },
+  ),
+];
+
 export const FALLBACK_THREAD: ChatUIMessage[] = [
   user("Summarise this in one line."),
   assistant(

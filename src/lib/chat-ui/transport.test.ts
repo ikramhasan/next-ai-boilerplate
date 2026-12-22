@@ -1,9 +1,43 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { resilientFetch } from "./transport";
+import type { ChatUIMessage } from "@/lib/ai/chat/types";
+import { partsToSend, resilientFetch } from "./transport";
 
 afterEach(() => {
   vi.useRealTimers();
+});
+
+describe("partsToSend", () => {
+  it("sends an assistant message's answers only", () => {
+    const approval = {
+      type: "tool-sendNoteToSelf",
+      toolCallId: "a",
+      state: "approval-responded",
+      input: { subject: "s", body: "b" },
+      approval: { id: "ap", approved: true },
+    };
+    const answers = {
+      type: "tool-askUser",
+      toolCallId: "q",
+      state: "output-available",
+      input: { questions: [] },
+      output: { status: "dismissed" },
+    };
+    const parts = [
+      { type: "step-start" },
+      { type: "text", text: "x" },
+      { type: "tool-searchWeb", toolCallId: "w", state: "output-available" },
+      approval,
+      answers,
+    ];
+    const message = { id: "m", role: "assistant", parts };
+    expect(partsToSend(message as unknown as ChatUIMessage)).toEqual([
+      approval,
+      answers,
+    ]);
+    const user = { ...message, role: "user" } as unknown as ChatUIMessage;
+    expect(partsToSend(user)).toBe(user.parts);
+  });
 });
 
 describe("resilientFetch", () => {

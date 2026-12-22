@@ -1,5 +1,9 @@
 import { sourcesOf } from "@/components/chat/sources";
-import type { ChatMessageStatus, ChatUIMessage } from "@/lib/ai/chat/types";
+import {
+  type ChatMessageStatus,
+  type ChatUIMessage,
+  cutShortOf,
+} from "@/lib/ai/chat/types";
 import type { AskUserOutput } from "@/lib/ai/tools/schemas";
 import { nameAttachments } from "./name-attachments";
 
@@ -131,7 +135,7 @@ function endingOf(
   status: ChatMessageStatus,
   errorText: (message: ChatUIMessage) => string,
 ): ExportEnding {
-  if (status === "stopped") {
+  if (status === "stopped" || cutShortOf(message.metadata)) {
     return { kind: "stopped" };
   }
   if (status === "failed" || status === "refused") {
