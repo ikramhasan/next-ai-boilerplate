@@ -1,5 +1,5 @@
 {
-  "id": "1c30f338-277e-41ef-a760-b1c2c2c05518",
+  "id": "4e8ab39a-0f6a-4cbd-aa13-c7fab39a2284",
   "prevId": "647abc34-b623-4646-bb24-6fda6dd1d7bf",
   "version": "7",
   "dialect": "postgresql",
@@ -365,7 +365,31 @@
           "type": "boolean",
           "primaryKey": false,
           "notNull": true,
-          "default": false
+          "default": true
+        },
+        "referrer_reward_micros": {
+          "name": "referrer_reward_micros",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "invitee_reward_micros": {
+          "name": "invitee_reward_micros",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "referral_hold_days": {
+          "name": "referral_hold_days",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "referral_monthly_cap": {
+          "name": "referral_monthly_cap",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
         },
         "updated_by": {
           "name": "updated_by",
@@ -401,6 +425,10 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {
+        "app_setting_referral_check": {
+          "name": "app_setting_referral_check",
+          "value": "coalesce(\"app_setting\".\"referrer_reward_micros\", 0) >= 0 and coalesce(\"app_setting\".\"invitee_reward_micros\", 0) >= 0 and coalesce(\"app_setting\".\"referral_hold_days\", 0) >= 0 and coalesce(\"app_setting\".\"referral_monthly_cap\", 0) >= 0"
+        },
         "app_setting_single_row_check": {
           "name": "app_setting_single_row_check",
           "value": "\"app_setting\".\"id\""
@@ -5473,6 +5501,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "referral_id": {
+          "name": "referral_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -5611,6 +5645,34 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "credit_grant_referral_key": {
+          "name": "credit_grant_referral_key",
+          "columns": [
+            {
+              "expression": "referral_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "kind",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"credit_grant\".\"referral_id\" is not null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
@@ -5665,6 +5727,19 @@
           ],
           "onDelete": "cascade",
           "onUpdate": "no action"
+        },
+        "credit_grant_referral_id_referral_id_fk": {
+          "name": "credit_grant_referral_id_referral_id_fk",
+          "tableFrom": "credit_grant",
+          "tableTo": "referral",
+          "columnsFrom": [
+            "referral_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -5673,7 +5748,11 @@
       "checkConstraints": {
         "credit_grant_kind_check": {
           "name": "credit_grant_kind_check",
-          "value": "\"credit_grant\".\"kind\" in ('signup', 'admin', 'subscription', 'subscription_topup', 'subscription_expiry', 'credit_pack', 'credit_pack_refund')"
+          "value": "\"credit_grant\".\"kind\" in ('signup', 'admin', 'subscription', 'subscription_topup', 'subscription_expiry', 'credit_pack', 'credit_pack_refund', 'referral', 'referral_refund')"
+        },
+        "credit_grant_referral_check": {
+          "name": "credit_grant_referral_check",
+          "value": "(\"credit_grant\".\"kind\" in ('referral', 'referral_refund')) = (\"credit_grant\".\"referral_id\" is not null) and (\"credit_grant\".\"kind\" <> 'referral' or \"credit_grant\".\"amount_micros\" > 0) and (\"credit_grant\".\"kind\" <> 'referral_refund' or \"credit_grant\".\"amount_micros\" < 0)"
         },
         "credit_grant_signup_amount_check": {
           "name": "credit_grant_signup_amount_check",
@@ -6442,6 +6521,74 @@
           "primaryKey": false,
           "notNull": false
         },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'joined'"
+        },
+        "referrer_reward_micros": {
+          "name": "referrer_reward_micros",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "invitee_reward_micros": {
+          "name": "invitee_reward_micros",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "hold_days": {
+          "name": "hold_days",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "subscription_id": {
+          "name": "subscription_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "paid_period_start": {
+          "name": "paid_period_start",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "converted_at": {
+          "name": "converted_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "due_at": {
+          "name": "due_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "rewarded_at": {
+          "name": "rewarded_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "flags": {
+          "name": "flags",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'"
+        },
+        "void_reason": {
+          "name": "void_reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -6451,6 +6598,43 @@
         }
       },
       "indexes": {
+        "referral_due_at_idx": {
+          "name": "referral_due_at_idx",
+          "columns": [
+            {
+              "expression": "due_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"referral\".\"status\" = 'held'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "referral_status_created_at_idx": {
+          "name": "referral_status_created_at_idx",
+          "columns": [
+            {
+              "expression": "status",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "referral_referrer_id_created_at_idx": {
           "name": "referral_referrer_id_created_at_idx",
           "columns": [
@@ -6513,6 +6697,18 @@
       },
       "policies": {},
       "checkConstraints": {
+        "referral_status_check": {
+          "name": "referral_status_check",
+          "value": "\"referral\".\"status\" in ('joined', 'held', 'review', 'rewarded', 'void')"
+        },
+        "referral_terms_check": {
+          "name": "referral_terms_check",
+          "value": "\"referral\".\"referrer_reward_micros\" >= 0 and \"referral\".\"invitee_reward_micros\" >= 0 and \"referral\".\"hold_days\" >= 0"
+        },
+        "referral_converted_check": {
+          "name": "referral_converted_check",
+          "value": "\"referral\".\"status\" = 'joined' or \"referral\".\"converted_at\" is not null or \"referral\".\"status\" = 'void'"
+        },
         "referral_not_self_check": {
           "name": "referral_not_self_check",
           "value": "\"referral\".\"referrer_id\" <> \"referral\".\"invitee_id\""
@@ -6577,6 +6773,118 @@
           "value": "\"referral_code\".\"code\" ~ '^[2-9A-Z]{8}$'"
         }
       },
+      "isRLSEnabled": false
+    },
+    "public.referral_day": {
+      "name": "referral_day",
+      "schema": "",
+      "columns": {
+        "day": {
+          "name": "day",
+          "type": "date",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "opened": {
+          "name": "opened",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.referral_invite": {
+      "name": "referral_invite",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "uuidv7()"
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "email": {
+          "name": "email",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "mailbox": {
+          "name": "mailbox",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "joined_at": {
+          "name": "joined_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "referral_invite_user_id_mailbox_key": {
+          "name": "referral_invite_user_id_mailbox_key",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "mailbox",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "referral_invite_user_id_user_id_fk": {
+          "name": "referral_invite_user_id_user_id_fk",
+          "tableFrom": "referral_invite",
+          "tableTo": "user",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.revenue_archive_account": {

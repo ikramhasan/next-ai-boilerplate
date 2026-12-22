@@ -1,0 +1,37 @@
+{
+  "title": "Invite friends",
+  "offerBoth": "You both get {amount} credits when someone new subscribes.",
+  "offerEach": "You get {mine} credits when someone new subscribes. They get {theirs}.",
+  "link": "Your link",
+  "code": "Code",
+  "copyLink": "Copy link",
+  "copyCode": "Copy code",
+  "copied": "Copied",
+  "email": "Invite by email",
+  "emailPlaceholder": "name@example.com",
+  "send": "Send",
+  "listLabel": "People you invited",
+  "deleted": "Deleted account",
+  "states": {
+    "invited": "Invited",
+    "joined": "Joined",
+    "pending": "Pending",
+    "due": "{amount} on {date}",
+    "rewarded": "+{amount} credits",
+    "none": "Payment returned"
+  },
+  "claim": {
+    "open": "Have an invite code?",
+    "label": "Invite code",
+    "submit": "Apply",
+    "done": "Subscribe to get {amount} extra credits"
+  },
+  "billing": {
+    "invite": "Invite",
+    "reward": "Subscribe and get {amount} extra credits."
+  },
+  "errors": {
+    "ownEmail": "That’s your own email.",
+    "tooMany": "You’ve sent a lot of invites today. Try again tomorrow."
+  }
+}

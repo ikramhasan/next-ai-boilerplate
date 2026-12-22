@@ -4,6 +4,7 @@ import { AdminAnnouncement } from "@/components/admin/admin-announcement";
 import { AdminCreditSettings } from "@/components/admin/admin-credit-settings";
 import { AdminEmailDomains } from "@/components/admin/admin-email-domains";
 import { AdminPage, AdminSection } from "@/components/admin/admin-page";
+import { AdminReferralTerms } from "@/components/admin/admin-referral-terms";
 import { AdminLimits, AdminList } from "@/components/admin/admin-settings";
 import { AdminSettingsSkeleton } from "@/components/admin/admin-skeletons";
 import { AdminSwitches } from "@/components/admin/admin-switches";
@@ -13,6 +14,7 @@ import { parseAdminUserFilters } from "@/lib/admin/filters";
 import { getAppSettings } from "@/lib/admin/settings";
 import { listAdminUsers } from "@/lib/admin/users";
 import { requireAdmin } from "@/lib/auth/session";
+import { billingEnabled } from "@/lib/billing/config";
 
 /**
  * The app switches and credits (`getAppSettings`), the email domain rules,
@@ -58,6 +60,9 @@ async function AdminSettingsPageContent() {
         <AdminSwitches
           signupsEnabled={settings.signupsEnabled}
           chatEnabled={settings.chatEnabled}
+          referralsEnabled={
+            billingEnabled() ? settings.referralsEnabled : undefined
+          }
           updatedAt={settings.updatedAt}
           adminEmail={admin.user.email}
         />
@@ -90,6 +95,15 @@ async function AdminSettingsPageContent() {
           adminEmail={admin.user.email}
         />
       </AdminSection>
+      {billingEnabled() ? (
+        <AdminSection id="referrals" title={t("referralsTitle")}>
+          <AdminReferralTerms
+            terms={settings.referralTerms}
+            setting={settings.referralTermsSetting}
+            adminEmail={admin.user.email}
+          />
+        </AdminSection>
+      ) : null}
       <AdminSection
         id="limits"
         title={t("limitsTitle")}

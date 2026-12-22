@@ -3,6 +3,7 @@ import "server-only";
 import { and, asc, eq, inArray, lte, sql } from "drizzle-orm";
 import { db } from "@/db/client";
 import { type BillingEventRow, billingEvent } from "@/db/schema/billing";
+import { voidReferralOf } from "@/lib/referrals/due";
 import { getBackend } from "./backend";
 import { billingSource } from "./config";
 import type { WebhookEvent } from "./creem-schemas";
@@ -132,6 +133,7 @@ async function endDisputed(userId: string, subscriptionId: string) {
     }
   }
   await syncSubscription(subscriptionId);
+  await voidReferralOf(userId, "disputed");
 }
 
 /**

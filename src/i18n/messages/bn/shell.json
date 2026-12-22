@@ -106,7 +106,8 @@
     "sharedWithMe": "আমার সঙ্গে শেয়ার করা",
     "newBadge": "{count, number}",
     "newBadgeOverflow": "{max, number}+",
-    "newCount": "{count, plural, other {#টি নতুন}}"
+    "newCount": "{count, plural, other {#টি নতুন}}",
+    "referrals": "বন্ধুদের আমন্ত্রণ জানান"
   },
   "theme": {
     "label": "থিম",

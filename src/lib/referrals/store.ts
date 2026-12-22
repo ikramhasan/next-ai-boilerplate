@@ -1,16 +1,27 @@
 import "server-only";
 import { randomInt } from "node:crypto";
-import { and, eq, gt, isNull, or, sql } from "drizzle-orm";
+import { and, desc, eq, gt, isNull, or, sql } from "drizzle-orm";
 import { db } from "@/db/client";
 import { userBan } from "@/db/schema/admin";
 import { user } from "@/db/schema/auth";
-import { referral, referralCode } from "@/db/schema/referral";
+import { billingSubscription } from "@/db/schema/billing";
+import { creditGrant } from "@/db/schema/credit";
+import {
+  type ReferralStatus,
+  referral,
+  referralCode,
+  referralDay,
+  referralInvite,
+} from "@/db/schema/referral";
 import { waitlistEntry } from "@/db/schema/waitlist";
 import { env } from "@/env";
 import { readAppSettings } from "@/lib/admin/enforcement";
+import { track } from "@/lib/analytics/server";
 import { resolveClientIp } from "@/lib/auth/client-ip";
+import { mailboxOf } from "@/lib/auth/mailbox";
 import { consumeRateLimit } from "@/lib/auth/rate-limit";
 import { billingEnabled } from "@/lib/billing/config";
+import { SIGNUP_ALREADY_CLAIMED_NOTE } from "@/lib/credits/balance";
 import { mailboxHadAccount } from "@/lib/credits/mailbox-claim";
 import { log } from "@/lib/log";
 import { normalizeWaitlistEmail } from "@/lib/waitlist/email";
@@ -20,7 +31,13 @@ import {
   REFERRAL_CODE_LENGTH,
   referralCodeOfCookies,
 } from "./code";
-import { MAX_REFERRER_NAME_CHARS, REFERRAL_LOOKUPS_PER_IP } from "./limits";
+import {
+  REFERRAL_CLAIM_DAYS,
+  REFERRAL_LIST_LIMIT,
+  REFERRAL_LOOKUPS_PER_IP,
+} from "./limits";
+import { firstNameOf, maskEmail } from "./names";
+import type { ReferralListItem } from "./types";
 
 /*
  * Who invited whom (AGENTS.md "Referrals"): a user's code, whose code a
@@ -44,7 +61,6 @@ const MAX_CODE_TRIES = 5;
 
 /**
  * The user's code, made on first use. Two first uses at once agree.
- * @public Shown on the referrals page, which comes next.
  */
 export async function getReferralCode(userId: string): Promise<string> {
   for (let attempt = 0; attempt < MAX_CODE_TRIES; attempt += 1) {
@@ -87,11 +103,7 @@ async function referrerOf(code: string): Promise<Referrer | null> {
   if (!row) {
     return null;
   }
-  const [first = ""] = row.name.trim().split(/\s+/);
-  return {
-    id: row.id,
-    firstName: [...first].slice(0, MAX_REFERRER_NAME_CHARS).join(""),
-  };
+  return { id: row.id, firstName: firstNameOf(row.name) };
 }
 
 /**
@@ -114,6 +126,17 @@ export async function lookUpReferrer(
   return allowed ? referrerOf(code) : null;
 }
 
+/** Count an invite link opened, for the admin figures: a number a day. */
+export async function countInviteOpened(): Promise<void> {
+  await db
+    .insert(referralDay)
+    .values({ day: sql`(now() at time zone 'UTC')::date`, opened: 1 })
+    .onConflictDoUpdate({
+      target: referralDay.day,
+      set: { opened: sql`${referralDay.opened} + 1` },
+    });
+}
+
 /** The code remembered with a waitlist entry, for a sign-up weeks later. */
 async function codeOfWaitlist(email: string): Promise<string | null> {
   const [row] = await db
@@ -121,6 +144,40 @@ async function codeOfWaitlist(email: string): Promise<string | null> {
     .from(waitlistEntry)
     .where(eq(waitlistEntry.email, normalizeWaitlistEmail(email)));
   return row?.code ?? null;
+}
+
+/** The row itself, on today's terms; false when the account has one. */
+async function insertReferral(
+  referrerId: string,
+  invitee: { id: string; email: string },
+): Promise<boolean> {
+  const { referralTerms } = await readAppSettings();
+  return db.transaction(async (tx) => {
+    const added = await tx
+      .insert(referral)
+      .values({
+        referrerId,
+        inviteeId: invitee.id,
+        referrerRewardMicros: referralTerms.referrerRewardMicros,
+        inviteeRewardMicros: referralTerms.inviteeRewardMicros,
+        holdDays: referralTerms.holdDays,
+      })
+      .onConflictDoNothing()
+      .returning({ id: referral.id });
+    if (added.length === 0) {
+      return false;
+    }
+    await tx
+      .update(referralInvite)
+      .set({ joinedAt: sql`now()` })
+      .where(
+        and(
+          eq(referralInvite.userId, referrerId),
+          eq(referralInvite.mailbox, mailboxOf(invitee.email)),
+        ),
+      );
+    return true;
+  });
 }
 
 /**
@@ -144,11 +201,148 @@ export async function recordReferral(
     if (!referrer || (await mailboxHadAccount(invitee.email))) {
       return;
     }
-    await db
-      .insert(referral)
-      .values({ referrerId: referrer.id, inviteeId: invitee.id })
-      .onConflictDoNothing();
+    if (await insertReferral(referrer.id, invitee)) {
+      track(invitee.id, "referral_joined", { via: "sign_up" });
+    }
   } catch (error) {
     log.error("[referrals] a sign-up's referral was not recorded", error);
   }
+}
+
+/**
+ * Whether the user may still enter someone's code: a new account, nobody's
+ * yet, that never subscribed and never was an account before.
+ */
+export async function canClaimReferral(userId: string): Promise<boolean> {
+  if (!(await referralsEnabled())) {
+    return false;
+  }
+  const [row] = await db
+    .select({ id: user.id })
+    .from(user)
+    .where(
+      and(
+        eq(user.id, userId),
+        gt(
+          user.createdAt,
+          sql`now() - make_interval(days => ${REFERRAL_CLAIM_DAYS})`,
+        ),
+        sql`not exists (select 1 from ${referral}
+          where ${referral.inviteeId} = ${userId})`,
+        sql`not exists (select 1 from ${billingSubscription}
+          where ${billingSubscription.userId} = ${userId})`,
+        // Its sign-up grant says so when the mailbox had credits before.
+        sql`not exists (select 1 from ${creditGrant}
+          where ${creditGrant.userId} = ${userId}
+            and ${creditGrant.kind} = 'signup'
+            and ${creditGrant.note} = ${SIGNUP_ALREADY_CLAIMED_NOTE})`,
+      ),
+    );
+  return row !== undefined;
+}
+
+/** Enter a code after signing up; false when it is nobody's, or too late. */
+export async function claimReferral(
+  invitee: { id: string; email: string },
+  code: string,
+  headers: Headers,
+): Promise<boolean> {
+  const referrer = await lookUpReferrer(code, headers);
+  if (
+    !referrer ||
+    referrer.id === invitee.id ||
+    !(await canClaimReferral(invitee.id)) ||
+    // Two people inviting each other: only the older account invites.
+    !(await isOlder(referrer.id, invitee.id))
+  ) {
+    return false;
+  }
+  const added = await insertReferral(referrer.id, invitee);
+  if (added) {
+    track(invitee.id, "referral_joined", { via: "code" });
+  }
+  return added;
+}
+
+async function isOlder(userId: string, thanUserId: string): Promise<boolean> {
+  const result = await db.execute<{ older: boolean }>(sql`
+    select (select ${user.createdAt} from ${user} where ${user.id} = ${userId})
+      < (select ${user.createdAt} from ${user} where ${user.id} = ${thanUserId})
+      as older`);
+  return result.rows[0]?.older === true;
+}
+
+/** What the invited person will get for subscribing; 0 when nothing. */
+export async function pendingInviteeReward(userId: string): Promise<number> {
+  const [row] = await db
+    .select({ micros: referral.inviteeRewardMicros })
+    .from(referral)
+    .where(and(eq(referral.inviteeId, userId), eq(referral.status, "joined")));
+  return row?.micros ?? 0;
+}
+
+const LIST_STATE: Record<ReferralStatus, ReferralListItem["state"]> = {
+  joined: "joined",
+  held: "pending",
+  // The reason stays with the admins: a review may end either way.
+  review: "pending",
+  rewarded: "rewarded",
+  void: "none",
+};
+
+/** Everyone the user invited by email or by link, newest first. */
+export async function listReferrals(
+  userId: string,
+): Promise<ReferralListItem[]> {
+  const [joined, invited] = await Promise.all([
+    db
+      .select({
+        id: referral.id,
+        status: referral.status,
+        micros: referral.referrerRewardMicros,
+        dueAt: referral.dueAt,
+        createdAt: referral.createdAt,
+        name: user.name,
+        email: user.email,
+      })
+      .from(referral)
+      .leftJoin(user, eq(user.id, referral.inviteeId))
+      .where(eq(referral.referrerId, userId))
+      .orderBy(desc(referral.createdAt))
+      .limit(REFERRAL_LIST_LIMIT),
+    db
+      .select({
+        id: referralInvite.id,
+        email: referralInvite.email,
+        createdAt: referralInvite.createdAt,
+      })
+      .from(referralInvite)
+      .where(
+        and(eq(referralInvite.userId, userId), isNull(referralInvite.joinedAt)),
+      )
+      .orderBy(desc(referralInvite.createdAt))
+      .limit(REFERRAL_LIST_LIMIT),
+  ]);
+  return [
+    ...joined.map((row) => ({
+      id: row.id,
+      name: row.name === null ? null : firstNameOf(row.name),
+      email: row.email === null ? null : maskEmail(row.email),
+      state: LIST_STATE[row.status],
+      creditMicros: row.micros,
+      dueAt: row.status === "held" ? (row.dueAt?.toISOString() ?? null) : null,
+      at: row.createdAt.toISOString(),
+    })),
+    ...invited.map((row) => ({
+      id: row.id,
+      name: null,
+      email: row.email,
+      state: "invited" as const,
+      creditMicros: 0,
+      dueAt: null,
+      at: row.createdAt.toISOString(),
+    })),
+  ]
+    .sort((a, b) => b.at.localeCompare(a.at))
+    .slice(0, REFERRAL_LIST_LIMIT);
 }

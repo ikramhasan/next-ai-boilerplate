@@ -5,6 +5,7 @@ import {
   BanknoteIcon,
   ChartColumnIcon,
   ChevronsUpDownIcon,
+  GiftIcon,
   LayoutDashboardIcon,
   LogOutIcon,
   MessageSquareHeartIcon,
@@ -64,7 +65,7 @@ import { initialsOf } from "./admin-format";
 
 /*
  * The admin area's frame: its own sidebar (Overview, Users, Usage,
- * Revenue when paid plans are on, Feedback, Waitlist, Audit log,
+ * Revenue and Referrals when paid plans are on, Feedback, Waitlist, Audit log,
  * Settings), a way back to the chat, and the
  * signed-in admin with the theme and sign-out. Same look as the app shell: an icon rail when
  * collapsed on desktop (the collapsed state shares the app's cookie), a
@@ -83,6 +84,7 @@ const NAV = [
   { href: "/admin/users", label: "users", icon: UsersIcon },
   { href: "/admin/usage", label: "usage", icon: ChartColumnIcon },
   { href: "/admin/revenue", label: "revenue", icon: BanknoteIcon },
+  { href: "/admin/referrals", label: "referrals", icon: GiftIcon },
   { href: "/admin/feedback", label: "feedback", icon: MessageSquareHeartIcon },
   { href: "/admin/waitlist", label: "waitlist", icon: UserRoundPlusIcon },
   { href: "/admin/audit", label: "audit", icon: ScrollTextIcon },
@@ -135,7 +137,7 @@ export function AdminShell({
   children,
 }: {
   user: AdminShellUser;
-  /** Paid plans are on (`billingEnabled`): the Revenue page exists. */
+  /** Paid plans are on (`billingEnabled`): the Revenue and Referrals pages exist. */
   billing?: boolean;
   /** Stories pass a no-op. */
   onSignOut?: () => Promise<void>;
@@ -215,7 +217,12 @@ function AdminSidebar({
             <nav aria-label={t("title")}>
               <SidebarMenu>
                 {NAV.filter(
-                  (item) => billing || item.href !== "/admin/revenue",
+                  (item) =>
+                    billing ||
+                    !(
+                      item.href === "/admin/revenue" ||
+                      item.href === "/admin/referrals"
+                    ),
                 ).map(({ href, label, icon: Icon }) => (
                   <SidebarMenuItem key={href}>
                     <SidebarMenuButton

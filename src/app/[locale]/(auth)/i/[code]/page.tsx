@@ -6,10 +6,9 @@ import { AuthCardSkeleton } from "@/components/auth/auth-card-skeleton";
 import { ReferralView } from "@/components/auth/referral-view";
 import { siteConfig } from "@/config/site";
 import { redirectTo } from "@/i18n/navigation";
-import { MICRO_CREDITS_PER_CREDIT } from "@/lib/ai/limits";
+import { readAppSettings } from "@/lib/admin/enforcement";
 import { getCurrentUser } from "@/lib/auth/session";
-import { DEFAULT_REFERRAL_CREDITS } from "@/lib/referrals/limits";
-import { lookUpReferrer } from "@/lib/referrals/store";
+import { countInviteOpened, lookUpReferrer } from "@/lib/referrals/store";
 
 /*
  * An invite link (AGENTS.md "Referrals"). The proxy already remembered the
@@ -50,10 +49,14 @@ async function Invite({
   if (!referrer) {
     redirectTo(user ? "/" : "/sign-up");
   }
+  if (!user) {
+    await countInviteOpened();
+  }
+  const { referralTerms } = await readAppSettings();
   return (
     <ReferralView
       name={referrer.firstName}
-      creditMicros={DEFAULT_REFERRAL_CREDITS * MICRO_CREDITS_PER_CREDIT}
+      creditMicros={referralTerms.inviteeRewardMicros}
       signedIn={user !== null}
     />
   );

@@ -36,8 +36,8 @@ import { HIDDEN_NOT_FOUND_PATH } from "@/request-guard/guard";
  *    / `requireApiUser()`, which check the session in the database.
  *
  * 3. Pages of an optional feature that is off (connections without a
- *    key or the mock, dictation settings without dictation, billing and
- *    admin revenue without a key or the mock) get the same 404 as an
+ *    key or the mock, dictation settings without dictation, billing,
+ *    referrals and admin revenue without a key or the mock) get the same 404 as an
  *    unknown URL.
  *
  * 4. The admin area: anyone who may not enter it (anonymous, a normal
@@ -73,6 +73,7 @@ function isSignedInPath(pathname: string): boolean {
     pathname === "/settings" ||
     pathname.startsWith("/settings/") ||
     pathname === "/shared" ||
+    pathname === "/referrals" ||
     isConnectionsPath(pathname)
   );
 }
@@ -96,7 +97,12 @@ function isSwitchedOff(pathname: string): boolean {
   if (pathname === "/settings/billing/mock-checkout") {
     return !billingMocked();
   }
-  if (pathname === "/settings/billing" || pathname === "/admin/revenue") {
+  if (
+    pathname === "/settings/billing" ||
+    pathname === "/referrals" ||
+    pathname === "/admin/revenue" ||
+    pathname === "/admin/referrals"
+  ) {
     return !billingEnabled();
   }
   return isConnectionsPath(pathname) && !connectionsEnabled();

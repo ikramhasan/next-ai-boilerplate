@@ -7,6 +7,7 @@ import bnConnections from "./messages/bn/connections.json";
 import bnEmail from "./messages/bn/email.json";
 import bnErrors from "./messages/bn/errors.json";
 import bnMetadata from "./messages/bn/metadata.json";
+import bnReferrals from "./messages/bn/referrals.json";
 import bnSettings from "./messages/bn/settings.json";
 import bnSharing from "./messages/bn/sharing.json";
 import bnShell from "./messages/bn/shell.json";
@@ -20,6 +21,7 @@ import enConnections from "./messages/en/connections.json";
 import enEmail from "./messages/en/email.json";
 import enErrors from "./messages/en/errors.json";
 import enMetadata from "./messages/en/metadata.json";
+import enReferrals from "./messages/en/referrals.json";
 import enSettings from "./messages/en/settings.json";
 import enSharing from "./messages/en/sharing.json";
 import enShell from "./messages/en/shell.json";
@@ -46,6 +48,7 @@ const en = {
   email: enEmail,
   errors: enErrors,
   metadata: enMetadata,
+  referrals: enReferrals,
   settings: enSettings,
   sharing: enSharing,
   shell: enShell,
@@ -64,6 +67,7 @@ const bn: Messages = {
   email: bnEmail,
   errors: bnErrors,
   metadata: bnMetadata,
+  referrals: bnReferrals,
   settings: bnSettings,
   sharing: bnSharing,
   shell: bnShell,

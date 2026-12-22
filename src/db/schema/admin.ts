@@ -125,11 +125,24 @@ export const appSetting = pgTable(
      */
     signupCreditMicros: bigint({ mode: "number" }),
     /** Whether invite links and codes work (`src/lib/referrals/`). */
-    referralsEnabled: boolean().notNull().default(false),
+    referralsEnabled: boolean().notNull().default(true),
+    /**
+     * What a referral is worth, for people who join from now on. Null: the
+     * default (`src/lib/referrals/limits.ts`).
+     */
+    referrerRewardMicros: bigint({ mode: "number" }),
+    inviteeRewardMicros: bigint({ mode: "number" }),
+    referralHoldDays: integer(),
+    /** Rewards per inviter in 30 days before an admin looks. */
+    referralMonthlyCap: integer(),
     updatedBy: uuid().references(() => user.id, { onDelete: "set null" }),
     updatedAt: timestamptz().notNull().defaultNow(),
   },
   (table) => [
+    check(
+      "app_setting_referral_check",
+      sql`coalesce(${table.referrerRewardMicros}, 0) >= 0 and coalesce(${table.inviteeRewardMicros}, 0) >= 0 and coalesce(${table.referralHoldDays}, 0) >= 0 and coalesce(${table.referralMonthlyCap}, 0) >= 0`,
+    ),
     check("app_setting_single_row_check", sql`${table.id}`),
     check(
       "app_setting_credit_markup_bps_check",

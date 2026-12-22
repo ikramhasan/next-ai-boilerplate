@@ -12,6 +12,7 @@ import {
 import { primaryId, timestamptz } from "../columns";
 import { user } from "./auth";
 import { billingAllowance, creditPackOrder } from "./billing";
+import { referral } from "./referral";
 
 /*
  * Credits (`src/lib/credits/`, AGENTS.md "Credits").
@@ -29,6 +30,8 @@ const CREDIT_GRANT_KINDS = [
   "subscription_expiry",
   "credit_pack",
   "credit_pack_refund",
+  "referral",
+  "referral_refund",
 ] as const;
 export type CreditGrantKind = (typeof CREDIT_GRANT_KINDS)[number];
 
@@ -51,6 +54,10 @@ export type CreditGrantKind = (typeof CREDIT_GRANT_KINDS)[number];
  * - `credit_pack_refund`: what a refund of that order took back
  *   (negative); the rows of one order never add up to more than its
  *   grant. Both written only by `src/lib/billing/packs-store.ts`.
+ * - `referral`: credits for an invited person's first subscription, one per
+ *   side of a `referral`. Never expires.
+ * - `referral_refund`: what was left of it, taken back (negative) when that
+ *   payment was. Both written only by `src/lib/referrals/rewards.ts`.
  */
 export const creditGrant = pgTable(
   "credit_grant",
@@ -74,6 +81,8 @@ export const creditGrant = pgTable(
     packOrderId: uuid().references(() => creditPackOrder.id, {
       onDelete: "cascade",
     }),
+    /** The referral the row belongs to; null for other kinds. */
+    referralId: uuid().references(() => referral.id, { onDelete: "cascade" }),
     createdAt: timestamptz().notNull().defaultNow(),
   },
   (table) => [
@@ -100,9 +109,17 @@ export const creditGrant = pgTable(
       .on(table.packOrderId)
       .where(sql`${table.kind} = 'credit_pack'`),
     index("credit_grant_pack_order_id_idx").on(table.packOrderId),
+    // One grant and one refund per side of a referral.
+    uniqueIndex("credit_grant_referral_key")
+      .on(table.referralId, table.userId, table.kind)
+      .where(sql`${table.referralId} is not null`),
     check(
       "credit_grant_kind_check",
-      sql`${table.kind} in ('signup', 'admin', 'subscription', 'subscription_topup', 'subscription_expiry', 'credit_pack', 'credit_pack_refund')`,
+      sql`${table.kind} in ('signup', 'admin', 'subscription', 'subscription_topup', 'subscription_expiry', 'credit_pack', 'credit_pack_refund', 'referral', 'referral_refund')`,
+    ),
+    check(
+      "credit_grant_referral_check",
+      sql`(${table.kind} in ('referral', 'referral_refund')) = (${table.referralId} is not null) and (${table.kind} <> 'referral' or ${table.amountMicros} > 0) and (${table.kind} <> 'referral_refund' or ${table.amountMicros} < 0)`,
     ),
     check(
       "credit_grant_signup_amount_check",

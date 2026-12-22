@@ -62,7 +62,10 @@ signup_credit_claim (HMAC of each email that had sign-up credits; outlives
 app_setting  (one row: signups_enabled, chat_enabled, credit markup, sign-up
               credits; missing = on, defaults from limits.ts)
 referral_code (a user's invite code)
-referral     (who invited whom; either side null once deleted)
+referral     (who invited whom, on what terms, and what became of it; either
+              side null once deleted)
+referral_invite (an address a user invited by email)
+referral_day (invite links opened, a number a day)
 email_domain_rule (domains an admin allowed or blocked for sign-ups, over
               the bundled disposable list)
 announcement (what admins published; at most one live, ended_at null)
@@ -1456,6 +1459,36 @@ the email, deleting the account and signing up again would look new (and would
 have earned the sign-up credits twice).
 
 Either side can delete their account: the row stays for the other with a null.
+
+### What it pays
+
+`referral.status` goes `joined` → `held` → `rewarded`, with `review` and
+`void` beside it.
+
+- **Converting.** `applySnapshot` writes a subscription and settles its
+  credits in one transaction; `settleReferral` runs there too. The first time
+  it sees the invited person's subscription paid (the provider shows the
+  payment as paid, and it is not a trial), it grants their credits and starts
+  the hold. Nothing is decided from a webhook, so repeats and late or missing
+  deliveries pay once.
+- **Holding.** The inviter's credits wait (7 days by default), because a card
+  payment is easiest to return in its first days and spent credits cannot be.
+  When the hold ends the scheduler asks the provider about the subscription
+  once more, which catches a refund whose webhook was lost.
+- **Asking an admin.** One person with two real mailboxes and two cards cannot
+  be told from two people. What can be seen is a shared network address and a
+  shared customer at the provider; those, and an inviter paid more than 20
+  times in 30 days, wait in `/admin/referrals` instead of paying.
+- **Taking back.** A returned first payment voids the referral whenever it
+  happens. Referral credits are spent after the plan's month, so what is left
+  of them is the smaller of the grant and the balance without that month.
+
+Referral credits do not expire. Expiring ones would be spent before the plan's
+own monthly credits, which are then lost at the month's end: a subscriber who
+does not use up their plan would gain nothing from inviting someone.
+
+The terms (credits for each side, the hold) are frozen on the row when someone
+joins, so an admin's change is never retroactive; the cap applies at once.
 
 ## Waitlist
 

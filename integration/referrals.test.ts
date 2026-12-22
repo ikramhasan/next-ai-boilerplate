@@ -91,7 +91,7 @@ beforeAll(async () => {
 beforeEach(clearRateLimits);
 
 afterAll(async () => {
-  await setReferrals(false);
+  await setReferrals(true);
   await db.delete(user).where(like(user.email, `itest-${LABEL}-%`));
   await db.delete(waitlistEntry).where(inArray(waitlistEntry.email, emails));
   await db.delete(signupCreditClaim).where(

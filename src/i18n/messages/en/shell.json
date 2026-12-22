@@ -106,7 +106,8 @@
     "sharedWithMe": "Shared with me",
     "newBadge": "{count, number}",
     "newBadgeOverflow": "{max, number}+",
-    "newCount": "{count, plural, one {# new} other {# new}}"
+    "newCount": "{count, plural, one {# new} other {# new}}",
+    "referrals": "Invite friends"
   },
   "theme": {
     "label": "Theme",

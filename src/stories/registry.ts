@@ -3,6 +3,7 @@ import { stories as accordionStories } from "@/stories/components/accordion.stor
 import { stories as adminAuditLogStories } from "@/stories/components/admin-audit-log.stories";
 import { stories as adminChatViewStories } from "@/stories/components/admin-chat-view.stories";
 import { stories as adminFeedbackStories } from "@/stories/components/admin-feedback.stories";
+import { stories as adminReferralsStories } from "@/stories/components/admin-referrals.stories";
 import { stories as adminRevenueStories } from "@/stories/components/admin-revenue.stories";
 import { stories as adminSettingsStories } from "@/stories/components/admin-settings.stories";
 import { stories as adminStatStories } from "@/stories/components/admin-stat.stories";
@@ -93,6 +94,7 @@ import { stories as promptSuggestionStories } from "@/stories/components/prompt-
 import { stories as questionnaireStories } from "@/stories/components/questionnaire.stories";
 import { stories as radioGroupStories } from "@/stories/components/radio-group.stories";
 import { stories as reasoningStories } from "@/stories/components/reasoning.stories";
+import { stories as referralsStories } from "@/stories/components/referrals.stories";
 import { stories as resizableStories } from "@/stories/components/resizable.stories";
 import { stories as runInspectorStories } from "@/stories/components/run-inspector.stories";
 import { stories as scrollAreaStories } from "@/stories/components/scroll-area.stories";
@@ -166,6 +168,7 @@ export const storyFiles: Record<StorySlug, StoryFile> = {
   "admin-chat-view": adminChatViewStories,
   "admin-feedback": adminFeedbackStories,
   "admin-revenue": adminRevenueStories,
+  "admin-referrals": adminReferralsStories,
   "admin-waitlist": adminWaitlistStories,
   "admin-audit-log": adminAuditLogStories,
   "admin-settings": adminSettingsStories,
@@ -269,6 +272,7 @@ export const storyFiles: Record<StorySlug, StoryFile> = {
   "composer-dictation": composerDictationStories,
   "conversation-list": conversationListStories,
   "share-dialog": shareDialogStories,
+  referrals: referralsStories,
   "shared-with-me": sharedWithMeStories,
   "user-menu": userMenuStories,
   "shared-chat-conversation": sharedChatConversationStories,

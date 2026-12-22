@@ -28,7 +28,11 @@ export function ReferralView({
       title={
         <h1 className="[overflow-wrap:anywhere]">{t("title", { name })}</h1>
       }
-      description={t("offer", { amount: formatCredits(creditMicros, locale) })}
+      description={
+        creditMicros > 0
+          ? t("offer", { amount: formatCredits(creditMicros, locale) })
+          : undefined
+      }
       footer={
         signedIn
           ? undefined

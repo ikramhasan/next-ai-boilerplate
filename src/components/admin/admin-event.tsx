@@ -70,7 +70,11 @@ type ActionKey =
   | "waitlistInvite"
   | "waitlistRemove"
   | "emailDomainSet"
-  | "emailDomainRemove";
+  | "emailDomainRemove"
+  | "settingsReferralsEnabled"
+  | "settingsReferralTerms"
+  | "referralApprove"
+  | "referralReject";
 
 interface ActionInfo {
   /** `admin.events.actions.<key>`. */
@@ -154,6 +158,26 @@ const ADMIN_ACTIONS: Record<string, ActionInfo> = {
     key: "emailDomainRemove",
     icon: AtSignIcon,
     tone: "default",
+  },
+  "settings.referrals_enabled": {
+    key: "settingsReferralsEnabled",
+    icon: GiftIcon,
+    tone: "accent",
+  },
+  "settings.referral_terms": {
+    key: "settingsReferralTerms",
+    icon: GiftIcon,
+    tone: "accent",
+  },
+  "referral.approve": {
+    key: "referralApprove",
+    icon: GiftIcon,
+    tone: "success",
+  },
+  "referral.reject": {
+    key: "referralReject",
+    icon: GiftIcon,
+    tone: "warning",
   },
 };
 
@@ -374,6 +398,18 @@ const SENTENCES: Record<
     key: "sentences.waitlistRemove",
     values: { address: text(details.email) ?? "" },
   }),
+  "settings.referrals_enabled": (details) => ({
+    key:
+      details.enabled === false
+        ? "sentences.referralsOff"
+        : "sentences.referralsOn",
+  }),
+  "settings.referral_terms": () => ({ key: "sentences.referralTerms" }),
+  "referral.approve": (details, format) => ({
+    key: "sentences.referralApproved",
+    values: { amount: format.credits(number(details.micros) ?? 0) },
+  }),
+  "referral.reject": () => ({ key: "sentences.referralRejected" }),
   "email_domain.set": (details) => ({
     key:
       details.rule === "allow"
@@ -457,6 +493,11 @@ function orDefault(
 function switchFacts(details: Details, t: EventsT, on: string, off: string) {
   const state = (value: unknown) => (value === false ? off : on);
   return [change(t, state(details.previous), state(details.enabled))];
+}
+
+function invitedFact(details: Details, t: EventsT): string | null {
+  const email = text(details.inviteeEmail);
+  return email ? t("facts.invited", { email }) : null;
 }
 
 const FACTS: Record<string, FactsOf> = {
@@ -561,6 +602,28 @@ const FACTS: Record<string, FactsOf> = {
       resent > 0 ? t("facts.resent", { count: resent }) : null,
     ]);
   },
+  "settings.referrals_enabled": (details, t) =>
+    switchFacts(details, t, t("facts.on"), t("facts.off")),
+  "settings.referral_terms": (details, t, format) => {
+    const before = (details.previous ?? {}) as Details;
+    const after = (details.terms ?? {}) as Details;
+    const facts = [
+      ["referrerRewardMicros", "facts.inviterCredits", format.credits],
+      ["inviteeRewardMicros", "facts.invitedCredits", format.credits],
+      ["holdDays", "facts.holdDays", format.count],
+      ["monthlyCap", "facts.monthlyCap", format.count],
+    ] as const;
+    return present(
+      facts.map(([field, key, show]) => {
+        const [from, to] = [number(before[field]), number(after[field])];
+        return from === null || to === null || from === to
+          ? null
+          : t(key, { change: change(t, show(from), show(to)) });
+      }),
+    );
+  },
+  "referral.approve": (details, t) => present([invitedFact(details, t)]),
+  "referral.reject": (details, t) => present([invitedFact(details, t)]),
   "waitlist.remove": (details, t) =>
     details.wasInvited === true ? [t("facts.wasInvited")] : [],
 };

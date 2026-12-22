@@ -1,12 +1,19 @@
 import { expect, type Page, test } from "@playwright/test";
 import type { Client } from "pg";
-import { addCookies } from "./admin-helpers.mts";
-import { database, signIn, turnstileFrameNotLoaded } from "./chat-helpers.mts";
+import { ADMIN_READY, addCookies, passSudo } from "./admin-helpers.mts";
+import {
+  database,
+  signIn,
+  signInAdmin,
+  turnstileFrameNotLoaded,
+} from "./chat-helpers.mts";
 
 /*
  * Invite links end to end: the link names the inviter, the sign-up form
  * remembers them, and the new account is recorded as theirs; a typed code
- * does the same, and a dead link still leads to signing up.
+ * does the same, and a dead link still leads to signing up. Then the
+ * reward: the invited person subscribes, both pages show it, and an admin
+ * pays the inviter.
  */
 
 test.describe.configure({ mode: "serial" });
@@ -18,14 +25,6 @@ const PASSWORD = `e2e ${crypto.randomUUID()} pass`;
 let db: Client;
 let inviter: Awaited<ReturnType<typeof signIn>>;
 
-async function setReferrals(on: boolean) {
-  await db.query(
-    `insert into app_setting (id, referrals_enabled) values (true, $1)
-     on conflict (id) do update set referrals_enabled = $1`,
-    [on],
-  );
-}
-
 test.beforeAll(async ({ baseURL }) => {
   db = await database();
   inviter = await signIn(db, baseURL ?? "", "inviter");
@@ -33,11 +32,9 @@ test.beforeAll(async ({ baseURL }) => {
     `insert into referral_code (user_id, code) select id, $2 from "user" where email = $1`,
     [inviter.email, CODE],
   );
-  await setReferrals(true);
 });
 
 test.afterAll(async () => {
-  await setReferrals(false);
   await db.end();
 });
 
@@ -124,5 +121,111 @@ test("a dead link leads on, and a signed-in visitor into the app", async ({
   const page = await context.newPage();
   await page.goto(`/i/${CODE}`);
   await expect(page.getByRole("link", { name: "Open the app" })).toBeVisible();
+  await context.close();
+});
+
+test("an invited person subscribes, and both sides get their credits", async ({
+  browser,
+  baseURL,
+}) => {
+  test.setTimeout(150_000);
+  const friend = await signIn(db, baseURL ?? "", "invited-friend");
+  await db.query(`update "user" set name = 'Omar Ali' where email = $1`, [
+    friend.email,
+  ]);
+
+  // The friend enters the code after signing up, then subscribes.
+  const friendContext = await browser.newContext();
+  await addCookies(friendContext, friend);
+  const theirs = await friendContext.newPage();
+  const problems = watchConsole(theirs);
+  await theirs.goto("/referrals", ADMIN_READY);
+  await theirs.getByRole("button", { name: "Have an invite code?" }).click();
+  await theirs.getByLabel("Invite code").fill(CODE);
+  await theirs.getByRole("button", { name: "Apply" }).click();
+  await expect(
+    theirs.getByText("Subscribe to get 500 extra credits"),
+  ).toBeVisible();
+  await expect(
+    theirs.getByRole("button", { name: "Have an invite code?" }),
+  ).toHaveCount(0);
+  await theirs.goto("/settings/billing", ADMIN_READY);
+  await expect(
+    theirs.getByText("Subscribe and get 500 extra credits."),
+  ).toBeVisible();
+  await theirs
+    .locator('[data-slot="plan"][data-plan="plus"]')
+    .getByRole("button")
+    .click();
+  await theirs.getByRole("button", { name: /^Pay / }).click();
+  await expect(theirs).toHaveURL(/\/settings\/billing$/);
+  await expect(theirs.locator('[data-slot="billing-plan"]')).toBeVisible();
+  const { rows: grants } = await db.query<{ amount: string }>(
+    `select amount_micros as amount from credit_grant g
+     join "user" u on u.id = g.user_id
+     where u.email = $1 and kind = 'referral'`,
+    [friend.email],
+  );
+  expect(grants.map((row) => Number(row.amount))).toEqual([500_000_000]);
+  expect(problems).toEqual([]);
+  await friendContext.close();
+
+  // The inviter sees them, and when the credits come.
+  const context = await browser.newContext();
+  await addCookies(context, inviter);
+  const page = await context.newPage();
+  await page.goto("/");
+  await page.getByRole("button", { name: /^Account: / }).click();
+  await page.getByRole("menuitem", { name: "Invite friends" }).click();
+  await expect(page).toHaveURL(/\/referrals$/);
+  await expect(page.getByLabel("Code", { exact: true })).toHaveValue(CODE);
+  const row = page.getByRole("listitem").filter({ hasText: "Omar" });
+  await expect(row).toContainText(/500 on /);
+  await expect(row).not.toContainText(friend.email);
+
+  // An admin pays it now.
+  const admin = await signInAdmin(db, baseURL ?? "", "referral-admin");
+  const adminContext = await browser.newContext();
+  await addCookies(adminContext, admin);
+  const adminPage = await adminContext.newPage();
+  const adminProblems = watchConsole(adminPage);
+  await adminPage.goto("/admin/referrals?status=held", ADMIN_READY);
+  await adminPage
+    .getByRole("listitem")
+    .filter({ hasText: friend.email })
+    .getByRole("button", { name: "Approve" })
+    .click();
+  await adminPage
+    .getByRole("dialog")
+    .getByRole("button", { name: "Approve" })
+    .click();
+  await passSudo(
+    adminPage,
+    admin.password,
+    adminPage.getByText("Credits paid", { exact: true }),
+  );
+  expect(adminProblems).toEqual([]);
+  await adminContext.close();
+  await page.reload();
+  await expect(row).toContainText("+500 credits");
+  await context.close();
+});
+
+test("inviting by email shows one row, whoever it is", async ({ browser }) => {
+  const context = await browser.newContext();
+  await addCookies(context, inviter);
+  const page = await context.newPage();
+  await page.goto("/referrals", ADMIN_READY);
+  const field = page.getByLabel("Invite by email");
+  await field.fill("not-an-email");
+  await page.getByRole("button", { name: "Send" }).click();
+  await expect(page.getByText("Enter a valid email address.")).toBeVisible();
+  const email = `e2e-mailed-${crypto.randomUUID().slice(0, 8)}@example.com`;
+  await field.fill(email);
+  await page.getByRole("button", { name: "Send" }).click();
+  await expect(
+    page.getByRole("listitem").filter({ hasText: email }),
+  ).toContainText("Invited");
+  await expect(field).toHaveValue("");
   await context.close();
 });
