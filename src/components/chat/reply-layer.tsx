@@ -10,6 +10,7 @@ import {
   useState,
 } from "react";
 import { Button } from "@/components/ui/button";
+import { useMessageScroller } from "@/components/ui/message-scroller";
 import { Popover, PopoverContent } from "@/components/ui/popover";
 import { type Passage, passageOf } from "@/lib/chat-ui/passage";
 import { PassageMarks } from "@/lib/chat-ui/passage-marks";
@@ -31,6 +32,8 @@ const SELECTION_SETTLE_MS = 200;
 /** The pointer resting on a highlight, and leaving it for its popup. */
 const HOVER_OPEN_MS = 80;
 const HOVER_CLOSE_MS = 250;
+/** Messages near a passage scrolled to take this long to find their height. */
+const REVEAL_FRAMES = 30;
 /** A tap on "Reply" may clear the selection before it clicks. */
 const PRESS_MS = 400;
 
@@ -145,13 +148,44 @@ function useMarks(
   useEffect(() => {
     refresh();
   }, [items, editingId, pointed]);
+  const { scrollToMessage } = useMessageScroller();
   const revealed = useRef<string | null>(null);
+  const revealing = useRef(0);
+  // The scroller goes there first (it stops following the conversation's
+  // end), then the passage is kept in view while the messages around it,
+  // just mounted, are measured.
+  const keepInView = (id: string, frames: number) => {
+    cancelAnimationFrame(revealing.current);
+    marks.reveal(id);
+    if (frames > 0) {
+      revealing.current = requestAnimationFrame(() =>
+        keepInView(id, frames - 1),
+      );
+    }
+  };
+  useEffect(() => {
+    const stop = () => cancelAnimationFrame(revealing.current);
+    const viewport = viewportRef.current;
+    viewport?.addEventListener("wheel", stop, { passive: true });
+    viewport?.addEventListener("touchmove", stop, { passive: true });
+    return () => {
+      stop();
+      viewport?.removeEventListener("wheel", stop);
+      viewport?.removeEventListener("touchmove", stop);
+    };
+  }, [viewportRef]);
   const reveal = useEffectEvent(() => {
     if (!editing?.reveal) {
       revealed.current = null;
     } else if (revealed.current !== editing.id && marks.has(editing.id)) {
       revealed.current = editing.id;
-      marks.reveal(editing.id);
+      if (!marks.inView(editing.id)) {
+        scrollToMessage(editing.messageId, {
+          align: "start",
+          behavior: "instant",
+        });
+        keepInView(editing.id, REVEAL_FRAMES);
+      }
     }
   });
   // biome-ignore lint/correctness/useExhaustiveDependencies: a reply was opened

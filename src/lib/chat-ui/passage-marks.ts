@@ -114,18 +114,27 @@ export class PassageMarks {
     return null;
   }
 
-  /** Scrolls the passage to the middle of the view, unless it is in view. */
-  reveal(id: string) {
+  /** How far the passage's first line is from the middle; null: in view. */
+  private offView(id: string): number | null {
     const line = this.ranges.get(id)?.getClientRects()[0];
     const view = this.root?.getBoundingClientRect();
-    if (!(line && view && this.root)) {
-      return;
+    if (!(line && view)) {
+      return null;
     }
-    if (line.top < view.top + 48 || line.bottom > view.bottom - 48) {
-      this.root.scrollBy({
-        top: line.top - view.top - view.height / 2,
-        behavior: "instant",
-      });
+    return line.top < view.top + 48 || line.bottom > view.bottom - 48
+      ? line.top - view.top - view.height / 2
+      : null;
+  }
+
+  inView(id: string): boolean {
+    return this.offView(id) === null;
+  }
+
+  /** Scrolls the passage to the middle of the view, unless it is in view. */
+  reveal(id: string) {
+    const top = this.offView(id);
+    if (top !== null) {
+      this.root?.scrollBy({ top, behavior: "instant" });
     }
   }
 
