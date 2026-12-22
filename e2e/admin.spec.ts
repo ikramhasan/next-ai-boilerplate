@@ -7,6 +7,7 @@ import {
   ChatClient,
   database,
   grantAdmin,
+  resetSignInLimits,
   type Session,
   signIn,
   signInAdmin,
@@ -361,7 +362,7 @@ test("a banned user is signed out, cannot sign back in, and their answer stops",
     /.+/,
     { timeout: 20_000 },
   );
-  await db.query("delete from rate_limit where key not like 'app:chat:%'");
+  await resetSignInLimits(db);
   await userPage.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(userPage.getByText(/This account is suspended/)).toBeVisible();
   await expect(userPage).toHaveURL(/\/sign-in/);

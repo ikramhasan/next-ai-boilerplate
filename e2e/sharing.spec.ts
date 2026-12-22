@@ -13,6 +13,7 @@ import { addCookies } from "./admin-helpers.mts";
 import {
   ChatClient,
   database,
+  resetSignInLimits,
   type Session,
   signIn,
   waitForIdle,
@@ -132,11 +133,6 @@ async function openPage(
   watcher: ReturnType<typeof consoleWatcher>,
 ): Promise<Page> {
   return watcher.watch(await context.newPage());
-}
-
-/** Delete the sign-up and sign-in counters (one IP signs up every user). */
-async function resetAuthRateLimits() {
-  await db.query("delete from rate_limit where key not like 'app:chat:%'");
 }
 
 // --- Chats -------------------------------------------------------------------------------------
@@ -503,7 +499,7 @@ test("an invited address without an account signs up from the email and lands on
   const fresh = await contextFor(browser, base, null);
   try {
     const visitor = await openPage(fresh, watcher);
-    await resetAuthRateLimits();
+    await resetSignInLimits(db);
     await visitor.goto(await invitationLink(newcomer));
     await expect(visitor).toHaveURL(signInFor(shareId));
     await expect(visitor.getByText(SHARED_NOTICE)).toBeVisible();
@@ -544,7 +540,7 @@ test("an invited address without an account signs up from the email and lands on
     await hydrated(signInLink);
     await signInLink.click();
     await expect(visitor).toHaveURL(signInFor(shareId));
-    await resetAuthRateLimits();
+    await resetSignInLimits(db);
     await shown(visitor).getByLabel("Email").fill(newcomer);
     await shown(visitor).getByLabel("Password", { exact: true }).fill(password);
     await waitForCaptcha(shown(visitor));

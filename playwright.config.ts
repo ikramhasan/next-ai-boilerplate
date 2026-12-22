@@ -28,7 +28,12 @@ export default defineConfig({
   ],
   use: {
     baseURL: `http://localhost:${PORT}`,
-    trace: "on-first-retry",
+    // The attempt that failed, not the retry that passed: a flaky test's
+    // trace shows what went wrong.
+    trace: "retain-on-first-failure",
+    // A click on something that never becomes clickable fails here, naming
+    // it, instead of using up the whole test's time without a word.
+    actionTimeout: 30_000,
   },
   projects: [
     {

@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 import { SharedChatSkeleton } from "@/components/share/shared-chat-skeleton";
+import { SharedChatUnavailable } from "@/components/share/shared-chat-unavailable";
 import { SharedChatView } from "@/components/share/shared-chat-view";
 import { redirectTo } from "@/i18n/navigation";
 import { SIGN_IN_PATH } from "@/lib/auth/config";
@@ -22,8 +23,9 @@ import { loadSharedChat, markShareViewed } from "@/lib/sharing/viewer";
  *
  * - no access, signed out: sign in (or sign up) and come back here, for a
  *   well-formed id; a malformed one is the ordinary not-found;
- * - no access, signed in: "This chat isn't available" (`not-found.tsx`),
- *   the same for a missing chat and one shared with someone else.
+ * - no access, signed in: "This chat isn't available"
+ *   (`SharedChatUnavailable`), the same for a missing chat and one shared
+ *   with someone else.
  *
  * The title is fixed ("Shared chat", in the page's language): the chat's
  * title never goes into metadata.
@@ -65,7 +67,14 @@ async function SharedConversation({
     if (!user) {
       redirectTo(withReturnPath(SIGN_IN_PATH, `/share/${shareId}`));
     }
-    notFound();
+    // Rendered, not `notFound()`: thrown once the page is streaming, that
+    // reaches a browser that has already hydrated as a React error (#419).
+    return (
+      <SharedChatUnavailable
+        email={user.email}
+        emailVerified={user.emailVerified}
+      />
+    );
   }
   await markShareViewed(shareId, viewer);
   return <SharedChatView chat={chat} signedIn={user !== null} />;
