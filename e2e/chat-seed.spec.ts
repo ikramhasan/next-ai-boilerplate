@@ -458,7 +458,11 @@ test("the replica keeps the whole chat, never the page's part of it", async ({
   ).toBeInViewport();
   expect(await mountedIds(page)).toEqual(thread.ids);
   await page.context().setOffline(false);
-  expect(problems).toEqual([]);
+  // The dialogs' code is fetched ahead once the page is idle, which can fall
+  // after it went offline: the browser reports the failed requests.
+  expect(
+    problems.filter((text) => !text.includes("ERR_INTERNET_DISCONNECTED")),
+  ).toEqual([]);
 });
 
 test("an early message opens from a link, and from search before the rest arrived", async ({
