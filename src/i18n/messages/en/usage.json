@@ -159,7 +159,6 @@
     "figuresNoLimit": "{used} tokens"
   },
   "format": {
-    "tokens": "{count, plural, one {{total} token} other {{total} tokens}}",
     "milliseconds": "{value}ms",
     "seconds": "{value}s",
     "minutesSeconds": "{minutes}m {seconds}s",

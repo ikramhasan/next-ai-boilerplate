@@ -15,7 +15,6 @@ import {
   MessageUsage,
   MessageUsageContent,
   type MessageUsageData,
-  MessageUsageSummary,
   MessageUsageTrigger,
 } from "@/components/ui/message-usage";
 
@@ -129,25 +128,13 @@ function VariantsStory() {
         usage={FALLBACK}
       />
       <Turn
-        text="A self-hosted model with no price: the summary shows tokens only and the popover says “Price unavailable”."
+        text="A self-hosted model with no price: the trigger is the icon alone and the popover says “Price unavailable”."
         usage={UNKNOWN_PRICE}
       />
       <Turn
-        text="Only token counts known: rows without data are left out, and 1 token is singular."
+        text="Only token counts known: rows without data are left out."
         usage={MINIMAL}
       />
-    </div>
-  );
-}
-
-function SummaryStory() {
-  return (
-    <div className="flex flex-col gap-2 text-xs text-muted-foreground">
-      {[TYPICAL, FALLBACK, UNKNOWN_PRICE, MINIMAL].map((usage) => (
-        <MessageUsage key={usage.model ?? "minimal"} usage={usage}>
-          <MessageUsageSummary />
-        </MessageUsage>
-      ))}
     </div>
   );
 }
@@ -243,7 +230,7 @@ function WorstCaseStory() {
 
 export const stories: StoryFile = {
   description:
-    "A quiet footer action with the turn's token, cost and timing numbers. From `md` the trigger shows a compact summary (“1.2K tokens · $0.0042”); the popover lists every known figure in tabular, right-aligned rows. Rows without data are left out; unknown cost reads “Price unavailable”.",
+    "A quiet footer action with the turn's token, cost and timing numbers. From `md` the trigger shows the cost (“$0.0042”); the popover lists every known figure in tabular, right-aligned rows. Rows without data are left out; unknown cost reads “Price unavailable”.",
   layout: "padded",
   stories: [
     {
@@ -262,11 +249,6 @@ export const stories: StoryFile = {
       description:
         "A fallback model, an unknown price, and a turn with only token counts.",
       render: VariantsStory,
-    },
-    {
-      name: "Summary",
-      description: "MessageUsageSummary on its own, for custom triggers.",
-      render: SummaryStory,
     },
     {
       name: "Streaming",

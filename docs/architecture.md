@@ -1937,6 +1937,15 @@ view is not at the very top): its own correction used the position measured
 at the last scroll event, so during a smooth scroll (Page Up) the view
 stepped back by a frame's worth each time a turn was added.
 
+The timeline (`conversation-timeline.tsx`) is a tick for each question at
+the left edge of the chat, with a card of the question and the start of
+its answer. It shows while the mouse is left of the column or the keyboard
+is on it, only where the margin has room (never on a phone). It is made from
+the messages, so turns that are not mounted have ticks; choosing one goes the
+way of a search result, unless the reader scrolls before it is there. It lies
+over the viewport and hands wheel steps on to it (more ticks than fit scroll
+to their end first), and it follows the turn in view only while it shows.
+
 Anything that addresses a message by id goes through the list, which mounts
 it first: never look a message's element up from outside the list. The
 browser's find-in-page sees only mounted messages; the app's own search

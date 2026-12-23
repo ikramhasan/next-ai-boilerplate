@@ -50,6 +50,7 @@ import { BranchOrigin, type BranchOriginValue } from "./branch-origin";
 import { AssistantMessage, type BranchInfo, TurnError } from "./chat-message";
 import { ChatTrayProvider, type ChatTrayValue } from "./chat-tray";
 import { CONTENT_WIDTH } from "./content-width";
+import { ConversationTimeline } from "./conversation-timeline";
 import { UserMessage } from "./message-body";
 import { ReplyLayer, type ReplyLayerProps } from "./reply-layer";
 
@@ -63,9 +64,9 @@ import { ReplyLayer, type ReplyLayerProps } from "./reply-layer";
  *
  * The list mounts only the recent end of a long conversation, and earlier
  * turns as the reader scrolls up (`useMessageWindow`, `message-window.ts`).
- * Anything that addresses a message by id (a search result, the Home key)
- * goes through the list, which mounts it first: never look a message's
- * element up from outside.
+ * Anything that addresses a message by id (a search result, the timeline,
+ * the Home key) goes through the list, which mounts it first: never look a
+ * message's element up from outside.
  */
 
 export interface ConversationProps {
@@ -186,12 +187,15 @@ const FOCUS_HIGHLIGHT_MS = 1600;
 function FocusMessage({
   messageId,
   present,
+  toStart = false,
   viewportRef,
   onFocus,
   onHandled,
 }: {
   messageId: string;
   present: boolean;
+  /** Show it at the top, with what follows under it. */
+  toStart?: boolean;
   viewportRef: RefObject<HTMLDivElement | null>;
   onFocus: (messageId: string) => void;
   onHandled?: () => void;
@@ -209,7 +213,7 @@ function FocusMessage({
           ? element.getBoundingClientRect().height > viewport.clientHeight * 0.6
           : true;
       scrollToMessage(id, {
-        align: tall ? "start" : "center",
+        align: toStart || tall ? "start" : "center",
         behavior: "instant",
       });
       onFocus(id);
@@ -684,11 +688,54 @@ function reachedBy(
   return focusId ?? (editing?.reveal ? editing.messageId : null);
 }
 
+/**
+ * The message to go to: a search result's (from outside), or a question
+ * chosen in the timeline, reached the same way.
+ */
+function useDestination(
+  given: string | null | undefined,
+  onGivenReached: (() => void) | undefined,
+) {
+  const givenId = given ?? null;
+  const [chosenId, choose] = useState<string | null>(null);
+  return {
+    focusId: givenId ?? chosenId,
+    /** Chosen in the timeline. */
+    chosen: givenId === null && chosenId !== null,
+    choose,
+    /** The reader scrolls on their own: not to the chosen question then. */
+    cancel: () => choose(null),
+    onReached: () => {
+      choose(null);
+      if (givenId !== null) {
+        onGivenReached?.();
+      }
+    },
+  };
+}
+
+/**
+ * The message right above the one gone to. Its end shows at the top of the
+ * view, so the browser holds its start still: mounted at the estimated
+ * height (`content-visibility`), it then grew and pushed the other down.
+ */
+function idAbove(
+  messages: readonly ChatUIMessage[],
+  reachedId: string | null,
+): string | undefined {
+  return reachedId === null
+    ? undefined
+    : messages[messages.findIndex(({ id }) => id === reachedId) - 1]?.id;
+}
+
 export function MessageList(props: ConversationProps) {
   const t = useTranslations("chat.conversation");
   const { messages, streamingId, submitted, busy } = props;
   const viewportRef = useRef<HTMLDivElement>(null);
-  const focusId = props.focusMessageId ?? null;
+  const { focusId, chosen, choose, cancel, onReached } = useDestination(
+    props.focusMessageId,
+    props.onFocusHandled,
+  );
   const partial = props.partial ?? false;
   const needEarlier = useEffectEvent(() => props.onNeedEarlier?.());
   const { start, more, widen } = useMessageWindow(
@@ -718,6 +765,11 @@ export function MessageList(props: ConversationProps) {
     needEarlier,
   );
 
+  const cancelTrips = () => {
+    cancel();
+    home.cancel();
+  };
+
   const [highlighted, setHighlighted] = useState<string | null>(null);
   const highlight = (messageId: string) => {
     setHighlighted(messageId);
@@ -732,6 +784,7 @@ export function MessageList(props: ConversationProps) {
   // Out of view (a kept screen hidden), the moment passes: it is not
   // tinted again when it shows.
   useEffect(() => () => setHighlighted(null), []);
+  const aboveReachedId = idAbove(messages, focusId ?? highlighted);
   // Ratings show (read-only without `onRate`) when either is given.
   const rated = props.feedback !== undefined || props.onRate !== undefined;
   const last = messages.at(-1);
@@ -757,9 +810,10 @@ export function MessageList(props: ConversationProps) {
           <FocusMessage
             messageId={focusId}
             present={focusIndex >= 0}
+            toStart={chosen}
             viewportRef={viewportRef}
             onFocus={highlight}
-            onHandled={props.onFocusHandled}
+            onHandled={onReached}
           />
         ) : null}
         {home.ready ? <ScrollToStart onDone={home.done} /> : null}
@@ -769,10 +823,13 @@ export function MessageList(props: ConversationProps) {
           aria-label={t("label")}
           aria-busy={streamingId !== null || submitted}
           className="overscroll-y-contain"
-          onKeyDown={home.onKeyDown}
-          onWheel={home.cancel}
-          onTouchMove={home.cancel}
-          onPointerDown={home.cancel}
+          onKeyDown={(event) => {
+            cancel();
+            home.onKeyDown(event);
+          }}
+          onWheel={cancelTrips}
+          onTouchMove={cancelTrips}
+          onPointerDown={cancelTrips}
         >
           <MessageScrollerContent
             role="none"
@@ -796,8 +853,11 @@ export function MessageList(props: ConversationProps) {
                   // `content-visibility`, or its height jumps when it
                   // scrolls in; nor the question just asked: added below
                   // the view, it would be measured at the estimated height
-                  // when the scroller anchors it, then shrink.
-                  visible={message.id === streamingId || message.id === askedId}
+                  // when the scroller anchors it, then shrink; nor the one
+                  // above a message gone to (`aboveReachedId`).
+                  visible={[streamingId, askedId, aboveReachedId].includes(
+                    message.id,
+                  )}
                   highlighted={message.id === highlighted}
                   branch={props.branches?.[message.id]}
                   onBranchChange={props.onBranchChange}
@@ -843,6 +903,11 @@ export function MessageList(props: ConversationProps) {
             ) : null}
           </MessageScrollerContent>
         </MessageScrollerViewport>
+        <ConversationTimeline
+          messages={messages}
+          viewportRef={viewportRef}
+          onSelect={choose}
+        />
         <MessageScrollerButton aria-label={t("jumpToLatest")} />
         {props.reply ? (
           <ReplyLayer viewportRef={viewportRef} {...props.reply} />

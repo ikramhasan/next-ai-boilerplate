@@ -8,14 +8,15 @@ import {
 } from "@/components/ui/popover";
 
 // HeroUI Tooltip: a small 12px-radius overlay surface (8px padding, 12px text)
-// that scales in from its trigger (`motion-popup`). It opens after 1500ms and
-// closes 500ms after the pointer leaves, HeroUI's defaults; once one tooltip
-// is open its neighbors open at once. Sits 3px from the trigger, 7px with the
-// optional arrow.
+// that scales in from its trigger (`motion-popup`). It opens after 200ms (a
+// pointer passing over opens nothing; HeroUI's own 1500ms reads as broken) and
+// closes as the pointer leaves; once one tooltip is open its neighbors open at
+// once. A trigger whose tooltip is its content (a meter) sets `delay={0}`.
+// Sits 3px from the trigger, 7px with the optional arrow.
 
 function TooltipProvider({
-  delay = 1500,
-  closeDelay = 500,
+  delay = 200,
+  closeDelay = 0,
   ...props
 }: TooltipPrimitive.Provider.Props) {
   return (

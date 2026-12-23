@@ -159,7 +159,6 @@
     "figuresNoLimit": "{used} টোকেন"
   },
   "format": {
-    "tokens": "{count, plural, one {{total} টোকেন} other {{total} টোকেন}}",
     "milliseconds": "{value} মি.সে.",
     "seconds": "{value} সে.",
     "minutesSeconds": "{minutes} মি. {seconds} সে.",

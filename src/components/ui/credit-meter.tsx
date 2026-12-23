@@ -216,6 +216,7 @@ function CreditMeterCompact({
   return (
     <Tooltip>
       <TooltipTrigger
+        delay={0}
         render={
           <Button
             data-slot="credit-meter-compact"

@@ -231,6 +231,7 @@ function ContextMeter({
   return (
     <Tooltip>
       <TooltipTrigger
+        delay={0}
         render={
           <Button
             data-slot="context-meter"
