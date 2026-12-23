@@ -38,5 +38,6 @@ export async function loadChatBody(
     activeRunId: loaded.activeRunId,
     branches: branchesOf(loaded.messages),
     feedback: await getChatFeedback(user.id, loaded.chat.id),
+    branchedFrom: loaded.branchedFrom,
   };
 }

@@ -339,9 +339,14 @@ async function mockCompactionRequested(
  * latest model call of its last answer started within
  * `PROMPT_CACHE_WARM_MS`.
  */
-async function cacheIsWarm(history: readonly ChatUIMessage[]) {
+async function cacheIsWarm(chatId: string, history: readonly ChatUIMessage[]) {
   const answer = history.findLast((message) => message.role === "assistant");
-  const startedAt = answer ? await lastAnswerCallAt(answer.id) : null;
+  const startedAt = answer
+    ? await lastAnswerCallAt(chatId, {
+        id: answer.id,
+        branched: answer.metadata?.branched === true,
+      })
+    : null;
   return (
     startedAt !== null &&
     Date.now() - startedAt.getTime() < PROMPT_CACHE_WARM_MS
@@ -391,7 +396,7 @@ async function withCompaction(
     compact: {
       mode: "new",
       messageId: last.id,
-      warmCache: await cacheIsWarm(kept),
+      warmCache: await cacheIsWarm(chatId, kept),
     },
   };
 }

@@ -263,6 +263,7 @@ export class FakeSyncServer {
       activeRunId: null,
       branches: {},
       feedback: {},
+      branchedFrom: null,
     } as ChatBody;
   }
 

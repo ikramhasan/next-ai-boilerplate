@@ -155,6 +155,7 @@ function contentOf(load: Load) {
       activeRunId: seed.activeRunId,
       branches: seed.branches,
       feedback: seed.feedback,
+      branchedFrom: seed.branchedFrom,
       partial: true,
     };
   }
@@ -414,6 +415,7 @@ function OpenChat({
       title={summary?.title ?? null}
       unread={summary?.unread ?? false}
       branches={content?.branches ?? NO_BRANCHES}
+      branchedFrom={content?.branchedFrom}
       showUsage={viewer.showUsage}
       dictation={viewer.dictation}
       initialFeedback={content?.feedback}

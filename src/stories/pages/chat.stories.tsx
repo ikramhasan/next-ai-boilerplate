@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { AppHeader } from "@/components/app-shell/app-header";
+import type { BranchOriginValue } from "@/components/chat/branch-origin";
 import { ChatPageSkeleton } from "@/components/chat/chat-page-skeleton";
 import { Composer, type ComposerContext } from "@/components/chat/composer";
 import { CONTENT_WIDTH } from "@/components/chat/content-width";
@@ -96,6 +97,29 @@ function useSimulatedStream(
   ];
 }
 
+/** Long enough to see the button wait. */
+const letBranchWait = () =>
+  new Promise<void>((resolve) => setTimeout(resolve, 1500));
+
+const BRANCHED = [
+  ...SHORT_THREAD.map((message) => ({
+    ...message,
+    metadata: { ...message.metadata, branched: true as const },
+  })),
+  ...longThread(1),
+];
+const ORIGIN: BranchOriginValue = {
+  chatId: "00000000-0000-4000-8000-000000000001",
+  messageId: "00000000-0000-4000-8000-000000000002",
+  title: "Quarterly report summary",
+  onOpen: () => undefined,
+};
+const LONG_ORIGIN: BranchOriginValue = {
+  ...ORIGIN,
+  title:
+    "Branch 12 · Donaudampfschifffahrtselektrizitätenhauptbetriebswerkbauunterbeamtengesellschaft এবং ত্রৈমাসিক প্রতিবেদন 🧭🧭",
+};
+
 /** What the composer's context meter gets: token figures for admins only. */
 function contextFor(
   hasMessages: boolean,
@@ -115,6 +139,7 @@ function ChatPage({
   mock = true,
   admin = false,
   balance = CREDIT_BALANCE,
+  branchOrigin,
 }: {
   title?: string;
   messages?: ChatUIMessage[];
@@ -128,6 +153,8 @@ function ChatPage({
    */
   admin?: boolean;
   balance?: CreditMeterBalance;
+  /** A branched chat: the chat it came from (null: deleted). */
+  branchOrigin?: BranchOriginValue | null;
 }) {
   const visible = initial.map((message) =>
     redactMessage(message, { showUsage: admin }),
@@ -161,6 +188,8 @@ function ChatPage({
               submitted={false}
               busy={streaming}
               onRegenerate={() => undefined}
+              onBranchOff={letBranchWait}
+              branchOrigin={branchOrigin}
               tray={tray.value}
             />
           )}
@@ -275,6 +304,38 @@ export const stories: StoryFile = {
       name: "Long thread",
       description: "300 messages.",
       render: () => <ChatPage title="A long conversation" messages={LONG} />,
+    },
+    {
+      name: "Branched",
+      description:
+        "A chat branched off another: a line where its own messages begin, linking to the answer it came from. Copied answers show no credits.",
+      render: () => (
+        <ChatPage
+          title="Branch · Quarterly report summary"
+          messages={BRANCHED}
+          branchOrigin={ORIGIN}
+        />
+      ),
+    },
+    {
+      name: "Branched, worst case",
+      render: () => (
+        <ChatPage
+          title={LONG_ORIGIN.title}
+          messages={BRANCHED}
+          branchOrigin={LONG_ORIGIN}
+        />
+      ),
+    },
+    {
+      name: "Branched, original deleted",
+      render: () => (
+        <ChatPage
+          title="Branch · Quarterly report summary"
+          messages={BRANCHED}
+          branchOrigin={null}
+        />
+      ),
     },
     {
       name: "Approval pending",

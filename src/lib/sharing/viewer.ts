@@ -6,7 +6,10 @@ import { user } from "@/db/schema/auth";
 import { chat, message } from "@/db/schema/chat";
 import { chatShare, chatShareRecipient } from "@/db/schema/share";
 import { messagePath, toUIMessage } from "@/lib/ai/chat/chat-store";
-import type { ServableAttachment } from "@/lib/attachments/store";
+import {
+  attachmentInChat,
+  type ServableAttachment,
+} from "@/lib/attachments/store";
 import { attachmentUrl, isAttachmentId } from "@/lib/attachments/url";
 import {
   invitedEmailOf,
@@ -184,7 +187,7 @@ export async function findSharedImage(
       and(
         eq(attachment.id, attachmentId),
         eq(attachment.userId, share.ownerId),
-        eq(attachment.chatId, share.chatId),
+        attachmentInChat(share.chatId),
         eq(attachment.status, "ready"),
         eq(attachment.mediaType, "image/webp"),
         sql`${attachment.originalKey} is null`,

@@ -1,8 +1,9 @@
 import "server-only";
 import { createHash } from "node:crypto";
-import { and, eq, inArray, isNull } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 import { db } from "@/db/client";
-import { attachment } from "@/db/schema/attachment";
+import { attachment, branchAttachment } from "@/db/schema/attachment";
+import { chat } from "@/db/schema/chat";
 import { MAX_ATTACHMENTS_PER_MESSAGE } from "@/lib/attachments/limits";
 import { deleteStoredObjects, storedKeyColumns } from "@/lib/attachments/store";
 import {
@@ -217,7 +218,8 @@ export async function linkAttachmentsToMessage({
 /**
  * Delete every attachment linked to one of the user's chats: rows and stored
  * objects. Call it when the chat is deleted (the rows have no foreign key to
- * the chat). Returns how many attachments were removed.
+ * the chat). A file a branch still uses moves to that branch instead.
+ * Returns how many attachments were removed.
  */
 export async function deleteChatAttachments({
   chatId,
@@ -229,10 +231,51 @@ export async function deleteChatAttachments({
   if (!(isAttachmentId(chatId) && isAttachmentId(userId))) {
     return 0;
   }
-  const rows = await db
-    .delete(attachment)
-    .where(and(eq(attachment.chatId, chatId), eq(attachment.userId, userId)))
-    .returning(storedKeyColumns);
+  const rows = await db.transaction(async (tx) => {
+    const mine = and(
+      eq(attachment.chatId, chatId),
+      eq(attachment.userId, userId),
+    );
+    const uses = () =>
+      tx
+        .select({
+          attachmentId: branchAttachment.attachmentId,
+          chatId: branchAttachment.chatId,
+          messageId: branchAttachment.messageId,
+        })
+        .from(branchAttachment)
+        .innerJoin(attachment, eq(attachment.id, branchAttachment.attachmentId))
+        .where(mine);
+    // The branches' chats are locked, never their rows here: a branch being
+    // deleted cascades over those in its own order, which could deadlock.
+    // One already being deleted is waited for with nothing held, and is
+    // gone from the second read; the others stay until this commits.
+    const branches = [...new Set((await uses()).map((use) => use.chatId))];
+    if (branches.length > 0) {
+      await tx
+        .select({ id: chat.id })
+        .from(chat)
+        .where(inArray(chat.id, branches))
+        .orderBy(asc(chat.id))
+        .for("key share");
+    }
+    const heirs = new Map((await uses()).map((use) => [use.attachmentId, use]));
+    for (const heir of heirs.values()) {
+      await tx
+        .update(attachment)
+        .set({ chatId: heir.chatId, messageId: heir.messageId })
+        .where(eq(attachment.id, heir.attachmentId));
+      await tx
+        .delete(branchAttachment)
+        .where(
+          and(
+            eq(branchAttachment.attachmentId, heir.attachmentId),
+            eq(branchAttachment.chatId, heir.chatId),
+          ),
+        );
+    }
+    return tx.delete(attachment).where(mine).returning(storedKeyColumns);
+  });
   await deleteStoredObjects(rows);
   return rows.length;
 }

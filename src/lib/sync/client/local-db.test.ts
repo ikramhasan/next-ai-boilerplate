@@ -63,6 +63,7 @@ function body(n: number, contentVersion: number, text = "hi"): ChatBody {
     activeRunId: null,
     branches: {},
     feedback: {},
+    branchedFrom: null,
   } as ChatBody;
 }
 
@@ -152,7 +153,7 @@ describe("openLocalDb", () => {
     const storage = new MemoryStorage();
     let reported = 0;
     await open(factory, storage, { onVersionChange: () => reported++ });
-    const newer = await open(factory, storage, { schemaVersion: 2 });
+    const newer = await open(factory, storage, { schemaVersion: 1000 });
     expect(reported).toBe(1);
     newer.close();
   });

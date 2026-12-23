@@ -52,8 +52,16 @@
     "continue": "চালিয়ে যান",
     "traceFailed": "এই রানের বিস্তারিত লোড করা যায়নি।",
     "regenerate": "আবার উত্তর তৈরি করুন",
+    "branch": "নতুন চ্যাটে শাখা করুন",
     "attachedImage": "সংযুক্ত ছবি",
     "document": "ডকুমেন্ট"
+  },
+  "branch": {
+    "title": "শাখা · {title}",
+    "numberedTitle": "শাখা {number, number} · {title}",
+    "from": "<chat>{title}</chat> থেকে শাখা করা",
+    "fromDeleted": "মুছে ফেলা একটি চ্যাট থেকে শাখা করা",
+    "failed": "শাখা তৈরি করা যায়নি। আবার চেষ্টা করুন।"
   },
   "composer": {
     "placeholder": "যেকোনো কিছু জিজ্ঞেস করুন",

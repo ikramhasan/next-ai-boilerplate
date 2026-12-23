@@ -3,6 +3,7 @@ import { and, asc, eq, inArray, ne, sql } from "drizzle-orm";
 import { FatalError } from "workflow";
 import { db } from "@/db/client";
 import { chat, message, run, toolCall } from "@/db/schema/chat";
+import { branchedToolOutputs } from "@/lib/ai/chat/branched-tools";
 import { MAX_WEB_CALLS_PER_RUN } from "@/lib/ai/limits";
 import type { ToolContext } from "./run-tool";
 import { WEB_TOOLS } from "./schemas";
@@ -69,7 +70,7 @@ export async function assertKnownUrl(
   if (!(url && key)) {
     throw new FatalError("That is not the address of a web page.");
   }
-  const [userTexts, outputs] = await Promise.all([
+  const [userTexts, outputs, branched] = await Promise.all([
     db
       .select({ parts: message.parts })
       .from(message)
@@ -95,9 +96,11 @@ export async function assertKnownUrl(
         ),
       )
       .orderBy(asc(toolCall.createdAt)),
+    branchedToolOutputs(context, WEB_TOOL_NAMES),
   ]);
   const found = [
     ...userTexts.map((row) => urlsIn(textOfParts(row.parts))),
+    ...branched.map(urlsOfOutput),
     ...outputs.map((row) => urlsOfOutput(row.output)),
   ].find((urls) => urls.has(key));
   const known = found?.get(key);

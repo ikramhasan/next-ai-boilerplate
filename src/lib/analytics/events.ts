@@ -41,6 +41,7 @@ export interface ServerEvents {
   feature_used: {
     feature:
       | "attachment"
+      | "branch"
       | "connection"
       | "dictation"
       | "export"

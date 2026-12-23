@@ -37,6 +37,7 @@ import { getServerTranslator } from "@/i18n/server";
 import { utcDayStart } from "@/lib/ai/limits";
 import { type Effort, type ModelId, storedModelId } from "@/lib/ai/models";
 import { deleteChatAttachments } from "@/lib/attachments/model";
+import type { BranchedFrom } from "@/lib/chat-ui/chat-snapshot";
 import { chatErrorText } from "@/lib/chat-ui/errors";
 import {
   findOwnedChat,
@@ -224,6 +225,8 @@ export interface LoadedChat {
    */
   activeRunId: string | null;
   activeMessageId: string | null;
+  /** The chat it was branched off from, for its owner (`loadChat`) only. */
+  branchedFrom: BranchedFrom | null;
 }
 
 type TreeNode = { id: string; parentId: string | null; createdAt: Date };
@@ -267,21 +270,39 @@ export async function loadChat(
   if (!row) {
     return null;
   }
-  const [path, tree, [share]] = await Promise.all([
+  const [path, tree, branchedFrom, [share]] = await Promise.all([
     messagePath(row.id, row.selectedLeafId),
     chatTree(row.id),
+    branchedFromOf(row),
     db
       .select({ isPublic: chatShare.isPublic })
       .from(chatShare)
       .where(eq(chatShare.chatId, row.id)),
   ]);
-  return loadedChatOf(
-    row,
-    sharingOf(share?.isPublic ?? null),
-    path,
-    tree,
-    viewer,
-  );
+  return {
+    ...loadedChatOf(
+      row,
+      sharingOf(share?.isPublic ?? null),
+      path,
+      tree,
+      viewer,
+    ),
+    branchedFrom,
+  };
+}
+
+async function branchedFromOf(row: ChatRow): Promise<BranchedFrom | null> {
+  if (!(row.branchedFromChatId && row.branchedFromMessageId)) {
+    return null;
+  }
+  const source = await findOwnedChat(row.userId, row.branchedFromChatId);
+  return source
+    ? {
+        chatId: source.id,
+        messageId: row.branchedFromMessageId,
+        title: source.title,
+      }
+    : null;
 }
 
 function loadedChatOf(
@@ -310,6 +331,7 @@ function loadedChatOf(
     uiMessages: messages.map((loaded) => loaded.message),
     activeRunId: row.activeRunId,
     activeMessageId: row.activeMessageId,
+    branchedFrom: null,
   };
 }
 
@@ -381,7 +403,7 @@ async function updateOwned(
   return rows.length > 0;
 }
 
-const MAX_TITLE_CHARS = 120;
+export const MAX_TITLE_CHARS = 120;
 
 export function renameChat(
   userId: string,
