@@ -231,6 +231,41 @@ function ChatPage({
   );
 }
 
+function said(
+  id: string,
+  role: "user" | "assistant",
+  text: string,
+): ChatUIMessage {
+  return { id, role, parts: [{ type: "text", text }] };
+}
+
+const TIMELINE_WORST: ChatUIMessage[] = [
+  said("tl-1", "user", "Why does this happen, and what can I do? ".repeat(20)),
+  said(
+    "tl-2",
+    "assistant",
+    `## Short answer\n\n- **It depends** on [the setup](https://example.com)\n\n${"A long explanation follows. ".repeat(30)}`,
+  ),
+  said("tl-3", "user", "https://example.com/".padEnd(240, "unbroken")),
+  said("tl-4", "assistant", "x".repeat(300)),
+  {
+    id: "tl-5",
+    role: "user",
+    parts: [
+      {
+        type: "file",
+        mediaType: "application/pdf",
+        filename: "quarterly-report-final-v7-really-final.pdf",
+        url: "",
+      },
+    ],
+  },
+  said("tl-6", "assistant", "Ok."),
+  said("tl-7", "user", "এই প্রতিবেদনের মূল কথাগুলো সংক্ষেপে বলো"),
+  said("tl-8", "assistant", "প্রতিবেদনের মূল কথা তিনটি।"),
+  said("tl-9", "user", "?"),
+];
+
 export const stories: StoryFile = {
   description:
     "The chat page in the app shell: the sidebar with the conversation list, the conversation, and the composer. Switch the viewport to Mobile to see the sidebar become a sheet.",
@@ -304,6 +339,12 @@ export const stories: StoryFile = {
       name: "Long thread",
       description: "300 messages.",
       render: () => <ChatPage title="A long conversation" messages={LONG} />,
+    },
+    {
+      name: "Timeline, worst case",
+      description:
+        "Point at the margin left of the messages: a tick for each question. A long question, one without spaces, one that is only a file, one in Bengali, and one without an answer yet.",
+      render: () => <ChatPage title="Timeline" messages={TIMELINE_WORST} />,
     },
     {
       name: "Branched",

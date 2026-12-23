@@ -244,11 +244,13 @@ test("an admin sees the admin area, usage and run details", async ({
   expect(JSON.parse(users.body).total).toBeGreaterThanOrEqual(1);
 
   await page.goto(`/chat/${chatId}`);
+  // The answer's cost alone: a token total beside the context meter's reads
+  // as the conversation's size.
   await expect(
     page
       .locator('[data-slot="message-usage-trigger"]')
       .filter({ visible: true }),
-  ).toHaveCount(1);
+  ).toHaveText(/^<?\$[\d.]+$/);
   const runDetails = page
     .locator('[data-slot="run-inspector-trigger"]')
     .filter({ visible: true });

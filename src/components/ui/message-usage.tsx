@@ -17,14 +17,16 @@ import { formatCredits } from "@/lib/credits/format";
 // Message usage: a quiet footer action that opens a popover with the turn's
 // numbers. It sits beside the copy and regenerate actions as a 32px ghost
 // icon button (ChatMessageAction, so it dims with the footer); from `md` it
-// widens into an inline summary, "1.2K tokens · $0.0042", in 12px tabular
-// figures. The popover is our 24px overlay (motion-popup) laid out as a
-// header (model, and the requested model when another one answered) over
-// groups of label / value rows: 12px muted labels, right-aligned tabular
-// values, a 1px separator between groups, and the total in medium weight.
-// Rows without data are left out; zeros stay, dimmed. Unknown cost reads
-// "Price unavailable" and drops out of the summary. Credits (what the user
-// was charged, `creditMicros`) sit under the cost in the same group.
+// widens to show the cost, "$0.0042", in 12px tabular figures. Never the
+// token total there: it adds up every model call of the turn, and next to the
+// context meter it reads as the conversation's size. The popover is our 24px
+// overlay (motion-popup) laid out as a header (model, and the requested model
+// when another one answered) over groups of label / value rows: 12px muted
+// labels, right-aligned tabular values, a 1px separator between groups, and
+// the total in medium weight. Rows without data are left out; zeros stay,
+// dimmed. Unknown cost reads "Price unavailable" and leaves the trigger its
+// icon alone. Credits (what the user was charged, `creditMicros`) sit under
+// the cost in the same group.
 //
 // Composition:
 //   <MessageUsage usage={usage}>
@@ -218,27 +220,6 @@ function hasTokens(usage: MessageUsageData) {
   );
 }
 
-/** The compact inline form: "1.2K tokens · $0.0042". */
-function formatUsageSummary(
-  usage: MessageUsageData,
-  locale: Locale,
-  t: UsageFormatTranslator,
-) {
-  const parts: string[] = [];
-  if (hasTokens(usage)) {
-    const total = totalTokensOf(usage);
-    parts.push(
-      t("tokens", {
-        count: total,
-        total: formatCompactTokenCount(total, locale),
-      }),
-    );
-  }
-  const cost = formatCost(usage.cost, locale, usage.currency);
-  if (cost) parts.push(cost);
-  return parts.join(" · ");
-}
-
 /**
  * The formatters above for the page's locale: what every usage surface
  * (this footer, the context meter, the run inspector) calls.
@@ -253,7 +234,6 @@ function useUsageFormat() {
     cost: (cost: number | null | undefined, currency?: string) =>
       formatCost(cost, locale, currency),
     duration: (ms: number) => formatDuration(ms, locale, t),
-    summary: (usage: MessageUsageData) => formatUsageSummary(usage, locale, t),
     credits: (micros: number) => formatCredits(micros, locale),
   };
 }
@@ -276,7 +256,7 @@ function MessageUsage({
   );
 }
 
-// The footer action. `summary` controls the inline text: "auto" shows it from
+// The footer action. `summary` controls the inline cost: "auto" shows it from
 // `md`, "always" and "never" do what they say. Children replace the content.
 function MessageUsageTrigger({
   summary = "auto",
@@ -290,7 +270,7 @@ function MessageUsageTrigger({
   const usage = use(MessageUsageContext);
   const t = useTranslations("usage.message");
   const format = useUsageFormat();
-  const text = format.summary(usage);
+  const text = format.cost(usage.cost, usage.currency);
 
   return (
     <ChatMessageAction
@@ -321,21 +301,6 @@ function MessageUsageTrigger({
         </>
       )}
     </ChatMessageAction>
-  );
-}
-
-// The compact text on its own, for a custom trigger or a list row.
-function MessageUsageSummary({ className, ...props }: ComponentProps<"span">) {
-  const usage = use(MessageUsageContext);
-  const format = useUsageFormat();
-  return (
-    <span
-      data-slot="message-usage-summary"
-      className={cn("tabular-nums", className)}
-      {...props}
-    >
-      {format.summary(usage)}
-    </span>
   );
 }
 
@@ -550,14 +515,12 @@ export {
   formatCost,
   formatDuration,
   formatTokenCount,
-  formatUsageSummary,
   MessageUsage,
   MessageUsageContent,
   type MessageUsageData,
   MessageUsageDetails,
   MessageUsageGroup,
   MessageUsageRow,
-  MessageUsageSummary,
   MessageUsageTrigger,
   type UsageFormatTranslator,
   useUsageFormat,

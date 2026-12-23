@@ -371,6 +371,153 @@ test("a link to an early message opens at it, and search mounts one first", asyn
   expect(problems).toEqual([]);
 });
 
+test("the timeline shows in the margin, previews a turn and goes to it", async ({
+  page,
+  baseURL,
+}) => {
+  const problems = watchConsole(page);
+  const session = await signIn(db, baseURL ?? "", "window-timeline");
+  await addSessionCookies(page.context(), session);
+  const thread = await seedThread(session.userId, "Window timeline", 30);
+  await openAtEnd(page, thread);
+
+  const timeline = page
+    .locator('[data-slot="conversation-timeline"]')
+    .filter({ visible: true });
+  const ticks = timeline.getByRole("button");
+  await expect(ticks).toHaveCount(30);
+  await expect(timeline).toHaveCSS("opacity", "0");
+
+  // The pointer in the margin brings it up, at the turn in view.
+  const rail = await timeline.boundingBox();
+  if (!rail) {
+    throw new Error("The timeline has no box.");
+  }
+  let nudge = 0;
+  await expect
+    .poll(async () => {
+      nudge = 1 - nudge;
+      await page.mouse.move(rail.x + rail.width + 40, rail.y + nudge);
+      return timeline.getAttribute("data-shown");
+    })
+    .toBe("true");
+  await expect(timeline).toHaveCSS("opacity", "1");
+  await expect(ticks.last()).toHaveAttribute("aria-current", "true");
+
+  // The wheel over it scrolls the conversation.
+  const last = page
+    .locator(`[data-message-id="${thread.ids.at(-1)}"]`)
+    .filter({ visible: true });
+  const topOfLast = async () => (await last.boundingBox())?.y ?? 0;
+  const before = await topOfLast();
+  await ticks.last().hover();
+  await page.mouse.wheel(0, -300);
+  await expect.poll(topOfLast).toBeGreaterThan(before + 200);
+
+  // A tick opens its turn's card, mounted or not, and goes there.
+  const early = thread.ids[2] ?? "";
+  expect(await mountedIds(page)).not.toContain(early);
+  await ticks.nth(1).hover();
+  const card = page.locator('[data-slot="timeline-card"]');
+  await expect(card).toContainText("Question 2");
+  await expect(card).toContainText("Answer 2.");
+  await ticks.nth(1).click();
+  const target = page
+    .locator(`[data-message-id="${early}"]`)
+    .filter({ visible: true });
+  await expect(target).toBeInViewport();
+  await expect(ticks.nth(1)).toHaveAttribute("aria-current", "true");
+  // At the top of the view, also once the turn above it is mounted (it
+  // used to push the question down as it took its real height).
+  await expect.poll(() => mountedIds(page)).toContain(thread.ids[0]);
+  await letTimePass(page, 300);
+  const { y: viewTop } = (await viewport(page).boundingBox()) ?? { y: 0 };
+  expect((await target.boundingBox())?.y).toBeLessThan(viewTop + 24);
+
+  // Out of the margin it goes away.
+  const composer = page.getByRole("textbox", { name: "Message" });
+  await composer.hover();
+  await expect(card).toHaveCount(0);
+  await expect(timeline).toHaveCSS("opacity", "0");
+
+  // From the keyboard: Tab reaches one tick, the arrows the others.
+  await ticks.nth(1).focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(ticks.nth(2)).toBeFocused();
+  await expect(timeline).toHaveCSS("opacity", "1");
+  await expect(card).toContainText("Question 3");
+  // One stop, the tick in focus: Tab leaves the timeline from any of them.
+  await expect(timeline.locator('[tabindex="0"]')).toHaveCount(1);
+  await expect(ticks.nth(2)).toHaveAttribute("tabindex", "0");
+
+  // More ticks than fit: at their end the wheel goes on to the messages.
+  await page.setViewportSize({ width: 1280, height: 480 });
+  await ticks.first().hover();
+  await expect.poll(() => timeline.evaluate((nav) => nav.scrollTop)).toBe(0);
+  expect(
+    await timeline.evaluate((nav) => nav.scrollHeight > nav.clientHeight),
+  ).toBe(true);
+  const topOfTarget = async () => (await target.boundingBox())?.y ?? 0;
+  const top = await topOfTarget();
+  await page.mouse.wheel(0, -80);
+  await expect.poll(topOfTarget).toBeGreaterThan(top + 60);
+
+  // No room for it on a phone.
+  await page.setViewportSize({ width: 390, height: 800 });
+  await expect(timeline).toHaveCount(0);
+  expect(problems).toEqual([]);
+});
+
+test("the timeline scrolls and jumps while an answer streams", async ({
+  page,
+  baseURL,
+}) => {
+  const problems = watchConsole(page);
+  const session = await signIn(db, baseURL ?? "", "timeline-live");
+  await addSessionCookies(page.context(), session);
+  const thread = await seedThread(session.userId, "Timeline live", 30);
+  await openAtEnd(page, thread);
+  const composer = page.getByRole("textbox", { name: "Message" });
+  await composer.fill("Go on mock:slow");
+  await composer.press("Enter");
+  const ticks = page
+    .locator('[data-slot="timeline-tick"]')
+    .filter({ visible: true });
+  await expect(ticks).toHaveCount(31);
+  const answer = page
+    .locator('[data-role="assistant"]')
+    .filter({ visible: true })
+    .last();
+  await expect(answer).not.toContainText("Answer 30");
+  await expect(answer).toContainText(/\w+ \w+ \w+/);
+
+  const early = page
+    .locator(`[data-message-id="${thread.ids[2]}"]`)
+    .filter({ visible: true });
+  // Focused first: the timeline takes the pointer only while it shows.
+  await ticks.nth(1).focus();
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("ArrowUp");
+  await page.keyboard.press("Enter");
+  await expect(early).toBeInViewport();
+
+  // The answer goes on and leaves the view alone, after a wheel step too
+  // (up: the question moves down).
+  await expect.poll(() => mountedIds(page)).toContain(thread.ids[0]);
+  await ticks.nth(1).hover();
+  const topOfEarly = async () => (await early.boundingBox())?.y ?? 0;
+  const landed = await topOfEarly();
+  await page.mouse.wheel(0, -100);
+  await expect.poll(topOfEarly).toBeGreaterThan(landed + 90);
+  const length = async () => (await answer.textContent())?.length ?? 0;
+  const y = await topOfEarly();
+  const written = await length();
+  await expect.poll(length).toBeGreaterThan(written);
+  expect(Math.abs((await topOfEarly()) - y)).toBeLessThan(2);
+  await expect(early).toBeInViewport();
+  expect(problems).toEqual([]);
+});
+
 test("a version of an early answer switches, and the new last answer regenerates", async ({
   page,
   baseURL,

@@ -12,7 +12,7 @@ import {
 
 const SIDES = ["top", "left", "right", "bottom"] as const;
 
-// The docs examples open at once; the app-wide default delay is 1500ms.
+// The docs examples open at once; the app-wide default delay is 200ms.
 function Instant({ children }: { children: ReactNode }) {
   return <TooltipProvider delay={0}>{children}</TooltipProvider>;
 }
@@ -108,7 +108,7 @@ function DefaultDelay() {
         Hover and wait
       </TooltipTrigger>
       <TooltipContent>
-        <p>Opened after 1500ms, closes 500ms after you leave</p>
+        <p>Opened after 200ms, closes as you leave</p>
       </TooltipContent>
     </Tooltip>
   );

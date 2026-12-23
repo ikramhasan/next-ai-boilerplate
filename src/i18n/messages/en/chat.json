@@ -30,6 +30,8 @@
   },
   "conversation": {
     "label": "Conversation",
+    "timeline": "Questions in this chat",
+    "timelineFiles": "Attached files",
     "jumpToLatest": "Jump to latest",
     "loading": "Loading the conversation…",
     "mockBanner": "Demo mode: replies come from a mock model.",
