@@ -130,6 +130,9 @@ export function redactMetadata(
   ) {
     visible.compaction = metadata.compaction;
   }
+  if (metadata.branched === true) {
+    visible.branched = true;
+  }
   const usage = visibleUsage(metadata);
   if (usage) {
     visible.usage = usage;

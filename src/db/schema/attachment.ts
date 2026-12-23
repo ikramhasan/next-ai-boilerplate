@@ -6,6 +6,7 @@ import {
   index,
   integer,
   pgTable,
+  primaryKey,
   text,
   unique,
   uuid,
@@ -13,6 +14,7 @@ import {
 // Relative, not `@/`: drizzle-kit loads schema files without tsconfig paths.
 import { primaryId, timestamps } from "../columns";
 import { user } from "./auth";
+import { chat, message } from "./chat";
 
 /**
  * A file a user uploaded for the chat, or one the model made for its answer
@@ -108,6 +110,48 @@ export const attachment = pgTable(
       "attachment_message_has_chat_check",
       sql`${table.messageId} is null or ${table.chatId} is not null`,
     ),
+  ],
+);
+
+/**
+ * An attachment a branched chat uses (`src/lib/ai/chat/branch-chat.ts`)
+ * while it belongs to another chat (`attachment.chat_id`). A branch keeps
+ * its messages' attachment ids (the text Claude signed names them), so the
+ * file is shared, not copied, and counts once against the quota. When the
+ * chat it belongs to is deleted it moves to a branch that still uses it
+ * (`deleteChatAttachments`).
+ */
+export const branchAttachment = pgTable(
+  "branch_attachment",
+  {
+    attachmentId: uuid().notNull(),
+    chatId: uuid().notNull(),
+    /** The branch's copy of the message that carries (or made) the file. */
+    messageId: uuid().notNull(),
+  },
+  (table) => [
+    primaryKey({
+      name: "branch_attachment_pkey",
+      columns: [table.attachmentId, table.chatId],
+    }),
+    // For the cascades from a deleted chat and its messages.
+    index("branch_attachment_chat_id_idx").on(table.chatId),
+    index("branch_attachment_message_id_idx").on(table.messageId),
+    foreignKey({
+      name: "branch_attachment_attachment_id_fkey",
+      columns: [table.attachmentId],
+      foreignColumns: [attachment.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "branch_attachment_chat_id_fkey",
+      columns: [table.chatId],
+      foreignColumns: [chat.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "branch_attachment_message_id_fkey",
+      columns: [table.messageId],
+      foreignColumns: [message.id],
+    }).onDelete("cascade"),
   ],
 );
 

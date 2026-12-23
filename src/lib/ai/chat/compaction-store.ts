@@ -1,7 +1,7 @@
 import "server-only";
-import { and, eq, inArray, max } from "drizzle-orm";
+import { and, eq, inArray, max, sql } from "drizzle-orm";
 import { db } from "@/db/client";
-import { chatCompaction, modelCall, run } from "@/db/schema/chat";
+import { chat, chatCompaction, modelCall, run } from "@/db/schema/chat";
 import type { CompactionBlock } from "./compaction";
 
 /*
@@ -99,18 +99,35 @@ export async function saveCompaction(input: {
 
 /**
  * When the latest model call of an answer started: its prompt cache entry
- * lives from then. Null when it made none.
+ * lives from then. Null when it made none. For the answer a chat was
+ * branched off at, the original's call: the branch sends the same bytes.
  */
 export async function lastAnswerCallAt(
-  assistantMessageId: string,
+  chatId: string,
+  answer: { id: string; branched: boolean },
 ): Promise<Date | null> {
+  const answers = answer.branched
+    ? sql`
+        with recursive origin as (
+          select ${chat.branchedFromChatId} as chat_id,
+            ${chat.branchedFromMessageId} as message_id, 0 as depth
+          from ${chat} where ${chat.id} = ${chatId}
+          union all
+          select c.branched_from_chat_id, c.branched_from_message_id,
+            origin.depth + 1
+          from ${chat} c
+          join origin on c.id = origin.chat_id
+          where origin.depth < 100
+        )
+        select message_id from origin where message_id is not null`
+    : sql`select ${answer.id}::uuid`;
   const [row] = await db
     .select({ startedAt: max(modelCall.startedAt) })
     .from(modelCall)
     .innerJoin(run, eq(run.id, modelCall.runId))
     .where(
       and(
-        eq(run.assistantMessageId, assistantMessageId),
+        sql`${run.assistantMessageId} in (${answers})`,
         eq(modelCall.purpose, "chat"),
       ),
     );

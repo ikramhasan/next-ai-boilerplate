@@ -20,6 +20,15 @@ export interface ChatSnapshot {
   title: string | null;
 }
 
+/** Where a chat was branched off (`src/lib/ai/chat/branch-chat.ts`). */
+export interface BranchedFrom {
+  chatId: string;
+  /** The answer it was branched off at, in that chat. */
+  messageId: string;
+  /** That chat's title when this was read; the replica knows the latest. */
+  title: string | null;
+}
+
 export function branchesOf(
   messages: readonly {
     message: { id: string };

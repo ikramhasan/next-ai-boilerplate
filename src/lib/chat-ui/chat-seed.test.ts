@@ -42,6 +42,7 @@ function body(turns: number, text = "x"): ChatBody {
       a1: { rating: "up", comment: null },
       [`a${turns - 1}`]: { rating: "down", comment: "no" },
     },
+    branchedFrom: { chatId: "from", messageId: "at", title: "Before" },
   };
 }
 

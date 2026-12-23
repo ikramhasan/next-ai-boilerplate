@@ -145,6 +145,16 @@ export const chat = pgTable(
     lastReadAt: timestamptz(),
     pinnedAt: timestamptz(),
     archivedAt: timestamptz(),
+    /**
+     * The chat this one was branched off from (`branch-chat.ts`), null once
+     * that chat is deleted: a branch is a copy and lives on without it.
+     */
+    branchedFromChatId: uuid(),
+    /**
+     * The answer it was branched off at, in that chat. No foreign key: only
+     * ever read together with the chat, and messages go only with it.
+     */
+    branchedFromMessageId: uuid(),
     ...timestamps(),
   },
   (table) => [
@@ -156,6 +166,13 @@ export const chat = pgTable(
     // that point at it, and must not scan the table to do so.
     index("chat_selected_leaf_id_idx").on(table.selectedLeafId),
     index("chat_active_message_id_idx").on(table.activeMessageId),
+    // Likewise for a deleted chat's branches.
+    index("chat_branched_from_chat_id_idx").on(table.branchedFromChatId),
+    foreignKey({
+      name: "chat_branched_from_chat_id_fkey",
+      columns: [table.branchedFromChatId],
+      foreignColumns: [table.id],
+    }).onDelete("set null"),
     foreignKey({
       name: "chat_selected_leaf_id_fkey",
       columns: [table.selectedLeafId],

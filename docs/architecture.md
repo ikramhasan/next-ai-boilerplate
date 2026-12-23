@@ -212,6 +212,62 @@ it.
   threshold, and the mock answers with the summary it read
   (`e2e/compaction.spec.ts`).
 
+## Branching off a chat
+
+Every finished answer has "Branch in new chat": the conversation up to it
+becomes a new chat, and the original stays as it is. Rules are in AGENTS.md
+("Branching off a chat").
+
+`POST /api/chats/<id>/branch` (`{ messageId }`, ten a minute) calls
+`branchChat` (`src/lib/ai/chat/branch-chat.ts`) and answers with the new
+chat's `ChatBody`, which the browser puts into its replica and opens. In one
+transaction, with the original chat's row locked against deletion:
+
+- **Copied:** the messages on the path to the answer (that version of each
+  reply, not its siblings), with new ids, and the summaries
+  (`chat_compaction`) among them. The model reads exactly the bytes it read
+  in the original, so signed thinking stays valid and the prompt cache can
+  still match. Model and effort come along.
+- **Not copied:** runs, tool calls, charges, ratings, the share, the pin, the
+  archive mark, the connections session (a sandbox starts empty). The credit
+  ledger is not touched: branching is free, and the next answer costs what it
+  would have cost in the original.
+- **Marked:** each copy has `metadata.branched` and no `runId`, so it shows
+  no credits and no run details. The line "Branched from ..." comes after the
+  last such message on screen; regenerating the last copied answer puts it
+  before the new version.
+
+An answer's buttons show a moment before the server has saved it, so the
+request waits up to ten seconds for that save. An answer that waits for an
+approval or for answers cannot be branched off, nor can one the user moved on
+from instead of answering: the copy would ask again.
+
+**Titles.** A chat still without one lends the start of its first message. "Branch · Trip", then "Branch 2 · Trip": the first free number
+among the user's chats. A prefix already there, in any language, is taken off
+first, so a branch of a branch is the next one rather than "Branch · Branch ·
+Trip". It is an ordinary title from then on.
+
+**Where it came from.** `chat.branched_from_chat_id` and
+`branched_from_message_id` name the direct parent (a branch of a branch leads
+to that branch). `ChatBody.branchedFrom` carries them with the parent's title
+for the first render; after that the title comes from the replica, so a
+rename shows. The link opens the parent at the answer (`?m=`), after
+switching it to that answer's version when another was chosen since (not
+while it is answering: then it opens as it is). When the parent
+is deleted the column becomes null and the line says so.
+
+**Files.** The text Claude signed can contain a file's address, so a branch
+must keep the ids and cannot have copies. A file belongs to one chat
+(`attachment.chat_id`) and `branch_attachment` lists the branches that use it
+too; it counts once against the quota. Deleting the chat it belongs to moves
+it to one of them, and the last chat deletes it. That move locks the
+branches' `chat` rows, not their `branch_attachment` rows: a chat being
+deleted cascades over those in no fixed order.
+
+Limits: a search finds the shared part of a
+conversation in the original and in each branch, and the admin overview counts
+copied messages as messages.
+
 ## Admin
 
 Admin power (CLI grant + verified email + no ban + two-factor) is

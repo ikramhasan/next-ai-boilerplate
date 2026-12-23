@@ -25,6 +25,7 @@ export interface ChatBodySeed {
   branches: ChatBody["branches"];
   /** Only the entries of messages in `tail`. */
   feedback: ChatBody["feedback"];
+  branchedFrom: ChatBody["branchedFrom"];
 }
 
 function pick<T>(
@@ -88,6 +89,7 @@ export function seedOf(
     activeRunId: body.activeRunId,
     branches: start === 0 ? body.branches : pick(body.branches, ids),
     feedback: start === 0 ? body.feedback : pick(body.feedback, ids),
+    branchedFrom: body.branchedFrom,
   };
 }
 
@@ -102,5 +104,6 @@ export function wholeOfSeed(seed: ChatBodySeed): ChatBody | null {
     activeRunId: seed.activeRunId,
     branches: seed.branches,
     feedback: seed.feedback,
+    branchedFrom: seed.branchedFrom,
   };
 }

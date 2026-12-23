@@ -46,6 +46,7 @@ import type {
   MessageFeedbackRating,
   MessageFeedbackValue,
 } from "@/lib/feedback/types";
+import { BranchOrigin, type BranchOriginValue } from "./branch-origin";
 import { AssistantMessage, type BranchInfo, TurnError } from "./chat-message";
 import { ChatTrayProvider, type ChatTrayValue } from "./chat-tray";
 import { CONTENT_WIDTH } from "./content-width";
@@ -76,6 +77,13 @@ export interface ConversationProps {
   branches?: Readonly<Record<string, Omit<BranchInfo, "onIndexChange">>>;
   onBranchChange?: (messageId: string, index: number) => void;
   onRegenerate?: (messageId: string) => void;
+  /** Continue from an answer in a new chat (`use-branch-off.ts`). */
+  onBranchOff?: (messageId: string) => Promise<void>;
+  /**
+   * A branched chat: where it came from (null: deleted), shown after the
+   * last message it was made with.
+   */
+  branchOrigin?: BranchOriginValue | null;
   loadTrace?: (messageId: string) => Promise<RunData | null>;
   /** Ratings by message id; with `onRate` the answers can be rated. */
   feedback?: Readonly<Record<string, MessageFeedbackValue | null>>;
@@ -228,6 +236,9 @@ interface MessageRowProps {
   branch: Omit<BranchInfo, "onIndexChange"> | undefined;
   onBranchChange: ConversationProps["onBranchChange"];
   onRegenerate: ConversationProps["onRegenerate"];
+  onBranchOff: ConversationProps["onBranchOff"];
+  /** After this message the branch goes its own way (undefined: not here). */
+  origin: ConversationProps["branchOrigin"];
   loadTrace: ConversationProps["loadTrace"];
   /** The rating; undefined: ratings are not shown at all. */
   feedback: MessageFeedbackValue | null | undefined;
@@ -257,6 +268,8 @@ const MessageRow = memo(function MessageRow({
   branch,
   onBranchChange,
   onRegenerate,
+  onBranchOff,
+  origin,
   loadTrace,
   feedback,
   onRate,
@@ -292,6 +305,7 @@ const MessageRow = memo(function MessageRow({
                 : undefined
             }
             onRegenerate={onRegenerate ? () => onRegenerate(id) : undefined}
+            onBranchOff={onBranchOff}
             feedback={
               feedback === undefined
                 ? undefined
@@ -307,6 +321,7 @@ const MessageRow = memo(function MessageRow({
           />
         </ChatTrayProvider>
       )}
+      <BranchOrigin origin={origin} />
     </MessageScrollerItem>
   );
 });
@@ -721,6 +736,9 @@ export function MessageList(props: ConversationProps) {
   const rated = props.feedback !== undefined || props.onRate !== undefined;
   const last = messages.at(-1);
   const waiting = submitted && last?.role === "user";
+  const lastCopiedId = messages.findLast(
+    (message) => message.metadata?.branched,
+  )?.id;
   const { historyEnd, askedId } = askedSinceOpen(
     messages,
     props.openedWith,
@@ -784,6 +802,10 @@ export function MessageList(props: ConversationProps) {
                   branch={props.branches?.[message.id]}
                   onBranchChange={props.onBranchChange}
                   onRegenerate={props.onRegenerate}
+                  onBranchOff={props.onBranchOff}
+                  origin={
+                    message.id === lastCopiedId ? props.branchOrigin : undefined
+                  }
                   loadTrace={props.loadTrace}
                   feedback={
                     rated ? (props.feedback?.[message.id] ?? null) : undefined

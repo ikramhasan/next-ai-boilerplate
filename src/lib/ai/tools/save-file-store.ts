@@ -3,6 +3,7 @@ import { and, eq, inArray, ne, sql } from "drizzle-orm";
 import { FatalError } from "workflow";
 import { db } from "@/db/client";
 import { run, toolCall, toolEffect } from "@/db/schema/chat";
+import { branchedToolOutputs } from "@/lib/ai/chat/branched-tools";
 import { sanitizeFilename } from "@/lib/attachments/filename";
 import { acquireUploadSlot } from "@/lib/attachments/http";
 import {
@@ -180,6 +181,16 @@ async function fetchAndStore(
   }
 }
 
+/** Whether the sandbox printed the link before this chat was branched off. */
+async function printedBeforeBranch(url: string, context: ToolContext) {
+  return (
+    isSandboxFileUrl(url) &&
+    (await branchedToolOutputs(context, SANDBOX_TOOLS)).some((output) =>
+      JSON.stringify(output).includes(url),
+    )
+  );
+}
+
 async function assertOwnLink(url: string, context: ToolContext) {
   const [printed] = isSandboxFileUrl(url)
     ? await db
@@ -197,7 +208,7 @@ async function assertOwnLink(url: string, context: ToolContext) {
         )
         .limit(1)
     : [];
-  if (!printed) {
+  if (!(printed || (await printedBeforeBranch(url, context)))) {
     throw new FatalError(
       "Only a file the sandbox uploaded in this chat can be saved. Call upload_local_file in COMPOSIO_REMOTE_WORKBENCH, print its s3_url, and pass exactly that address.",
     );

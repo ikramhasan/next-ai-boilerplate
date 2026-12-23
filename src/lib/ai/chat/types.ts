@@ -161,6 +161,11 @@ export interface ChatMessageMetadata {
    * when none came back (the answer read the whole history).
    */
   compaction?: "running" | "done" | "skipped";
+  /**
+   * A copy made when the chat was branched off (`branch-chat.ts`): its run
+   * and what it cost belong to the original.
+   */
+  branched?: true;
 }
 
 /**

@@ -246,6 +246,13 @@
       "when": 1797975241803,
       "tag": "0034_referrals",
       "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1798005736395,
+      "tag": "0035_chat-branches",
+      "breakpoints": true
     }
   ]
 }

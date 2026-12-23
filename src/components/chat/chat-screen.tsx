@@ -27,7 +27,7 @@ import {
   type ChatSession,
   type ConnectionState,
 } from "@/lib/chat-ui/chat-session";
-import type { ChatSnapshot } from "@/lib/chat-ui/chat-snapshot";
+import type { BranchedFrom, ChatSnapshot } from "@/lib/chat-ui/chat-snapshot";
 import { parseRequestError, type RequestErrorInfo } from "@/lib/chat-ui/errors";
 import { FOCUS_MESSAGE_PARAM } from "@/lib/chat-ui/focus-message";
 import type { PermissionModeSeed } from "@/lib/chat-ui/permission-mode-store";
@@ -56,6 +56,7 @@ import { FeedbackDialog } from "./feedback-dialog";
 import { type ReasoningTimes, ReasoningTimesProvider } from "./message-parts";
 import { ReplyDockSlot } from "./reply-editor";
 import { ScreenWeightContext } from "./screen-weight";
+import { useBranchOff, useBranchOrigin } from "./use-branch-off";
 import { useChatShortcuts } from "./use-chat-shortcuts";
 import { clearDraft, useDraft } from "./use-draft";
 import { useDraftAttachments } from "./use-draft-attachments";
@@ -104,6 +105,8 @@ export interface ChatScreenProps {
   unread: boolean;
   /** Sibling versions of messages that have them. */
   branches: ChatSnapshot["branches"];
+  /** The chat this one was branched off from, if any. */
+  branchedFrom?: BranchedFrom | null;
   userName?: string;
   /**
    * The viewer is an admin: offer the run inspector. (Usage figures come
@@ -570,6 +573,29 @@ function savedOnServer(
   );
 }
 
+/**
+ * The message the URL asks for (`?m=`). While the copy on the device has it
+ * and this screen does not yet (another version was just chosen, and the
+ * screen was out of view), it is about to be adopted: not asked for until
+ * then, or it would be given up as missing.
+ */
+function useFocusMessage(
+  chatId: string | null,
+  messages: readonly ChatUIMessage[],
+  partial: boolean,
+): string | null {
+  const app = useChatApp();
+  const wanted = useSearchParams().get(FOCUS_MESSAGE_PARAM);
+  if (!(wanted && chatId) || partial) {
+    return wanted;
+  }
+  const has = (list: readonly ChatUIMessage[] | undefined) =>
+    list?.some((message) => message.id === wanted) ?? false;
+  return !has(messages) && has(app.sync.peekBody(chatId)?.messages)
+    ? null
+    : wanted;
+}
+
 /** Drop `?m=` once handled: a reload or a copied link opens the chat plainly. */
 function dropFocusParam() {
   const url = new URL(window.location.href);
@@ -631,6 +657,7 @@ function useSentCheckpoint(
       activeRunId: session.runId,
       branches,
       feedback: base?.feedback ?? {},
+      branchedFrom: base?.branchedFrom ?? null,
     });
   });
   const lastUserId = lastUser?.id;
@@ -712,7 +739,6 @@ export function ChatScreen(props: ChatScreenProps) {
     measuring: () => true,
   }));
   const reasoningTimes: ReasoningTimes = session?.reasoning ?? noSession;
-  const focusMessageId = useSearchParams().get(FOCUS_MESSAGE_PARAM);
   const connection = useSyncExternalStore(
     session?.connection.subscribe ?? noSubscribe,
     () => session?.connection.get() ?? CONNECTED,
@@ -736,6 +762,7 @@ export function ChatScreen(props: ChatScreenProps) {
   useServerSync(session, copy);
   // The list shows the conversation's end only, until the rest is in.
   const partial = session !== null && !session.holdsAll(messages);
+  const focusMessageId = useFocusMessage(chatId, messages, partial);
   useViewedChat(chatId, props.unread);
   useOnlineStatus(session);
   useReplicaFreshness(chatId, session, reload);
@@ -744,6 +771,9 @@ export function ChatScreen(props: ChatScreenProps) {
 
   const { branches, changeBranch } = useBranches(chatId, copy.branches, reload);
   const feedback = useMessageFeedback(props.initialFeedback, chatId !== null);
+
+  const branchOff = useBranchOff(chatId);
+  const branchOrigin = useBranchOrigin(props.branchedFrom);
 
   const permission = usePermissionMode(props.permissionMode);
 
@@ -931,6 +961,8 @@ export function ChatScreen(props: ChatScreenProps) {
           });
         }
       }}
+      onBranchOff={branchOff}
+      branchOrigin={branchOrigin}
       loadTrace={traceLoaderFor(props.showUsage)}
       feedback={feedback.feedback}
       onRate={feedback.onRate}

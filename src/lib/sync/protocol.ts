@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { ChatUIMessage } from "@/lib/ai/chat/types";
 import type { Effort, ModelId } from "@/lib/ai/models";
-import type { BranchInfo } from "@/lib/chat-ui/chat-snapshot";
+import type { BranchedFrom, BranchInfo } from "@/lib/chat-ui/chat-snapshot";
 import type { ChatFeedback } from "@/lib/feedback/types";
 
 /*
@@ -86,6 +86,8 @@ export interface ChatBody {
   activeRunId: string | null;
   branches: Record<string, BranchInfo>;
   feedback: ChatFeedback;
+  /** Null: not a branch, or the chat it came from is gone. */
+  branchedFrom: BranchedFrom | null;
 }
 
 const chatId = z.uuid();

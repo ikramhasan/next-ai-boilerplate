@@ -51,15 +51,13 @@ export async function findMessage(chatId: string, messageId: string) {
   return row ?? null;
 }
 
-/** `leafId` and its ancestors, root first. Empty when `leafId` is null. */
-export async function messagePath(
+/** The ids of `leafId` and its ancestors, root first. */
+export async function messagePathIds(
   chatId: string,
-  leafId: string | null,
-): Promise<MessageRow[]> {
-  if (!leafId) {
-    return [];
-  }
-  const result = await db.execute<{ id: string; depth: number }>(sql`
+  leafId: string,
+  executor: Pick<typeof db, "execute"> = db,
+): Promise<string[]> {
+  const result = await executor.execute<{ id: string; depth: number }>(sql`
     with recursive path as (
       select id, parent_id, 0 as depth
       from ${message}
@@ -72,9 +70,20 @@ export async function messagePath(
     )
     select id, depth from path
   `);
-  const ids = result.rows
+  return result.rows
     .sort((a, b) => Number(b.depth) - Number(a.depth))
     .map((row) => row.id);
+}
+
+/** `leafId` and its ancestors, root first. Empty when `leafId` is null. */
+export async function messagePath(
+  chatId: string,
+  leafId: string | null,
+): Promise<MessageRow[]> {
+  if (!leafId) {
+    return [];
+  }
+  const ids = await messagePathIds(chatId, leafId);
   if (ids.length === 0) {
     return [];
   }

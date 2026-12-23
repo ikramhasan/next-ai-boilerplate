@@ -94,6 +94,18 @@ Read `docs/architecture.md` first. A turn is a Workflow SDK run (`src/workflows/
 - An answer that ends early must say so. The agent returns normally at the step limit, at `max_tokens` and on a timeout (only `onAbort` tells): `outcomeOf` (`turn-outcome.ts`) decides the status, `cutShortOf` (`types.ts`) words a `completed` answer whose finish reason is not `stop`, in the chat, a shared chat and exports.
 - One active run per chat, enforced by the hook token `chat:<id>`. Start turns only through `startChatTurn`: it claims the user's concurrency slot atomically (`claimTurnStart`) and writes the `run` row that every step checks before calling a model, running a tool or saving (`waitForRun` with the expected user, chat and message).
 
+## Branching off a chat
+
+A user continues from one of the answers in a new chat of their own. Read "Branching off a chat" in `docs/architecture.md` first. (Not the versions of an answer inside one chat, which the code calls branches too: `selectBranch`, `BranchInfo`.)
+
+- **A branch is a copy**, made only by `branchChat` (`src/lib/ai/chat/branch-chat.ts`): the messages up to the answer on that version's path, with new ids, and their `chat_compaction` rows. Parts are copied inside Postgres, never through JavaScript or rewritten: Claude's signatures cover them, attachment addresses in an answer's text included.
+- **Nothing is charged and nothing is run.** Never copy `run`, `tool_call`, `model_call`, `tool_charge`, ratings, shares or connection sessions. Copied messages carry `metadata.branched` and no `runId`; the UI shows no usage for them.
+- Because `tool_call` rows stay behind, a check of "did this chat see it" also asks `branchedToolOutputs` (`branched-tools.ts`; the web tools' known addresses, `saveFile`'s sandbox links). A new check of that kind does the same.
+- **Files are shared, not copied**: `attachment.chat_id` is the chat a file belongs to, `branch_attachment` the branches that use it too. Ask whether a file is a chat's with `attachmentInChat`, never by comparing `chat_id`. Deleting a chat hands its files to a branch that uses them (`deleteChatAttachments`).
+- Only finished answers (`completed`, `stopped`), never one waiting for the user: an approval must not exist twice.
+- A request, not a queued edit: it makes something new.
+- Titles come from `branch-title.ts` and never stack the word. The words live in `chat.branch`; the parser reads every language's templates, so keep `title` and `numberedTitle` as a prefix before `{title}`.
+
 ## Local replica
 
 Each browser keeps a copy of the signed-in user's chats (IndexedDB) and renders from it, so the list and an opened chat never wait for the network. Read "Local replica" in `docs/architecture.md` first.

@@ -5,6 +5,7 @@ import { attachment } from "@/db/schema/attachment";
 import { user } from "@/db/schema/auth";
 import { chat, message, run, toolCall } from "@/db/schema/chat";
 import { chatShare } from "@/db/schema/share";
+import { branchChat } from "@/lib/ai/chat/branch-chat";
 import type { ToolContext } from "@/lib/ai/tools/run-tool";
 import { saveSandboxFile } from "@/lib/ai/tools/save-file-store";
 import { cleanupUnattachedAttachments } from "@/lib/attachments/cleanup";
@@ -178,6 +179,51 @@ describe("saveFile", () => {
       saveSandboxFile({ url: GONE, name: "x.png" }, owner.context()),
     ).rejects.toThrow("link has expired");
     expect(await filesOf(owner.chatId)).toHaveLength(0);
+  });
+
+  it("accepts a link printed before the chat was branched off, no other", async () => {
+    const owner = await sandboxChat("save-branch", []);
+    const printed = (url: string) => ({
+      type: "tool-COMPOSIO_REMOTE_WORKBENCH",
+      toolCallId: `toolu_${crypto.randomUUID()}`,
+      state: "output-available",
+      input: {},
+      output: { stdout: url },
+    });
+    const finished = { status: "completed" };
+    await db
+      .update(message)
+      .set({ parts: [printed(TABLE)], status: "completed", metadata: finished })
+      .where(eq(message.id, owner.messageId));
+    // The original goes on and prints another link.
+    await db.insert(message).values({
+      id: crypto.randomUUID(),
+      chatId: owner.chatId,
+      parentId: owner.messageId,
+      role: "assistant",
+      parts: [printed(CHART)],
+      status: "completed",
+      metadata: finished,
+    });
+    const branch = await branchChat(
+      owner.userId,
+      owner.chatId,
+      owner.messageId,
+      "en",
+    );
+    if (!branch.ok) {
+      throw new Error(branch.reason);
+    }
+    const context = { ...owner.context(), chatId: branch.chatId };
+    expect(
+      await saveSandboxFile({ url: TABLE, name: "Sales.csv" }, context),
+    ).toMatchObject({ kind: "file" });
+    await expect(
+      saveSandboxFile(
+        { url: CHART, name: "x.png" },
+        { ...owner.context(), chatId: branch.chatId },
+      ),
+    ).rejects.toThrow("Only a file the sandbox uploaded in this chat");
   });
 
   it("saves at most ten files a run, however many are asked for at once", async () => {

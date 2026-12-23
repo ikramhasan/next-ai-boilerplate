@@ -1,9 +1,9 @@
 import { log } from "@/lib/log";
 import "server-only";
 import { createHash } from "node:crypto";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, exists, isNull, or, sql } from "drizzle-orm";
 import { db } from "@/db/client";
-import { attachment } from "@/db/schema/attachment";
+import { attachment, branchAttachment } from "@/db/schema/attachment";
 import { chat } from "@/db/schema/chat";
 import { ATTACHMENT_QUOTA_BYTES } from "@/lib/attachments/limits";
 import type { ProcessedAttachment } from "@/lib/attachments/process";
@@ -201,9 +201,27 @@ export async function createAttachment({
   };
 }
 
+/** The file is one of this chat's: its own, or shared with it as a branch. */
+export function attachmentInChat(chatId: string) {
+  return or(
+    eq(attachment.chatId, chatId),
+    exists(
+      db
+        .select({ id: branchAttachment.attachmentId })
+        .from(branchAttachment)
+        .where(
+          and(
+            eq(branchAttachment.attachmentId, attachment.id),
+            eq(branchAttachment.chatId, chatId),
+          ),
+        ),
+    ),
+  );
+}
+
 /**
- * A ready attachment owned by `userId` (and, with `chatId`, linked to that
- * chat), for serving; null otherwise.
+ * A ready attachment owned by `userId` (and, with `chatId`, one of that
+ * chat's), for serving; null otherwise.
  */
 export async function findServableAttachment({
   id,
@@ -236,7 +254,7 @@ export async function findServableAttachment({
         eq(attachment.id, id),
         eq(attachment.userId, userId),
         eq(attachment.status, "ready"),
-        chatId === undefined ? undefined : eq(attachment.chatId, chatId),
+        chatId === undefined ? undefined : attachmentInChat(chatId),
       ),
     );
   return row ?? null;

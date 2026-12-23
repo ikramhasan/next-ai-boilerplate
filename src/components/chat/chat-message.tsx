@@ -2,6 +2,7 @@
 
 import {
   ArrowRightLeftIcon,
+  GitBranchIcon,
   PauseIcon,
   RefreshCwIcon,
   SquareIcon,
@@ -78,7 +79,7 @@ import { sourcesOf } from "./sources";
  * part in order (`message-body.tsx`, shared with a shared chat's page and
  * with user messages), plus what the message's status adds
  * (an error with a retry, a "stopped" notice, a fallback notice) and the
- * footer (copy, rating, regenerate, versions, run details, usage). Parts it does
+ * footer (copy, rating, regenerate, branch off, versions, run details, usage). Parts it does
  * not know render nothing.
  *
  * Presentational: everything it does goes through the callbacks, so the
@@ -109,6 +110,8 @@ export interface AssistantMessageProps {
   branch?: BranchInfo;
   /** Answer again (a retry after an error is the same thing). */
   onRegenerate?: () => void;
+  /** Continue from this answer in a new chat; settles once it is open. */
+  onBranchOff?: (messageId: string) => Promise<void>;
   /** Loads the run inspector's data when it opens. */
   loadTrace?: () => Promise<RunData | null>;
   /** Retries wait while another request runs. */
@@ -349,13 +352,14 @@ function RunDetails({
 
 /**
  * An admin's usage popover (tokens, cost, credits), or for everyone else
- * the answer's credits alone (the server sent nothing more).
+ * the answer's credits alone (the server sent nothing more). Nothing for a
+ * branch's copy of an answer: it cost nothing, the original did.
  */
-function FooterUsage({
-  usage,
-}: {
-  usage: NonNullable<ChatUIMessage["metadata"]>["usage"];
-}) {
+function FooterUsage({ metadata }: { metadata: ChatUIMessage["metadata"] }) {
+  const usage = metadata?.usage;
+  if (metadata?.branched) {
+    return null;
+  }
   if (isFullUsage(usage)) {
     return (
       <MessageUsage
@@ -378,18 +382,46 @@ function FooterUsage({
   return <MessageCredits micros={usage.creditMicros} />;
 }
 
+function BranchOffAction({
+  messageId,
+  onBranchOff,
+}: {
+  messageId: string;
+  onBranchOff: (messageId: string) => Promise<void>;
+}) {
+  const t = useTranslations("chat.message");
+  const [pending, setPending] = useState(false);
+  return (
+    <ChatMessageAction
+      aria-label={t("branch")}
+      aria-busy={pending || undefined}
+      disabled={pending}
+      // Keyboard focus stays when the request fails.
+      focusableWhenDisabled
+      onClick={() => {
+        setPending(true);
+        onBranchOff(messageId).finally(() => setPending(false));
+      }}
+    >
+      <GitBranchIcon />
+    </ChatMessageAction>
+  );
+}
+
 function AssistantFooter({
   message,
   streaming,
   isLast,
   branch,
   onRegenerate,
+  onBranchOff,
   loadTrace,
   busy,
   feedback,
 }: Omit<AssistantMessageProps, "readOnly">) {
   const t = useTranslations("chat.message");
   const text = textOf(message);
+  const finished = !streaming && isRatableStatus(message.metadata?.status);
   return (
     <MessageFooter
       // Reserved while streaming so nothing moves when the actions appear.
@@ -409,7 +441,7 @@ function AssistantFooter({
           />
         ) : null}
         {text ? <ChatMessageCopyAction value={text} /> : null}
-        {feedback && !streaming && isRatableStatus(message.metadata?.status) ? (
+        {feedback && finished ? (
           <MessageFeedback value={feedback.value} onRate={feedback.onRate} />
         ) : null}
         {onRegenerate && isLast ? (
@@ -421,11 +453,14 @@ function AssistantFooter({
             <RefreshCwIcon />
           </ChatMessageAction>
         ) : null}
+        {onBranchOff && finished ? (
+          <BranchOffAction messageId={message.id} onBranchOff={onBranchOff} />
+        ) : null}
         {loadTrace && message.metadata?.runId ? (
           <RunDetails loadTrace={loadTrace} />
         ) : null}
         <MessageSourcesAction sources={sourcesOf(message.parts)} />
-        <FooterUsage usage={message.metadata?.usage} />
+        <FooterUsage metadata={message.metadata} />
       </ChatMessageActions>
     </MessageFooter>
   );

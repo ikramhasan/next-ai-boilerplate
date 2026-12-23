@@ -17,6 +17,9 @@ export const TURN_RATE_LIMIT = { window: 60, max: 20 } as const;
  */
 export const CHAT_EDIT_RATE_LIMIT = { window: 60, max: 120 } as const;
 
+/** Chats branched off per user (each copies a conversation). */
+export const CHAT_BRANCH_RATE_LIMIT = { window: 60, max: 10 } as const;
+
 /** Runs streaming at once per user (across all chats). */
 export const MAX_CONCURRENT_RUNS_PER_USER = 3;
 
