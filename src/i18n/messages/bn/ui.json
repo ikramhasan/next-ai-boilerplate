@@ -166,6 +166,15 @@
   "messageCredits": {
     "used": "<sr>এই উত্তরে খরচ হয়েছে </sr>{amount} ক্রেডিট"
   },
+  "messageTime": {
+    "now": "এইমাত্র",
+    "minutes": "{count, plural, other {# মিনিট}} আগে",
+    "hours": "{count, plural, other {# ঘণ্টা}} আগে",
+    "days": "{count, plural, other {# দিন}} আগে",
+    "weeks": "{count, plural, other {# সপ্তাহ}} আগে",
+    "months": "{count, plural, other {# মাস}} আগে",
+    "years": "{count, plural, other {# বছর}} আগে"
+  },
   "messageScroller": {
     "scrollToEnd": "একেবারে নিচে যান",
     "scrollToStart": "একেবারে উপরে যান"

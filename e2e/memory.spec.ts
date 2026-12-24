@@ -187,7 +187,9 @@ test("save, recall, edit, recall again, forget", async ({ page, baseURL }) => {
   // A new chat reads it; the snapshot never shows in the user's message.
   await startChat(page, "mock:recall");
   await expect(assistant(page).last()).toContainText(MOCK_MEMORY);
-  await expect(userBubbles(page).last()).toHaveText("mock:recall");
+  await expect(userBubbles(page).last().locator("[data-quotable]")).toHaveText(
+    "mock:recall",
+  );
   await expect(page.getByText("<saved_memories>").first()).toBeVisible();
   await expect(userBubbles(page).getByText("saved_memories")).toHaveCount(0);
 

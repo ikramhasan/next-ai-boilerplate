@@ -86,6 +86,8 @@ interface ScrollWatch {
   scrollTops: number[];
   /** Frames where the question had been in view and then was not. */
   framesOutOfView: number;
+  /** Whether the question was ever in view (else the count says nothing). */
+  seen: boolean;
 }
 
 /**
@@ -97,13 +99,20 @@ async function watchScroll(page: Page, text: string) {
     const viewport = document.querySelector<HTMLElement>(
       '[data-slot="message-scroller-viewport"]',
     );
-    const watch: ScrollWatch = { scrollTops: [], framesOutOfView: 0 };
+    const watch: ScrollWatch = {
+      scrollTops: [],
+      framesOutOfView: 0,
+      seen: false,
+    };
     (window as unknown as { scrollWatch: ScrollWatch }).scrollWatch = watch;
     /** Null while the question is not in the list yet. */
     const inView = (view: HTMLElement): boolean | null => {
       const element = Array.from(
         view.querySelectorAll<HTMLElement>('[data-role="user"]'),
-      ).findLast((node) => node.textContent === question);
+      ).findLast(
+        (node) =>
+          node.querySelector("[data-quotable]")?.textContent === question,
+      );
       if (!element) {
         return null;
       }
@@ -111,14 +120,13 @@ async function watchScroll(page: Page, text: string) {
       const bounds = view.getBoundingClientRect();
       return box.bottom > bounds.top && box.top < bounds.bottom;
     };
-    let seen = false;
     const tick = () => {
       if (viewport) {
         watch.scrollTops.push(viewport.scrollTop);
         const shown = inView(viewport);
         if (shown) {
-          seen = true;
-        } else if (shown === false && seen) {
+          watch.seen = true;
+        } else if (shown === false && watch.seen) {
           watch.framesOutOfView += 1;
         }
       }
@@ -184,6 +192,7 @@ test("sending in a long opened chat keeps the new question in view", async ({
   });
   await expect(question).toBeInViewport();
   const sent = await readWatch(page);
+  expect(sent.seen).toBe(true);
   expect(sent.framesOutOfView).toBe(0);
   // The view never went back up the thread (sub-pixel settling aside).
   const start = sent.scrollTops[0] ?? 0;

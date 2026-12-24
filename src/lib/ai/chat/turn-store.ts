@@ -73,6 +73,7 @@ export async function buildRunEnd(
   const finishedAt = row?.finishedAt?.getTime() ?? Date.now();
   const end: RunEnd = {
     status: outcome.status,
+    finishedAt,
     usage: {
       inputNoCacheTokens: totals.inputNoCacheTokens,
       cacheReadTokens: totals.cacheReadTokens,

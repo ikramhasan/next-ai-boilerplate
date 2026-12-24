@@ -24,7 +24,7 @@ import {
  */
 
 /** The IndexedDB version: bump to drop every cached store (not the outbox). */
-const LOCAL_SCHEMA_VERSION = 2;
+const LOCAL_SCHEMA_VERSION = 3;
 
 const DB_PREFIX = "replica-";
 /** The users with a database here (`indexedDB.databases()` is not universal). */

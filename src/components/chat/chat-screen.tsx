@@ -555,7 +555,12 @@ function retryUnsent(session: ChatSession | null) {
   if (unsent?.role === "user") {
     session.chat.messages = session.chat.messages.slice(0, -1);
     session.chat
-      .sendMessage({ role: "user", id: unsent.id, parts: unsent.parts })
+      .sendMessage({
+        role: "user",
+        id: unsent.id,
+        parts: unsent.parts,
+        metadata: { sentAt: Date.now() },
+      })
       .catch(() => undefined);
   } else if (unsent) {
     session.chat.regenerate({ messageId: unsent.id }).catch(() => undefined);
@@ -824,7 +829,13 @@ export function ChatScreen(props: ChatScreenProps) {
     target.markLive();
     afterModeSaved(() => {
       target.chat.clearError();
-      target.chat.sendMessage({ role: "user", parts }).catch(() => undefined);
+      target.chat
+        .sendMessage({
+          role: "user",
+          parts,
+          metadata: { sentAt: Date.now() },
+        })
+        .catch(() => undefined);
     });
     rememberModelChoice(selection);
     // The spinner until the server's row says it runs.
