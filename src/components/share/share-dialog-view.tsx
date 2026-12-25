@@ -10,17 +10,7 @@ import {
   XIcon,
 } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { useEffect, useId, useRef, useState } from "react";
-import {
-  AlertDialog,
-  AlertDialogBody,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogMedia,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -42,9 +32,12 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import type { ChatShareState } from "@/lib/sharing/types";
+import type { ChatShareSettings, ChatShareState } from "@/lib/sharing/types";
+import { CopyLinkFallback } from "./copy-link-fallback";
 import type { EmailChip } from "./share-dialog-emails";
 import { InviteForm } from "./share-dialog-invite";
+import { StopSharingDialog } from "./stop-sharing-dialog";
+import { useCopyLink } from "./use-copy-link";
 
 /*
  * The share dialog, presentational, in the familiar shape: the invite row,
@@ -58,7 +51,7 @@ export type ShareDialogLoad =
   /** `shared`: what the list says, so the skeleton has the right shape. */
   | { status: "loading"; shared: boolean }
   | { status: "error" }
-  | { status: "ready"; share: ChatShareState | null };
+  | ({ status: "ready" } & ChatShareSettings);
 
 export interface ShareDialogPending {
   invite: boolean;
@@ -191,19 +184,30 @@ const ACCESS = {
   public: { Icon: GlobeIcon, label: "public" },
 } as const;
 
+/**
+ * While an admin has public links switched off, "Anyone with the link" says
+ * so and cannot be picked; a chat that was public before keeps the setting
+ * (it opens again when they are back) and can be made invited-only.
+ */
 function Access({
   isPublic,
+  publicLinks,
   pending,
   onSetPublic,
 }: {
   isPublic: boolean;
+  publicLinks: boolean;
   pending: boolean;
   onSetPublic: (isPublic: boolean) => void;
 }) {
   const t = useTranslations("sharing.access");
+  const labelOf = (value: keyof typeof ACCESS) =>
+    value === "public" && !publicLinks
+      ? t("publicOff")
+      : t(ACCESS[value].label);
   const items = (["restricted", "public"] as const).map((value) => ({
     value,
-    label: t(ACCESS[value].label),
+    label: labelOf(value),
   }));
   return (
     <Select
@@ -220,7 +224,7 @@ function Access({
       <SelectTrigger aria-label={t("label")} className="w-full">
         <SelectValue>
           {(value: keyof typeof ACCESS) => {
-            const { Icon, label } = ACCESS[value];
+            const { Icon } = ACCESS[value];
             return (
               <>
                 {pending ? (
@@ -228,7 +232,7 @@ function Access({
                 ) : (
                   <Icon className="text-muted-foreground" aria-hidden="true" />
                 )}
-                {t(label)}
+                {labelOf(value)}
               </>
             );
           }}
@@ -238,7 +242,11 @@ function Access({
         {items.map(({ value, label }) => {
           const { Icon } = ACCESS[value];
           return (
-            <SelectItem key={value} value={value}>
+            <SelectItem
+              key={value}
+              value={value}
+              disabled={value === "public" && !publicLinks}
+            >
               <Icon className="text-muted-foreground" aria-hidden="true" />
               {label}
             </SelectItem>
@@ -282,64 +290,6 @@ function Outdated({
 }
 
 // --- Copy link --------------------------------------------------------------------------
-
-function copyShortcut(): string {
-  return /Mac|iPhone|iPad/.test(navigator.userAgent) ? "⌘C" : "Ctrl+C";
-}
-
-function useCopyLink(url: string, initialFailed: boolean) {
-  const [copied, setCopied] = useState(false);
-  const [failed, setFailed] = useState(initialFailed);
-  useEffect(() => {
-    if (!copied) {
-      return;
-    }
-    const timer = setTimeout(() => setCopied(false), 2000);
-    return () => clearTimeout(timer);
-  }, [copied]);
-  async function copy() {
-    try {
-      if (!navigator.clipboard) {
-        throw new Error("No clipboard");
-      }
-      await navigator.clipboard.writeText(url);
-      setFailed(false);
-      setCopied(true);
-    } catch {
-      setFailed(true);
-    }
-  }
-  return { copied, failed, copy };
-}
-
-/** Only when the clipboard refused: the link, selected, to copy by hand. */
-function CopyFallback({ url }: { url: string }) {
-  const t = useTranslations("sharing.link");
-  const id = useId();
-  const inputRef = useRef<HTMLInputElement>(null);
-  const [shortcut, setShortcut] = useState("Ctrl+C");
-  useEffect(() => {
-    setShortcut(copyShortcut());
-    inputRef.current?.focus();
-    inputRef.current?.select();
-  }, []);
-  return (
-    <div className="flex flex-col gap-2">
-      <input
-        ref={inputRef}
-        readOnly
-        value={url}
-        aria-label={t("label")}
-        aria-describedby={id}
-        onFocus={(event) => event.currentTarget.select()}
-        className="h-9 w-full min-w-0 truncate rounded-(--field-radius) bg-field px-3 text-base text-field-foreground shadow-field outline-none focus-visible:focus-field-ring sm:text-sm"
-      />
-      <p id={id} role="alert" className="text-sm text-danger-soft-foreground">
-        {t("copyFailed", { key: shortcut })}
-      </p>
-    </div>
-  );
-}
 
 function CopyLinkButton({
   copied,
@@ -413,7 +363,7 @@ function StopSharing({
           <Spinner size="sm" className="absolute inset-0 m-auto" />
         ) : null}
       </Button>
-      <AlertDialog
+      <StopSharingDialog
         open={asking}
         onOpenChange={(open) => {
           if (open) {
@@ -421,37 +371,15 @@ function StopSharing({
           }
           setAsking(open);
         }}
-      >
-        <AlertDialogContent
-          className="sm:max-w-100"
-          // Confirmed, this button goes away with the share: focus moves
-          // to the address field, which stays (to the dialog itself on
-          // touch screens, so no keyboard pops up).
-          finalFocus={() =>
-            confirmed.current ? stayInDialog() : button.current
-          }
-        >
-          <AlertDialogHeader>
-            <AlertDialogMedia status="danger" />
-            <AlertDialogTitle>{t("confirmTitle")}</AlertDialogTitle>
-          </AlertDialogHeader>
-          <AlertDialogBody>
-            <p className="text-pretty">{t("confirmBody")}</p>
-          </AlertDialogBody>
-          <AlertDialogFooter>
-            <AlertDialogCancel>{t("cancel")}</AlertDialogCancel>
-            <AlertDialogCancel
-              variant="destructive"
-              onClick={() => {
-                confirmed.current = true;
-                onConfirm();
-              }}
-            >
-              {t("confirm")}
-            </AlertDialogCancel>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+        // Confirmed, this button goes away with the share: focus moves
+        // to the address field, which stays (to the dialog itself on
+        // touch screens, so no keyboard pops up).
+        finalFocus={() => (confirmed.current ? stayInDialog() : button.current)}
+        onConfirm={() => {
+          confirmed.current = true;
+          onConfirm();
+        }}
+      />
     </>
   );
 }
@@ -540,6 +468,13 @@ export function ShareDialogContent({
       </div>
     );
   }
+  if (share?.removed) {
+    return (
+      <p className="text-sm text-pretty text-muted-foreground">
+        {t("removed")}
+      </p>
+    );
+  }
   return (
     <div className="flex flex-col gap-4">
       <InviteForm
@@ -554,6 +489,7 @@ export function ShareDialogContent({
         <People share={share} removing={pending.removing} onRemove={onRemove} />
       ) : null}
       <Access
+        publicLinks={load.publicLinks}
         isPublic={pending.publicTarget ?? share?.isPublic ?? false}
         pending={pending.access}
         onSetPublic={onSetPublic}
@@ -561,7 +497,7 @@ export function ShareDialogContent({
       {share?.outdated ? (
         <Outdated updating={pending.update} onUpdate={onUpdateSnapshot} />
       ) : null}
-      {share && link.failed ? <CopyFallback url={share.url} /> : null}
+      {share && link.failed ? <CopyLinkFallback url={share.url} /> : null}
       <p
         ref={statusRef}
         data-slot="share-status"

@@ -1,5 +1,5 @@
 import "server-only";
-import { and, desc, eq, ne, not, sql } from "drizzle-orm";
+import { and, desc, eq, ne, sql } from "drizzle-orm";
 import { db } from "@/db/client";
 import { attachment } from "@/db/schema/attachment";
 import { user } from "@/db/schema/auth";
@@ -13,14 +13,14 @@ import {
 import { attachmentUrl, isAttachmentId } from "@/lib/attachments/url";
 import {
   invitedEmailOf,
-  ownerIsBanned,
   type ResolvedShare,
   resolveShareAccess,
   type ShareViewer,
   shareIdOf,
+  shareIsLive,
 } from "./access";
 import { sharedMessage } from "./shared-message";
-import type { SharedChat, SharedWithMeItem } from "./types";
+import type { ShareAccess, SharedChat, SharedWithMeItem } from "./types";
 
 /*
  * The viewer's side of sharing: the shared page, its images and "shared
@@ -29,13 +29,21 @@ import type { SharedChat, SharedWithMeItem } from "./types";
  * (`shared-message.ts`).
  */
 
+/** Public links can be reported, by anyone but the owner. */
+export function isReportable(
+  share: ResolvedShare,
+  access: ShareAccess,
+): boolean {
+  return share.isPublic && access !== "owner";
+}
+
 /** "Shared with me" lists at most this many shares, newest first. */
 const SHARED_WITH_ME_LIMIT = 100;
 
 /**
  * The shared chat as `viewer` may see it: the snapshot's branch, root
  * first, through the sanitiser. Null when there is no access (missing,
- * malformed, banned owner, not invited, not public: all the same).
+ * malformed, taken down, banned owner, not invited, not public: all the same).
  */
 export async function loadSharedChat(
   shareId: string,
@@ -55,6 +63,7 @@ export async function loadSharedChat(
     // The owner's own chat: they may open it. Nobody else learns its id.
     ...(access === "owner" ? { chatId: share.chatId } : {}),
     sharedByName: access === "public" ? null : share.ownerName,
+    reportable: isReportable(share, access),
     messages: path.map((row) => sharedMessage(toUIMessage(row), share.id)),
   };
 }
@@ -81,7 +90,7 @@ export async function markShareViewed(
       and ${chatShare.userId} <> ${viewer.id}
       and ${chatShareRecipient.email} = ${email}
       and ${chatShareRecipient.viewedAt} is null
-      and not ${ownerIsBanned(chatShare.userId)}
+      and ${shareIsLive()}
   `);
 }
 
@@ -94,7 +103,7 @@ function invitedTo(viewer: ShareViewer) {
   return and(
     eq(chatShareRecipient.email, email),
     ne(chatShare.userId, viewer.id),
-    not(ownerIsBanned(chatShare.userId)),
+    shareIsLive(),
   );
 }
 

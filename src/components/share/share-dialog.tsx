@@ -13,7 +13,7 @@ import {
   stopSharingAction,
   updateShareSnapshotAction,
 } from "@/lib/sharing/actions";
-import type { ChatShareState } from "@/lib/sharing/types";
+import type { ChatShareSettings, ChatShareState } from "@/lib/sharing/types";
 import { emailListMessage } from "./share-dialog-format";
 import {
   type ShareDialogLoad,
@@ -45,7 +45,7 @@ interface Loaded {
 }
 
 function sharingOf(share: ChatShareState | null): ChatListItem["sharing"] {
-  if (!share) {
+  if (!share || share.removed) {
     return null;
   }
   return share.isPublic ? "public" : "restricted";
@@ -54,7 +54,7 @@ function sharingOf(share: ChatShareState | null): ChatListItem["sharing"] {
 async function fetchShare(
   chatId: string,
   signal: AbortSignal,
-): Promise<ChatShareState | null> {
+): Promise<ChatShareSettings> {
   const response = await fetch(`/api/chats/${chatId}/share`, {
     cache: "no-store",
     signal,
@@ -62,8 +62,7 @@ async function fetchShare(
   if (!response.ok) {
     throw new Error(`share ${response.status}`);
   }
-  const body = (await response.json()) as { share: ChatShareState | null };
-  return body.share;
+  return (await response.json()) as ChatShareSettings;
 }
 
 export function ShareDialog({
@@ -106,8 +105,8 @@ export function ShareDialog({
     request.current = controller;
     setLoaded(null);
     fetchShare(target, controller.signal)
-      .then((share) =>
-        setLoaded({ chatId: target, load: { status: "ready", share } }),
+      .then((settings) =>
+        setLoaded({ chatId: target, load: { status: "ready", ...settings } }),
       )
       .catch(() => {
         if (!controller.signal.aborted) {
@@ -152,7 +151,17 @@ export function ShareDialog({
     app.sync.overlay(id, { sharing: sharingOf(share) }, "listed", 10_000);
     void app.sync.requestPull("share-changed");
     if (shown.current === id) {
-      setLoaded({ chatId: id, load: { status: "ready", share } });
+      setLoaded((current) => ({
+        chatId: id,
+        load: {
+          status: "ready",
+          share,
+          publicLinks:
+            current?.chatId === id && current.load.status === "ready"
+              ? current.load.publicLinks
+              : true,
+        },
+      }));
     }
   }
 

@@ -60,6 +60,7 @@ async function AdminSettingsPageContent() {
         <AdminSwitches
           signupsEnabled={settings.signupsEnabled}
           chatEnabled={settings.chatEnabled}
+          publicLinksEnabled={settings.publicLinksEnabled}
           referralsEnabled={
             billingEnabled() ? settings.referralsEnabled : undefined
           }

@@ -3,7 +3,7 @@ import { and, eq, getTableColumns, inArray, sql } from "drizzle-orm";
 import { db } from "@/db/client";
 import { chat, messageTextVector } from "@/db/schema/chat";
 import { chatShare } from "@/db/schema/share";
-import { type ChatSummary, sharingOf, summaryOf } from "./data";
+import { type ChatSummary, SHARE_PUBLIC, sharingOf, summaryOf } from "./data";
 import {
   HIT_END,
   HIT_START,
@@ -144,7 +144,7 @@ export async function searchChats(
     return [];
   }
   const chats = await db
-    .select({ ...getTableColumns(chat), sharePublic: chatShare.isPublic })
+    .select({ ...getTableColumns(chat), sharePublic: SHARE_PUBLIC })
     .from(chat)
     .leftJoin(chatShare, eq(chatShare.chatId, chat.id))
     .where(
