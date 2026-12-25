@@ -79,6 +79,30 @@ export const DOCUMENT_TYPES = {
     label: "Markdown",
     reads: "text/plain",
   },
+  json: {
+    mediaType: "application/json",
+    extensions: ["json"],
+    label: "JSON",
+    reads: "text/plain",
+  },
+  html: {
+    mediaType: "text/html",
+    extensions: ["html", "htm"],
+    label: "HTML",
+    reads: "text/plain",
+  },
+  xml: {
+    mediaType: "application/xml",
+    extensions: ["xml"],
+    label: "XML",
+    reads: "text/plain",
+  },
+  yaml: {
+    mediaType: "application/yaml",
+    extensions: ["yaml", "yml"],
+    label: "YAML",
+    reads: "text/plain",
+  },
 } as const satisfies Record<string, DocumentType>;
 
 export type DocumentFormat = keyof typeof DOCUMENT_TYPES;
@@ -92,9 +116,29 @@ export const TEXT_FORMATS = [
   "tsv",
   "txt",
   "md",
+  "json",
+  "html",
+  "xml",
+  "yaml",
 ] as const satisfies readonly DocumentFormat[];
 
 export type TextFormat = (typeof TEXT_FORMATS)[number];
+
+/**
+ * Other files that are text: logs, settings, code. They are taken as plain
+ * text and stored as such (`main.py` becomes `main.py.txt`).
+ */
+const PLAIN_TEXT_EXTENSIONS = [
+  ...["text", "log", "jsonl", "ndjson", "rst", "tex", "srt", "vtt"],
+  ...["toml", "ini", "cfg", "conf", "properties", "diff", "patch"],
+  ...["css", "scss", "sass", "less", "js", "mjs", "cjs", "jsx"],
+  ...["ts", "mts", "cts", "tsx", "vue", "svelte", "astro", "mdx"],
+  ...["py", "ipynb", "rb", "php", "java", "kt", "kts", "scala", "groovy"],
+  ...["gradle", "c", "h", "cc", "cpp", "hpp", "cs", "go", "rs", "swift"],
+  ...["dart", "lua", "pl", "r", "jl", "ex", "exs", "erl", "hs", "clj"],
+  ...["sql", "graphql", "gql", "proto", "prisma", "tf", "hcl"],
+  ...["sh", "bash", "zsh", "fish", "ps1", "bat", "cmd"],
+];
 
 const IMAGE_MEDIA_TYPES = [
   "image/jpeg",
@@ -107,13 +151,14 @@ const PDF_MEDIA_TYPE = "application/pdf";
 
 const FORMATS = Object.keys(DOCUMENT_TYPES) as DocumentFormat[];
 
-const FORMAT_BY_EXTENSION: ReadonlyMap<string, DocumentFormat> = new Map(
-  FORMATS.flatMap((format) =>
+const FORMAT_BY_EXTENSION: ReadonlyMap<string, DocumentFormat> = new Map([
+  ...PLAIN_TEXT_EXTENSIONS.map((extension) => [extension, "txt"] as const),
+  ...FORMATS.flatMap((format) =>
     DOCUMENT_TYPES[format].extensions.map(
       (extension) => [extension, format] as const,
     ),
   ),
-);
+]);
 
 const FORMAT_BY_MEDIA_TYPE: ReadonlyMap<string, DocumentFormat> = new Map(
   FORMATS.map((format) => [DOCUMENT_TYPES[format].mediaType, format] as const),
@@ -128,6 +173,15 @@ function extensionOf(filename: string): string {
 /** The document format a file name's extension claims, or null. */
 export function documentFormatOfName(filename: string): DocumentFormat | null {
   return FORMAT_BY_EXTENSION.get(extensionOf(filename)) ?? null;
+}
+
+/**
+ * The media type of a picked file: its extension's, since browsers call a
+ * TypeScript file a video and know no type for most text; else the browser's.
+ */
+export function mediaTypeOfFile(file: { name: string; type: string }): string {
+  const format = documentFormatOfName(file.name);
+  return format ? DOCUMENT_TYPES[format].mediaType : file.type;
 }
 
 /** The document format of an upload media type, or null (images, PDFs). */
@@ -156,6 +210,7 @@ export const UPLOAD_ACCEPT = [
     DOCUMENT_TYPES[format].mediaType,
     ...DOCUMENT_TYPES[format].extensions.map((extension) => `.${extension}`),
   ]),
+  ...PLAIN_TEXT_EXTENSIONS.map((extension) => `.${extension}`),
 ].join(",");
 
 /**

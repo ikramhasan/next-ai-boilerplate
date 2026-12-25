@@ -48,6 +48,10 @@ const KNOWN_EXTENSIONS = new Set([
   "text",
   "md",
   "markdown",
+  "json",
+  "xml",
+  "yaml",
+  "yml",
 ]);
 
 function stripExtension(name: string): string {

@@ -8,6 +8,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { DOCUMENT_TYPES, mediaTypeOfFile } from "@/lib/attachments/file-types";
 import { MAX_CONCURRENT_UPLOADS } from "@/lib/attachments/limits";
 import { attachmentIdFromUrl } from "@/lib/attachments/url";
 import {
@@ -16,6 +17,7 @@ import {
   keepPaste,
   type PastedText,
   pasteBecomesFile,
+  pastedFormat,
   readPastes,
   rememberSent,
   sentPaste,
@@ -123,7 +125,7 @@ function pasteItem(paste: PastedText): DraftAttachment {
     localId: paste.id,
     name: paste.name,
     size: paste.size,
-    mediaType: "text/plain",
+    mediaType: mediaTypeOfFile({ name: paste.name, type: "text/plain" }),
     previewUrl: null,
     state: done ? "done" : "uploading",
     progress: done ? 1 : 0,
@@ -295,14 +297,15 @@ export function useDraftAttachments(
     if (items.length >= MAX_FILES || !pasteBecomesFile(pasted)) {
       return null;
     }
+    // Line ends as the field would have them.
+    const text = pasted.replace(/\r\n?/g, "\n");
+    const extension = DOCUMENT_TYPES[pastedFormat(text)].extensions[0];
     let count = 1;
     let name: string;
     do {
-      name = `${t("attachment.pastedText", { count })}.txt`;
+      name = `${t("attachment.pastedText", { count })}.${extension}`;
       count++;
     } while (items.some((item) => item.name === name));
-    // Line ends as the field would have them.
-    const text = pasted.replace(/\r\n?/g, "\n");
     const paste: PastedText = {
       id: crypto.randomUUID(),
       name,
@@ -324,7 +327,7 @@ export function useDraftAttachments(
         localId: crypto.randomUUID(),
         name: file.name || t("attachment.pastedFile"),
         size: file.size,
-        mediaType: file.type,
+        mediaType: mediaTypeOfFile(file),
         previewUrl:
           !reason && file.type.startsWith("image/")
             ? URL.createObjectURL(file)

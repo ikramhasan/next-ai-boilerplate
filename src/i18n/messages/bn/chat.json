@@ -175,7 +175,11 @@
       "csv": "CSV",
       "tsv": "TSV",
       "txt": "টেক্সট",
-      "md": "Markdown"
+      "md": "Markdown",
+      "json": "JSON",
+      "html": "HTML",
+      "xml": "XML",
+      "yaml": "YAML"
     }
   },
   "uploadErrors": {

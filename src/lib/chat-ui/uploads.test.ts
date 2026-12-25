@@ -54,6 +54,14 @@ describe("rejectReason", () => {
     }
   });
 
+  it("accepts logs, settings and code by extension", () => {
+    // Browsers take TypeScript for a video.
+    expect(rejectReason(file("main.ts", "video/mp2t"))).toBeNull();
+    expect(rejectReason(file("main.py", ""))).toBeNull();
+    expect(rejectReason(file("server.log", ""))).toBeNull();
+    expect(UPLOAD_ACCEPT.split(",")).toContain(".py");
+  });
+
   it("refuses other types with the list of what is taken", () => {
     const reason =
       "Only images, PDFs, Word, PowerPoint, Excel, CSV and text files.";

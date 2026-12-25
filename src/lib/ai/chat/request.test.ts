@@ -100,6 +100,9 @@ describe("userMessageSchema", () => {
     "text/tab-separated-values",
     "text/plain",
     "text/markdown",
+    // A hint for the chip's label: HTML is only ever downloaded.
+    "application/json",
+    "text/html",
   ])("accepts an attachment of type %s", (mediaType) => {
     expect(
       userMessageSchema.safeParse(message([{ ...file(1), mediaType }])).success,
@@ -107,7 +110,7 @@ describe("userMessageSchema", () => {
   });
 
   it.each([
-    "text/html",
+    "text/css",
     "image/svg+xml",
     "application/msword",
     "application/zip",
@@ -130,7 +133,7 @@ describe("userMessageSchema", () => {
         mediaType: "image/png",
         url: "data:image/png;base64,AA==",
       },
-      { ...file(1), mediaType: "text/html" },
+      { ...file(1), mediaType: "image/svg+xml" },
     ]) {
       expect(userMessageSchema.safeParse(message([part])).success).toBe(false);
     }
