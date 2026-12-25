@@ -32,6 +32,7 @@ import {
 import type { RunData } from "@/components/ui/run-inspector";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { ChatUIMessage } from "@/lib/ai/chat/types";
+import type { RefusedEdit } from "@/lib/chat-ui/chat-session";
 import type { RequestErrorInfo } from "@/lib/chat-ui/errors";
 import {
   earlierOf,
@@ -51,8 +52,8 @@ import { AssistantMessage, type BranchInfo, TurnError } from "./chat-message";
 import { ChatTrayProvider, type ChatTrayValue } from "./chat-tray";
 import { CONTENT_WIDTH } from "./content-width";
 import { ConversationTimeline } from "./conversation-timeline";
-import { UserMessage } from "./message-body";
 import { ReplyLayer, type ReplyLayerProps } from "./reply-layer";
+import { type EditRefusal, UserTurn } from "./user-turn";
 
 /*
  * The conversation column: the message list on the design system's
@@ -76,8 +77,16 @@ export interface ConversationProps {
   /** Waiting for the first byte of a new answer. */
   submitted: boolean;
   branches?: Readonly<Record<string, Omit<BranchInfo, "onIndexChange">>>;
-  onBranchChange?: (messageId: string, index: number) => void;
+  /** Show another version; returns its id (null: there is none). */
+  onBranchChange?: (messageId: string, index: number) => string | null;
   onRegenerate?: (messageId: string) => void;
+  /** Send new text for a user message, as a new version; returns its id. */
+  onEdit?: (messageId: string, text: string) => string | null;
+  /** Nothing can be edited now (an answer is coming, offline). */
+  editBlocked?: boolean;
+  /** An edit the server refused: its editor is open, with `requestError`. */
+  refusedEdit?: RefusedEdit | null;
+  onEditCancel?: () => void;
   /** Continue from an answer in a new chat (`use-branch-off.ts`). */
   onBranchOff?: (messageId: string) => Promise<void>;
   /**
@@ -100,6 +109,11 @@ export interface ConversationProps {
    * is a scroll anchor (see `isScrollAnchor`).
    */
   openedWith?: ReadonlySet<string>;
+  /**
+   * Messages that came by switching versions, or joined above: history too,
+   * by id (`openedFrom` can leave the list when it is edited).
+   */
+  switchedIn?: ReadonlySet<string>;
   /**
    * The first message the chat opened with: anything above it is history
    * too (the rest of a partial conversation, joined later).
@@ -158,9 +172,13 @@ function PendingAnswer() {
   );
 }
 
+/** The messages that are history, not asked here (`ConversationProps`). */
+type History = Pick<ConversationProps, "openedWith" | "switchedIn">;
+
 /**
  * Whether a message anchors the view when it appears: a question asked
- * while the chat is open, never one it opened with.
+ * while the chat is open, never one it opened with or that came with
+ * another version.
  *
  * The scroller scrolls to an anchor once when it is added, and on any
  * change that keeps the item count (the pending answer swapped for the
@@ -171,9 +189,13 @@ function PendingAnswer() {
  */
 function isScrollAnchor(
   message: ChatUIMessage,
-  openedWith: ReadonlySet<string> | undefined,
+  { openedWith, switchedIn }: History,
 ): boolean {
-  return message.role === "user" && !openedWith?.has(message.id);
+  return (
+    message.role === "user" &&
+    !openedWith?.has(message.id) &&
+    !switchedIn?.has(message.id)
+  );
 }
 
 /** How long a message opened from search stays highlighted. */
@@ -226,6 +248,104 @@ function FocusMessage({
   return null;
 }
 
+/** A version about to take a message's place in the list. */
+interface VersionSwitch {
+  from: string;
+  to: string;
+}
+
+interface HoldVersionProps {
+  change: VersionSwitch | null;
+  messages: readonly ChatUIMessage[];
+  viewportRef: RefObject<HTMLDivElement | null>;
+  /** Puts a message this far below the top of the view. */
+  place: (messageId: string, top: number) => void;
+}
+
+/**
+ * Keeps a message where it is on screen while another version takes its
+ * place. That version and everything after it are new rows, which the
+ * scroller would answer by going to the end or to a question. So the old
+ * row is measured right before the new ones reach the DOM (a class: see
+ * `HoldView`), and the new one is put there through the scroller, which
+ * keeps it there until the reader scrolls. Nothing is held while the
+ * screen is hidden: it has no size then.
+ */
+class HoldVersion extends Component<HoldVersionProps> {
+  override getSnapshotBeforeUpdate(previous: HoldVersionProps): number | null {
+    const { change, messages, viewportRef } = this.props;
+    const viewport = viewportRef.current;
+    if (
+      !(change && viewport) ||
+      previous.messages === messages ||
+      viewport.clientHeight === 0 ||
+      !messages.some((message) => message.id === change.to) ||
+      !previous.messages.some((message) => message.id === change.from)
+    ) {
+      return null;
+    }
+    return topInViewport(viewport, change.from);
+  }
+
+  override componentDidUpdate(
+    _previous: HoldVersionProps,
+    _state: unknown,
+    top: number | null,
+  ) {
+    const { change, place } = this.props;
+    if (change && top !== null) {
+      // After the scroller's own answer to the new rows, a microtask it
+      // queued as they were inserted.
+      queueMicrotask(() => place(change.to, top));
+    }
+  }
+
+  override render() {
+    return null;
+  }
+}
+
+/** `HoldVersion` inside the scroller's provider. */
+function KeepSwitchedMessage(props: Omit<HoldVersionProps, "place">) {
+  const { scrollToMessage } = useMessageScroller();
+  return (
+    <HoldVersion
+      {...props}
+      place={(messageId, top) => {
+        const content = props.viewportRef.current?.querySelector(
+          `[data-message-id="${CSS.escape(messageId)}"]`,
+        )?.parentElement;
+        if (content) {
+          // The scroller measures its margin from the column's padding.
+          const padding = Number.parseFloat(
+            getComputedStyle(content).paddingTop,
+          );
+          scrollToMessage(messageId, {
+            align: "start",
+            behavior: "instant",
+            scrollMargin: top - (padding || 0),
+          });
+        }
+      }}
+    />
+  );
+}
+
+function versionsOf(
+  id: string,
+  branch: MessageRowProps["branch"],
+  onBranchChange: ConversationProps["onBranchChange"],
+): BranchInfo | undefined {
+  return branch && onBranchChange
+    ? {
+        ...branch,
+        onIndexChange: (next) => {
+          onBranchChange(id, next);
+        },
+      }
+    : undefined;
+}
+
 interface MessageRowProps {
   message: ChatUIMessage;
   streaming: boolean;
@@ -240,6 +360,11 @@ interface MessageRowProps {
   branch: Omit<BranchInfo, "onIndexChange"> | undefined;
   onBranchChange: ConversationProps["onBranchChange"];
   onRegenerate: ConversationProps["onRegenerate"];
+  onEdit: ConversationProps["onEdit"];
+  editBlocked: boolean;
+  /** This message's edit, refused, and why. */
+  refusal: EditRefusal | null;
+  onEditCancel: ConversationProps["onEditCancel"];
   onBranchOff: ConversationProps["onBranchOff"];
   /** After this message the branch goes its own way (undefined: not here). */
   origin: ConversationProps["branchOrigin"];
@@ -272,6 +397,10 @@ const MessageRow = memo(function MessageRow({
   branch,
   onBranchChange,
   onRegenerate,
+  onEdit,
+  editBlocked,
+  refusal,
+  onEditCancel,
   onBranchOff,
   origin,
   loadTrace,
@@ -280,6 +409,7 @@ const MessageRow = memo(function MessageRow({
   tray,
 }: MessageRowProps) {
   const id = message.id;
+  const versions = versionsOf(id, branch, onBranchChange);
   return (
     <MessageScrollerItem
       messageId={id}
@@ -290,7 +420,14 @@ const MessageRow = memo(function MessageRow({
       }`}
     >
       {message.role === "user" ? (
-        <UserMessage message={message} />
+        <UserTurn
+          message={message}
+          branch={versions}
+          onEdit={onEdit ? (text) => onEdit(id, text) : undefined}
+          blocked={editBlocked}
+          refusal={refusal}
+          onCancel={onEditCancel}
+        />
       ) : (
         // The tray reaches only the message it belongs to: a change to it
         // re-renders that row alone.
@@ -300,14 +437,7 @@ const MessageRow = memo(function MessageRow({
             streaming={streaming}
             isLast={isLast}
             busy={busy}
-            branch={
-              branch && onBranchChange
-                ? {
-                    ...branch,
-                    onIndexChange: (next) => onBranchChange(id, next),
-                  }
-                : undefined
-            }
+            branch={versions}
             onRegenerate={onRegenerate ? () => onRegenerate(id) : undefined}
             onBranchOff={onBranchOff}
             feedback={
@@ -577,7 +707,7 @@ function useReach(
  */
 function askedSinceOpen(
   messages: readonly ChatUIMessage[],
-  openedWith: ReadonlySet<string> | undefined,
+  history: History,
   openedFrom: string | null | undefined,
 ) {
   const historyEnd = openedFrom
@@ -589,7 +719,7 @@ function askedSinceOpen(
   const index = messages.findLastIndex((message) => message.role === "user");
   const latest = messages[index];
   const askedId =
-    latest && index >= historyEnd && isScrollAnchor(latest, openedWith)
+    latest && index >= historyEnd && isScrollAnchor(latest, history)
       ? latest.id
       : null;
   return { historyEnd, askedId };
@@ -728,6 +858,62 @@ function idAbove(
     : messages[messages.findIndex(({ id }) => id === reachedId) - 1]?.id;
 }
 
+/**
+ * What the server refused last: an edit, shown in its message's editor
+ * with the reason, or else a message, shown under the list. One object for
+ * as long as the refusal stands: a row reads it.
+ */
+function useRefusal({ refusedEdit, requestError }: ConversationProps): {
+  refusal: EditRefusal | null;
+  requestError: RequestErrorInfo | null;
+} {
+  const [refusal, setRefusal] = useState<EditRefusal | null>(null);
+  const error = requestError ?? null;
+  if (!refusedEdit) {
+    if (refusal) {
+      setRefusal(null);
+    }
+    return { refusal: null, requestError: error };
+  }
+  if (
+    refusal?.edit === refusedEdit &&
+    refusal.error?.reason === error?.reason
+  ) {
+    return { refusal, requestError: null };
+  }
+  const next = { edit: refusedEdit, error };
+  setRefusal(next);
+  return { refusal: next, requestError: null };
+}
+
+function refusalFor(messageId: string, refusal: EditRefusal | null) {
+  return refusal?.edit.messageId === messageId ? refusal : null;
+}
+
+/** The switch under way, and handlers that note one as it starts. */
+function useVersionSwitch({ onBranchChange, onEdit }: ConversationProps) {
+  const [change, setChange] = useState<VersionSwitch | null>(null);
+  return {
+    change,
+    onBranchChange: onBranchChange
+      ? (messageId: string, index: number) => {
+          const to = onBranchChange(messageId, index);
+          setChange(to === null ? null : { from: messageId, to });
+          return to;
+        }
+      : undefined,
+    onEdit: onEdit
+      ? (messageId: string, text: string) => {
+          const sent = onEdit(messageId, text);
+          // If it is refused, the message comes back to where its new
+          // version was.
+          setChange(sent === null ? null : { from: sent, to: messageId });
+          return sent;
+        }
+      : undefined,
+  };
+}
+
 export function MessageList(props: ConversationProps) {
   const t = useTranslations("chat.conversation");
   const { messages, streamingId, submitted, busy } = props;
@@ -794,9 +980,11 @@ export function MessageList(props: ConversationProps) {
   )?.id;
   const { historyEnd, askedId } = askedSinceOpen(
     messages,
-    props.openedWith,
+    props,
     props.openedFrom,
   );
+  const versions = useVersionSwitch(props);
+  const { refusal, requestError } = useRefusal(props);
   return (
     <MessageScrollerProvider
       autoScroll
@@ -818,6 +1006,11 @@ export function MessageList(props: ConversationProps) {
         ) : null}
         {home.ready ? <ScrollToStart onDone={home.done} /> : null}
         <HoldView firstId={mounted[0]?.id ?? null} viewportRef={viewportRef} />
+        <KeepSwitchedMessage
+          change={versions.change}
+          messages={messages}
+          viewportRef={viewportRef}
+        />
         <MessageScrollerViewport
           ref={viewportRef}
           aria-label={t("label")}
@@ -847,7 +1040,7 @@ export function MessageList(props: ConversationProps) {
                   busy={isLast && (busy ?? false)}
                   anchor={
                     start + offset >= historyEnd &&
-                    isScrollAnchor(message, props.openedWith)
+                    isScrollAnchor(message, props)
                   }
                   // The streaming answer must never be skipped by
                   // `content-visibility`, or its height jumps when it
@@ -860,8 +1053,12 @@ export function MessageList(props: ConversationProps) {
                   )}
                   highlighted={message.id === highlighted}
                   branch={props.branches?.[message.id]}
-                  onBranchChange={props.onBranchChange}
+                  onBranchChange={versions.onBranchChange}
                   onRegenerate={props.onRegenerate}
+                  onEdit={versions.onEdit}
+                  editBlocked={props.editBlocked ?? false}
+                  refusal={refusalFor(message.id, refusal)}
+                  onEditCancel={props.onEditCancel}
                   onBranchOff={props.onBranchOff}
                   origin={
                     message.id === lastCopiedId ? props.branchOrigin : undefined
@@ -886,7 +1083,7 @@ export function MessageList(props: ConversationProps) {
                 <PendingAnswer />
               </MessageScrollerItem>
             ) : null}
-            {props.requestError ? (
+            {requestError ? (
               <MessageScrollerItem
                 key="request-error"
                 messageId="request-error"
@@ -894,7 +1091,7 @@ export function MessageList(props: ConversationProps) {
               >
                 <div className="sm:ps-11">
                   <TurnError
-                    error={props.requestError}
+                    error={requestError}
                     onRetry={props.onRetryRequest}
                     busy={busy}
                   />
