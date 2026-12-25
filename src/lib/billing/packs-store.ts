@@ -391,13 +391,7 @@ function writePaidPack(input: {
         currency: PLAN_CURRENCY,
       });
       await settlePaidCharge(tx, order, payment);
-      await turnOnFromOrder(
-        tx,
-        order,
-        checkout.customerId,
-        checkout.units,
-        payment,
-      );
+      await turnOnFromOrder(tx, order, checkout, payment);
     }
     const takenBackMicros = await applyRefunds(tx, order, payment);
     return {

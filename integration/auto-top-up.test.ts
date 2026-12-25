@@ -678,6 +678,32 @@ describe("a purchase on a card the user has replaced since", () => {
   });
 });
 
+describe("a purchase of a pack the user no longer has set", () => {
+  it("does not hold up the new choice for a day, nor switch it off", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const who = await turnedOn("topup-new-pack");
+    await spend(who.id, 2900);
+    await card(who.id, "request-lost");
+    await topUpIfLow(who.id);
+    await setAutoTopUp(who, {
+      pack: "credits-5000",
+      threshold: 250,
+      monthlyLimitCents: 20_000,
+    });
+    await card(who.id, "pays");
+    await due(who.id, 2);
+    await followOpenCharges();
+    expect(await charges(who.id)).toMatchObject([{ status: "unknown" }]);
+    expect(await setting(who.id)).toMatchObject({ enabled: true });
+    await topUpIfLow(who.id);
+    expect((await charges(who.id)).at(-1)).toMatchObject({
+      status: "paid",
+      pack: "credits-5000",
+    });
+  });
+});
+
 describe("while the feature is switched off for everyone", () => {
   it("finishes what is under way, buys nothing, and can still be turned off", async () => {
     const waiting = await turnedOn("topup-flag");
@@ -1059,6 +1085,58 @@ describe("whose card it is", () => {
     await expect(
       setAutoTopUp({ id: who.id, email: uniqueEmail("stale") }, CHOICE),
     ).rejects.toMatchObject({ code: "autoTopUpUnavailable" });
+  });
+
+  it("detaches the address's new holder when a checkout opened before the move is paid", async () => {
+    const mover = await subscriber("topup-mover");
+    const opened = await setAutoTopUp(mover, CHOICE);
+    await db.transaction((tx) => leaveAddress(tx, mover.id));
+    await db
+      .update(user)
+      .set({ email: uniqueEmail("topup-mover-new") })
+      .where(eq(user.id, mover.id));
+    const holder = await subscriber("topup-holder");
+    await db
+      .update(user)
+      .set({ email: mover.email })
+      .where(eq(user.id, holder.id));
+    const theirs = await setAutoTopUp(
+      { id: holder.id, email: mover.email },
+      CHOICE,
+    );
+    await payMockCheckout(
+      holder.id,
+      checkoutOf("url" in theirs ? theirs.url : ""),
+    );
+    expect(await getAutoTopUpView(holder.id)).toMatchObject({ on: true });
+
+    // The mover's card replaces the holder's at the provider.
+    await payMockCheckout(
+      mover.id,
+      checkoutOf("url" in opened ? opened.url : ""),
+    );
+    expect(await getAutoTopUpView(holder.id)).toMatchObject({
+      on: false,
+      hasCard: false,
+      offReason: "card",
+    });
+    expect(await getAutoTopUpView(mover.id)).toMatchObject({ on: false });
+    await spend(holder.id, 2900);
+    await topUpIfLow(holder.id);
+    expect(sent()).toEqual([]);
+  });
+
+  it("stays off when it was turned off while the checkout was being paid", async () => {
+    const who = await turnedOn("topup-off-meanwhile");
+    const again = await setAutoTopUp(who, CHOICE, { newCard: true });
+    await turnOffAutoTopUp(who.id);
+    await payMockCheckout(who.id, checkoutOf("url" in again ? again.url : ""));
+    expect(await packs(who.id)).toBe(2);
+    expect(await getAutoTopUpView(who.id)).toMatchObject({
+      on: false,
+      hasCard: true,
+      offReason: "user",
+    });
   });
 
   it("lets a user change the card, also after a decline", async () => {

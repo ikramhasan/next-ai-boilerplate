@@ -60,7 +60,7 @@ import {
   TOP_UP_LOOK_AGAIN_MS,
   TOP_UP_NOTICE_GIVE_UP_MS,
   TOP_UP_NOTICE_RETRY_MS,
-  TOP_UP_OLD_CARD_MS,
+  TOP_UP_REPLACED_MS,
   TOP_UP_RESEND_MS,
 } from "./limits";
 import { providerLink } from "./manage";
@@ -333,17 +333,33 @@ async function closeFailed(
   }
 }
 
-/** Whether the user still has the card this purchase was asked of. */
-async function holdsCard(
+/**
+ * Whether the purchase is still what the user has set: the same card, pack
+ * and price. One that is not is never sent again, and what becomes of it
+ * says nothing about what they have set since.
+ */
+async function isCurrent(
   database: Transaction | typeof db,
   purchase: AutoTopUpChargeRow,
 ): Promise<boolean> {
   const [row] = await database
-    .select({ cardKey: autoTopUp.cardKey })
+    .select({
+      cardKey: autoTopUp.cardKey,
+      pack: autoTopUp.pack,
+      priceCents: autoTopUp.priceCents,
+    })
     .from(autoTopUp)
     .where(mine(purchase.userId));
-  return row?.cardKey === purchase.cardKey;
+  return row !== undefined && sameTerms(row, purchase);
 }
+
+const sameTerms = (
+  row: Pick<AutoTopUpRow, "cardKey" | "pack" | "priceCents">,
+  purchase: AutoTopUpChargeRow,
+) =>
+  row.cardKey === purchase.cardKey &&
+  row.pack === purchase.pack &&
+  row.priceCents === purchase.priceCents;
 
 /** The provider never said what happened: stop, and leave it to a person. */
 async function closeUnknown(purchase: AutoTopUpChargeRow): Promise<void> {
@@ -361,7 +377,7 @@ async function closeUnknown(purchase: AutoTopUpChargeRow): Promise<void> {
         ),
       )
       .returning({ id: autoTopUpCharge.id });
-    if (rows.length > 0 && (await holdsCard(tx, purchase))) {
+    if (rows.length > 0 && (await isCurrent(tx, purchase))) {
       await switchOff(tx, purchase.userId, "unknown");
     }
     return rows.length > 0;
@@ -642,11 +658,7 @@ async function sendAgain(purchase: AutoTopUpChargeRow): Promise<void> {
   const again = await db.transaction(async (tx) => {
     if (!charged) {
       const row = autoTopUpEnabled() ? await mayBuy(tx, purchase.userId) : null;
-      const same =
-        row?.cardKey === purchase.cardKey &&
-        row.pack === purchase.pack &&
-        row.priceCents === purchase.priceCents;
-      if (!same) {
+      if (!(row && sameTerms(row, purchase))) {
         return null;
       }
     }
@@ -668,17 +680,9 @@ async function sendAgain(purchase: AutoTopUpChargeRow): Promise<void> {
 }
 
 /** Find out what became of an open purchase. */
-async function follow(purchase: AutoTopUpChargeRow): Promise<void> {
-  const age = Date.now() - purchase.createdAt.getTime();
+async function askAbout(purchase: AutoTopUpChargeRow): Promise<void> {
   const { chargeId, checkoutId } = purchase;
-  let giveUpAfter = chargeId ? TOP_UP_FOLLOW_MS : TOP_UP_RESEND_MS;
-  if (!(chargeId || (await holdsCard(db, purchase)))) {
-    // It will not be sent again, and it holds up the new card's purchases.
-    giveUpAfter = TOP_UP_OLD_CARD_MS;
-  }
-  if (age >= giveUpAfter) {
-    await closeUnknown(purchase);
-  } else if (checkoutId) {
+  if (checkoutId) {
     await syncPackCheckout(checkoutId);
   } else if (chargeId) {
     const charge = await getBackend().getSavedCardCharge(chargeId);
@@ -687,6 +691,32 @@ async function follow(purchase: AutoTopUpChargeRow): Promise<void> {
     }
   } else {
     await sendAgain(purchase);
+  }
+}
+
+/** Ask about it, and give up once it has been asked about long enough. */
+async function follow(purchase: AutoTopUpChargeRow): Promise<void> {
+  const age = Date.now() - purchase.createdAt.getTime();
+  // Without an answer, asking is sending its key: not once that is too old.
+  if (purchase.chargeId || age < TOP_UP_RESEND_MS) {
+    await askAbout(purchase);
+  }
+  const [now] = await db
+    .select()
+    .from(autoTopUpCharge)
+    .where(eq(autoTopUpCharge.id, purchase.id));
+  if (now?.status !== "open") {
+    return;
+  }
+  let giveUpAfter = TOP_UP_FOLLOW_MS;
+  if (!now.chargeId) {
+    // One that will not be sent again holds up the ones that would be.
+    giveUpAfter = (await isCurrent(db, now))
+      ? TOP_UP_RESEND_MS
+      : TOP_UP_REPLACED_MS;
+  }
+  if (age >= giveUpAfter) {
+    await closeUnknown(now);
   }
 }
 

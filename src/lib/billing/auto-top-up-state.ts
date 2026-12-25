@@ -1,5 +1,5 @@
 import "server-only";
-import { and, desc, eq, isNull, ne, or, sql } from "drizzle-orm";
+import { and, desc, eq, gt, isNull, ne, or, sql } from "drizzle-orm";
 import type { db } from "@/db/client";
 import {
   type AutoTopUpChargeRow,
@@ -11,8 +11,8 @@ import {
 import { log } from "@/lib/log";
 import { isWorthTelling, type TopUpOffReason } from "./auto-top-up";
 import { billingSource } from "./config";
-import type { CreemPayment } from "./creem-schemas";
-import { CREDIT_PACKS, currentPackId } from "./packs";
+import type { CreemCheckout, CreemPayment } from "./creem-schemas";
+import { CREDIT_PACKS, currentPackId, isAutoPackProduct } from "./packs";
 
 /*
  * The writes to a user's auto top-up that belong to someone else's
@@ -108,14 +108,13 @@ async function detachOthers(
 }
 
 /**
- * The checkout that saves the card is paid: put in force what the user
- * chose when they started it. Called once per order, when it becomes paid.
+ * A checkout that saves the card is paid: put in force what the user chose
+ * when they started it. Called once per order, when it becomes paid.
  */
 export async function turnOnFromOrder(
   tx: Transaction,
   order: CreditPackOrderRow,
-  customerId: string | null,
-  units: number,
+  checkout: Pick<CreemCheckout, "customerId" | "productExternalId" | "units">,
   payment: CreemPayment,
 ): Promise<void> {
   const {
@@ -123,27 +122,48 @@ export async function turnOnFromOrder(
     topUpThresholdMicros: thresholdMicros,
     topUpMonthlyLimitCents: monthlyLimitCents,
   } = order;
-  if (thresholdMicros === null || monthlyLimitCents === null) {
+  const { customerId, units } = checkout;
+  const savedCard =
+    isAutoPackProduct(checkout.productExternalId) && !order.autoChargeId;
+  if (!savedCard) {
     return;
   }
   if (!customerId) {
     log.error(
-      `[billing] checkout ${order.checkoutId} was paid to turn auto top-up on, but names no customer: it stays off`,
+      `[billing] checkout ${order.checkoutId} saved a card for auto top-up, but names no customer: it stays off`,
     );
     return;
   }
-  // Whatever else is true of this payment, its card is now the customer's.
+  // Whatever else is true of this payment, its card is now the customer's:
+  // also when it turns nothing on (the address was left meanwhile).
   await detachOthers(tx, customerId, userId);
   const pack = currentPackId(order.pack);
   const returned = payment.status === "refunded" || payment.refundedCents > 0;
-  if (!pack || returned) {
+  if (
+    thresholdMicros === null ||
+    monthlyLimitCents === null ||
+    !pack ||
+    returned
+  ) {
     return;
   }
+  // Turned off since they started it: the card is saved, and it stays off.
+  const [turnedOff] = await tx
+    .select({ id: autoTopUp.id })
+    .from(autoTopUp)
+    .where(
+      and(
+        eq(autoTopUp.source, billingSource()),
+        eq(autoTopUp.userId, userId),
+        eq(autoTopUp.offReason, "user"),
+        gt(autoTopUp.switchedAt, order.createdAt),
+      ),
+    );
   const source = billingSource();
   const { priceCents } = CREDIT_PACKS[pack];
   const values = {
-    enabled: true,
-    offReason: null,
+    enabled: !turnedOff,
+    offReason: turnedOff ? ("user" as const) : null,
     pack,
     priceCents,
     // Per pack: the order holds every unit bought.
