@@ -601,6 +601,33 @@ describe("a takedown", () => {
     await actions.restoreShare({ chatId: source.chatId });
     expect(await loadSharedChat(source.shareId, null)).not.toBeNull();
     expect(await loadSharedChat(shareId, null)).toBeNull();
+    expect((await entryOf(context, chatId, "removed"))?.restorable).toBe(true);
+
+    // Restored, then down with its source: its old report does not bring
+    // the source back.
+    await actions.restoreShare({ chatId });
+    await reportShare(source.shareId, null, REASON);
+    await actions.takeDownShare({ chatId: source.chatId });
+    expect(await entryOf(context, chatId, "removed")).toMatchObject({
+      link: "removed",
+      restorable: false,
+    });
+    expect(await actions.restoreShare({ chatId })).toMatchObject({
+      ok: false,
+      status: 404,
+    });
+    expect(await loadSharedChat(source.shareId, null)).toBeNull();
+  });
+
+  it("needs an open report: a page somebody else already settled is refused", async () => {
+    const { chatId, shareId } = await publicChat();
+    await reportShare(shareId, null, REASON);
+    await dismiss(chatId);
+    expect(await actions.takeDownShare({ chatId })).toMatchObject({
+      ok: false,
+      status: 404,
+    });
+    expect(await loadSharedChat(shareId, null)).not.toBeNull();
   });
 
   it("never leaves a removed chat shareable when the owner stops it at the same moment", async () => {

@@ -1,13 +1,5 @@
 import "server-only";
-import {
-  and,
-  count,
-  eq,
-  inArray,
-  isNotNull,
-  isNull,
-  sql,
-} from "drizzle-orm";
+import { and, count, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { db } from "@/db/client";
 import { user } from "@/db/schema/auth";
 import { chat } from "@/db/schema/chat";
@@ -59,6 +51,8 @@ export interface AdminReportEntry {
   /** The last message the newest reporter saw, for the audited view. */
   messageId: string;
   link: AdminReportLink;
+  /** These reports ended in the takedown now in force: it can be undone. */
+  restorable: boolean;
   /** Null while open. */
   resolvedAt: Date | null;
 }
@@ -122,6 +116,7 @@ export async function listShareReports(
       owner: { id: user.id, name: user.name, email: user.email },
       isPublic: chatShare.isPublic,
       takenDownAt: chatShare.takenDownAt,
+      restorable: sql<boolean>`coalesce(bool_or(${IS_IN_FORCE}), false)`,
     })
     .from(shareReport)
     .innerJoin(chat, eq(chat.id, shareReport.chatId))
@@ -192,6 +187,17 @@ function withBranches(chatId: string) {
   )`;
 }
 
+/**
+ * SQL: the report was settled by the takedown now in force on its chat's
+ * link (both times are that transaction's `now()`, compared in the database:
+ * a `Date` would lose the microseconds). Not by an earlier one that was
+ * undone, nor when the link went down with the chat it was branched off.
+ */
+const IS_IN_FORCE = sql<boolean>`(
+  ${shareReport.resolution} = 'removed'
+  and ${shareReport.resolvedAt} = ${chatShare.takenDownAt}
+)`;
+
 /** The share went down in the same takedown as this chat's (itself included). */
 function wentDownWith(chatId: string) {
   return sql`${chatShare.takenDownAt} = (
@@ -238,11 +244,7 @@ export async function takeDownShare(
   const withOthers = await db.transaction(async (tx) => {
     const target = await lockTarget(tx, admin, ownerId);
     const [share] = await tx
-      .select({
-        id: chatShare.id,
-        isPublic: chatShare.isPublic,
-        takenDownAt: chatShare.takenDownAt,
-      })
+      .select({ isPublic: chatShare.isPublic })
       .from(chatShare)
       .where(
         and(
@@ -252,11 +254,16 @@ export async function takeDownShare(
       )
       .for("update");
     const reports = await settle(tx, input.chatId, "removed");
-    // Already down (with the chat it was branched off) and reported itself:
-    // it gets a takedown of its own, which the other's restore leaves alone.
-    if (!share || (share.takenDownAt !== null && reports === 0)) {
+    if (!share) {
       throw new ActionError(404, "admin.errors.linkGone");
     }
+    // Every takedown settles a report at its own time: that is what makes
+    // it possible to undo (`IS_IN_FORCE`). Somebody else may have been here.
+    if (reports === 0) {
+      throw new ActionError(404, "admin.errors.reportsSettled");
+    }
+    // One already down with the chat it was branched off gets a takedown of
+    // its own here, which the other's restore leaves alone.
     const taken = await tx
       .update(chatShare)
       .set({ takenDownAt: sql`now()` })
@@ -309,12 +316,8 @@ export async function restoreShare(
     const [decided] = await tx
       .select({ id: shareReport.id })
       .from(shareReport)
-      .where(
-        and(
-          eq(shareReport.chatId, input.chatId),
-          eq(shareReport.resolution, "removed"),
-        ),
-      )
+      .innerJoin(chatShare, eq(chatShare.chatId, shareReport.chatId))
+      .where(and(eq(shareReport.chatId, input.chatId), IS_IN_FORCE))
       .limit(1);
     const restored = decided
       ? await tx

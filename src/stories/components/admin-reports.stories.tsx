@@ -34,6 +34,7 @@ const entry = (
   chatId: `01a27465-0000-7000-8000-00000000000${index}`,
   messageId: `01a27465-0000-7000-8000-00000000001${index}`,
   link: "public",
+  restorable: false,
   resolvedAt: null,
   ...item,
 });
@@ -105,7 +106,11 @@ export const stories: StoryFile = {
         <List
           status="removed"
           rows={[
-            entry(1, { link: "removed", resolvedAt: new Date(ADMIN_NOW) }),
+            entry(1, {
+              link: "removed",
+              restorable: true,
+              resolvedAt: new Date(ADMIN_NOW),
+            }),
             entry(2, { link: "public", resolvedAt: new Date(ADMIN_NOW) }),
           ]}
         />
