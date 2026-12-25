@@ -1,15 +1,15 @@
 "use client";
 
-import { useEffect, useSyncExternalStore } from "react";
+import { type CSSProperties, useEffect, useSyncExternalStore } from "react";
 import { DEFAULT_LOCALE, type Locale, readLocaleCookie } from "@/i18n/config";
 import { GLOBAL_ERROR_MESSAGES } from "@/i18n/global-error-messages";
 import { log } from "@/lib/log";
-import "./globals.css";
 
 // Replaces the root layout when it fails, so it must render its own
 // <html>/<body> and cannot rely on providers, fonts, the theme script or
 // the translations: the language comes from the locale cookie, and its two
-// strings are bundled here.
+// strings are bundled here. No stylesheet either: Next.js would preload it on
+// every page, the public ones included, which never use the app's.
 export default function GlobalError({
   error,
   retry,
@@ -29,11 +29,11 @@ export default function GlobalError({
 
   return (
     <html lang={locale}>
-      <body className="flex min-h-svh flex-col items-center justify-center gap-4 px-6 text-center">
-        <h1 className="font-semibold text-2xl tracking-tight">{t.title}</h1>
+      <body style={BODY}>
+        <h1 style={{ margin: 0, fontSize: 24, fontWeight: 600 }}>{t.title}</h1>
         <button
           type="button"
-          className="rounded-lg border px-3 py-1.5 text-sm"
+          style={{ padding: "8px 16px", font: "inherit", fontSize: 14 }}
           onClick={() => retry()}
         >
           {t.retry}
@@ -42,6 +42,20 @@ export default function GlobalError({
     </html>
   );
 }
+
+const BODY: CSSProperties = {
+  display: "flex",
+  flexDirection: "column",
+  alignItems: "center",
+  justifyContent: "center",
+  gap: 16,
+  minHeight: "100svh",
+  margin: 0,
+  padding: "0 24px",
+  textAlign: "center",
+  fontFamily: "system-ui, sans-serif",
+  colorScheme: "light dark",
+};
 
 function subscribe(): () => void {
   return () => undefined;
