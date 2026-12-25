@@ -2,11 +2,17 @@ import { localOnly, log } from "@/lib/log";
 import "server-only";
 import { and, asc, eq, inArray, lte, sql } from "drizzle-orm";
 import { db } from "@/db/client";
-import { type BillingEventRow, billingEvent } from "@/db/schema/billing";
+import {
+  type BillingEventRow,
+  billingEvent,
+  creditPackOrder,
+} from "@/db/schema/billing";
 import {
   referralPaymentDisputed,
   referralPaymentReturned,
 } from "@/lib/referrals/due";
+import { lockUser } from "./allowance";
+import { switchOff } from "./auto-top-up-state";
 import { getBackend } from "./backend";
 import { billingSource } from "./config";
 import type { WebhookEvent } from "./creem-schemas";
@@ -45,6 +51,39 @@ const msFromNow = (ms: number) =>
   sql`now() + make_interval(secs => ${ms / 1000})`;
 
 /**
+ * The pack a dispute is about when the event names only its payment: a
+ * disputed card must not be charged again, so this one is looked up.
+ */
+async function disputedCheckout(event: WebhookEvent): Promise<string | null> {
+  if (
+    event.type !== "dispute.created" ||
+    event.subscriptionId !== null ||
+    event.transactionId === null
+  ) {
+    return null;
+  }
+  const [order] = await db
+    .select({ checkoutId: creditPackOrder.checkoutId })
+    .from(creditPackOrder)
+    .where(
+      and(
+        eq(creditPackOrder.source, billingSource()),
+        eq(creditPackOrder.transactionId, event.transactionId),
+      ),
+    );
+  return order?.checkoutId ?? null;
+}
+
+/** A bank took a payment back: the card is not charged by itself again. */
+async function stopAutoTopUp(userId: string): Promise<void> {
+  await db.transaction(async (tx) => {
+    if (await lockUser(tx, userId)) {
+      await switchOff(tx, userId, "disputed", { forgetCard: true });
+    }
+  });
+}
+
+/**
  * Store a verified delivery. Returns the row's id and whether it is new:
  * a redelivery (same event id) finds the row already there. An event
  * about neither a subscription nor a checkout is stored as `ignored`, so
@@ -54,6 +93,7 @@ export async function receiveEvent(
   event: WebhookEvent,
 ): Promise<{ id: string; fresh: boolean }> {
   const source = billingSource();
+  const checkoutId = event.checkoutId ?? (await disputedCheckout(event));
   const [inserted] = await db
     .insert(billingEvent)
     .values({
@@ -61,9 +101,9 @@ export async function receiveEvent(
       eventId: event.id,
       type: event.type,
       subscriptionId: event.subscriptionId,
-      checkoutId: event.checkoutId,
+      checkoutId,
       transactionId: event.transactionId,
-      ...(event.subscriptionId === null && event.checkoutId === null
+      ...(event.subscriptionId === null && checkoutId === null
         ? {
             status: "ignored" as const,
             outcome: "not about a subscription or a checkout",
@@ -153,6 +193,9 @@ async function handlePack(event: BillingEventRow, checkoutId: string) {
   const result = await syncPackCheckout(checkoutId);
   switch (result.outcome) {
     case "granted":
+      if (event.type === "dispute.created") {
+        await stopAutoTopUp(result.userId);
+      }
       if (event.type === "refund.created" && !result.paymentRefunded) {
         throw new Error("The provider does not show the refund yet.");
       }
@@ -187,6 +230,7 @@ async function handle(event: BillingEventRow) {
     await referralPaymentReturned(event.subscriptionId, event.transactionId);
   }
   if (event.type === "dispute.created" && result.outcome === "synced") {
+    await stopAutoTopUp(result.userId);
     await endDisputed(result.userId, event.subscriptionId);
     // Whether or not there was still something to end: disputes come weeks
     // later, and a retry finds the subscription ended by the first try.

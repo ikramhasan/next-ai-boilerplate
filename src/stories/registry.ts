@@ -19,6 +19,7 @@ import { stories as announcementStories } from "@/stories/components/announcemen
 import { stories as answerFilesStories } from "@/stories/components/answer-files.stories";
 import { stories as attachmentStories } from "@/stories/components/attachment.stories";
 import { stories as audioPlayerStories } from "@/stories/components/audio-player.stories";
+import { stories as autoTopUpCardStories } from "@/stories/components/auto-top-up-card.stories";
 import { stories as avatarStories } from "@/stories/components/avatar.stories";
 import { stories as badgeStories } from "@/stories/components/badge.stories";
 import { stories as branchNavigatorStories } from "@/stories/components/branch-navigator.stories";
@@ -263,6 +264,7 @@ export const storyFiles: Record<StorySlug, StoryFile> = {
   "credit-meter": creditMeterStories,
   "answer-files": answerFilesStories,
   "pack-picker": packPickerStories,
+  "auto-top-up-card": autoTopUpCardStories,
   "message-credits": messageCreditsStories,
   "message-time": messageTimeStories,
   "message-attachment": messageAttachmentStories,

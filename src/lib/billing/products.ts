@@ -1,11 +1,15 @@
 import "server-only";
 import { getBackend } from "./backend";
-import { packProductProblems, productProblems } from "./catalogue";
+import {
+  autoPackProductProblems,
+  packProductProblems,
+  productProblems,
+} from "./catalogue";
 import { billingSource } from "./config";
 import type { CreemProduct } from "./creem-schemas";
 import { BillingCatalogueError } from "./errors";
 import { PRODUCT_CACHE_MS } from "./limits";
-import { externalIdOfPack, type PackId } from "./packs";
+import { autoExternalIdOfPack, externalIdOfPack, type PackId } from "./packs";
 import { externalIdOf, type PlanChoice } from "./plans";
 
 /*
@@ -33,6 +37,13 @@ export function productIdFor(choice: PlanChoice): Promise<string> {
 export function packProductIdFor(pack: PackId): Promise<string> {
   return checkedProductId(externalIdOfPack(pack), (product) =>
     packProductProblems(product, pack),
+  );
+}
+
+/** And for the product a pack is sold as for auto top-up. */
+export function autoPackProductIdFor(pack: PackId): Promise<string> {
+  return checkedProductId(autoExternalIdOfPack(pack), (product) =>
+    autoPackProductProblems(product, pack),
   );
 }
 

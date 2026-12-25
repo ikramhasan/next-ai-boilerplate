@@ -610,6 +610,17 @@ adds tax at checkout, and sends receipts and failed-payment emails itself.
    shapes were recorded, not promised; this fails when one the app reads
    changes.
 
+7. **Auto top-up** (optional). Ask support@creem.io to enable
+   card-on-file charges for the store, and for its limits per charge, per
+   customer a month and per store a day. Then set `CREEM_AUTO_TOP_UP=true`
+   and run `pnpm billing:provision` again: it adds three `-auto` products.
+   Check in Creem's dashboard that "Auto top-ups" is on for them. The app's
+   key also needs `saved-card-charges:write` and `:read`. It has never run
+   against real Creem: do it on the test store first. Turn it on as a
+   subscriber, spend below the level, and see one charge at Creem, one pack
+   in the ledger and one email; then decline a card and see it switch off.
+   Unset the variable to stop every automatic purchase at once.
+
 **Watching it.** `pnpm billing:drift` (the key and `DATABASE_URL` in the
 environment) compares every subscription at Creem with the database and
 checks the credit ledger; it prints each difference and exits 1 when there
@@ -621,7 +632,9 @@ knows` (a subscription we hold that Creem does not), `paid for a second
 subscription` (refunded and ended automatically), `bought outside the app`
 (someone paid through the product's own link at Creem, so no account got
 the plan: refund it), and `does not match the plan` (a product changed in
-Creem's dashboard).
+Creem's dashboard), `could not charge a saved card` (the store's
+settings or limits, not the user's card) and `was never settled` (look for
+the payment at Creem and refund it or add the credits).
 
 **Local development.** `pnpm billing:listen <port>` forwards the test
 store's webhooks to a local server through Creem's CLI (no tunnel); it

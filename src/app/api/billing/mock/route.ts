@@ -1,8 +1,11 @@
 import { z } from "zod";
 import { withUser } from "@/lib/auth/route";
+import { topUpIfLow } from "@/lib/billing/auto-top-up-store";
 import { billingMocked } from "@/lib/billing/config";
 import {
+  MOCK_CARD_STEPS,
   refundMockPack,
+  stepMockCard,
   stepMockSubscription,
 } from "@/lib/billing/mock-controls";
 
@@ -23,8 +26,32 @@ const schema = z.object({
     "dispute",
     // The user's latest credit pack is refunded.
     "refund-pack",
+    // What the card saved for auto top-up does from now on.
+    ...MOCK_CARD_STEPS,
+    // The scheduler's next minute, now.
+    "run-auto-top-ups",
   ]),
 });
+
+async function take(
+  userId: string,
+  step: z.infer<typeof schema>["step"],
+): Promise<boolean> {
+  if (step === "refund-pack") {
+    return refundMockPack(userId);
+  }
+  if (step === "run-auto-top-ups") {
+    await topUpIfLow(userId);
+    return true;
+  }
+  const card = MOCK_CARD_STEPS.find((name) => name === step);
+  return card
+    ? stepMockCard(userId, card)
+    : stepMockSubscription(
+        userId,
+        step as Parameters<typeof stepMockSubscription>[1],
+      );
+}
 
 function answer(status: number, body: unknown): Response {
   return Response.json(body, {
@@ -42,9 +69,6 @@ export const POST = withUser(async (request, { user }) => {
     return answer(400, { error: "bad_request" });
   }
   const { step } = parsed.data;
-  const stepped =
-    step === "refund-pack"
-      ? await refundMockPack(user.id)
-      : await stepMockSubscription(user.id, step);
+  const stepped = await take(user.id, step);
   return answer(stepped ? 200 : 409, { stepped });
 });

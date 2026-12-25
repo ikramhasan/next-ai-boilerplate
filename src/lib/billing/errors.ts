@@ -60,7 +60,9 @@ export type BillingRefusalCode =
   /** Nothing to resume. */
   | "notEnding"
   /** The plan is on hold: credits are sold to a running plan only. */
-  | "planInactive";
+  | "planInactive"
+  /** Auto top-up is not offered, or not with these settings. */
+  | "autoTopUpUnavailable";
 
 export class BillingRefusal extends Error {
   override name = "BillingRefusal";

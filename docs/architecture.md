@@ -924,6 +924,90 @@ not subscribing.
   month than its credits were spent already took them back, and must not
   be charged again.
 
+### Auto top-up
+
+Buys a credit pack on the user's saved card when their balance falls below
+a level they set, up to a monthly limit they set. Off until they turn it
+on.
+
+**What the provider allows** (Creem's "card-on-file charges", read in its
+documentation on 2026-12-25; both routes answer on the test and live APIs,
+but nothing has been charged with them yet, see "Known limits"):
+
+- `POST /v1/customers/{id}/charge` charges a saved card without the
+  customer. It needs an `Idempotency-Key`; the same key returns the same
+  charge and never charges twice. Tax is added on top.
+- Creem turns it on per store, on request. Until then every charge is
+  refused. There is no way to ask, so the operator says so
+  (`CREEM_AUTO_TOP_UP`); without it nothing of this is shown.
+- A card is saved only when a one-time product with "Auto top-ups" on is
+  paid for at a checkout. A plan's card cannot be charged. So each pack has
+  a second product (`credits-1000-auto` …), and turning auto top-up on is
+  buying the first pack at a checkout. The plain products stay as they
+  were: the checkout of the others tells the buyer the card will be charged
+  later.
+- A charge makes an order and a completed checkout, which is how the pack
+  is granted.
+
+```
+model call ends ──┐
+scheduler, 1 min ─┴─► balance below the level?
+                         │  one transaction, under the user's lock
+                         ▼
+              mayBuy: on, sold as agreed, plan paid, not suspended,
+              room under the month's limit
+                         │ yes: write auto_top_up_charge (one open per user)
+                         ▼
+              charge the card, key = the row's id
+      ┌──────────────┬───┴──────────┬───────────────────┐
+   charged       processing      declined /          no answer
+      │              │            refused                │
+      ▼              ▼              ▼                    ▼
+ syncPackCheckout  ask again    off, or wait     same key again, while
+ grants, settles   (7 days)     (verdictOf)      mayBuy says yes (23 h),
+ the row, email                                  then unknown
+```
+
+- **Data.** `auto_top_up`: one row per user, what they agreed to (pack, its
+  price and credits, level, limit), the provider's customer, and why it is
+  off. `auto_top_up_charge`: one row per purchase. No card detail is stored.
+  `credit_pack_order.auto_charge_id` ties the order to the purchase, and
+  `top_up_*` on an order hold the choice until its checkout is paid.
+- **One purchase at a time.** The decision and the row are one transaction
+  under the user's lock, and a partial unique index refuses a second open
+  row. Until a purchase is settled (granted, failed or given up) there is
+  no other, so ten answers on three servers buy one pack.
+- **The month** is the calendar month in UTC, like Creem's own cap. The
+  limit covers what leaves the card, tax included, counted when a purchase
+  settles. Tax is known only afterwards, so the next one is expected to be
+  taxed like the last payment. The first pack, bought at the checkout, does
+  not count: the user was there. Limits offered are at least twice the
+  pack's price and levels at most half its credits.
+- **A timeout** leaves the row open. Asking again is the same request with
+  the same key. It is only done while a purchase would be right anyway:
+  had the first request never arrived, this one charges. If the user has
+  turned it off meanwhile, nothing is sent; should the money have been
+  taken, the `checkout.completed` webhook still grants the credits.
+- **Waiting, not off:** a failed plan payment, a plan the user has set to
+  end, a plan payment that was refunded, a suspension, the month's limit.
+  Looked at again every ten minutes.
+- **Off, with an email:** a decline (once: the user decides about their
+  card, and Creem blocks it after a few), a card that can no longer be
+  charged, a pack no longer sold at the price agreed to, any pack refunded
+  (its credits leaving would buy the next), a dispute, a charge never
+  settled. **Off, without one:** the user's own switch, a plan that ended.
+- **Whose card.** Creem files customers by address and keeps one card each.
+  An address that moves to another account takes the customer with it: the
+  payment that saves the new card switches the earlier holder off in the
+  same transaction, and later charges carry the `consent_id` they were
+  agreed under.
+- **Deleting an account** switches it off once the subscription is ended. A
+  charge the bank was still working on may complete afterwards; it is
+  logged for a person to refund, like any pack paid for a deleted account.
+- **`saved_card_charge.failed` and `saved_card_consent.revoked`** are stored
+  and not acted on: an open purchase is asked about every two minutes, and
+  a withdrawn permission is learnt from the next charge, which it refuses.
+
 ### The mock, and time
 
 `CREEM_MOCK=true` swaps the client for an in-process fake with the rules
@@ -934,7 +1018,9 @@ webhooks, signed, through the real `acceptWebhook`. Creem has no test
 clock, and neither does the mock: `integration/billing.test.ts` passes the
 time into `applySnapshot` and the settle pass (a year of months, month by
 month), and `/api/billing/mock` moves a subscription one step (a renewal,
-a failed payment, a refund) for e2e.
+a failed payment, a refund) for e2e, or
+changes what the saved card does (`card-declines`, `card-waits`,
+`card-answer-lost`, `bank-confirms` …).
 
 ### Checking it against Creem
 
@@ -2420,6 +2506,13 @@ caught.
   names the checkout; refunds are read from the payment's amounts, not its
   status word, once a pack is granted.
 - Billing: plan prices are shown before tax; Creem adds tax at checkout.
+- Billing: auto top-up has never charged a real card. The requests, the
+  answers and the webhooks are Creem's documentation and the mock. Not
+  known: how long it keeps an idempotency key (`TOP_UP_RESEND_MS` assumes a
+  day), whether a product answers with `top_ups_enabled`, what a disputed
+  saved card charge sends, and the store's own limits per charge, month and
+  day. Before `CREEM_AUTO_TOP_UP=true` in production, run the steps in
+  docs/deployment.md, section 16, against the test store.
 - A deleted or edited memory's old text stays wherever it was already
   written: in the snapshots stored in chats that saw it, in `tool_call`
   (the tool's input and output) and in `tool_effect` (the recorded result).

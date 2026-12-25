@@ -7,6 +7,7 @@ import { SettingsPageSkeleton } from "@/components/settings/settings-page-skelet
 import { intlLocale, isLocale } from "@/i18n/config";
 import { readAppSettings } from "@/lib/admin/enforcement";
 import { requireUser } from "@/lib/auth/session";
+import { getAutoTopUpView } from "@/lib/billing/auto-top-up-store";
 import { billingEnabled } from "@/lib/billing/config";
 import { getSubscriptionView } from "@/lib/billing/manage";
 import { canBuyPacks } from "@/lib/billing/packs-store";
@@ -44,10 +45,11 @@ async function Billing({
   if (!billingEnabled()) {
     notFound();
   }
-  const [subscription, packs, settings, reward, locale, jar] =
+  const [subscription, packs, autoTopUp, settings, reward, locale, jar] =
     await Promise.all([
       getSubscriptionView(user.id),
       canBuyPacks(user.id),
+      getAutoTopUpView(user.id),
       readAppSettings(),
       pendingInviteeReward(user.id),
       getLocale(),
@@ -83,6 +85,8 @@ async function Billing({
       // hint for which question to ask; the answer comes from the provider.
       purchase={params.purchase === "credits" ? "credits" : "plan"}
       packs={packs}
+      // Whoever has it on can turn it off, whatever became of their plan.
+      autoTopUp={packs || autoTopUp?.on ? autoTopUp : null}
       rewardMicros={reward}
       referralTerms={settings.referralsEnabled ? settings.referralTerms : null}
     />

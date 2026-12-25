@@ -4,6 +4,8 @@ import { and, desc, eq } from "drizzle-orm";
 import { db } from "@/db/client";
 import { billingSubscription } from "@/db/schema/billing";
 import { appOrigin } from "@/lib/auth/route";
+import { lockUser } from "./allowance";
+import { switchOff } from "./auto-top-up-state";
 import { getBackend } from "./backend";
 import { billingEnabled, billingMocked, billingSource } from "./config";
 import { BillingRefusal, BillingUpstreamError } from "./errors";
@@ -244,6 +246,7 @@ export async function endSubscriptionForDeletedAccount(
   }
   const row = await findLiveSubscription(userId);
   if (!row) {
+    await stopCharging(userId);
     return;
   }
   try {
@@ -258,4 +261,14 @@ export async function endSubscriptionForDeletedAccount(
       throw error;
     }
   }
+  await stopCharging(userId);
+}
+
+/** No automatic purchase begins while the account is being deleted. */
+async function stopCharging(userId: string): Promise<void> {
+  await db.transaction(async (tx) => {
+    if (await lockUser(tx, userId)) {
+      await switchOff(tx, userId, "user", { forgetCard: true });
+    }
+  });
 }

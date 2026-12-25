@@ -31,11 +31,20 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import pg from "pg";
 import {
+  autoPackProductProblems,
   expectedProduct,
   packProductProblems,
   productProblems,
 } from "../src/lib/billing/catalogue.ts";
-import { expectedPackProduct, PACK_IDS } from "../src/lib/billing/packs.ts";
+import {
+  CREEM_LIVE_BASE_URL,
+  CREEM_TEST_BASE_URL,
+} from "../src/lib/billing/limits.ts";
+import {
+  expectedAutoPackProduct,
+  expectedPackProduct,
+  PACK_IDS,
+} from "../src/lib/billing/packs.ts";
 import {
   catalogueProducts,
   planOfExternalId,
@@ -204,6 +213,83 @@ function provision(): boolean {
   return allGood;
 }
 
+/** One request to Creem's API, for what its CLI does not know yet. */
+async function creemApi(
+  method: "GET" | "POST",
+  pathAndQuery: string,
+  body?: unknown,
+): Promise<{ status: number; data: unknown }> {
+  const key = apiKey();
+  const base = key.startsWith(TEST_KEY_PREFIX)
+    ? CREEM_TEST_BASE_URL
+    : CREEM_LIVE_BASE_URL;
+  const response = await fetch(new URL(pathAndQuery, base), {
+    method,
+    headers: {
+      "x-api-key": key,
+      ...(body
+        ? // Create only: a product with this key is never changed from here.
+          { "content-type": "application/json", "if-none-match": "*" }
+        : {}),
+    },
+    ...(body ? { body: JSON.stringify(body) } : {}),
+    signal: AbortSignal.timeout(20_000),
+  });
+  return { status: response.status, data: parseJson(await response.text()) };
+}
+
+/**
+ * The packs' auto top-up products, once CREEM_AUTO_TOP_UP says the store
+ * may charge saved cards. Over the API: the pinned CLI drops
+ * `top_ups_enabled`, the one thing these products are for.
+ */
+async function provisionAutoTopUp(): Promise<boolean> {
+  let allGood = true;
+  for (const pack of PACK_IDS) {
+    const { billing_period: _period, ...want } = expectedAutoPackProduct(pack);
+    const created = await creemApi("POST", "/v1/products", want);
+    if (created.status >= 200 && created.status < 300) {
+      console.info(`created   ${want.external_id}`);
+      continue;
+    }
+    if (created.status !== 412) {
+      allGood = false;
+      const { message } = (created.data ?? {}) as { message?: unknown };
+      console.error(
+        `failed    ${want.external_id}: ${created.status} ${String(message ?? "")}`,
+      );
+      continue;
+    }
+    const listed = await creemApi(
+      "GET",
+      `/v1/products/search?external_id=${want.external_id}&page_size=20`,
+    );
+    const found = itemsOf(listed.data).find(
+      (item) => item.external_id === want.external_id,
+    );
+    const problems = found
+      ? autoPackProductProblems(
+          found as unknown as Parameters<typeof autoPackProductProblems>[0],
+          pack,
+        )
+      : ["it exists but could not be read back"];
+    if (problems.length === 0) {
+      console.info(`exists    ${want.external_id}`);
+    } else {
+      allGood = false;
+      console.error(`MISMATCH  ${want.external_id}: ${problems.join("; ")}.`);
+    }
+  }
+  return allGood;
+}
+
+async function provisionAll(): Promise<boolean> {
+  const base = provision();
+  const auto =
+    process.env.CREEM_AUTO_TOP_UP !== "true" || (await provisionAutoTopUp());
+  return base && auto;
+}
+
 function listen(port: string): Promise<number> {
   const endpoints = itemsOf(creem(["webhooks", "list", "--all"]).data);
   let endpoint = endpoints.find(
@@ -357,6 +443,18 @@ const LEDGER_CHECKS: { name: string; sql: string }[] = [
       group by o.id, o.credit_micros
       having -sum(g.amount_micros) > o.credit_micros`,
   },
+  {
+    name: "a paid automatic purchase without its paid credit pack order",
+    sql: `select c.id from auto_top_up_charge c
+      left join credit_pack_order o
+        on o.auto_charge_id = c.id and o.status = 'paid'
+      where c.status = 'paid' and o.id is null`,
+  },
+  {
+    name: "an automatic purchase the provider never settled",
+    sql: `select c.id from auto_top_up_charge c where c.status = 'unknown'
+      or (c.status = 'open' and c.created_at < now() - interval '1 day')`,
+  },
 ];
 
 type Theirs = Map<string, Record<string, unknown>>;
@@ -485,7 +583,7 @@ async function main() {
     process.loadEnvFile(path.join(ROOT, ".env.local"));
   }
   if (command === "provision" && argument === undefined) {
-    process.exit(provision() ? 0 : 1);
+    process.exit((await provisionAll()) ? 0 : 1);
   }
   if (command === "drift" && argument === undefined) {
     process.exit((await drift()) ? 0 : 1);

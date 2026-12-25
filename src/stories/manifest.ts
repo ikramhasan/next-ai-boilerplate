@@ -110,6 +110,7 @@ export const storyManifest = [
   { slug: "context-meter", title: "Context Meter", group: "AI" },
   { slug: "credit-meter", title: "Credit Meter", group: "AI" },
   { slug: "pack-picker", title: "Credit Packs", group: "AI" },
+  { slug: "auto-top-up-card", title: "Auto Top-up", group: "AI" },
   { slug: "message-credits", title: "Message Credits", group: "AI" },
   { slug: "message-time", title: "Message Time", group: "AI" },
   { slug: "run-inspector", title: "Run Inspector", group: "AI" },

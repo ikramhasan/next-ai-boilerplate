@@ -7,11 +7,13 @@ import {
   parsePayment,
   parsePortalLink,
   parseProduct,
+  parseSavedCardCharge,
   parseSearchPage,
   parseSubscription,
 } from "./creem-schemas";
 import { BillingUpstreamError } from "./errors";
 import {
+  CREEM_CHARGE_TIMEOUT_MS,
   CREEM_LIVE_BASE_URL,
   CREEM_READ_RETRIES,
   CREEM_REQUEST_TIMEOUT_MS,
@@ -19,21 +21,25 @@ import {
   CREEM_TEST_KEY_PREFIX,
   SWEEP_PAGE_SIZE,
 } from "./limits";
+import { PLAN_CURRENCY } from "./plans";
 import type { SubscriptionSnapshot } from "./state";
 
 /*
- * Creem's REST API over `fetch`: the eleven calls the app makes, nothing
+ * Creem's REST API over `fetch`: the thirteen calls the app makes, nothing
  * else. Deliberately not the `creem` SDK (it ships an MCP server and its
  * dependencies into the production image for a handful of requests).
  *
  * Reads are retried once on 429, 5xx and connection errors. Writes are
  * never retried: a write that timed out may have happened, and the caller
- * finds out by fetching the subscription again.
+ * finds out by fetching the subscription again (or, for a saved card's
+ * charge, by sending the same key).
  */
 
 interface RequestOptions {
   query?: Record<string, string | number>;
   body?: Record<string, unknown>;
+  headers?: Record<string, string>;
+  timeoutMs?: number;
   /** A 404 is an answer (`MISSING`), not a failure. */
   missingIsAnswer?: boolean;
 }
@@ -110,10 +116,13 @@ export function createCreemBackend({
           "x-api-key": apiKey,
           accept: "application/json",
           ...(body ? { "content-type": "application/json" } : {}),
+          ...options.headers,
         },
         ...(body ? { body } : {}),
         cache: "no-store",
-        signal: AbortSignal.timeout(CREEM_REQUEST_TIMEOUT_MS),
+        signal: AbortSignal.timeout(
+          options.timeoutMs ?? CREEM_REQUEST_TIMEOUT_MS,
+        ),
       });
     } catch (cause) {
       throw new BillingUpstreamError(
@@ -229,6 +238,48 @@ export function createCreemBackend({
       return raw === MISSING
         ? null
         : parsed("transaction", () => parsePayment(raw));
+    },
+
+    async chargeSavedCard({
+      key,
+      customerId,
+      productId,
+      amountCents,
+      consentId,
+    }) {
+      const path = `/v1/customers/${encodeURIComponent(customerId)}/charge`;
+      const response = await send("POST", path, {
+        headers: { "Idempotency-Key": key },
+        timeoutMs: CREEM_CHARGE_TIMEOUT_MS,
+        body: {
+          product_id: productId,
+          currency: PLAN_CURRENCY,
+          amount: amountCents,
+          ...(consentId ? { consent_id: consentId } : {}),
+        },
+      });
+      const json = await jsonOf(response);
+      // 402 is a charge that was declined: an answer, with its reason.
+      if (response.ok || response.status === 402) {
+        return {
+          charge: parsed("saved card charge", () => parseSavedCardCharge(json)),
+        };
+      }
+      const { code } = parseErrorBody(json);
+      if (response.status === 422) {
+        return { refused: code ?? "refused" };
+      }
+      throw failure(`Creem POST ${path}`, response.status, json);
+    },
+
+    async getSavedCardCharge(chargeId) {
+      const raw = await read(
+        `/v1/saved-card-charges/${encodeURIComponent(chargeId)}`,
+        { missingIsAnswer: true },
+      );
+      return raw === MISSING
+        ? null
+        : parsed("saved card charge", () => parseSavedCardCharge(raw));
     },
 
     async getSubscription(subscriptionId) {

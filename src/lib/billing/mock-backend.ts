@@ -7,6 +7,7 @@ import {
   parseCheckout,
   parsePayment,
   parseProduct,
+  parseSavedCardCharge,
   parseSubscription,
 } from "./creem-schemas";
 import { BillingUpstreamError } from "./errors";
@@ -14,7 +15,9 @@ import { SWEEP_PAGE_SIZE } from "./limits";
 import {
   type CreditPack,
   currentPackId,
+  expectedAutoPackProduct,
   expectedPackProduct,
+  isAutoPackProduct,
   packOfExternalId,
 } from "./packs";
 import {
@@ -39,6 +42,10 @@ import { addMonths } from "./state";
  *   `refunded`.
  * - A credit pack (a one-time product) is an order with one payment; a
  *   refund marks that payment `refunded` and leaves the order `paid`.
+ * - Paying for a pack's auto top-up product saves the customer's card (one
+ *   each, the newest). Charging it follows Creem's documentation, never
+ *   seen live: the same key returns the same charge, and a paid charge is
+ *   an order with a checkout that carries nothing of ours but the customer.
  *
  * State lives on `globalThis` so dev hot reloads keep it. Paying happens
  * on `/settings/billing/mock-checkout`, and time is moved by hand
@@ -65,7 +72,8 @@ interface MockSubscription {
 
 interface MockCheckout {
   id: string;
-  userId: string;
+  /** Null on the checkout behind a charge on a saved card. */
+  userId: string | null;
   externalId: string;
   customerId: string;
   successUrl: string;
@@ -93,7 +101,45 @@ function paymentStatus(payment: MockPayment): string {
   return payment.refundedCents > 0 ? "partially_refunded" : "paid";
 }
 
+/** What the bank does with a customer's saved card. */
+export type MockCardBehaviour =
+  | "pays"
+  | "declines"
+  /** The bank asks for confirmation: `mockSettleSavedCard` decides it. */
+  | "waits"
+  /** Charged, but the answer never arrives. */
+  | "answer-lost"
+  /** The request never arrives. */
+  | "request-lost"
+  /** Turned down before the card is touched, with this code. */
+  | { refuses: string }
+  /** The store may not charge cards at all (403). */
+  | "store-off";
+
+interface MockSavedCard {
+  consentId: string;
+  behaviour: MockCardBehaviour;
+}
+
+interface MockCardCharge {
+  id: string;
+  customerId: string;
+  externalId: string;
+  consentId: string;
+  /** The request, to notice a key used for another one. */
+  request: string;
+  amountCents: number;
+  state: "charged" | "declined" | "charging";
+  checkoutId: string | null;
+}
+
 interface MockState {
+  /** Saved cards, by customer. */
+  cards: Map<string, MockSavedCard>;
+  /** Charges on them, by idempotency key. */
+  cardCharges: Map<string, MockCardCharge>;
+  /** Tax added to a pack, in percent. */
+  taxPercent: number;
   subscriptions: Map<string, MockSubscription>;
   checkouts: Map<string, MockCheckout>;
   /** Credit packs' payments, by id. */
@@ -117,6 +163,9 @@ function state(): MockState {
     throw new Error("The billing mock is off (CREEM_MOCK).");
   }
   globalForMock.__billingMock ??= {
+    cards: new Map(),
+    cardCharges: new Map(),
+    taxPercent: 0,
     subscriptions: new Map(),
     checkouts: new Map(),
     payments: new Map(),
@@ -149,7 +198,12 @@ function expectedOf(externalId: string) {
   }
   const pack = packOfExternalId(externalId);
   const current = pack ? currentPackId(pack.id) : null;
-  return current ? expectedPackProduct(current) : null;
+  if (!current) {
+    return null;
+  }
+  return isAutoPackProduct(externalId)
+    ? expectedAutoPackProduct(current)
+    : expectedPackProduct(current);
 }
 
 function rawProduct(externalId: string) {
@@ -200,7 +254,10 @@ function rawCheckout(checkout: MockCheckout, withUrl: boolean) {
         }
       : { product: rawProduct(checkout.externalId) }),
     units: checkout.units,
-    metadata: { userId: checkout.userId },
+    metadata: checkout.userId ? { userId: checkout.userId } : null,
+    ...(paid
+      ? { customer: { id: checkout.customerId, object: "customer" } }
+      : {}),
     subscription: checkout.subscriptionId,
     // Like the provider's: the order stays `paid` after a refund (the
     // payment says `refunded`).
@@ -295,6 +352,52 @@ function choiceOfSubscription(sub: MockSubscription): PlanChoice {
   return choice;
 }
 
+const withTax = (cents: number) =>
+  cents + Math.ceil((cents * state().taxPercent) / 100);
+
+function rawCardCharge(charge: MockCardCharge) {
+  return {
+    id: charge.id,
+    object: "saved_card_charge",
+    state: charge.state,
+    customer_id: charge.customerId,
+    consent_id: charge.consentId,
+    price_amount: charge.amountCents,
+    tax_amount: withTax(charge.amountCents) - charge.amountCents,
+    amount: withTax(charge.amountCents),
+    currency: "USD",
+    checkout_id: charge.checkoutId,
+    decline_category: charge.state === "declined" ? "card_declined" : null,
+  };
+}
+
+/** The bank paid: an order, with a checkout nobody opened. */
+function takePayment(charge: MockCardCharge): MockCheckout {
+  const mock = state();
+  const payment: MockPayment = {
+    id: nextId("tran"),
+    amountCents: withTax(charge.amountCents),
+    refundedCents: 0,
+    lagCents: 0,
+    orderId: nextId("ord"),
+  };
+  mock.payments.set(payment.id, payment);
+  const checkout: MockCheckout = {
+    id: nextId("ch"),
+    userId: null,
+    externalId: charge.externalId,
+    customerId: charge.customerId,
+    successUrl: "",
+    subscriptionId: null,
+    order: { id: payment.orderId, transactionId: payment.id },
+    units: 1,
+  };
+  mock.checkouts.set(checkout.id, checkout);
+  charge.state = "charged";
+  charge.checkoutId = checkout.id;
+  return checkout;
+}
+
 const backend: BillingBackend = {
   async findProduct(externalId) {
     failIfAsked();
@@ -340,6 +443,90 @@ const backend: BillingBackend = {
     }
     const payment = state().payments.get(transactionId);
     return payment ? parsePayment(rawPayment(payment)) : null;
+  },
+
+  async chargeSavedCard({
+    key,
+    customerId,
+    productId,
+    amountCents,
+    consentId,
+  }) {
+    failIfAsked();
+    // As long as a request takes, so two at once really overlap.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const mock = state();
+    const externalId = externalIdOfProduct(productId);
+    const card = mock.cards.get(customerId);
+    mock.calls.push(`charge:${key}`);
+    if (card?.behaviour === "store-off") {
+      throw new BillingUpstreamError("Creem (mock) answered 403.", {
+        retryable: false,
+        status: 403,
+        code: "saved_card_charges_unavailable",
+      });
+    }
+    const request = JSON.stringify([
+      customerId,
+      productId,
+      amountCents,
+      consentId,
+    ]);
+    const before = mock.cardCharges.get(key);
+    if (before) {
+      if (before.request !== request) {
+        throw new BillingUpstreamError("Creem (mock) answered 409.", {
+          retryable: false,
+          status: 409,
+          code: "idempotency_key_reused",
+        });
+      }
+      return { charge: parseSavedCardCharge(rawCardCharge(before)) };
+    }
+    if (!(externalId && isAutoPackProduct(externalId))) {
+      return { refused: "product_not_top_up_enabled" };
+    }
+    if (!card || (consentId && consentId !== card.consentId)) {
+      return { refused: "consent_revoked" };
+    }
+    const { behaviour } = card;
+    if (typeof behaviour === "object") {
+      return { refused: behaviour.refuses };
+    }
+    const lost = new BillingUpstreamError("Creem (mock) did not answer.", {
+      retryable: true,
+    });
+    if (behaviour === "request-lost") {
+      throw lost;
+    }
+    const charge: MockCardCharge = {
+      id: nextId("scc"),
+      customerId,
+      externalId,
+      consentId: card.consentId,
+      request,
+      amountCents,
+      state: "charging",
+      checkoutId: null,
+    };
+    mock.cardCharges.set(key, charge);
+    if (behaviour === "declines") {
+      charge.state = "declined";
+    } else if (behaviour !== "waits") {
+      takePayment(charge);
+    }
+    if (behaviour === "answer-lost") {
+      throw lost;
+    }
+    return { charge: parseSavedCardCharge(rawCardCharge(charge)) };
+  },
+
+  async getSavedCardCharge(chargeId) {
+    failIfAsked();
+    const charge = [...state().cardCharges.values()].find(
+      ({ id }) => id === chargeId,
+    );
+    return charge ? parseSavedCardCharge(rawCardCharge(charge)) : null;
   },
 
   async getSubscription(subscriptionId) {
@@ -455,7 +642,7 @@ export function mockPayCheckout(checkoutId: string): {
   const mock = state();
   const checkout = mock.checkouts.get(checkoutId);
   const choice = checkout ? planOfExternalId(checkout.externalId) : null;
-  if (!(checkout && choice) || checkout.subscriptionId) {
+  if (!(checkout?.userId && choice) || checkout.subscriptionId) {
     return null;
   }
   const now = Date.now();
@@ -489,7 +676,7 @@ export function mockPeriodStart(subscriptionId: string): number | null {
 
 /** Who a mock checkout was made for, and what for: a plan or a pack. */
 export function mockCheckoutOf(checkoutId: string): {
-  userId: string;
+  userId: string | null;
   choice: PlanChoice | null;
   pack: CreditPack | null;
   paid: boolean;
@@ -527,13 +714,19 @@ export function mockPayPackCheckout(
   checkout.units = units;
   const payment: MockPayment = {
     id: nextId("tran"),
-    amountCents: pack.priceCents * units,
+    amountCents: withTax(pack.priceCents * units),
     refundedCents: 0,
     lagCents: 0,
     orderId: nextId("ord"),
   };
   mock.payments.set(payment.id, payment);
   checkout.order = { id: payment.orderId, transactionId: payment.id };
+  if (isAutoPackProduct(checkout.externalId)) {
+    mock.cards.set(checkout.customerId, {
+      consentId: nextId("consent"),
+      behaviour: "pays",
+    });
+  }
   const url = new URL(checkout.successUrl);
   url.searchParams.set("checkout_id", checkout.id);
   url.searchParams.set("order_id", payment.orderId);
@@ -589,6 +782,57 @@ export function mockRefundPack(
       order: { id: payment.orderId, object: "order" },
     },
   };
+}
+
+/** What the bank does with this customer's saved card from now on. */
+export function mockSavedCard(
+  customerId: string,
+  behaviour: MockCardBehaviour,
+): boolean {
+  const card = state().cards.get(customerId);
+  if (card) {
+    card.behaviour = behaviour;
+  }
+  return card !== undefined;
+}
+
+/**
+ * The bank decides a charge it was still confirming. Returns the webhook
+ * the provider sends, or null when none is waiting.
+ */
+export function mockSettleSavedCard(
+  customerId: string,
+  result: "paid" | "declined",
+): { type: string; object: unknown } | null {
+  const charge = [...state().cardCharges.values()].find(
+    (item) => item.customerId === customerId && item.state === "charging",
+  );
+  if (!charge) {
+    return null;
+  }
+  if (result === "declined") {
+    charge.state = "declined";
+    return { type: "saved_card_charge.failed", object: rawCardCharge(charge) };
+  }
+  return {
+    type: "checkout.completed",
+    object: rawCheckout(takePayment(charge), false),
+  };
+}
+
+/** The checkout of a customer's latest paid charge: its webhook's object. */
+export function mockCheckoutOfCharge(customerId: string): unknown {
+  const charge = [...state().cardCharges.values()]
+    .reverse()
+    .find((item) => item.customerId === customerId && item.checkoutId);
+  const checkout = charge?.checkoutId
+    ? state().checkouts.get(charge.checkoutId)
+    : undefined;
+  return checkout ? rawCheckout(checkout, false) : null;
+}
+
+export function mockTax(percent: number): void {
+  state().taxPercent = percent;
 }
 
 /** The payment catches up with the refunds it did not show yet. */

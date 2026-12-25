@@ -6,6 +6,7 @@ import type {
   CreemCheckout,
   CreemPayment,
   CreemProduct,
+  SavedCardCharge,
 } from "./creem-schemas";
 import { BillingUnavailableError } from "./errors";
 import { getMockBackend } from "./mock-backend";
@@ -18,6 +19,18 @@ import type { SubscriptionSnapshot } from "./state";
  * CREEM_MOCK=true). Every value crossing it has been parsed with zod
  * (`creem-schemas.ts`).
  */
+
+export interface SavedCardRequest {
+  key: string;
+  customerId: string;
+  productId: string;
+  /** US cents, before tax. */
+  amountCents: number;
+  /** Charge only under this permission; null: the customer's current one. */
+  consentId: string | null;
+}
+
+export type SavedCardAnswer = { charge: SavedCardCharge } | { refused: string };
 
 export interface BillingBackend {
   /** The store's product with this `external_id`; null when there is none. */
@@ -37,6 +50,16 @@ export interface BillingBackend {
    * how much of it was refunded. Null when Creem does not know it.
    */
   getPayment(transactionId: string): Promise<CreemPayment | null>;
+  /**
+   * Charge a customer's saved card for a pack, without them. The same
+   * `key` with the same request returns the first charge and never takes
+   * money twice, so this one write may be repeated after a timeout.
+   * `refused`: turned down before the card was touched. Throws when what
+   * happened is not known, or the request itself was wrong.
+   */
+  chargeSavedCard(input: SavedCardRequest): Promise<SavedCardAnswer>;
+  /** A charge as it is now; null when Creem does not know it. */
+  getSavedCardCharge(chargeId: string): Promise<SavedCardCharge | null>;
   /** Null when Creem does not know the subscription. */
   getSubscription(subscriptionId: string): Promise<SubscriptionSnapshot | null>;
   /**

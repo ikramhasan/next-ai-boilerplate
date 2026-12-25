@@ -15,6 +15,7 @@ import {
 } from "@/lib/ai/pricing/cost";
 import { getModelPrice } from "@/lib/ai/pricing/prices";
 import { reportGeneration } from "@/lib/analytics/ai";
+import { nudgeAutoTopUp } from "@/lib/billing/auto-top-up-store";
 import { getCreditBalance } from "@/lib/credits/balance";
 import {
   chargeMicros,
@@ -169,6 +170,7 @@ async function chargeFacts(callKey: string) {
     .select({
       requestedModelId: modelCall.requestedModelId,
       markupBps: modelCall.creditMarkupBps,
+      userId: modelCall.userId,
     })
     .from(modelCall)
     .where(eq(modelCall.callKey, callKey));
@@ -478,6 +480,10 @@ export async function completeModelCall(input: {
     .set(values)
     .where(eq(modelCall.callKey, input.callKey));
   reportGeneration(input.callKey);
+  if (facts.userId) {
+    // Not waited for: an answer never hangs on a payment.
+    nudgeAutoTopUp(facts.userId);
+  }
   return { costNanoUsd, creditMicros };
 }
 

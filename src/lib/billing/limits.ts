@@ -135,3 +135,33 @@ export const PACK_REFUND_SWEEP_BATCH = 200;
 export const PACK_REFUND_SWEEP_MAX = 5000;
 /** Per-user rate limit of starting a credit pack checkout. */
 export const PACK_CHECKOUT_RATE_LIMIT = { window: 60, max: 6 } as const;
+
+/**
+ * Charging a saved card waits for the bank, so it is given longer than
+ * other requests. Never made while anyone waits for the answer.
+ */
+export const CREEM_CHARGE_TIMEOUT_MS = 30 * SECOND;
+/**
+ * Before an open automatic purchase is asked about again: longer than the
+ * request itself, so two servers never send it at the same time.
+ */
+export const TOP_UP_CHECK_DELAY_MS = 2 * MINUTE;
+/**
+ * A charge the provider never answered is sent again with its key for this
+ * long. Providers keep such keys for a day at least; past that, the same
+ * key might charge again, so it is left as `unknown`.
+ */
+export const TOP_UP_RESEND_MS = 23 * HOUR;
+/** A charge the provider is still working on is followed for this long. */
+export const TOP_UP_FOLLOW_MS = 7 * DAY;
+/** After finding the month's limit reached (or the plan ending). */
+export const TOP_UP_LOOK_AGAIN_MS = 10 * MINUTE;
+/** Users looked at, and charges asked about, per scheduler run. */
+export const TOP_UP_BATCH_SIZE = 50;
+/** At the same time: each may wait for a bank. */
+export const TOP_UP_CONCURRENCY = 5;
+/** An email that could not be sent is tried again after this, for a while. */
+export const TOP_UP_NOTICE_RETRY_MS = 10 * MINUTE;
+export const TOP_UP_NOTICE_GIVE_UP_MS = 2 * DAY;
+/** Per-user rate limit of turning auto top-up on or changing it. */
+export const AUTO_TOP_UP_RATE_LIMIT = { window: 60, max: 6 } as const;

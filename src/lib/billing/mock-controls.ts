@@ -2,9 +2,10 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { and, desc, eq } from "drizzle-orm";
 import { db } from "@/db/client";
-import { creditPackOrder } from "@/db/schema/billing";
+import { autoTopUp, creditPackOrder } from "@/db/schema/billing";
 import { webhookSecret } from "./config";
 import {
+  type MockCardBehaviour,
   type MockLifecycleStep,
   mockCheckoutOf,
   mockLifecycle,
@@ -12,6 +13,8 @@ import {
   mockPayPackCheckout,
   mockPeriodStart,
   mockRefundPack,
+  mockSavedCard,
+  mockSettleSavedCard,
 } from "./mock-backend";
 import { signWebhookBody } from "./signature";
 import { findLiveSubscription } from "./sync";
@@ -137,4 +140,48 @@ export async function refundMockPack(userId: string): Promise<boolean> {
   }
   await deliverMockWebhook(event.type, event.object);
   return true;
+}
+
+const CARD_STEPS = {
+  "card-pays": "pays",
+  "card-declines": "declines",
+  "card-waits": "waits",
+  "card-answer-lost": "answer-lost",
+  "card-revoked": { refuses: "consent_revoked" },
+} as const satisfies Record<string, MockCardBehaviour>;
+
+export const MOCK_CARD_STEPS = [
+  "card-pays",
+  "card-declines",
+  "card-waits",
+  "card-answer-lost",
+  "card-revoked",
+  // The bank decides a charge it was confirming.
+  "bank-confirms",
+  "bank-declines",
+] as const;
+
+/** Change what the signed-in user's saved card does (tests, e2e). */
+export async function stepMockCard(
+  userId: string,
+  step: (typeof MOCK_CARD_STEPS)[number],
+): Promise<boolean> {
+  const [row] = await db
+    .select({ customerId: autoTopUp.customerId })
+    .from(autoTopUp)
+    .where(and(eq(autoTopUp.source, "mock"), eq(autoTopUp.userId, userId)));
+  if (!row?.customerId) {
+    return false;
+  }
+  if (step !== "bank-confirms" && step !== "bank-declines") {
+    return mockSavedCard(row.customerId, CARD_STEPS[step]);
+  }
+  const event = mockSettleSavedCard(
+    row.customerId,
+    step === "bank-confirms" ? "paid" : "declined",
+  );
+  if (event) {
+    await deliverMockWebhook(event.type, event.object);
+  }
+  return event !== null;
 }

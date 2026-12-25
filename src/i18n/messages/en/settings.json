@@ -218,6 +218,36 @@
       "buyLabel": "Buy {credits} credits for {price}",
       "added": "{credits} credits added"
     },
+    "autoTopUp": {
+      "title": "Auto top-up",
+      "off": "Off",
+      "turnOn": "Turn on",
+      "edit": "Edit",
+      "switchLabel": "Auto top-up",
+      "summary": "{credits} credits for {price} when below {threshold}",
+      "limitLine": "Up to {limit} a month",
+      "waiting": {
+        "limit": "Monthly limit reached",
+        "plan": "On hold until your plan renews"
+      },
+      "reasons": {
+        "declined": "Your card was declined",
+        "card": "Your saved card can’t be charged",
+        "price": "The price changed",
+        "refunded": "Turned off after a refund",
+        "disputed": "Turned off after a dispute",
+        "unknown": "Your last payment couldn’t be confirmed"
+      },
+      "pack": "Buy",
+      "packOption": "{credits} credits for {price}",
+      "threshold": "When balance is below",
+      "thresholdOption": "{credits} credits",
+      "limit": "Monthly limit, tax included",
+      "firstPurchase": "You buy the first {credits} credits now. After that, your card is charged {price} plus tax each time.",
+      "savedCard": "Your saved card is charged {price} plus tax each time.",
+      "continue": "Continue to payment",
+      "save": "Save"
+    },
     "errors": {
       "unavailable": "Billing isn't available.",
       "provider": "That didn't work. Try again in a moment.",
@@ -226,7 +256,8 @@
       "ending": "Resume your plan before changing it.",
       "paymentFailed": "Update your card first.",
       "notEnding": "Your plan isn't ending.",
-      "planInactive": "Your plan isn't active."
+      "planInactive": "Your plan isn't active.",
+      "autoTopUpUnavailable": "Auto top-up isn’t available."
     },
     "mock": {
       "pageTitle": "Test checkout",

@@ -59,6 +59,11 @@ export function referralUrl(code: string): string {
   return new URL(`/i/${code}`, origin()).toString();
 }
 
+/** Settings → Billing, for emails about money. */
+export function billingUrl(): string {
+  return new URL("/settings/billing", origin()).toString();
+}
+
 export function referralsUrl(): string {
   return new URL("/referrals", origin()).toString();
 }

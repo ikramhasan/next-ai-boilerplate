@@ -46,6 +46,23 @@ export function externalIdOfPack(pack: string): string {
 }
 
 /**
+ * The product a pack is sold as for auto top-up: the same pack at the same
+ * price, marked at the provider so that paying for it saves the card
+ * (`top_ups_enabled`). Its own product, because the provider's checkout
+ * then says the card will be charged later: a one-off purchase must not.
+ */
+export function autoExternalIdOfPack(pack: string): string {
+  return `${pack}-auto`;
+}
+
+const AUTO_SUFFIX = "-auto";
+
+/** Whether a provider product is a pack's auto top-up product. */
+export function isAutoPackProduct(externalId: string | null): boolean {
+  return externalId?.endsWith(AUTO_SUFFIX) === true;
+}
+
+/**
  * Packs no longer sold whose open orders are still honoured (a checkout
  * made before the change can still be paid). Ids are plain strings: the
  * database does not constrain `credit_pack_order.pack` to today's packs,
@@ -65,11 +82,14 @@ export function packOfExternalId(
   if (!externalId) {
     return null;
   }
+  const id = externalId.endsWith(AUTO_SUFFIX)
+    ? externalId.slice(0, -AUTO_SUFFIX.length)
+    : externalId;
   return (
     Object.values(CREDIT_PACKS).find(
-      (pack) => externalIdOfPack(pack.id) === externalId,
+      (pack) => externalIdOfPack(pack.id) === id,
     ) ??
-    LEGACY_PACKS.find((pack) => pack.id === externalId) ??
+    LEGACY_PACKS.find((pack) => pack.id === id) ??
     null
   );
 }
@@ -88,6 +108,15 @@ export function expectedPackProduct(pack: PackId) {
     billing_period: "once",
     tax_mode: "exclusive",
     tax_category: "saas",
+  } as const;
+}
+
+/** The auto top-up product of a pack: the same, with the card saved. */
+export function expectedAutoPackProduct(pack: PackId) {
+  return {
+    ...expectedPackProduct(pack),
+    external_id: autoExternalIdOfPack(pack),
+    top_ups_enabled: true,
   } as const;
 }
 
