@@ -1384,16 +1384,20 @@ read it, nothing more. Rules for changing it are in AGENTS.md ("Sharing").
   reports a chat takes no more (the answer is the same). A report belongs
   to the chat, so it outlives the link and goes with the chat.
 - **Takedown.** An admin settles a reported chat's open reports together on
-  `/admin/reports` ("Admin"): dismiss them, or take the link down, which
+  `/admin/reports` ("Admin"): dismiss the ones on
+  screen (one that arrived meanwhile stays open), or take the link down, which
   sets `chat_share.taken_down_at`. From the next request the page, its
   images and "Shared with me" treat it as missing (a shared chat has no
   export of its own; one would have to pass `resolveShareAccess`). The row
   stays, and that is what stops the owner: while it is there, `owner.ts`
   refuses to publish, invite, update or stop (`refuseRemoved`), in a chat
-  branched off it too. That check follows `branched_from_chat_id`, so it is
-  a hurdle and not a wall: deleting the original clears it, and nothing
-  stops someone pasting the text into a new chat; a ban is the answer to
-  that. The owner is told by email (`notices.ts`), in "Shared by me" and in
+  branched off it too. Links that branches already have go down with it (the
+  same `taken_down_at`, by which a restore brings back exactly those). This
+  follows `branched_from_chat_id` downwards only, so it is a hurdle and not
+  a wall: the chat a removed branch came from can still be shared (what was
+  wrong may have come after they parted), deleting the original frees its
+  unshared branches, and nothing stops someone pasting the text into a new
+  chat; a ban is the answer to that. The owner is told by email (`notices.ts`), in "Shared by me" and in
   the share dialog, never that anyone reported it. An admin can restore the
   link: the same address opens for the same people.
 - **The switch** (`app_setting.public_links_enabled`, Admin → Settings)

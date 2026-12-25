@@ -156,6 +156,16 @@ async function refusal(work: Promise<unknown>): Promise<string> {
   return "no refusal";
 }
 
+/** Dismiss every report the chat has, as if all were on screen. */
+async function dismiss(chatId: string) {
+  const rows = await reportsOf(chatId);
+  return actions.dismissShareReports({
+    chatId,
+    reportIds:
+      rows.length > 0 ? rows.map((row) => row.id) : [crypto.randomUUID()],
+  });
+}
+
 const reportsOf = (chatId: string) =>
   db.select().from(shareReport).where(eq(shareReport.chatId, chatId));
 
@@ -350,7 +360,7 @@ describe("the admin's side", () => {
     await reportShare(shareId, null, REASON);
     const decisions = [
       actions.takeDownShare,
-      actions.dismissShareReports,
+      ({ chatId: id }: { chatId: string }) => dismiss(id),
       actions.restoreShare,
     ];
     for (const account of [null, normal]) {
@@ -421,7 +431,7 @@ describe("the admin's side", () => {
     const { chatId, shareId } = await publicChat();
     for (const decide of [
       actions.takeDownShare,
-      actions.dismissShareReports,
+      ({ chatId: id }: { chatId: string }) => dismiss(id),
       actions.restoreShare,
     ]) {
       expect(await decide({ chatId })).toMatchObject({
@@ -529,6 +539,36 @@ describe("a takedown", () => {
     expect(await stopSharing(owner.id, chatId)).toBe(true);
   });
 
+  it("takes the links of its branches along, and brings back only those", async () => {
+    const source = await publicChat();
+    const branchOf = async (chatId: string) => {
+      const { chatId: id } = await seedChat(owner.id, {
+        branchedFromChatId: chatId,
+      });
+      const share = await setSharePublic(owner.id, id, true);
+      return { chatId: id, shareId: share?.shareId ?? "" };
+    };
+    const branch = await branchOf(source.chatId);
+    const deeper = await branchOf(branch.chatId);
+    const earlier = await branchOf(source.chatId);
+    const other = await publicChat();
+    for (const { shareId } of [source, earlier]) {
+      await reportShare(shareId, null, REASON);
+    }
+    await actions.takeDownShare({ chatId: earlier.chatId });
+    await actions.takeDownShare({ chatId: source.chatId });
+    for (const { shareId } of [source, branch, deeper, earlier]) {
+      expect(await loadSharedChat(shareId, null)).toBeNull();
+    }
+    expect(await loadSharedChat(other.shareId, null)).not.toBeNull();
+    await actions.restoreShare({ chatId: source.chatId });
+    for (const { shareId } of [source, branch, deeper]) {
+      expect(await loadSharedChat(shareId, null)).not.toBeNull();
+    }
+    // Taken down for itself, before: it stays down.
+    expect(await loadSharedChat(earlier.shareId, null)).toBeNull();
+  });
+
   it("never leaves a removed chat shareable when the owner stops it at the same moment", async () => {
     const { chatId, shareId } = await publicChat();
     await reportShare(shareId, null, REASON);
@@ -545,7 +585,10 @@ describe("a takedown", () => {
   it("is refused for an admin's own link and another admin's", async () => {
     const mine = await publicChat(admin);
     await reportShare(mine.shareId, null, REASON);
-    for (const decide of [actions.takeDownShare, actions.dismissShareReports]) {
+    for (const decide of [
+      actions.takeDownShare,
+      ({ chatId: id }: { chatId: string }) => dismiss(id),
+    ]) {
       expect(await decide({ chatId: mine.chatId })).toMatchObject({
         ok: false,
         status: 400,
@@ -553,9 +596,7 @@ describe("a takedown", () => {
     }
     // Once they stopped sharing it there is nothing left to judge.
     await stopSharing(admin.id, mine.chatId);
-    expect(
-      await actions.dismissShareReports({ chatId: mine.chatId }),
-    ).toMatchObject({ ok: true });
+    expect(await dismiss(mine.chatId)).toMatchObject({ ok: true });
 
     const theirs = await publicChat(normal);
     await reportShare(theirs.shareId, null, REASON);
@@ -564,9 +605,7 @@ describe("a takedown", () => {
       expect(
         await actions.takeDownShare({ chatId: theirs.chatId }),
       ).toMatchObject({ ok: false, status: 403 });
-      expect(
-        await actions.dismissShareReports({ chatId: theirs.chatId }),
-      ).toMatchObject({ ok: true });
+      expect(await dismiss(theirs.chatId)).toMatchObject({ ok: true });
     } finally {
       await run$(process.execPath, [
         "scripts/admin.mts",
@@ -582,7 +621,7 @@ describe("dismissing", () => {
     const { chatId, shareId } = await publicChat();
     await reportShare(shareId, null, REASON);
     await reportShare(shareId, null, REASON);
-    expect(await actions.dismissShareReports({ chatId })).toEqual({
+    expect(await dismiss(chatId)).toEqual({
       ok: true,
       data: { dismissed: 2 },
     });
@@ -591,16 +630,24 @@ describe("dismissing", () => {
       targetUserId: owner.id,
       details: { chatId, reports: 2 },
     });
-    expect(await actions.dismissShareReports({ chatId })).toMatchObject({
+    expect(await dismiss(chatId)).toMatchObject({
       ok: false,
       status: 404,
     });
+    // One arrives after the admin's page was drawn: it stays open.
     await reportShare(shareId, null, REASON);
     const context = await requireAdminApi();
-    expect((await entryOf(context, chatId))?.reports).toHaveLength(1);
-    expect((await entryOf(context, chatId, "dismissed"))?.reports).toHaveLength(
-      2,
-    );
+    const seen = (await entryOf(context, chatId))?.reports ?? [];
+    await reportShare(shareId, null, { reason: "private", note: "New" });
+    expect(
+      await actions.dismissShareReports({
+        chatId,
+        reportIds: seen.map((report) => report.id),
+      }),
+    ).toEqual({ ok: true, data: { dismissed: 1 } });
+    expect((await entryOf(context, chatId))?.reports).toMatchObject([
+      { reason: "private", note: "New" },
+    ]);
     expect(
       await db
         .select()

@@ -85,7 +85,9 @@ function ReportForm({
       </DialogHeader>
       <DialogBody className="flex flex-col gap-5">
         <FieldSet>
-          <FieldLegend variant="label">{t("reason")}</FieldLegend>
+          <FieldLegend variant="label" className="data-[variant=label]:mb-3">
+            {t("reason")}
+          </FieldLegend>
           <RadioGroup
             variant="secondary"
             value={reason}

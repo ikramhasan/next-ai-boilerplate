@@ -94,13 +94,18 @@ async function report(request: Request, shareId: string): Promise<Response> {
       ? json(400, { error: "captcha_failed" })
       : json(503, { error: "captcha_unavailable" });
   }
-  const perClient = await consumeRateLimit(
-    `share-report:client:${client}`,
-    REPORTS_PER_CLIENT,
-  );
-  const allowed = perClient.allowed
-    ? await consumeRateLimit("share-report:all", REPORTS_GLOBAL)
-    : perClient;
+  // Without a client address one person's few reports would use up
+  // everybody's: the captcha and the global limit hold alone then.
+  const perClient = ip
+    ? await consumeRateLimit(
+        `share-report:client:${client}`,
+        REPORTS_PER_CLIENT,
+      )
+    : null;
+  const allowed =
+    perClient && !perClient.allowed
+      ? perClient
+      : await consumeRateLimit("share-report:all", REPORTS_GLOBAL);
   if (!allowed.allowed) {
     return rateLimited(allowed.retryAfter);
   }

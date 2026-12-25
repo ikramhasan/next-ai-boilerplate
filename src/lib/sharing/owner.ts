@@ -175,6 +175,8 @@ async function ensureShare(
     .onConflictDoNothing({ target: chatShare.chatId })
     .returning({ id: chatShare.id });
   if (created) {
+    // The insert waits for an admin's decision about this user: look again.
+    await refuseRemoved(tx, owned.id);
     return created;
   }
   // Unreachable while the chat row is locked; kept for safety.

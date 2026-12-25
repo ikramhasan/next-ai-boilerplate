@@ -20,11 +20,16 @@ const FALLBACK = { id: "x", name: "Ada", email: "ada@example.com" };
 const at = (hours: number) =>
   new Date(new Date(ADMIN_NOW).getTime() - hours * 3_600_000).toISOString();
 
+type Report = Omit<AdminReportEntry["reports"][number], "id">;
+
 const entry = (
   index: number,
-  item: Partial<AdminReportEntry>,
+  {
+    reports = [{ reason: "scam", note: null, at: at(index) }],
+    ...item
+  }: Partial<Omit<AdminReportEntry, "reports">> & { reports?: Report[] },
 ): AdminReportEntry => ({
-  reports: [{ reason: "scam", note: null, at: at(index) }],
+  reports: reports.map((report, id) => ({ id: String(id), ...report })),
   owner: owners[index % owners.length] ?? FALLBACK,
   chatId: `01a27465-0000-7000-8000-00000000000${index}`,
   messageId: `01a27465-0000-7000-8000-00000000001${index}`,

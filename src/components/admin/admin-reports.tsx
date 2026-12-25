@@ -129,15 +129,19 @@ export function AdminReports({
 
   /** Run a decision: sudo, toast, refresh. The error, if any, to show. */
   async function decide(
-    action: (input: { chatId: string }) => Promise<ActionResult<unknown>>,
+    action: (input: {
+      chatId: string;
+      reportIds: string[];
+    }) => Promise<ActionResult<unknown>>,
     done: "removed" | "dismissed" | "restored",
   ): Promise<string | null> {
     if (!target) {
       return null;
     }
     const { chatId } = target;
+    const reportIds = target.reports.map((report) => report.id);
     try {
-      const result = await runSudo(() => action({ chatId }));
+      const result = await runSudo(() => action({ chatId, reportIds }));
       if (!result.ok) {
         return "cancelled" in result ? null : result.error;
       }
@@ -328,12 +332,8 @@ function Reports({ reports }: { reports: AdminReportEntry["reports"] }) {
   return (
     <div className="flex flex-col items-start gap-2">
       <ul className="flex w-full flex-col gap-2">
-        {shown.map((report, index) => (
-          <li
-            // biome-ignore lint/suspicious/noArrayIndexKey: a fixed list; reports have no id here.
-            key={index}
-            className="flex flex-col gap-0.5 text-sm"
-          >
+        {shown.map((report) => (
+          <li key={report.id} className="flex flex-col gap-0.5 text-sm">
             <span className="flex flex-wrap items-baseline gap-x-2">
               <span className="font-medium text-foreground">
                 {tReasons(report.reason)}

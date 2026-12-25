@@ -1,5 +1,14 @@
 import "server-only";
-import { and, count, eq, isNotNull, isNull, sql } from "drizzle-orm";
+import {
+  and,
+  count,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  ne,
+  sql,
+} from "drizzle-orm";
 import { db } from "@/db/client";
 import { user } from "@/db/schema/auth";
 import { chat } from "@/db/schema/chat";
@@ -40,7 +49,12 @@ export type AdminReportLink = "public" | "restricted" | "removed" | "none";
 
 export interface AdminReportEntry {
   /** Newest first. ISO dates. */
-  reports: { reason: ShareReportReason; note: string | null; at: string }[];
+  reports: {
+    id: string;
+    reason: ShareReportReason;
+    note: string | null;
+    at: string;
+  }[];
   owner: AdminReportOwner;
   chatId: string;
   /** The last message the newest reporter saw, for the audited view. */
@@ -98,6 +112,7 @@ export async function listShareReports(
       chatId: shareReport.chatId,
       resolvedAt: shareReport.resolvedAt,
       reports: sql<AdminReportEntry["reports"]>`json_agg(json_build_object(
+        'id', ${shareReport.id},
         'reason', ${shareReport.reason},
         'note', ${shareReport.note},
         'at', ${shareReport.createdAt}
@@ -163,23 +178,47 @@ async function reportedOwner(chatId: string): Promise<string> {
   return row.ownerId;
 }
 
-/** Settle the chat's open reports; how many there were. */
+/**
+ * The chat and every chat branched off it, at any depth: they hold the same
+ * messages up to where they part.
+ */
+function withBranches(chatId: string) {
+  return sql`${chatShare.chatId} in (
+    with recursive copies as (
+      select ${chatId}::uuid as id
+      union
+      select c.id from ${chat} c join copies on c.branched_from_chat_id = copies.id
+    )
+    select id from copies
+  )`;
+}
+
+/** Settle the chat's open reports (`only`: just these); how many. */
 async function settle(
   tx: Transaction,
   chatId: string,
   resolution: "removed" | "dismissed",
+  only?: readonly string[],
 ): Promise<number> {
   const settled = await tx
     .update(shareReport)
     .set({ resolution, resolvedAt: sql`now()` })
-    .where(and(eq(shareReport.chatId, chatId), isNull(shareReport.resolvedAt)))
+    .where(
+      and(
+        eq(shareReport.chatId, chatId),
+        isNull(shareReport.resolvedAt),
+        only ? inArray(shareReport.id, [...only]) : undefined,
+      ),
+    )
     .returning({ id: shareReport.id });
   return settled.length;
 }
 
 /**
  * Take down the link of a reported chat: public or invited only, it opens
- * for nobody from the next request on. The owner gets an email, sent after
+ * for nobody from the next request on, and neither do links of chats
+ * branched off it. All get the same `taken_down_at` (the transaction's
+ * time), which is how `restoreShare` finds them again. The owner gets an email, sent after
  * the commit; one that fails is logged (their own list says it as well).
  */
 export async function takeDownShare(
@@ -205,6 +244,17 @@ export async function takeDownShare(
     if (!share) {
       throw new ActionError(404, "admin.errors.linkGone");
     }
+    const branches = await tx
+      .update(chatShare)
+      .set({ takenDownAt: sql`now()` })
+      .where(
+        and(
+          withBranches(input.chatId),
+          eq(chatShare.userId, target.id),
+          isNull(chatShare.takenDownAt),
+        ),
+      )
+      .returning({ id: chatShare.id });
     const reports = await settle(tx, input.chatId, "removed");
     await insertAdminEvent(tx, {
       admin,
@@ -215,6 +265,7 @@ export async function takeDownShare(
         chatId: input.chatId,
         shareId: share.id,
         wasPublic: share.isPublic,
+        branches: branches.length,
         reports,
       },
     });
@@ -228,7 +279,10 @@ export async function takeDownShare(
   return { removed: true };
 }
 
-/** Undo a takedown: the same link opens again, for whom it did before. */
+/**
+ * Undo a takedown: the same link, and those of branches that went with it,
+ * open again for whom they did before.
+ */
 export async function restoreShare(
   admin: AdminContext,
   input: { chatId: string },
@@ -238,6 +292,21 @@ export async function restoreShare(
   const ownerId = await reportedOwner(input.chatId);
   return db.transaction(async (tx) => {
     const target = await lockTarget(tx, admin, ownerId);
+    // The branches first: they are found by this link's own time.
+    await tx
+      .update(chatShare)
+      .set({ takenDownAt: null })
+      .where(
+        and(
+          withBranches(input.chatId),
+          eq(chatShare.userId, target.id),
+          ne(chatShare.chatId, input.chatId),
+          sql`${chatShare.takenDownAt} = (
+            select own.taken_down_at from ${chatShare} own
+            where own.chat_id = ${input.chatId}
+          )`,
+        ),
+      );
     const [share] = await tx
       .update(chatShare)
       .set({ takenDownAt: null })
@@ -268,13 +337,14 @@ export async function restoreShare(
 }
 
 /**
- * Close a chat's open reports and leave its link alone. Nothing about the
+ * Close the reports the admin was shown and leave the link alone; one that
+ * arrived meanwhile stays open. Nothing about the
  * account changes, so another admin's chat is no exception here; a report
  * about one's own live link is for somebody else to judge.
  */
 export async function dismissShareReports(
   admin: AdminContext,
-  input: { chatId: string },
+  input: { chatId: string; reportIds: readonly string[] },
 ): Promise<{ dismissed: number }> {
   assertAdmin(admin);
   const origin = await requestOrigin();
@@ -297,7 +367,12 @@ export async function dismissShareReports(
         throw new ActionError(400, "admin.errors.ownAccount");
       }
     }
-    const dismissed = await settle(tx, input.chatId, "dismissed");
+    const dismissed = await settle(
+      tx,
+      input.chatId,
+      "dismissed",
+      input.reportIds,
+    );
     if (dismissed === 0) {
       throw new ActionError(404, "admin.errors.reportsSettled");
     }

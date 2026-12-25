@@ -24,6 +24,7 @@ import {
   MAX_REFERRAL_MONTHLY_CAP,
   type ReferralTerms,
 } from "@/lib/referrals/limits";
+import { MAX_OPEN_REPORTS_PER_CHAT } from "@/lib/sharing/limits";
 import { waitlistEmailSchema } from "@/lib/waitlist/email";
 import * as announcements from "./announcements";
 import * as emailDomains from "./email-domains";
@@ -177,12 +178,20 @@ export async function restoreShare(
   );
 }
 
-/** Close a chat's open reports and leave its link alone (sudo). */
+const dismissReportsSchema = reportedChatSchema.extend({
+  /** The reports the admin was shown. */
+  reportIds: z
+    .array(z.uuid())
+    .min(1)
+    .max(MAX_OPEN_REPORTS_PER_CHAT * 2),
+});
+
+/** Close the reports shown and leave the link alone (sudo). */
 export async function dismissShareReports(
   input: unknown,
 ): Promise<ActionResult<{ dismissed: number }>> {
   return runAdminAction(
-    reportedChatSchema,
+    dismissReportsSchema,
     input,
     (data, admin) => shareReports.dismissShareReports(admin, data),
     { sudo: true },
