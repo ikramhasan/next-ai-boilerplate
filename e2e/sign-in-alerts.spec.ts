@@ -83,13 +83,13 @@ test("a new device is emailed about, and the link signs only it out", async ({
 
   await page.goto(await alertLink(owner.email));
   await expect(
-    page.getByRole("heading", { name: "Sign out this device?" }),
+    page.getByRole("heading", { name: "Wasn’t you?" }),
   ).toBeVisible();
   await expect(page.getByRole("listitem")).toContainText(/Chrome on \w+/);
   // Opening it did nothing.
   expect(await signedIn()).not.toBeNull();
 
-  await page.getByRole("button", { name: "Sign out", exact: true }).click();
+  await page.getByRole("button", { name: "Sign it out" }).click();
   await expect(page.getByRole("heading", { name: "Signed out" })).toBeFocused();
   expect(await signedIn()).toBeNull();
   const own = await fetch(`${owner.baseURL}/api/auth/get-session`, {

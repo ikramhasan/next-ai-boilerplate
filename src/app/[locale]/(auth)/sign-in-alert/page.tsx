@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { connection } from "next/server";
 import { getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 import { AuthCardSkeleton } from "@/components/auth/auth-card-skeleton";
@@ -36,6 +37,8 @@ async function SignInAlert({
 }: {
   searchParams: PageProps<"/[locale]/sign-in-alert">["searchParams"];
 }) {
+  // Whether the link has run out depends on the time of the request.
+  await connection();
   const { token } = await searchParams;
   const current = await getCurrentSession();
   const alert = await readSignInAlert(token, current?.session.id ?? null);

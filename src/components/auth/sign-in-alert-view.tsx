@@ -79,7 +79,7 @@ function OpenAlert({
   }
 
   return (
-    <AuthCard title={t("open.title", { count: devices.length })}>
+    <AuthCard title={t("open.title")}>
       <ul className="flex flex-col divide-y divide-separator">
         {devices.map((device) => {
           const Icon = isHandheld(device) ? SmartphoneIcon : MonitorIcon;
@@ -113,7 +113,7 @@ function OpenAlert({
         onClick={() => void signOut()}
       >
         {pending ? <Spinner /> : null}
-        {t("open.action")}
+        {t("open.action", { count: devices.length })}
       </Button>
     </AuthCard>
   );
