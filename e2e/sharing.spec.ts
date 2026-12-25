@@ -16,6 +16,7 @@ import {
   resetSignInLimits,
   type Session,
   signIn,
+  turnstileFrameNotLoaded,
   waitForIdle,
 } from "./chat-helpers.mts";
 
@@ -59,44 +60,24 @@ test.afterAll(async () => {
 // --- Console -----------------------------------------------------------------------------
 
 /**
- * Logged by Turnstile's iframe now and then on the auth pages when this
- * spec runs against `pnpm dev` (where React's Strict Mode mounts effects,
- * and so the widget of `src/components/auth/turnstile.tsx`, twice; the
- * cause is not established). It is forgiven only on a development server;
- * a production build must not log it.
- */
-const DEV_TURNSTILE_NOISE =
-  /^Failed to execute 'postMessage' on 'DOMWindow': The target origin provided \('https:\/\/challenges\.cloudflare\.com'\) does not match the recipient window's origin/;
-
-/**
- * Console errors and warnings (and uncaught errors) of every page watched.
- * The one exception is `DEV_TURNSTILE_NOISE`, and only against a
- * development server (the page logged `[HMR] connected`): a production
- * build reports it like anything else.
+ * Console errors and warnings (and uncaught errors) of every page watched,
+ * except the one from Cloudflare's own script (`turnstileFrameNotLoaded`).
  */
 function consoleWatcher() {
-  const seen: { page: Page; url: string; text: string }[] = [];
-  const development = new Set<Page>();
+  const problems: string[] = [];
   return {
-    get problems(): string[] {
-      return seen
-        .filter(
-          ({ page, text }) =>
-            !(development.has(page) && DEV_TURNSTILE_NOISE.test(text)),
-        )
-        .map(({ url, text }) => `${url}: ${text}`);
-    },
+    problems,
     watch(page: Page) {
       page.on("console", (message) => {
-        if (message.text() === "[HMR] connected") {
-          development.add(page);
-        }
-        if (message.type() === "error" || message.type() === "warning") {
-          seen.push({ page, url: page.url(), text: message.text() });
+        if (
+          (message.type() === "error" || message.type() === "warning") &&
+          !turnstileFrameNotLoaded(message)
+        ) {
+          problems.push(`${page.url()}: ${message.text()}`);
         }
       });
       page.on("pageerror", (error) =>
-        seen.push({ page, url: page.url(), text: error.message }),
+        problems.push(`${page.url()}: ${error.message}`),
       );
       return page;
     },

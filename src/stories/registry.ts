@@ -80,6 +80,7 @@ import { stories as messageStories } from "@/stories/components/message.stories"
 import { stories as messageAttachmentStories } from "@/stories/components/message-attachment.stories";
 import { stories as messageCreditsStories } from "@/stories/components/message-credits.stories";
 import { stories as messageScrollerStories } from "@/stories/components/message-scroller.stories";
+import { stories as messageTimeStories } from "@/stories/components/message-time.stories";
 import { stories as messageUsageStories } from "@/stories/components/message-usage.stories";
 import { stories as micSelectorStories } from "@/stories/components/mic-selector.stories";
 import { stories as modelPickerPermissionsStories } from "@/stories/components/model-picker-permissions.stories";
@@ -263,6 +264,7 @@ export const storyFiles: Record<StorySlug, StoryFile> = {
   "answer-files": answerFilesStories,
   "pack-picker": packPickerStories,
   "message-credits": messageCreditsStories,
+  "message-time": messageTimeStories,
   "message-attachment": messageAttachmentStories,
   "message-usage": messageUsageStories,
   "run-inspector": runInspectorStories,

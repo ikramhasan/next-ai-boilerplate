@@ -1,5 +1,11 @@
 import { readFile } from "node:fs/promises";
-import { type BrowserContext, expect, type Page, test } from "@playwright/test";
+import {
+  type BrowserContext,
+  expect,
+  type Locator,
+  type Page,
+  test,
+} from "@playwright/test";
 import type { Client } from "pg";
 import sharp from "sharp";
 import { MAX_STEPS_PER_RUN } from "../src/lib/ai/limits.ts";
@@ -79,6 +85,8 @@ const assistant = (page: Page) =>
   page.locator('[data-role="assistant"]').filter({ visible: true });
 const user = (page: Page) =>
   page.locator('[data-role="user"]').filter({ visible: true });
+/** What a message says, without its action row. */
+const words = (message: Locator) => message.locator("[data-quotable]");
 const sidebarChats = (page: Page) =>
   page.getByRole("navigation", { name: "Conversations" }).getByRole("link");
 
@@ -112,6 +120,31 @@ async function answered(page: Page, timeout = 60_000) {
   );
 }
 
+test("messages say how long ago they were sent", async ({ page, baseURL }) => {
+  const problems = watchConsole(page);
+  await signedIn(page, baseURL, "sent-at");
+  await startChat(page, "When was this?");
+  await answered(page);
+  const times = page.locator("time").filter({ visible: true });
+  await expect(times).toHaveText(["just now", "just now"]);
+
+  // Two hours later, on a page rendered by the server.
+  await page.clock.install({ time: Date.now() + 2 * 60 * 60 * 1000 });
+  await page.reload();
+  await expect(times).toHaveText(["2 hours ago", "2 hours ago"]);
+  expect(problems).toEqual([]);
+});
+
+test("the user's own message has a copy button", async ({ page, baseURL }) => {
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await signedIn(page, baseURL, "copy-own");
+  await startChat(page, "Copy these words");
+  await user(page).getByRole("button", { name: "Copy" }).click();
+  await expect
+    .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+    .toBe("Copy these words");
+});
+
 test("sign in, send a first message, and see the chat get its title", async ({
   page,
   baseURL,
@@ -143,7 +176,7 @@ test("sign in, send a first message, and see the chat get its title", async ({
   });
   await send(page, "Hello there");
   await expect(page).toHaveURL(/\/chat\/[0-9a-f-]{36}$/);
-  await expect(user(page)).toHaveText("Hello there");
+  await expect(words(user(page))).toHaveText("Hello there");
   await expect(composer(page)).toHaveAttribute("data-mark", "kept");
   await answered(page);
   await expect(assistant(page)).toHaveCount(1);
@@ -165,7 +198,7 @@ test("reloading the moment a new chat gets its address finds the chat", async ({
   // The address changes once the server has saved the chat; reload then.
   await expect(page).toHaveURL(/\/chat\/[0-9a-f-]{36}$/);
   await page.reload();
-  await expect(user(page)).toHaveText("Reload me right away mock:slow");
+  await expect(words(user(page))).toHaveText("Reload me right away mock:slow");
   await expect(
     page.getByRole("heading", { name: "This chat doesn't exist" }),
   ).toHaveCount(0);
@@ -238,7 +271,7 @@ test("an answer cut short says so and continues, keeping the draft", async ({
   await expect(notice).toHaveCount(0);
   await composer(page).fill("Half a thought");
   await tray.getByRole("button", { name: "Continue" }).click();
-  await expect(user(page).last()).toHaveText("Continue");
+  await expect(words(user(page).last())).toHaveText("Continue");
   await expect(assistant(page)).toHaveCount(2);
   await answered(page);
   await expect(composer(page)).toHaveValue("Half a thought");

@@ -2,8 +2,17 @@
 
 import { useTranslations } from "next-intl";
 import { Bubble, BubbleContent } from "@/components/ui/bubble";
+import {
+  ChatMessageActions,
+  ChatMessageCopyAction,
+} from "@/components/ui/chat-message-actions";
 import { Loader } from "@/components/ui/loader";
-import { Message, MessageContent } from "@/components/ui/message";
+import {
+  Message,
+  MessageContent,
+  MessageFooter,
+} from "@/components/ui/message";
+import { MessageTime } from "@/components/ui/message-time";
 import { TextShimmer } from "@/components/ui/text-shimmer";
 import type {
   ChatUIMessagePart,
@@ -71,7 +80,8 @@ export interface RenderableMessage {
   id: string;
   role: "system" | "user" | "assistant";
   parts: readonly RenderablePart[];
-  metadata?: SharedMessageMetadata;
+  /** A shared chat's viewers get no time (`sharedMetadata`). */
+  metadata?: SharedMessageMetadata & { sentAt?: number };
 }
 
 function isToolPart(
@@ -411,6 +421,7 @@ function UserText({ text }: { text: string }) {
 
 export function UserMessage({ message }: { message: RenderableMessage }) {
   const text = textOf(message);
+  const sentAt = message.metadata?.sentAt;
   const files = filesOf(message);
   return (
     <Message align="end" data-role="user">
@@ -418,10 +429,21 @@ export function UserMessage({ message }: { message: RenderableMessage }) {
         {files.length > 0 ? <FileParts files={files} /> : null}
         {text ? (
           <Bubble align="end" className="max-w-[min(85%,36rem)]">
-            <BubbleContent data-quotable="text" className="whitespace-pre-wrap">
+            <BubbleContent
+              data-quotable="text"
+              className="text-base leading-relaxed whitespace-pre-wrap"
+            >
               <UserText text={text} />
             </BubbleContent>
           </Bubble>
+        ) : null}
+        {text || sentAt !== undefined ? (
+          <MessageFooter className="min-h-8 px-0">
+            <ChatMessageActions>
+              {sentAt === undefined ? null : <MessageTime sentAt={sentAt} />}
+              {text ? <ChatMessageCopyAction value={text} /> : null}
+            </ChatMessageActions>
+          </MessageFooter>
         ) : null}
       </MessageContent>
     </Message>

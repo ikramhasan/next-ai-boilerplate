@@ -111,6 +111,9 @@ export function redactMetadata(
   if (metadata.status !== undefined) {
     visible.status = metadata.status;
   }
+  if (metadata.sentAt !== undefined) {
+    visible.sentAt = metadata.sentAt;
+  }
   if (metadata.finishReason !== undefined) {
     visible.finishReason = metadata.finishReason;
   }

@@ -2104,6 +2104,18 @@ document, compiled on the server with typstream (`@typstream/node`: Typst
 
 ## Rich answers
 
+Each message says how long ago it was sent, in its action row
+(`src/components/ui/message-time.tsx`): `metadata.sentAt`, the time the user
+sent it or the answer ended. The server words it by its own clock and the
+reader's takes over once the page has hydrated. A shared chat's viewers get no times.
+
+An answer's text is set for reading: 16px on 1.7 lines, in a column that
+holds about 95 characters (`CONTENT_WIDTH`), where the interface around it
+stays at 14px. Three variables on `.markdown` in `globals.css`
+(`--markdown-size`, `--markdown-leading`, `--markdown-flow`) set the rhythm;
+heading sizes and all spacing follow from them. In dark mode the body is a
+step softer than headings and bold words.
+
 Answers render with `Markdown` (`src/components/ui/markdown.tsx`,
 Streamdown), which adds two things to CommonMark + GFM:
 

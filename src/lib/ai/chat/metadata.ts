@@ -59,6 +59,8 @@ export interface RunEnd {
   contextTokens?: number;
   /** Each reasoning block's duration, in message order (null: unknown). */
   reasoningMs?: (number | null)[];
+  /** When the run ended, in milliseconds since 1970. */
+  finishedAt?: number;
 }
 
 export function emptyUsage(): UsageSums {

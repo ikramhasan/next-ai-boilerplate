@@ -166,6 +166,15 @@
   "messageCredits": {
     "used": "<sr>This answer used </sr>{amount} credits"
   },
+  "messageTime": {
+    "now": "just now",
+    "minutes": "{count, plural, one {a minute} other {# minutes}} ago",
+    "hours": "{count, plural, one {an hour} other {# hours}} ago",
+    "days": "{count, plural, one {a day} other {# days}} ago",
+    "weeks": "{count, plural, one {a week} other {# weeks}} ago",
+    "months": "{count, plural, one {a month} other {# months}} ago",
+    "years": "{count, plural, one {a year} other {# years}} ago"
+  },
   "messageScroller": {
     "scrollToEnd": "Scroll to end",
     "scrollToStart": "Scroll to start"
