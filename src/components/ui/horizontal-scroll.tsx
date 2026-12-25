@@ -33,7 +33,7 @@ function HorizontalScroll({
       ref={ref}
       tabIndex={scrolls ? 0 : undefined}
       className={cn(
-        "scrollbar-thin overflow-x-auto focus-visible:outline-2 focus-visible:outline-focus focus-visible:-outline-offset-2",
+        "scrollbar-thin overflow-x-auto rounded-sm outline-none focus-visible:focus-ring",
         className,
       )}
       {...props}
