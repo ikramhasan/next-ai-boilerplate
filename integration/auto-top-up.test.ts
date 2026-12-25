@@ -325,7 +325,7 @@ describe("buying", () => {
     await topUpIfLow(who.id);
     expect(sent()).toHaveLength(1);
     expect((await charges(who.id))[0]?.noticeDueAt).toBeNull();
-    expect(await countEmails(who.email, /credits added/)).toBe(1);
+    expect(await countEmails(who.email)).toBe(1);
   });
 
   it("buys once however many ask at the same moment", async () => {
@@ -749,7 +749,7 @@ describe("an email that could not be sent", () => {
     await sendDueNotices();
     await sendDueNotices();
     await waitForEmail(who.email, /credits added/);
-    expect(await countEmails(who.email, /credits added/)).toBe(1);
+    expect(await countEmails(who.email)).toBe(1);
   });
 });
 
@@ -893,7 +893,7 @@ describe("what makes it stop", () => {
       on: false,
       offReason: "plan",
     });
-    expect(await countEmails(who.email, /auto top-up is off/)).toBe(0);
+    expect(await countEmails(who.email)).toBe(0);
   });
 
   it("a refunded plan payment: the credits it took back are not bought again", async () => {
