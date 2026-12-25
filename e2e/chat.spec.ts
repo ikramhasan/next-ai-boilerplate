@@ -251,6 +251,94 @@ test("regenerate keeps both answers as branches", async ({ baseURL }) => {
   expect(runs.map((row) => row.trigger)).toEqual(["submit", "regenerate"]);
 });
 
+test("editing a message branches beside it and answers the new text", async ({
+  baseURL,
+}) => {
+  const chat = await client(baseURL, "edit");
+  const chatId = newChatId();
+  const first = await chat.send(chatId, "First question");
+  await waitForIdle(db, chatId);
+  const second = await chat.send(chatId, "Second question");
+  await waitForIdle(db, chatId);
+  const answer = await storedMessage(db, messageIdOf(second));
+  const original = await storedMessage(db, answer.parent_id ?? "");
+  expect(original.role).toBe("user");
+
+  const edited = userMessage("Second question, edited mock:markdown");
+  const response = await chat.post({
+    id: chatId,
+    trigger: "submit-message",
+    message: edited,
+    editOf: original.id,
+  });
+  expect(response.status).toBe(200);
+  await waitForIdle(db, chatId);
+
+  // The new message is the old one's sibling; the old one and its answer stay.
+  const stored = await storedMessage(db, edited.id);
+  expect(stored.parent_id).toBe(original.parent_id);
+  expect(stored.parent_id).toBe(messageIdOf(first));
+  expect((await storedMessage(db, original.id)).parts).toEqual(original.parts);
+  expect((await storedMessage(db, answer.id)).status).toBe("completed");
+  const reply = await storedMessage(db, messageIdOf(response));
+  expect(reply.parent_id).toBe(edited.id);
+  expect(reply.status).toBe("completed");
+  const { rows } = await db.query(
+    "select selected_leaf_id from chat where id = $1",
+    [chatId],
+  );
+  expect(rows[0]?.selected_leaf_id).toBe(reply.id);
+  // The model answered the new text.
+  expect(textOf(reply)).toBe(
+    scriptFor(prompt({ scenario: "markdown" })).chunks.join(""),
+  );
+});
+
+test("only the chat's own user messages can be edited", async ({ baseURL }) => {
+  const alice = await client(baseURL, "edit-a");
+  const bob = await client(baseURL, "edit-b");
+  const aliceChat = newChatId();
+  const asked = await alice.send(aliceChat, "Alice's question");
+  await waitForIdle(db, aliceChat);
+  const answer = await storedMessage(db, messageIdOf(asked));
+  const question = answer.parent_id ?? "";
+  const bobChat = newChatId();
+  await bob.send(bobChat, "Bob's question");
+  await waitForIdle(db, bobChat);
+
+  const attempts = [
+    // Alice's message, from Bob's own chat.
+    await bob.post({
+      id: bobChat,
+      trigger: "submit-message",
+      message: userMessage("Hijack"),
+      editOf: question,
+    }),
+    // An answer is not a user message.
+    await alice.post({
+      id: aliceChat,
+      trigger: "submit-message",
+      message: userMessage("Not a question"),
+      editOf: answer.id,
+    }),
+    // A message that does not exist.
+    await alice.post({
+      id: aliceChat,
+      trigger: "submit-message",
+      message: userMessage("Nothing"),
+      editOf: crypto.randomUUID(),
+    }),
+  ];
+  for (const attempt of attempts) {
+    expect(attempt.status).toBe(404);
+  }
+  const { rows } = await db.query(
+    "select count(*)::int as count from message where chat_id = any($1)",
+    [[aliceChat, bobChat]],
+  );
+  expect(rows[0]).toEqual({ count: 4 });
+});
+
 async function approvalRequest(chat: ChatClient, chatId: string) {
   const asked = await chat.send(chatId, "Send me a reminder mock:approval");
   await waitForIdle(db, chatId);

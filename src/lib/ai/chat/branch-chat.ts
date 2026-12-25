@@ -1,5 +1,5 @@
 import "server-only";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db/client";
 import { attachment, branchAttachment } from "@/db/schema/attachment";
@@ -16,6 +16,7 @@ import {
 } from "./branch-title";
 import { messagePathIds } from "./chat-store";
 import { MAX_TITLE_CHARS } from "./data";
+import { attachmentIdsInHistory } from "./request";
 
 /*
  * Branching off a chat: a new chat of the same user holding a copy of the
@@ -168,6 +169,23 @@ async function copyPath(
   return copies.at(-1) ?? null;
 }
 
+/**
+ * The user messages of the path, by the files they carry. A file is linked
+ * to the message it was first sent with; an edited version of that message
+ * carries it too, and may be the one on the path.
+ */
+async function carriersOf(tx: Transaction, path: readonly string[]) {
+  const rows = await tx
+    .select({ id: message.id, parts: message.parts })
+    .from(message)
+    .where(and(inArray(message.id, [...path]), eq(message.role, "user")));
+  return new Map(
+    rows.flatMap((row) =>
+      attachmentIdsInHistory([row]).map((fileId) => [fileId, row.id] as const),
+    ),
+  );
+}
+
 /** The files of the path's messages, the chat's own or shared with it. */
 async function shareFiles(
   tx: Transaction,
@@ -197,8 +215,11 @@ async function shareFiles(
         attachmentInChat(source.chatId),
       ),
     );
+  const carriers = files.length > 0 ? await carriersOf(tx, source.path) : null;
   const uses = files.flatMap((file) => {
-    const messageId = copyOf.get(file.shared ?? file.own ?? "");
+    const messageId =
+      copyOf.get(file.shared ?? file.own ?? "") ??
+      copyOf.get(carriers?.get(file.id) ?? "");
     return messageId ? [{ attachmentId: file.id, chatId, messageId }] : [];
   });
   if (uses.length > 0) {
