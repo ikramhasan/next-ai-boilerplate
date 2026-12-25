@@ -114,6 +114,8 @@ export function useDraftAttachments(
   const inFlight = useRef(0);
   // Recordings waiting to be transcribed after others, by their card.
   const turns = useRef(new Map<string, ReturnType<typeof setTimeout>>());
+  /** The screen is gone for good, not hidden. */
+  const gone = useRef(false);
 
   useEffect(() => {
     const uploads = pending.current;
@@ -130,6 +132,7 @@ export function useDraftAttachments(
         for (const upload of uploads.values()) {
           upload.controller.abort();
         }
+        gone.current = true;
         for (const timer of waitingTurns.values()) {
           clearTimeout(timer);
         }
@@ -289,6 +292,9 @@ export function useDraftAttachments(
             ? error.problem
             : { key: "failedTryAgain" };
         if (problem.key === "tooManyTranscriptions") {
+          if (gone.current) {
+            return;
+          }
           turns.current.set(
             localId,
             setTimeout(() => transcribe(localId, id), RECORDING_TURN_MS),
