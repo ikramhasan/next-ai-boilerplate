@@ -21,6 +21,6 @@ export const LEGAL_DOCUMENTS: Record<LegalDocument["slug"], LegalDocument> = {
     title: "Terms of service",
     description:
       "The agreement between you and us: accounts, acceptable use, credits and plans, and what each side is responsible for.",
-    updatedAt: "2026-12-24",
+    updatedAt: "2026-12-25",
   },
 };
