@@ -437,10 +437,13 @@ test("switching versions keeps the message where it was", async ({
     ] as const) {
       await versions.getByRole("button", { name: button }).click();
       await expect(versions).toContainText(position);
-      await expect.poll(() => topOf(user(page).last())).toBe(before);
+      // Within a pixel: positions are rounded.
+      const moved = async () =>
+        Math.abs((await topOf(user(page).last())) - before);
+      await expect.poll(moved).toBeLessThanOrEqual(1);
       // And it stays there: nothing moves it a moment later.
       await letTimePass(page, 300);
-      expect(await topOf(user(page).last())).toBe(before);
+      expect(await moved()).toBeLessThanOrEqual(1);
     }
   }
 });
@@ -473,6 +476,38 @@ test("a question asked after switching versions is what the view goes to", async
   await expect(user(page).first()).not.toBeInViewport();
 });
 
+test("a message the server refused can be changed and sent", async ({
+  page,
+  baseURL,
+}) => {
+  await signedIn(page, baseURL, "edit-unsent");
+  await startChat(page, "First question");
+  await answered(page);
+  await page.route("**/api/chat", (route) =>
+    route.fulfill({
+      status: 429,
+      json: {
+        error: { code: "rate-limited", kind: "rate-limited", reason: "x" },
+      },
+    }),
+  );
+  await send(page, "Too much");
+  const error = page.locator('[data-kind="rate-limited"]');
+  await expect(error).toBeVisible();
+  await page.unroute("**/api/chat");
+  const field = await edit(page, user(page).last());
+  await field.fill("Less");
+  await field.press("Enter");
+  await expect(words(user(page))).toHaveText(["First question", "Less"]);
+  await expect(assistant(page)).toHaveCount(2);
+  await answered(page);
+  await expect(error).toHaveCount(0);
+  // Its first version: there is no other.
+  await expect(
+    page.getByRole("group", { name: "Message version" }),
+  ).toHaveCount(0);
+});
+
 test("a refused edit comes back with its text and the reason", async ({
   page,
   baseURL,
@@ -492,7 +527,15 @@ test("a refused edit comes back with its text and the reason", async ({
       },
     }),
   );
-  let field = await edit(page, user(page).first());
+  let field = await edit(page, user(page).last());
+  await field.fill("Second question, edited");
+  await field.press("Enter");
+  await expect(page.locator('[data-kind="rate-limited"]')).toBeVisible();
+  await expect(field).toHaveValue("Second question, edited");
+  await expect(assistant(page)).toHaveCount(2);
+  await field.press("Escape");
+
+  field = await edit(page, user(page).first());
   await field.fill("First question, edited");
   await field.press("Enter");
   // The whole conversation is still there, and so is what was typed.

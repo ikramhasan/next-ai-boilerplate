@@ -37,6 +37,8 @@ export interface TransportBindings {
   runId(): string | null;
   /** The stored message a new user message replaces (an edit), if any. */
   editOf(messageId: string): string | undefined;
+  /** A user message is on its way to the server. */
+  sending(messageId: string): void;
   setRunId(runId: string): void;
   connection: ConnectionReporter;
 }
@@ -237,11 +239,17 @@ export function createChatTransport(bindings: TransportBindings) {
     api: "/api/chat",
     fetch: resilientFetch(bindings.connection),
     maxConsecutiveErrors: 5,
-    prepareSendMessagesRequest: ({ id, messages, trigger, messageId }) => ({
-      api: "/api/chat",
-      body: requestBody(bindings, { id, messages, trigger, messageId }),
-      headers: { "content-type": "application/json" },
-    }),
+    prepareSendMessagesRequest: ({ id, messages, trigger, messageId }) => {
+      const last = messages.at(-1);
+      if (trigger === "submit-message" && last?.role === "user") {
+        bindings.sending(last.id);
+      }
+      return {
+        api: "/api/chat",
+        body: requestBody(bindings, { id, messages, trigger, messageId }),
+        headers: { "content-type": "application/json" },
+      };
+    },
     onChatSendMessage: (response) => {
       const runId = response.headers.get("x-workflow-run-id");
       if (runId) {

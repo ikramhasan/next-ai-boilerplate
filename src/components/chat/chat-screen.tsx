@@ -611,10 +611,7 @@ function useEditing(
   }
   /** The editor of a refused edit was closed: its error goes too. */
   function cancel() {
-    if (session && refused) {
-      session.refusedEdit.set(null);
-      session.chat.clearError();
-    }
+    session?.dismissRefusedEdit();
   }
   return { blocked: waiting, refused, edit, cancel };
 }
@@ -676,16 +673,16 @@ function useChatUrl(chatId: string | null, saved: boolean, isNew: boolean) {
 }
 
 /**
- * Once the server has the message this tab sent (`saved`, while it
- * answers), the replica keeps a copy of the chat with it, marked older than
+ * Once the server answers the message this tab sent (never before: a
+ * refused edit would leave a copy cut off at it), the replica keeps a copy of the chat with it, marked older than
  * the server's row: a reload mid-answer shows the question at once and then
  * fetches the rest.
  */
 function useSentCheckpoint(
   session: ChatSession | null,
   messages: readonly ChatUIMessage[],
-  busy: boolean,
-  saved: boolean,
+  /** The answer arrives: the server took the message. */
+  answering: boolean,
   branches: ChatSnapshot["branches"],
 ) {
   const app = useChatApp();
@@ -719,10 +716,10 @@ function useSentCheckpoint(
   });
   const lastUserId = lastUser?.id;
   useEffect(() => {
-    if (busy && saved && lastUserId) {
+    if (answering && lastUserId) {
       keep(lastUserId);
     }
-  }, [busy, saved, lastUserId]);
+  }, [answering, lastUserId]);
 }
 
 /**
@@ -823,7 +820,7 @@ export function ChatScreen(props: ChatScreenProps) {
   useViewedChat(chatId, props.unread);
   useOnlineStatus(session);
   useReplicaFreshness(chatId, session, reload);
-  useSentCheckpoint(session, messages, busy, saved, copy.branches);
+  useSentCheckpoint(session, messages, status === "streaming", copy.branches);
   useTurnEnd(session, status, saved, reload, () => setStopping(false));
 
   const { branches, changeBranch } = useBranches(chatId, copy.branches, reload);
@@ -871,6 +868,22 @@ export function ChatScreen(props: ChatScreenProps) {
     return created;
   }
 
+  /**
+   * What every sent message sets off besides the request itself.
+   * Declared before `deliver` calls it: the compiler skips the whole
+   * component otherwise, and every row renders on every keystroke.
+   */
+  function noteSent(target: ChatSession) {
+    rememberModelChoice(selection);
+    // The spinner until the server's row says it runs.
+    app.sync.overlay(
+      target.id,
+      { running: true, lastMessageAt: new Date().toISOString() },
+      "running",
+      RUN_OVERLAY_MS,
+    );
+  }
+
   /** Send a user message. Reads nothing of the composer's draft. */
   function deliver(text: string, files: FileUIPart[]) {
     const parts = partsOf(text, files);
@@ -890,18 +903,6 @@ export function ChatScreen(props: ChatScreenProps) {
         .catch(() => undefined);
     });
     noteSent(target);
-  }
-
-  /** What every sent message sets off besides the request itself. */
-  function noteSent(target: ChatSession) {
-    rememberModelChoice(selection);
-    // The spinner until the server's row says it runs.
-    app.sync.overlay(
-      target.id,
-      { running: true, lastMessageAt: new Date().toISOString() },
-      "running",
-      RUN_OVERLAY_MS,
-    );
   }
 
   function send() {

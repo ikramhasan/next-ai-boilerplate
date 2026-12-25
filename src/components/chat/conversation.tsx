@@ -860,31 +860,20 @@ function idAbove(
  * with the reason, or else a message, shown under the list. One object for
  * as long as the refusal stands: a row reads it.
  */
-function useRefusal({
-  messages,
-  refusedEdit,
-  requestError,
-}: ConversationProps): {
+function useRefusal({ refusedEdit, requestError }: ConversationProps): {
   refusal: EditRefusal | null;
   requestError: RequestErrorInfo | null;
 } {
   const [refusal, setRefusal] = useState<EditRefusal | null>(null);
   const error = requestError ?? null;
-  // Its message can have left the list since (a version switched).
-  if (
-    !(
-      refusedEdit &&
-      messages.some((message) => message.id === refusedEdit.messageId)
-    )
-  ) {
+  if (!refusedEdit) {
     if (refusal) {
       setRefusal(null);
     }
     return { refusal: null, requestError: error };
   }
   if (
-    refusal &&
-    refusal.edit === refusedEdit &&
+    refusal?.edit === refusedEdit &&
     refusal.error?.reason === error?.reason
   ) {
     return { refusal, requestError: null };

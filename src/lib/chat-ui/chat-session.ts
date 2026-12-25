@@ -59,6 +59,8 @@ interface SentEdit {
   /** The stored user message it replaces. */
   editOf: string;
   text: string;
+  /** That message never reached the server: this is its first version. */
+  first: boolean;
   /** What the session showed, for when the server refuses. */
   before: ChatUIMessage[];
   partialHead: string | null;
@@ -112,6 +114,8 @@ export class ChatSession {
   /** When this tab last saw a turn end (ms), to tell its own run from others'. */
   endedAt = 0;
   private sentEdit: SentEdit | null = null;
+  /** The user message sent last, until the server starts its turn. */
+  private unsentId: string | null = null;
   /**
    * Messages that came with another version of the conversation (a switch,
    * a refused edit taken back): history, never a scroll anchor. Replaced,
@@ -136,12 +140,18 @@ export class ChatSession {
       selection: () => ({ model: this.model, effort: this.effort }),
       runId: () => this.runId,
       editOf: (messageId) =>
-        this.sentEdit?.id === messageId ? this.sentEdit.editOf : undefined,
+        this.sentEdit?.id === messageId && !this.sentEdit.first
+          ? this.sentEdit.editOf
+          : undefined,
+      sending: (messageId) => {
+        this.unsentId = messageId;
+      },
       setRunId: (runId) => {
         this.runId = runId;
         this.resumedRunId = runId;
         // The server took the message: an edit is a message like any other.
         this.sentEdit = null;
+        this.unsentId = null;
       },
       connection: {
         retrying: (attempt, offline) =>
@@ -160,8 +170,8 @@ export class ChatSession {
       generateId: () => crypto.randomUUID(),
       sendAutomaticallyWhen: readyToContinue,
       experimental_queue: true,
-      onFinish: ({ message, isError }) => {
-        this.settleEdit(isError);
+      onFinish: ({ message }) => {
+        this.takeBackEdit();
         this.stopping = false;
         this.endedAt = Date.now();
         if (this.connection.get().status !== "connected") {
@@ -214,6 +224,7 @@ export class ChatSession {
       id,
       editOf,
       text,
+      first: this.isUnsent(editOf),
       before,
       partialHead: this.partialHead,
     };
@@ -230,13 +241,40 @@ export class ChatSession {
     });
   }
 
-  /** The request ended: take back an edit the server never started. */
-  private settleEdit(failed: boolean) {
-    const edit = this.sentEdit;
-    this.sentEdit = null;
-    if (!(edit && failed)) {
+  /**
+   * The server never got the message: it was refused, or stopped on its
+   * way. It is the last one then; nothing answers it.
+   */
+  private isUnsent(messageId: string): boolean {
+    return (
+      this.unsentId === messageId && this.chat.messages.at(-1)?.id === messageId
+    );
+  }
+
+  /** Close the editor of a refused edit; its error goes with it. */
+  dismissRefusedEdit() {
+    const refused = this.refusedEdit.get();
+    if (!refused) {
       return;
     }
+    this.refusedEdit.set(null);
+    // A message still not sent keeps its error, and the retry under it.
+    if (!this.isUnsent(refused.messageId)) {
+      this.chat.clearError();
+    }
+  }
+
+  /**
+   * The request ended. An edit the server never started (refused, or
+   * stopped on its way) is taken back.
+   */
+  private takeBackEdit() {
+    const edit = this.sentEdit;
+    this.sentEdit = null;
+    if (!edit) {
+      return;
+    }
+    this.unsentId = edit.first ? edit.editOf : null;
     this.partialHead = edit.partialHead;
     this.noteSwitch(edit.before);
     this.chat.messages = edit.before;
@@ -267,6 +305,11 @@ export class ChatSession {
   /** Show what `adoption` decided (it says whether that is everything). */
   adopt(next: Adoption) {
     this.noteSwitch(next.messages);
+    const refused = this.refusedEdit.get();
+    if (refused && !next.messages.some(({ id }) => id === refused.messageId)) {
+      // Another version took its message's place.
+      this.dismissRefusedEdit();
+    }
     this.partialHead = next.whole ? null : (next.messages[0]?.id ?? null);
     this.chat.messages = next.messages;
   }

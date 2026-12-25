@@ -226,6 +226,49 @@ describe("editing a sent message", () => {
     expect(chat.holdsAll(chat.chat.messages)).toBe(false);
   });
 
+  it("gives everything back when it is stopped on its way", async () => {
+    const server = api();
+    const chat = session();
+    const sent = chat.edit("new", "u1", "Other words");
+    await vi.waitFor(() => expect(server.bodies).toHaveLength(1));
+    await chat.chat.stop();
+    server.reply(refusal());
+    await sent;
+    expect(ids(chat)).toEqual(["u1", "a1", "u2", "a2"]);
+    expect(chat.refusedEdit.get()?.text).toBe("Other words");
+  });
+
+  it("sends a message the server never got as a new one", async () => {
+    const server = api();
+    const chat = session();
+    const first = chat.chat.sendMessage({ id: "u3", role: "user", parts: [] });
+    await vi.waitFor(() => expect(server.bodies).toHaveLength(1));
+    server.reply(refusal());
+    await first;
+    const sent = chat.edit("new", "u3", "Shorter");
+    await vi.waitFor(() => expect(server.bodies).toHaveLength(2));
+    expect(server.bodies[1]).toMatchObject({ message: { id: "new" } });
+    expect(server.bodies[1]).not.toHaveProperty("editOf");
+    server.reply(refusal());
+    await sent;
+    // Refused again: closing the editor leaves the message and its error.
+    chat.dismissRefusedEdit();
+    expect(ids(chat).at(-1)).toBe("u3");
+    expect(chat.chat.error).toBeDefined();
+  });
+
+  it("forgets a refused edit once its message is gone", async () => {
+    const server = api();
+    const chat = session();
+    const sent = chat.edit("new", "u2", "Other words");
+    await vi.waitFor(() => expect(server.bodies).toHaveLength(1));
+    server.reply(refusal());
+    await sent;
+    chat.adopt({ messages: [message("v1"), message("a9")], whole: true });
+    expect(chat.refusedEdit.get()).toBeNull();
+    expect(chat.chat.error).toBeUndefined();
+  });
+
   it("never edits an answer", async () => {
     const server = api();
     const chat = session();
