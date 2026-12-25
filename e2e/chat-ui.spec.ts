@@ -443,13 +443,34 @@ test("switching versions keeps the message where it was", async ({
       expect(await topOf(user(page).last())).toBe(before);
     }
   }
+});
 
-  // The questions that came with a version are history: the next one asked
-  // is what the view goes to, and stays at, as its (short) answer arrives.
+test("a question asked after switching versions is what the view goes to", async ({
+  page,
+  baseURL,
+}) => {
+  await signedIn(page, baseURL, "edit-anchor");
+  await startChat(page, "First question mock:long");
+  await answered(page);
+  await send(page, "Second question mock:long");
+  await expect(assistant(page)).toHaveCount(2);
+  await answered(page);
+  const field = await edit(page, user(page).first());
+  await field.fill("First question, edited");
+  await field.press("Enter");
+  await expect(assistant(page)).toHaveCount(1);
+  await answered(page);
+  const versions = page.getByRole("group", { name: "Message version" });
+  await expect(versions).toContainText("2/2", { timeout: 15_000 });
+  // Back to the longer version: its questions are history, not just asked.
+  await versions.getByRole("button", { name: "Previous version" }).click();
+  await expect(assistant(page)).toHaveCount(2);
+
   await send(page, "Third question");
   await expect(assistant(page)).toHaveCount(3);
   await answered(page);
   await expect(user(page).last()).toBeInViewport();
+  await expect(user(page).first()).not.toBeInViewport();
 });
 
 test("a refused edit comes back with its text and the reason", async ({
