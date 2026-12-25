@@ -24,7 +24,7 @@ x-build-args: &build-args
 
 services:
   postgres:
-    image: postgres:18.7-alpine
+    image: postgres:19.0-alpine
     environment:
       POSTGRES_USER: app
       POSTGRES_DB: app
@@ -99,7 +99,7 @@ services:
   # off. Same image and flags as docker-compose.yml; upgrade both together
   # (docs/deployment.md).
   converter:
-    image: gotenberg/gotenberg:9.13.1-libreoffice
+    image: gotenberg/gotenberg:9.16.0-libreoffice
     command:
       - gotenberg
       - --api-timeout=60s
@@ -182,7 +182,7 @@ services:
   # needs no open inbound port. In the tunnel's public hostname settings,
   # point the service at http://app:3000.
   cloudflared:
-    image: cloudflare/cloudflared:2026.12.0
+    image: cloudflare/cloudflared:2026.12.2
     command: ["tunnel", "--no-autoupdate", "run"]
     environment:
       TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:?Set CLOUDFLARE_TUNNEL_TOKEN in production.env}
