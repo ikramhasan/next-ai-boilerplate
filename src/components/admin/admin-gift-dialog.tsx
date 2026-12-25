@@ -232,7 +232,7 @@ function GiftForm({
           }}
           spacing={1}
           variant="outline"
-          className="w-full *:grow"
+          className="w-full flex-wrap *:grow"
         >
           <ToggleGroupItem value="shared">{t("form.shared")}</ToggleGroupItem>
           <ToggleGroupItem value="single">{t("form.single")}</ToggleGroupItem>

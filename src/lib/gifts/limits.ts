@@ -18,7 +18,8 @@ export const MAX_GIFT_NAME_CHARS = 100;
 export const GIFT_ATTEMPTS_PER_USER = { window: 60 * 60, max: 10 };
 
 /**
- * Codes one client may look up or try, whatever its accounts: many people
- * behind one address (an event) stay under it.
+ * Codes one client address may look up or try, whatever its accounts. A room
+ * full of people behind one address stays under it (each takes about four);
+ * the code's length, not this, is what makes guessing hopeless.
  */
-export const GIFT_LOOKUPS_PER_IP = { window: 60, max: 60 };
+export const GIFT_LOOKUPS_PER_IP = { window: 60, max: 600 };

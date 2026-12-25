@@ -1632,13 +1632,16 @@ code many people share (a launch) or a batch of codes for one person each
    the gift's limit. Rotating `BETTER_AUTH_SECRET` forgets the claims.
 4. **Answers.** An unknown code, one that ended, expired or was used up all get
    the same answer. Someone who already had the gift is told so. Ten tries an
-   hour per account, 60 a minute per client address.
+   hour per account, 600 a minute per client address (a room full of people
+   shares one); past that the page says to try again, not that the code is bad.
 5. **The link**, `/redeem/<code>`, shows what the code is worth and redeems
    nothing until a button is pressed (link previews open links too). Signing up
    carries it as `next`, through the confirmation email and Google. The proxy
    also keeps it in a cookie (`app.gift`, 30 days), so someone who comes back
    later, or whom the waitlist lets in weeks after in that browser, still ends
-   there. In another browser they open the link again.
+   there, as long as the code still works. It counts for one sign-in: someone
+   who signs in on the way to something else (a shared chat), or in another
+   browser, opens the link again.
 6. **What it can cost.** At most 10,000 credits a person and 1,000,000 a gift
    (`limits.ts`); the form says what that is in model costs at today's markup.
    Every gift made and ended is in the audit log, which never holds a code. The

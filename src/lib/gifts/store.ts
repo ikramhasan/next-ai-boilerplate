@@ -63,18 +63,26 @@ const live = and(
   sql`(${gift.expiresAt} is null or ${gift.expiresAt} > now())`,
 );
 
+/** What a gift link says: like redeeming, or that too many were opened. */
+export type GiftPreview =
+  | { ok: true; creditMicros: number }
+  | { ok: false; reason: GiftRefusal | "busy" };
+
 /**
  * What the visitor would get for a code, before they redeem it. `viewer`:
  * the signed-in user; null for a visitor, who learns only whether it works.
  */
 export async function previewGift(
   value: unknown,
-  viewer: { id: string } | null,
+  viewer: { id: string; email: string } | null,
   headers: Headers,
-): Promise<GiftResult> {
+): Promise<GiftPreview> {
   const code = normalizeGiftCode(value);
-  if (!(code && (await mayTryGiftCode(headers)))) {
+  if (!code) {
     return { ok: false, reason: "unusable" };
+  }
+  if (!(await mayTryGiftCode(headers))) {
+    return { ok: false, reason: "busy" };
   }
   const [row] = await db
     .select({
@@ -86,7 +94,12 @@ export async function previewGift(
     .from(giftCode)
     .innerJoin(gift, eq(gift.id, giftCode.giftId))
     .where(eq(giftCode.codeHash, giftCodeHash(code)));
-  if (row && viewer && (await hasGift(db, row.id, viewer.id))) {
+  if (
+    row &&
+    viewer &&
+    ((await hasGift(db, row.id, viewer.id)) ||
+      (await mailboxHadGift(row.id, viewer.email)))
+  ) {
     return { ok: false, reason: "already" };
   }
   if (!row?.usable) {
@@ -106,6 +119,20 @@ async function hasGift(
     .select({ id: creditGrant.id })
     .from(creditGrant)
     .where(and(eq(creditGrant.giftId, giftId), eq(creditGrant.userId, userId)));
+  return row !== undefined;
+}
+
+/** Whether an earlier account on the same mailbox had it. */
+async function mailboxHadGift(giftId: string, email: string): Promise<boolean> {
+  const [row] = await db
+    .select({ giftId: giftClaim.giftId })
+    .from(giftClaim)
+    .where(
+      and(
+        eq(giftClaim.giftId, giftId),
+        eq(giftClaim.mailboxHash, giftClaimHash(email)),
+      ),
+    );
   return row !== undefined;
 }
 

@@ -205,6 +205,10 @@ describe("redeeming", () => {
     expect(await reasonOf(redeemGift(first.id, code))).toBe("ok");
     await db.delete(user).where(eq(user.id, first.id));
     const again = await person("again", email.replace("@", "+two@"));
+    expect(await previewGift(code, again, new Headers())).toEqual({
+      ok: false,
+      reason: "already",
+    });
     expect(await reasonOf(redeemGift(again.id, code))).toBe("already");
   });
 

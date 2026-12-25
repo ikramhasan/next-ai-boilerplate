@@ -1,5 +1,5 @@
 {
-  "title": "You’ve got {amount} credits",
+  "title": "{amount} credits for you",
   "add": "Add to my account",
   "added": "{amount} credits added",
   "start": "Start chatting",
@@ -10,7 +10,8 @@
     "unusable": "This code can’t be used",
     "unusableWhy": "It may be mistyped, expired or used up.",
     "already": "You’ve already used this gift",
-    "own": "You made this gift"
+    "own": "You made this gift",
+    "busy": "Too many codes from here. Try again in a minute."
   },
   "field": {
     "open": "Have a gift code?",

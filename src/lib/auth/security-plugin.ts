@@ -518,7 +518,8 @@ async function settleLocale(ctx: HookContext) {
  * Whoever signs in has an account, so the invite this browser carries is
  * used up: the next account made here is not the same friend's. Not at
  * sign-up: someone who mistyped their address signs up again. A gift link's
- * code goes too: this sign-in was already on its way there (`proxy.ts`).
+ * code goes too: it is for the next sign-in only (`proxy.ts`), so nobody is
+ * sent to a gift they passed over again and again.
  */
 function forgetInvite(ctx: HookContext) {
   if (!ctx.context.newSession) {

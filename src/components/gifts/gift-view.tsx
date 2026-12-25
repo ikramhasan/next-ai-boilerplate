@@ -11,7 +11,7 @@ import type { AppHref } from "@/i18n/navigation";
 import { Link } from "@/i18n/navigation";
 import type { ActionResult } from "@/lib/auth/action";
 import { formatCredits } from "@/lib/credits/format";
-import type { GiftResult } from "@/lib/gifts/store";
+import type { GiftPreview } from "@/lib/gifts/store";
 
 function Mark({ done = false }: { done?: boolean }) {
   const Icon = done ? CheckIcon : GiftIcon;
@@ -54,7 +54,7 @@ export function GiftView({
   signInHref,
   onRedeem,
 }: {
-  gift: GiftResult;
+  gift: GiftPreview;
   signedIn: boolean;
   signUpHref: AppHref;
   signInHref: AppHref;
@@ -93,10 +93,14 @@ export function GiftView({
       <AuthCard
         icon={<Mark done />}
         title={
-          <h1>
-            <span role="status">
-              {t("added", { amount: formatCredits(added, locale) })}
-            </span>
+          // The button that had the focus is gone: the outcome takes it, and
+          // is read out.
+          <h1
+            ref={(heading) => heading?.focus()}
+            tabIndex={-1}
+            className="outline-none"
+          >
+            {t("added", { amount: formatCredits(added, locale) })}
           </h1>
         }
       >

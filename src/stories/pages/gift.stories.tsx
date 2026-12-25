@@ -2,7 +2,7 @@ import { GiftView } from "@/components/gifts/gift-view";
 import { RedeemCode } from "@/components/gifts/redeem-code";
 import type { StoryFile } from "@/components/storyboard/types";
 import type { ActionResult } from "@/lib/auth/action";
-import type { GiftResult } from "@/lib/gifts/store";
+import type { GiftPreview } from "@/lib/gifts/store";
 
 const CREDITS = 500_000_000;
 
@@ -13,7 +13,7 @@ function Gift({
   signedIn = false,
   outcome = { ok: true, data: { creditMicros: CREDITS } },
 }: {
-  gift?: GiftResult;
+  gift?: GiftPreview;
   signedIn?: boolean;
   outcome?: Redeemed;
 }) {
@@ -52,6 +52,10 @@ export const stories: StoryFile = {
     {
       name: "Unusable code",
       render: () => <Gift gift={{ ok: false, reason: "unusable" }} />,
+    },
+    {
+      name: "Too many opened",
+      render: () => <Gift gift={{ ok: false, reason: "busy" }} />,
     },
     {
       name: "Already used",

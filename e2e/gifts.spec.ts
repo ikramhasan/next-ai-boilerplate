@@ -132,7 +132,7 @@ test("a stranger's link survives signing up", async ({ page, browser }) => {
   const problems = watchConsole(page);
   await page.goto(link);
   await expect(
-    page.getByRole("heading", { name: "You’ve got 250 credits" }),
+    page.getByRole("heading", { name: "250 credits for you" }),
   ).toBeVisible();
   // Wandering off and coming back without the link's address.
   await page.goto("/sign-up");
@@ -183,6 +183,13 @@ test("a stranger's link survives signing up", async ({ page, browser }) => {
   await expect(
     page.getByRole("heading", { name: "This code can’t be used" }),
   ).toBeVisible();
+  // Nor is anyone promised its credits on the way to an account.
+  await page.getByRole("link", { name: "Create account" }).click();
+  await expect(page.getByLabel("Name", { exact: true })).toBeVisible();
+  await expect(page).toHaveURL("/sign-up");
+  await expect(
+    page.getByText("Create an account to get your credits."),
+  ).toHaveCount(0);
 });
 
 test("an admin finds a code, and ends a gift", async ({ browser }) => {

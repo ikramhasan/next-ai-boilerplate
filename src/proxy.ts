@@ -17,6 +17,7 @@ import {
   giftPath,
   normalizeGiftCode,
 } from "@/lib/gifts/code";
+import { previewGift } from "@/lib/gifts/store";
 import { log } from "@/lib/log";
 import {
   REFERRAL_COOKIE,
@@ -164,12 +165,25 @@ function withCodes(request: NextRequest, response: NextResponse): NextResponse {
   return response;
 }
 
+async function giftStillWorks(
+  code: string,
+  request: NextRequest,
+): Promise<boolean> {
+  try {
+    return (await previewGift(code, null, request.headers)).ok;
+  } catch (error) {
+    // Signing in must not depend on it.
+    log.error("[proxy] gift check failed", error);
+    return false;
+  }
+}
+
 /**
  * Where a visitor who opened a gift link earlier signs in or up, so that
- * they end at the gift; null when they have none, or are on their way
- * somewhere already.
+ * they end at the gift; null when they have none, it no longer works, or
+ * they are on their way somewhere already.
  */
-function towardsGift(request: NextRequest): URL | null {
+async function towardsGift(request: NextRequest): Promise<URL | null> {
   const { pathname, searchParams } = request.nextUrl;
   if (
     !(pathname === "/sign-up" || pathname === "/sign-in") ||
@@ -178,7 +192,7 @@ function towardsGift(request: NextRequest): URL | null {
     return null;
   }
   const code = normalizeGiftCode(request.cookies.get(GIFT_COOKIE)?.value);
-  if (!code) {
+  if (!(code && (await giftStillWorks(code, request)))) {
     return null;
   }
   const url = request.nextUrl.clone();
@@ -217,7 +231,7 @@ export async function proxy(request: NextRequest) {
     url.search = next === "/" ? "" : `?next=${encodeURIComponent(next)}`;
     return NextResponse.redirect(url);
   }
-  const gift = towardsGift(request);
+  const gift = await towardsGift(request);
   if (gift) {
     return NextResponse.redirect(gift);
   }
