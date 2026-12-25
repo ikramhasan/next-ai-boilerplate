@@ -8,7 +8,11 @@ import { SignInForm } from "./sign-in-form";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("metadata");
-  return { title: t("signIn") };
+  return {
+    title: t("signIn"),
+    robots: { index: true },
+    alternates: { canonical: "/sign-in" },
+  };
 }
 
 export default function SignInPage() {

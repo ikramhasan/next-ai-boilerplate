@@ -49,9 +49,18 @@ type LinkProps = Omit<ComponentProps<typeof NextLink>, "href"> & {
   href: AppHref;
 };
 
-/** `next/link` for the app's pages. */
+/**
+ * `next/link` for the app's pages. `/` is not prefetched: it is the app or
+ * the landing page, another document, depending on the session at the click.
+ */
 export function Link({ href, ...props }: LinkProps) {
-  return <NextLink href={toRoute(href)} {...props} />;
+  return (
+    <NextLink
+      href={toRoute(href)}
+      {...(href === "/" ? { prefetch: false } : {})}
+      {...props}
+    />
+  );
 }
 
 /** `redirect` from `next/navigation`, taking the app's page URLs. */

@@ -1,3 +1,5 @@
+import { join } from "node:path";
+import createMDX from "@next/mdx";
 import { withPostHogConfig } from "@posthog/nextjs-config";
 import type { NextConfig } from "next";
 import createNextIntlPlugin from "next-intl/plugin";
@@ -139,6 +141,9 @@ const nextConfig: NextConfig = {
   // run time, copied into the standalone server beside the route.
   outputFileTracingIncludes: {
     "/api/chats/[chatId]/export": ["./src/lib/chat-export/typst/**/*"],
+    // Articles' own text, which search reads at run time
+    // (`src/lib/site/documents.ts`).
+    "/.well-known/search": ["./src/content/**/*.mdx"],
   },
   turbopack: {
     // Production builds without the storyboard leave every story out
@@ -214,10 +219,21 @@ const nextConfig: NextConfig = {
 // (src/i18n/request.ts).
 const withNextIntl = createNextIntlPlugin("./src/i18n/request.ts");
 
+/*
+ * Blog posts and legal pages (src/content/) are MDX, compiled at build time.
+ * Plugins are named by path or package: Turbopack cannot take functions.
+ */
+const withMDX = createMDX({
+  options: {
+    remarkPlugins: ["remark-gfm"],
+    rehypePlugins: [join(process.cwd(), "src/content/rehype-article.mts")],
+  },
+});
+
 // Compiles "use workflow" / "use step" code (the durable chat turn in
 // src/workflows/) and serves the SDK's internal routes under
 // /.well-known/workflow/.
-const config = withWorkflow(withNextIntl(nextConfig));
+const config = withWorkflow(withNextIntl(withMDX(nextConfig)));
 
 /*
  * With the build's upload key, source maps go to the analytics provider's

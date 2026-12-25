@@ -68,6 +68,14 @@ Drizzle + Postgres 18 · Better Auth · AI SDK 7 · Workflow SDK · Biome · Vit
 - **Memory.** The assistant can save lasting facts about the user and read
   them in new chats; users see, edit, delete and switch it off in Settings.
 
+### Public site
+
+A landing page, a blog and the legal pages, written in MDX in the repository
+and served as static pages that score 100 in every Lighthouse category.
+Canonical addresses, structured data, social images, sitemaps and a feed for
+search; Markdown copies of every page, `llms.txt`, a search endpoint and an
+agent skill for AI agents.
+
 ### Connections
 
 Users connect outside apps (Gmail, Slack, Google Docs, …) through Composio,
@@ -367,7 +375,9 @@ checklist.
 
 1. Rename the package in `package.json` and the compose project in
    `docker-compose.yml` and `deploy/docker-compose.production.yml`. Then
-   update `src/config/site.ts`.
+   update `src/config/site.ts`, and rewrite the landing page's text
+   (`src/i18n/messages/*/marketing.json`), the posts in `src/content/blog/`
+   and the legal pages in `src/content/legal/`.
 2. Replace the welcome in `src/app/[locale]/(app)/page.tsx`,
    `src/app/favicon.ico`, and the system prompt in
    `src/lib/ai/chat/system-prompt.ts`.
