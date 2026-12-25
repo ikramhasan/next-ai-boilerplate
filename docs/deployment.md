@@ -849,7 +849,8 @@ was taken: up to a day of work can be lost. For less, add WAL archiving
   1 GB; without it the backup is not even begun, rather than fill the live
   database's disk. It gets at most 1 GB of memory and yields the processor to the app.
 - **Privacy.** What someone deletes stays in the backups until they expire
-  (`BACKUP_KEEP_DAYS`). Say so in your privacy policy.
+  (`BACKUP_KEEP_DAYS`). The privacy policy says about 30 days
+  (`src/content/legal/privacy.mdx`): change both together.
 
 ### Recovering from a disaster
 
