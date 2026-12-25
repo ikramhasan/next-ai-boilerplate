@@ -1524,8 +1524,9 @@ waited for, and none of it can fail the sign-in. It runs only after a complete
 sign-in, so it tells nobody whether an account exists. A device is recognized
 only when its email was accepted by the mail server: until then the row is
 unsettled, and the scheduler (`sign-in-alerts`, every minute) sends it if the
-process died, and retries a refusal every 15 minutes for a day. An account
-gets at most three emails an hour; devices past that wait, and the next email
+process died, and retries a refusal after 15 minutes, then ever less often, for
+30 days. An account gets at most three emails an hour, and none while an earlier
+one is unsent (a mail outage would otherwise end in dozens); devices past that wait, and the next email
 names all of them, with one link for all. The email leaves out the account's
 name and uses the language it had before the sign-in, since whoever got in can
 change both.
@@ -1538,12 +1539,23 @@ started on them, replacements included (`session.device_id`), and the devices
 are new again. A session that replaces one in that very moment is ended by
 `carryDevice`. The page then points to what the link cannot do: whoever has
 the password can sign in again, so it leads to the password reset, which signs
-out everywhere (accounts without a password go to Settings → Security), and it
-says when a passkey was added since the sign-in. Someone else holding the
+out everywhere (accounts without a password go to Settings → Security), and when
+the account has passkeys it says they outlive a reset, since one may be the
+intruder's. Someone else holding the
 email can only sign that one device out.
 
-**What it does not cover.** Someone who steals a browser's cookies has its
-session and does not sign in. Someone who controls the mailbox reads the
+**Forgetting.** Signing a device out in Settings makes it new again. Signing out
+all the others (the user, an email change, an admin) does so for every device but
+the browser it was done from. A password change or reset does it only for devices
+first seen in the last 30 days: people reset passwords because they forget them,
+and an email for each device they have had for years would teach them to ignore
+these.
+
+**What it does not cover.** Someone who copies a browser's cookies (malware on
+the device) has its session, and with the password as well can sign in later as
+that device without an email, until it is forgotten. Rotating the cookie would
+expose that only when both sides sign in again, and would cost false alerts
+whenever a response is lost. Someone who controls the mailbox reads the
 email. The first sign-in after this shipped is quiet even if it was not the
 owner's.
 

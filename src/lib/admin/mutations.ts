@@ -1,3 +1,4 @@
+import { forgetDevices } from "@/lib/auth/sign-in-devices";
 import { localOnly, log } from "@/lib/log";
 import "server-only";
 import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
@@ -225,6 +226,7 @@ export async function revokeUserSessions(
     });
     return sessions.length;
   });
+  await forgetDevices(input.userId, "all", null);
   return { sessionsRevoked: revoked };
 }
 

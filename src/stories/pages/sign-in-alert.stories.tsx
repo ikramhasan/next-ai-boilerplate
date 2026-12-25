@@ -47,16 +47,16 @@ export const stories: StoryFile = {
       name: "Signed out",
       render: () => (
         <SignInAlertView
-          alert={{ status: "ended", hasPassword: true, passkeyAdded: false }}
+          alert={{ status: "ended", hasPassword: true, hasPasskeys: false }}
           onSignOut={done}
         />
       ),
     },
     {
-      name: "Signed out, a passkey was added",
+      name: "Signed out, with passkeys",
       render: () => (
         <SignInAlertView
-          alert={{ status: "ended", hasPassword: true, passkeyAdded: true }}
+          alert={{ status: "ended", hasPassword: true, hasPasskeys: true }}
           onSignOut={done}
         />
       ),
@@ -65,7 +65,7 @@ export const stories: StoryFile = {
       name: "Signed out, no password",
       render: () => (
         <SignInAlertView
-          alert={{ status: "ended", hasPassword: false, passkeyAdded: false }}
+          alert={{ status: "ended", hasPassword: false, hasPasskeys: false }}
           onSignOut={done}
         />
       ),

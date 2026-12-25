@@ -10,8 +10,8 @@ export type SignInAlert =
       /** Signed out through the link. */
       status: "ended";
       hasPassword: boolean;
-      /** A passkey was added since: it would let them back in. */
-      passkeyAdded: boolean;
+      /** Passkeys outlive a password reset: one may not be the owner's. */
+      hasPasskeys: boolean;
     }
   /** Not a link of ours, or one that ran out. */
   | { status: "invalid" };

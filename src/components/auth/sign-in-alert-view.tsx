@@ -120,7 +120,7 @@ function OpenAlert({
 }
 
 function EndedAlert({
-  alert: { hasPassword, passkeyAdded },
+  alert: { hasPassword, hasPasskeys },
   focus,
 }: {
   alert: Extract<SignInAlert, { status: "ended" }>;
@@ -147,7 +147,7 @@ function EndedAlert({
       }
       description={hasPassword ? t("password") : t("noPassword")}
       footer={
-        passkeyAdded
+        hasPasskeys
           ? t.rich("passkey", {
               link: (chunks) => (
                 <AuthLink href="/settings/security#passkeys">{chunks}</AuthLink>

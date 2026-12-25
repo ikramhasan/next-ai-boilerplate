@@ -7,6 +7,7 @@ import { revokeUserSession } from "@/lib/auth/data";
 import { alertToken, DEVICE_MAX_AGE_SECONDS } from "@/lib/auth/device-token";
 import {
   carryDevice,
+  forgetDevices,
   pruneSignInDevices,
   readSignInAlert,
   sendDueSignInAlerts,
@@ -23,9 +24,17 @@ import {
   linkFrom,
   strongPassword,
   totp,
+  uniqueEmail,
   waitForEmail,
 } from "./auth-harness";
+import { SoftAuthenticator } from "./soft-authenticator";
 
+// Before the app reads its environment: Google sign-in is optional.
+vi.hoisted(() => {
+  const { env: environment } = process;
+  environment.GOOGLE_CLIENT_ID = "itest-google";
+  environment.GOOGLE_CLIENT_SECRET = "itest-google-secret";
+});
 vi.mock("next/headers", () => import("./next-headers-mock"));
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
 
@@ -91,6 +100,15 @@ async function settled(userId: string) {
     .toBe(0);
 }
 
+/** The hour's emails are used up. */
+async function alertedThreeTimes(account: Account) {
+  for (let index = 0; index < 3; index++) {
+    await signIn(account);
+    await settled(account.id);
+  }
+  expect(await alertsTo(account.email)).toBe(3);
+}
+
 async function linkOf(email: string) {
   const mail = await waitForEmail(email, SUBJECT);
   return linkFrom(mail.text, "/sign-in-alert").searchParams.get("token") ?? "";
@@ -111,6 +129,54 @@ async function useLink(token: unknown, headers: Record<string, string> = {}) {
       body,
     }),
   );
+}
+
+/** Through Google's redirect; only its token endpoint is stood in for. */
+async function googleSignIn(email: string, name: string): Promise<Browser> {
+  const browser = new Browser({ "user-agent": WINDOWS });
+  const start = await authFetch(browser, "/sign-in/social", {
+    body: { provider: "google", callbackURL: "/" },
+  });
+  const { url } = (await start.json()) as { url: string };
+  const state = new URL(url).searchParams.get("state") ?? "";
+  const part = (value: unknown) =>
+    Buffer.from(JSON.stringify(value)).toString("base64url");
+  const now = Math.floor(Date.now() / 1000);
+  const idToken = `${part({ alg: "RS256", typ: "JWT" })}.${part({
+    iss: "https://accounts.google.com",
+    aud: "itest-google",
+    sub: `google-${email}`,
+    email,
+    email_verified: true,
+    name,
+    iat: now,
+    exp: now + 3600,
+  })}.${part("signature")}`;
+  const realFetch = globalThis.fetch;
+  const stub = vi
+    .spyOn(globalThis, "fetch")
+    .mockImplementation(async (input, init) => {
+      const target = input instanceof Request ? input.url : String(input);
+      return target.startsWith("https://oauth2.googleapis.com/token")
+        ? Response.json({
+            access_token: "itest",
+            id_token: idToken,
+            token_type: "Bearer",
+            expires_in: 3600,
+          })
+        : realFetch(input, init);
+    });
+  try {
+    const back = await authFetch(
+      browser,
+      `/callback/google?code=itest&state=${encodeURIComponent(state)}`,
+    );
+    expect(back.headers.get("location")).not.toContain("error");
+  } finally {
+    stub.mockRestore();
+  }
+  expect(browser.hasSession()).toBe(true);
+  return browser;
 }
 
 describe("what counts as a new device", () => {
@@ -203,13 +269,49 @@ describe("what counts as a new device", () => {
   });
 });
 
+describe("the other ways in", () => {
+  it("covers a passkey", async () => {
+    const account = await createVerifiedUser("alerts-way-passkey");
+    const key = new SoftAuthenticator(BASE, new URL(BASE).hostname);
+    await db.insert(passkey).values(key.passkeyRow(account.id));
+    const other = new Browser({ "user-agent": IPHONE });
+    const options = await authFetch(
+      other,
+      "/passkey/generate-authenticate-options",
+    );
+    const response = key.authenticate(await options.json(), {
+      userVerified: true,
+    });
+    const done = await authFetch(other, "/passkey/verify-authentication", {
+      body: { response },
+    });
+    expect(done.status).toBe(200);
+    const mail = await waitForEmail(account.email, SUBJECT);
+    expect(mail.text).toContain("Safari on iPhone");
+  });
+
+  it("covers Google, and says nothing when it creates the account", async () => {
+    const account = await createVerifiedUser("alerts-way-google");
+    await googleSignIn(account.email, account.name);
+    await waitForEmail(account.email, SUBJECT);
+
+    const email = uniqueEmail("alerts-google-new");
+    const browser = await googleSignIn(email, "Google Person");
+    expect(browser.cookies.get("app.device")).toHaveLength(43);
+    const [created] = await db
+      .select({ id: user.id })
+      .from(user)
+      .where(eq(user.email, email));
+    await settled(created?.id ?? "");
+    expect(await alertsTo(email)).toBe(0);
+  });
+});
+
 describe("the email cannot be stopped", () => {
   it("batches a burst, and leaves no device out", async () => {
     const account = await createVerifiedUser("alerts-burst");
-    for (let index = 0; index < 6; index++) {
-      await signIn(account);
-    }
-    await expect.poll(() => alertsTo(account.email)).toBe(3);
+    await alertedThreeTimes(account);
+    await Promise.all([signIn(account), signIn(account), signIn(account)]);
     await sendDueSignInAlerts();
     expect(await alertsTo(account.email)).toBe(3);
     const waiting = (await devicesOf(account.id)).filter(
@@ -246,6 +348,27 @@ describe("the email cannot be stopped", () => {
     expect(await alertsTo(account.email)).toBe(1);
   });
 
+  it("sends one email when mail is back, then one for the rest", async () => {
+    const account = await createVerifiedUser("alerts-outage");
+    const send = vi
+      .spyOn(mailer, "sendMail")
+      .mockRejectedValue(new Error("451 try later"));
+    try {
+      await signIn(account);
+      await expect.poll(() => send.mock.calls.length).toBe(1);
+      await signIn(account);
+      await signIn(account);
+      // Days later the first is still tried, and it alone.
+      await sendDueSignInAlerts(new Date(Date.now() + 3 * DAY));
+      expect(send.mock.calls.length).toBe(2);
+    } finally {
+      send.mockRestore();
+    }
+    await sendDueSignInAlerts(new Date(Date.now() + 6 * DAY));
+    await settled(account.id);
+    expect(await alertsTo(account.email)).toBe(2);
+  });
+
   it("is written in the language the account had before the sign-in", async () => {
     const account = await createVerifiedUser("alerts-language");
     const browser = new Browser({ "user-agent": WINDOWS });
@@ -255,12 +378,9 @@ describe("the email cannot be stopped", () => {
     expect(mail.html).toContain('<html lang="en">');
   });
 
-  it("still goes out after signing out and revoking the session", async () => {
+  it("still goes out after the session was revoked", async () => {
     const account = await createVerifiedUser("alerts-cover");
-    for (let index = 0; index < 3; index++) {
-      await signIn(account);
-    }
-    await expect.poll(() => alertsTo(account.email)).toBe(3);
+    await alertedThreeTimes(account);
     const held = await signIn(account);
     const row = await db
       .select({ id: session.id })
@@ -299,7 +419,7 @@ describe("the link", () => {
     expect(await readSignInAlert(token, null)).toEqual({
       status: "ended",
       hasPassword: true,
-      passkeyAdded: false,
+      hasPasskeys: false,
     });
     // Used again: still fine, and nothing more happens.
     expect((await useLink(token)).status).toBe(200);
@@ -332,7 +452,7 @@ describe("the link", () => {
     expect(await isSignedIn(intruder)).toBe(false);
   });
 
-  it("ends a session that replaces one while the link is used", async () => {
+  it("ends a session tied to a device the link has signed out", async () => {
     const account = await createVerifiedUser("alerts-race");
     const intruder = await signIn(account);
     const token = await linkOf(account.email);
@@ -376,7 +496,7 @@ describe("the link", () => {
     expect(await isSignedIn(other)).toBe(true);
   });
 
-  it("says when a passkey was added since", async () => {
+  it("says when there are passkeys, which outlive a reset", async () => {
     const account = await createVerifiedUser("alerts-passkey");
     await signIn(account);
     const token = await linkOf(account.email);
@@ -390,7 +510,7 @@ describe("the link", () => {
     });
     await useLink(token);
     expect(await readSignInAlert(token, null)).toMatchObject({
-      passkeyAdded: true,
+      hasPasskeys: true,
     });
   });
 });
@@ -440,6 +560,26 @@ describe("how long devices are kept", () => {
     await signIn({ email: account.email, password }, account.browser);
     expect(await alertsTo(account.email)).toBe(1);
     await signIn({ email: account.email, password }, intruder);
+    await expect.poll(() => alertsTo(account.email)).toBe(2);
+  });
+
+  it("forgets every other device when they are signed out, the quiet first too", async () => {
+    const account = await createVerifiedUser("alerts-others");
+    const owner = await signIn(account);
+    await settled(account.id);
+    await db
+      .update(signInDevice)
+      .set({ createdAt: new Date(Date.now() - 90 * DAY) })
+      .where(eq(signInDevice.userId, account.id));
+    // A password reset leaves devices from long ago alone.
+    await forgetDevices(account.id, "recent", owner.headers());
+    await signIn(account, account.browser);
+    expect(await alertsTo(account.email)).toBe(1);
+    await forgetDevices(account.id, "all", owner.headers());
+    await signIn(account, owner);
+    await settled(account.id);
+    expect(await alertsTo(account.email)).toBe(1);
+    await signIn(account, account.browser);
     await expect.poll(() => alertsTo(account.email)).toBe(2);
   });
 

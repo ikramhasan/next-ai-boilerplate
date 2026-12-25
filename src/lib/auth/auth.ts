@@ -45,7 +45,7 @@ import {
 import { emailLocale, notifyPasswordChanged } from "@/lib/auth/notices";
 import { passwordCheckRetry } from "@/lib/auth/password-check-retry";
 import { appSecurity } from "@/lib/auth/security-plugin";
-import { forgetAlertedDevices } from "@/lib/auth/sign-in-devices";
+import { forgetDevices } from "@/lib/auth/sign-in-devices";
 import { endSubscriptionForDeletedAccount } from "@/lib/billing/manage";
 import { deleteAllUserConnections } from "@/lib/connections/accounts";
 import { connectionsEnabled } from "@/lib/connections/config";
@@ -196,7 +196,7 @@ function createAuth() {
           headers: request?.headers,
         });
         notifyPasswordChanged(user, "reset", request?.headers);
-        await forgetAlertedDevices(user.id, request?.headers ?? null);
+        await forgetDevices(user.id, "recent", request?.headers ?? null);
       },
     },
 

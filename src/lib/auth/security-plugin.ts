@@ -37,7 +37,7 @@ import {
   carryDevice,
   deviceTokenOf,
   findLiveSession,
-  forgetAlertedDevices,
+  forgetDevices,
   type LiveSession,
   noteSignIn,
 } from "@/lib/auth/sign-in-devices";
@@ -428,7 +428,7 @@ async function auditOutcome(outcome: Outcome, lookup: SessionLookup) {
   await recordAuthEvent({ type: event, userId: user?.id ?? null, headers });
   if (path === "/change-password" && user) {
     notifyPasswordChanged(user, "changed", headers);
-    await forgetAlertedDevices(user.id, headers);
+    await forgetDevices(user.id, "recent", headers);
   }
 }
 
@@ -541,9 +541,12 @@ function forgetInvite(ctx: HookContext) {
   }
 }
 
-/** Where a session begins, whoever is signed in on this browser already. */
-const SIGN_IN_PATHS =
-  /^\/(?:sign-in\/|sign-up\/|callback\/|verify-email$|passkey\/verify-authentication$)/;
+/**
+ * Where a new session replaces the one the request came with, for the same
+ * user. Everywhere else a new session is a sign-in: a path missing here sends
+ * an email too many, never one too few.
+ */
+const REPLACES_SESSION = /^\/(?:change-password$|two-factor\/)/;
 
 /** The session a request came with, for `noteDevice` (the after hook). */
 const cameWith = new WeakMap<object, LiveSession>();
@@ -583,7 +586,7 @@ async function noteDevice(ctx: HookContext) {
   }
   const headers = requestHeaders(ctx);
   try {
-    if (before?.userId === begun.user.id && !SIGN_IN_PATHS.test(ctx.path)) {
+    if (before?.userId === begun.user.id && REPLACES_SESSION.test(ctx.path)) {
       if (before.deviceId) {
         await carryDevice(before.deviceId, begun.session.id);
       }
@@ -599,12 +602,15 @@ async function noteDevice(ctx: HookContext) {
       httpOnly: true,
       secure,
     });
-    await noteSignIn({
+    const signIn = {
       user: begun.user,
       sessionId: begun.session.id,
       token,
       userAgent: headers?.get("user-agent") ?? null,
-    });
+    };
+    // Once more after a failure (a dropped connection): nothing else would
+    // ever tell the user about this session.
+    await noteSignIn(signIn).catch(() => noteSignIn(signIn));
   } catch (error) {
     log.error("[auth] failed to note a sign-in's device", error);
   }

@@ -26,7 +26,7 @@ import type {
 import { isEmailDomainRefused } from "@/lib/auth/email-domains";
 import { emailLocale } from "@/lib/auth/notices";
 import { consumeRateLimit, emailKey } from "@/lib/auth/rate-limit";
-import { forgetAlertedDevices } from "@/lib/auth/sign-in-devices";
+import { forgetDevices } from "@/lib/auth/sign-in-devices";
 import { claimMovedMailbox } from "@/lib/credits/mailbox-claim";
 import { queueEmail } from "@/lib/email/send";
 import {
@@ -519,7 +519,7 @@ async function commit(row: Row, headers: Headers | null): Promise<void> {
   // A reset link requested for the old address while the move committed
   // (its token written after the delete above) dies too.
   await db.delete(verification).where(eq(verification.value, row.userId));
-  await forgetAlertedDevices(row.userId, headers);
+  await forgetDevices(row.userId, "all", headers);
   await describePerson(row.userId);
 }
 

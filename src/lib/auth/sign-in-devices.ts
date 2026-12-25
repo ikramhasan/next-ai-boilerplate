@@ -1,7 +1,6 @@
 import "server-only";
 import {
   and,
-  count,
   eq,
   gt,
   gte,
@@ -14,7 +13,6 @@ import {
 } from "drizzle-orm";
 import { db } from "@/db/client";
 import {
-  passkey,
   session as sessionTable,
   signInDevice,
   user as userTable,
@@ -22,7 +20,7 @@ import {
 import { env } from "@/env";
 import { DEFAULT_LOCALE, isLocale } from "@/i18n/config";
 import { recordAuthEvent } from "@/lib/auth/audit";
-import { userHasPassword } from "@/lib/auth/data";
+import { listUserPasskeys, userHasPassword } from "@/lib/auth/data";
 import { deviceOf } from "@/lib/auth/device-name";
 import {
   alertIdOf,
@@ -64,12 +62,9 @@ const ALERT_LIMIT = { window: 60 * 60, max: 3 };
 /** How long an email's link works. */
 const LINK_TTL_MS = 30 * DAY_MS;
 
-/** An email the server did not accept is tried again, for a day. */
-const RETRY_AFTER_MS = 15 * 60 * 1000;
-const RETRY_FOR_MS = DAY_MS;
-
-/** Work one scheduler pass takes on. */
+/** Work one scheduler pass takes on, well within its 10-minute lease. */
 const PASS_LIMIT = 200;
+const PASS_MS = 5 * 60 * 1000;
 
 const isHttps = () => env.BETTER_AUTH_URL.startsWith("https:");
 
@@ -195,13 +190,16 @@ export async function carryDevice(
 }
 
 /**
- * The user signed out everywhere else or replaced the password: devices they
- * were emailed about lately are new again, except the browser they did it
- * from. Older ones stay recognized, or every reset would set off an email per
- * device. Never throws: what the user asked for has happened already.
+ * Devices of the user that are new again from now on, except the browser the
+ * request came from. `all`: the user signed the others out, so none of them
+ * is taken on trust. `recent`: the password was replaced, which people also do
+ * because they forgot it; only devices first seen in the last 30 days, or
+ * every reset would set off an email for each device they have had for years.
+ * Never throws: what the user asked for has happened already.
  */
-export async function forgetAlertedDevices(
+export async function forgetDevices(
   userId: string,
+  which: "all" | "recent",
   headers: Headers | null,
 ): Promise<void> {
   const token = deviceTokenOf(headers);
@@ -212,8 +210,9 @@ export async function forgetAlertedDevices(
       .where(
         and(
           eq(signInDevice.userId, userId),
-          isNotNull(signInDevice.alertId),
-          gt(signInDevice.createdAt, new Date(Date.now() - LINK_TTL_MS)),
+          which === "recent"
+            ? gt(signInDevice.createdAt, new Date(Date.now() - LINK_TTL_MS))
+            : undefined,
           token
             ? sql`${signInDevice.tokenHash} is distinct from ${deviceTokenHash(userId, token)}`
             : undefined,
@@ -226,21 +225,30 @@ export async function forgetAlertedDevices(
 
 // --- The email -------------------------------------------------------------------
 
-/** Email the user about every new device still waiting, within the limit. */
+/**
+ * Email the user about every new device still waiting, within the limit. One
+ * email at a time: while one is unsent (the mail server is down), later
+ * devices wait for it, so an outage ends in two emails and not in dozens.
+ */
 export async function alertUser(userId: string): Promise<void> {
   const alertId = await db.transaction(async (tx) => {
-    const waiting = await tx
-      .select({ id: signInDevice.id })
+    // One claim at a time per account. A sign-in is not held up by this lock.
+    await tx
+      .select({ id: userTable.id })
+      .from(userTable)
+      .where(eq(userTable.id, userId))
+      .for("no key update");
+    const unsettled = await tx
+      .select({ id: signInDevice.id, alertId: signInDevice.alertId })
       .from(signInDevice)
       .where(
         and(
           eq(signInDevice.userId, userId),
           isNull(signInDevice.settledAt),
-          isNull(signInDevice.alertId),
+          gt(signInDevice.lastSignInAt, new Date(Date.now() - LINK_TTL_MS)),
         ),
-      )
-      .for("update", { skipLocked: true });
-    if (waiting.length === 0) {
+      );
+    if (unsettled.length === 0 || unsettled.some((row) => row.alertId)) {
       return null;
     }
     const { allowed } = await consumeRateLimit(
@@ -259,7 +267,7 @@ export async function alertUser(userId: string): Promise<void> {
       .where(
         inArray(
           signInDevice.id,
-          waiting.map((row) => row.id),
+          unsettled.map((row) => row.id),
         ),
       );
     return id;
@@ -311,10 +319,42 @@ async function sendAlert(alertId: string): Promise<void> {
 }
 
 /**
- * The scheduler's pass: emails that were held back by the limit, or whose
- * server died before sending, then those the mail server did not accept.
+ * The scheduler's pass: emails the mail server did not accept, then devices
+ * still waiting (held back by the limit or by an unsent email, or noted by a
+ * server that died).
  */
 export async function sendDueSignInAlerts(now = new Date()): Promise<number> {
+  const deadline = Date.now() + PASS_MS;
+  // Tried 15 minutes after a failure, then less and less often as it ages,
+  // for as long as its link would work.
+  const due = and(
+    isNull(signInDevice.settledAt),
+    isNotNull(signInDevice.alertId),
+    sql`${signInDevice.alertTriedAt} < ${now}::timestamptz - greatest(interval '15 minutes', (${now}::timestamptz - ${signInDevice.createdAt}) / 10)`,
+    gt(signInDevice.lastSignInAt, new Date(now.getTime() - LINK_TTL_MS)),
+  );
+  const unsent = await db
+    .select({ alertId: signInDevice.alertId })
+    .from(signInDevice)
+    .where(due)
+    .groupBy(signInDevice.alertId)
+    .orderBy(sql`random()`)
+    .limit(PASS_LIMIT);
+  let handled = 0;
+  for (const { alertId } of unsent) {
+    if (!alertId || Date.now() > deadline) {
+      break;
+    }
+    const claimed = await db
+      .update(signInDevice)
+      .set({ alertTriedAt: now })
+      .where(and(eq(signInDevice.alertId, alertId), due))
+      .returning({ id: signInDevice.id });
+    if (claimed.length > 0) {
+      handled += 1;
+      await sendAlert(alertId).catch(logFailure);
+    }
+  }
   const waiting = await db
     .select({ userId: signInDevice.userId })
     .from(signInDevice)
@@ -324,25 +364,13 @@ export async function sendDueSignInAlerts(now = new Date()): Promise<number> {
     .orderBy(sql`random()`)
     .limit(PASS_LIMIT);
   for (const { userId } of waiting) {
+    if (Date.now() > deadline) {
+      break;
+    }
+    handled += 1;
     await alertUser(userId).catch(logFailure);
   }
-  const retried = await db
-    .update(signInDevice)
-    .set({ alertTriedAt: now })
-    .where(
-      and(
-        isNull(signInDevice.settledAt),
-        isNotNull(signInDevice.alertId),
-        lt(signInDevice.alertTriedAt, new Date(now.getTime() - RETRY_AFTER_MS)),
-        gt(signInDevice.lastSignInAt, new Date(now.getTime() - RETRY_FOR_MS)),
-      ),
-    )
-    .returning({ alertId: signInDevice.alertId });
-  const alerts = new Set(retried.flatMap((row) => row.alertId ?? []));
-  for (const alertId of alerts) {
-    await sendAlert(alertId).catch(logFailure);
-  }
-  return waiting.length + alerts.size;
+  return handled;
 }
 
 /**
@@ -392,7 +420,8 @@ async function devicesOfAlert(alertId: string) {
 /**
  * What the link's page shows. Reading changes nothing: mail scanners open
  * links. It works signed out, since the owner may read the email anywhere,
- * and gives away only what the email already said.
+ * and tells whoever holds the email no more than the devices it named and,
+ * once they are signed out, which ways in are left to look at.
  */
 export async function readSignInAlert(
   token: unknown,
@@ -405,22 +434,14 @@ export async function readSignInAlert(
     return { status: "invalid" };
   }
   if (devices.every((device) => device.endedAt)) {
-    const [hasPassword, [added]] = await Promise.all([
+    const [hasPassword, passkeys] = await Promise.all([
       userHasPassword(first.userId),
-      db
-        .select({ total: count() })
-        .from(passkey)
-        .where(
-          and(
-            eq(passkey.userId, first.userId),
-            gte(passkey.createdAt, first.at),
-          ),
-        ),
+      listUserPasskeys(first.userId),
     ]);
     return {
       status: "ended",
       hasPassword,
-      passkeyAdded: (added?.total ?? 0) > 0,
+      hasPasskeys: passkeys.length > 0,
     };
   }
   const [current] = currentSessionId

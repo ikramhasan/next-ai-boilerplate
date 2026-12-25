@@ -53,17 +53,27 @@ export async function revokeUserSession(
   userId: string,
   sessionId: string,
 ): Promise<boolean> {
-  const [deleted] = await db
-    .delete(session)
-    .where(and(eq(session.id, sessionId), eq(session.userId, userId)))
-    .returning({ deviceId: session.deviceId });
-  if (deleted?.deviceId) {
-    await db
-      .update(signInDevice)
-      .set({ tokenHash: null })
-      .where(eq(signInDevice.id, deleted.deviceId));
+  const [found] = await db
+    .select({ deviceId: session.deviceId })
+    .from(session)
+    .where(and(eq(session.id, sessionId), eq(session.userId, userId)));
+  if (!found) {
+    return false;
   }
-  return deleted !== undefined;
+  return db.transaction(async (tx) => {
+    // The device first, as everywhere (`sign-in-devices.ts`).
+    if (found.deviceId) {
+      await tx
+        .update(signInDevice)
+        .set({ tokenHash: null })
+        .where(eq(signInDevice.id, found.deviceId));
+    }
+    const deleted = await tx
+      .delete(session)
+      .where(and(eq(session.id, sessionId), eq(session.userId, userId)))
+      .returning({ id: session.id });
+    return deleted.length > 0;
+  });
 }
 
 /** Revoke every session of the user except `keepSessionId`. */
