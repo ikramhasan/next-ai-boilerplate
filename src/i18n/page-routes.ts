@@ -45,6 +45,7 @@ const LISTED = [
   "/share/[id]",
   "/shared",
   "/sign-in",
+  "/sign-in-alert",
   "/sign-in/two-factor",
   "/sign-up",
   "/storyboard",

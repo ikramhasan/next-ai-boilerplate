@@ -1,7 +1,7 @@
 import "server-only";
 import { and, desc, eq, gt, isNotNull, ne } from "drizzle-orm";
 import { db } from "@/db/client";
-import { account, passkey, session } from "@/db/schema/auth";
+import { account, passkey, session, signInDevice } from "@/db/schema/auth";
 
 /*
  * Data access for the signed-in user's own auth records. Every function
@@ -45,16 +45,25 @@ export async function listUserSessions(
   }));
 }
 
-/** Revoke one of the user's sessions. False if it is not theirs. */
+/**
+ * Revoke one of the user's sessions. False if it is not theirs. Its device
+ * is no longer recognized: signing in there again is a new sign-in.
+ */
 export async function revokeUserSession(
   userId: string,
   sessionId: string,
 ): Promise<boolean> {
-  const deleted = await db
+  const [deleted] = await db
     .delete(session)
     .where(and(eq(session.id, sessionId), eq(session.userId, userId)))
-    .returning({ id: session.id });
-  return deleted.length > 0;
+    .returning({ deviceId: session.deviceId });
+  if (deleted?.deviceId) {
+    await db
+      .update(signInDevice)
+      .set({ tokenHash: null })
+      .where(eq(signInDevice.id, deleted.deviceId));
+  }
+  return deleted !== undefined;
 }
 
 /** Revoke every session of the user except `keepSessionId`. */

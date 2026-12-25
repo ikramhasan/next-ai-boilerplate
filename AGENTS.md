@@ -40,7 +40,7 @@ Next.js 16 (App Router, Cache Components, React Compiler) · React 19 · TypeScr
 ## Sessions and authorization
 
 - Pages and layouts: `requireUser(returnTo)` from `src/lib/auth/session.ts` (redirects to sign-in). Optional session: `getCurrentUser()`. Admin pages, routes and actions: see "Admin".
-- Route handlers: wrap in `withUser(...)` from `src/lib/auth/route.ts` (401 for anonymous, 403 for cross-origin writes, generic 500). The billing webhook is the exception: its caller is the provider, authenticated by the signature over the raw body ("Billing"). Server actions: `runAction(schema, input, fn)` from `src/lib/auth/action.ts` (403 unless the POST carries the app's exact `Origin`, then 401 for anonymous).
+- Route handlers: wrap in `withUser(...)` from `src/lib/auth/route.ts` (401 for anonymous, 403 for cross-origin writes, generic 500). Two exceptions: the billing webhook, whose caller is the provider, authenticated by the signature over the raw body ("Billing"), and the link in a new sign-in email, authenticated by its signed token ("Sign-in alerts"). Server actions: `runAction(schema, input, fn)` from `src/lib/auth/action.ts` (403 unless the POST carries the app's exact `Origin`, then 401 for anonymous).
 - Never trust a user id from the client, a URL or the model. Every query on user-owned data filters by the session user's id; someone else's row must look exactly like a missing one (404).
 - Another user's chat is read in exactly two ways: a share, only through `src/lib/sharing/` (see "Sharing"), and an admin's audited read-only view, only through `src/lib/admin/chats.ts` (see "Admin"). Do not loosen an owner query or route to serve either.
 - Only `src/lib/auth/session.ts` calls `getAuth().api.getSession`. The proxy (`src/proxy.ts`) is not a security boundary: it rewrites each page to its language ("Languages"), redirects anonymous visitors of signed-in pages to sign-in, and answers `/admin/*` with the ordinary 404 for anyone who may not enter (from `canEnterAdminArea` in `session.ts`). Every page, action and route still checks for itself.
@@ -301,6 +301,19 @@ The address recovers the account and decides who sees a share: moving it is how 
 - Proof again on a signed-in session goes through `src/lib/auth/step-up.ts`, from server actions only. Never serve Better Auth's password-only `/two-factor/disable` or `/two-factor/generate-backup-codes` (`two-factor-actions.ts` also asks for a code), and keep refusing second-factor checks over HTTP on a session with two-factor on (`security-plugin.ts`): either would let the password alone get past the second factor.
 - Never say whether an address has an account: an address in use gets a notice instead of a code, and the requester sees the same answers.
 - The move is one transaction with the user row locked: the address checked free again, other sessions deleted, the user's Better Auth tokens deleted, both addresses' waitlist entries deleted. Anything new that keys on an email address (an invitation, a claim, a grant) must decide what a move does to it here.
+
+## Sign-in alerts
+
+An email when an account is opened on a new device, with a link that signs that device out. Read "Sign-in alerts" in `docs/architecture.md` first.
+
+- **A device is a browser holding our `device` cookie** (`src/lib/auth/device-token.ts`), never a user agent or an address: browsers update, phones move, and an attacker picks both. `sign_in_device` holds a hash of it per user, and the names the email uses ("Chrome on Windows", from the fixed lists in `device-name.ts`; the user agent itself never goes into an email). No address, no location, no lookup service.
+- **Recognized only once told.** A device counts as known when the email about it was accepted (`settled_at`), never before. The one quiet sign-in is an account's first (`user.devices_known_since`, set once, never cleared). Add no setting, action or endpoint that turns the email off, or marks a device as known.
+- **Every way in is covered from one place**: `noteDevice` in `security-plugin.ts`, for any request that ends with a new session. Only a session that replaces the one the request came with (password change, two-factor turned on or off) is no sign-in, and it keeps its device (`carryDevice`). A new path where a session begins although one is live goes into `SIGN_IN_PATHS`.
+- Noting a sign-in never fails it, and the email is never awaited. Three emails an hour per account; past that, devices wait in the table and one email names them all (`sign-in-alerts`, every minute, which also retries what the mail server refused). Never drop one.
+- The email carries no name and is in the language the account had before the sign-in: whoever just got in can change both.
+- **The link** (`/sign-in-alert`, signed out or in) is signed, not stored, and works for 30 days. Opening it changes nothing; the button posts to `/api/sign-in-alert` (same origin, not wrapped in `withUser`: the token is the authority). All it can do is sign out the devices it names. Never let it sign in, say more than the email did, or act on a GET.
+- **Forgetting a device clears its `token_hash`, never the row or a session's `device_id`**: an intruder could otherwise make the owner's link useless by revoking a session. Signing a device out in Settings forgets it; signing out the others, a password change or reset, and an email change forget those emailed about in the last 30 days (`forgetAlertedDevices`).
+- **Text**: `email.newSignIn`, the page in `auth.signInAlert`, device names in `settings.sessions`.
 
 ## Who may have an account
 
