@@ -1,5 +1,5 @@
 import "server-only";
-import { and, desc, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
+import { and, desc, eq, isNull, ne, or, sql } from "drizzle-orm";
 import type { db } from "@/db/client";
 import {
   type AutoTopUpChargeRow,
@@ -57,6 +57,36 @@ export async function switchOff(
 }
 
 /**
+ * The provider keeps one card per customer, and a payment replaced it.
+ * Whoever charged that customer before (an address that moved from one
+ * account to another) must not charge this person's card.
+ */
+async function detachOthers(
+  tx: Transaction,
+  customerId: string,
+  userId: string,
+): Promise<void> {
+  const wasOn = autoTopUp.enabled;
+  await tx
+    .update(autoTopUp)
+    .set({
+      enabled: false,
+      offReason: sql`case when ${wasOn} then 'card' else ${autoTopUp.offReason} end`,
+      noticeDueAt: sql`case when ${wasOn} then now() else ${autoTopUp.noticeDueAt} end`,
+      switchedAt: sql`case when ${wasOn} then now() else ${autoTopUp.switchedAt} end`,
+      customerId: null,
+      consentId: null,
+    })
+    .where(
+      and(
+        eq(autoTopUp.source, billingSource()),
+        eq(autoTopUp.customerId, customerId),
+        ne(autoTopUp.userId, userId),
+      ),
+    );
+}
+
+/**
  * The checkout that saves the card is paid: put in force what the user
  * chose when they started it. Called once per order, when it becomes paid.
  */
@@ -72,11 +102,7 @@ export async function turnOnFromOrder(
     topUpThresholdMicros: thresholdMicros,
     topUpMonthlyLimitCents: monthlyLimitCents,
   } = order;
-  const pack = currentPackId(order.pack);
-  if (thresholdMicros === null || monthlyLimitCents === null || !pack) {
-    return;
-  }
-  if (payment.status === "refunded" || payment.refundedCents > 0) {
+  if (thresholdMicros === null || monthlyLimitCents === null) {
     return;
   }
   if (!customerId) {
@@ -85,26 +111,14 @@ export async function turnOnFromOrder(
     );
     return;
   }
+  // Whatever else is true of this payment, its card is now the customer's.
+  await detachOthers(tx, customerId, userId);
+  const pack = currentPackId(order.pack);
+  const returned = payment.status === "refunded" || payment.refundedCents > 0;
+  if (!pack || returned) {
+    return;
+  }
   const source = billingSource();
-  // The provider keeps one card per customer, and this payment replaced
-  // it. Whoever charged that customer before (an address that moved from
-  // one account to another) must not charge this person's card.
-  await tx
-    .update(autoTopUp)
-    .set({
-      enabled: false,
-      offReason: sql`case when ${autoTopUp.enabled} then 'card' else ${autoTopUp.offReason} end`,
-      noticeDueAt: sql`case when ${autoTopUp.enabled} then now() else ${autoTopUp.noticeDueAt} end`,
-      customerId: null,
-      consentId: null,
-    })
-    .where(
-      and(
-        eq(autoTopUp.source, source),
-        eq(autoTopUp.customerId, customerId),
-        ne(autoTopUp.userId, userId),
-      ),
-    );
   const { priceCents } = CREDIT_PACKS[pack];
   const values = {
     enabled: true,
@@ -147,6 +161,7 @@ export async function settlePaidCharge(
       status: "paid",
       checkoutId: order.checkoutId,
       paidCents: payment.amountPaidCents,
+      failure: null,
       nextCheckAt: null,
       settledAt: sql`now()`,
       noticeDueAt: sql`now()`,
@@ -196,14 +211,19 @@ export async function chargeBehindCheckout(
         eq(autoTopUpCharge.source, billingSource()),
         eq(autoTopUpCharge.customerId, checkout.customerId),
         eq(autoTopUpCharge.pack, pack),
-        inArray(autoTopUpCharge.status, ["open", "unknown"]),
+        // Also one we closed as failed: a payment that shows up after all
+        // is still the user's, whatever we were told before.
+        ne(autoTopUpCharge.status, "paid"),
         or(
           isNull(autoTopUpCharge.checkoutId),
           eq(autoTopUpCharge.checkoutId, checkout.id),
         ),
       ),
     )
-    .orderBy(desc(autoTopUpCharge.createdAt))
+    .orderBy(
+      desc(sql`${autoTopUpCharge.status} = 'open'`),
+      desc(autoTopUpCharge.createdAt),
+    )
     .limit(1);
   return row ?? null;
 }

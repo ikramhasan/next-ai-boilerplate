@@ -58,6 +58,15 @@ export interface BillingBackend {
    * happened is not known, or the request itself was wrong.
    */
   chargeSavedCard(input: SavedCardRequest): Promise<SavedCardAnswer>;
+  /**
+   * The ids of the payments a customer made for a product since then,
+   * whatever became of them later.
+   */
+  listPaymentIds(input: {
+    customerId: string;
+    productId: string;
+    since: Date;
+  }): Promise<string[]>;
   /** A charge as it is now; null when Creem does not know it. */
   getSavedCardCharge(chargeId: string): Promise<SavedCardCharge | null>;
   /** Null when Creem does not know the subscription. */

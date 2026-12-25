@@ -49,7 +49,9 @@ function Fake({
     <div className="max-w-2xl">
       <AutoTopUpCard
         view={view}
-        onSave={(choice) => attempt({ ...ON, choice })}
+        onSave={({ newCard: _newCard, ...choice }) =>
+          attempt({ ...ON, choice })
+        }
         onTurnOff={() =>
           attempt({ ...view, on: false, offReason: "user", waiting: null })
         }
@@ -69,8 +71,8 @@ export const stories: StoryFile = {
       render: () => <Fake initial={{ ...ON, waiting: "limit" }} />,
     },
     {
-      name: "Plan on hold",
-      render: () => <Fake initial={{ ...ON, waiting: "plan" }} />,
+      name: "On hold",
+      render: () => <Fake initial={{ ...ON, waiting: "hold" }} />,
     },
     {
       name: "Card declined",

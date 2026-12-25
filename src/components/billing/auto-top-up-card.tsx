@@ -50,7 +50,7 @@ export interface AutoTopUpCardProps {
   view: AutoTopUpView;
   /** Turn on or change; `leaving`: the browser is going to a checkout. */
   onSave: (
-    choice: AutoTopUpChoice,
+    choice: AutoTopUpChoice & { newCard: boolean },
   ) => Promise<BillingResult & { leaving?: boolean }>;
   onTurnOff: () => Promise<BillingResult>;
 }
@@ -59,16 +59,18 @@ export function AutoTopUpCard({ view, onSave, onTurnOff }: AutoTopUpCardProps) {
   const t = useTranslations("settings.billing.autoTopUp");
   const generic = useTranslations("errors")("generic");
   const [open, setOpen] = useState(false);
-  const [turningOff, setTurningOff] = useState(false);
+  // The view it was turned off from: off until the page brings a new one.
+  const [turnedOff, setTurnedOff] = useState<AutoTopUpView | null>(null);
+  const turningOff = turnedOff === view;
 
   async function turnOff() {
-    setTurningOff(true);
+    setTurnedOff(view);
     const result = await onTurnOff().catch(() => ({
       ok: false as const,
       error: generic,
     }));
-    setTurningOff(false);
     if (!result.ok) {
+      setTurnedOff(null);
       toast.add({ title: result.error, type: "error" });
     }
   }
@@ -170,7 +172,7 @@ function TopUpForm({
   const generic = useTranslations("errors")("generic");
   const locale = useLocale();
   const [choice, setChoice] = useState(view.choice ?? DEFAULT_TOP_UP);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<"save" | "card" | null>(null);
 
   const amount = (credits: number) =>
     formatCredits(credits * MICRO_CREDITS_PER_CREDIT, locale);
@@ -180,9 +182,9 @@ function TopUpForm({
     price: formatPrice(chosen.priceCents, locale),
   };
 
-  async function save() {
-    setBusy(true);
-    const result = await onSave(choice).catch(() => ({
+  async function save(newCard: boolean) {
+    setBusy(newCard ? "card" : "save");
+    const result = await onSave({ ...choice, newCard }).catch(() => ({
       ok: false as const,
       error: generic,
       leaving: false,
@@ -191,7 +193,7 @@ function TopUpForm({
       // Busy until the page unloads for the checkout.
       return;
     }
-    setBusy(false);
+    setBusy(null);
     if (result.ok) {
       onDone();
     } else {
@@ -244,8 +246,18 @@ function TopUpForm({
         </FieldGroup>
       </DialogBody>
       <DialogFooter>
-        <Button disabled={busy} onClick={() => void save()} className="w-full">
-          {busy ? <Spinner size="sm" /> : null}
+        {view.hasCard ? (
+          <Button
+            variant="ghost"
+            disabled={busy !== null}
+            onClick={() => void save(true)}
+          >
+            {busy === "card" ? <Spinner size="sm" /> : null}
+            {t("anotherCard")}
+          </Button>
+        ) : null}
+        <Button disabled={busy !== null} onClick={() => void save(false)}>
+          {busy === "save" ? <Spinner size="sm" /> : null}
           {view.hasCard ? t(view.on ? "save" : "turnOn") : t("continue")}
         </Button>
       </DialogFooter>

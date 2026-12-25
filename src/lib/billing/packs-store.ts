@@ -105,7 +105,7 @@ const msFromNow = (ms: number) =>
  * Stop watching the user's oldest open checkouts beyond the newest few.
  * They stay `pending`: a webhook or the buyer's return still grants them.
  */
-async function unwatchOldCheckouts(userId: string): Promise<void> {
+export async function unwatchOldCheckouts(userId: string): Promise<void> {
   const watched = await db
     .select({ id: creditPackOrder.id })
     .from(creditPackOrder)
@@ -407,6 +407,36 @@ function writePaidPack(input: {
 }
 
 /**
+ * Whose a paid checkout is. Our row says so; a checkout we have no row for
+ * (the row's write failed after the checkout was made) says so in the
+ * metadata our checkout put there. Never an email. The checkout of an
+ * automatic purchase is the provider's own and says nothing: until its
+ * row is written, the purchase we asked for does.
+ */
+async function ownerOf(
+  checkout: CreemCheckout,
+  row: CreditPackOrderRow | undefined,
+  pack: CreditPack,
+): Promise<{ userId: string | null; autoChargeId: string | null }> {
+  if (row) {
+    return { userId: row.userId, autoChargeId: row.autoChargeId };
+  }
+  if (isAutoPackProduct(checkout.productExternalId)) {
+    const purchase = await chargeBehindCheckout(db, checkout, pack.id);
+    if (purchase) {
+      return { userId: purchase.userId, autoChargeId: purchase.id };
+    }
+    // Our own answer may have written the row, and settled the purchase,
+    // since this began.
+    const [written] = await orderRow(db, checkout.id);
+    if (written) {
+      return { userId: written.userId, autoChargeId: written.autoChargeId };
+    }
+  }
+  return { userId: checkout.userId, autoChargeId: null };
+}
+
+/**
  * Fetch the checkout (and, once paid, its payment) from the provider and
  * write what they say: grant the pack once, take back what was refunded.
  * Safe to call any number of times, from anywhere. Throws when the
@@ -446,16 +476,7 @@ export async function syncPackCheckout(
   ) {
     return { outcome: "pending" };
   }
-  // Our row says whose it is; a checkout we have no row for (the row's
-  // write failed after the checkout was made) says so in the metadata our
-  // checkout put there. Never an email.
-  // The checkout of an automatic purchase is the provider's own: until we
-  // have written its row, the purchase we asked for says whose it is.
-  const auto =
-    !row && isAutoPackProduct(checkout.productExternalId)
-      ? await chargeBehindCheckout(db, checkout, judged.pack.id)
-      : null;
-  const userId = row?.userId ?? auto?.userId ?? checkout.userId;
+  const { userId, autoChargeId } = await ownerOf(checkout, row, judged.pack);
   if (!userId) {
     log.error(
       "[billing] pack checkout %s was paid with no user of ours in it: refund it at the provider",
@@ -469,7 +490,7 @@ export async function syncPackCheckout(
     transactionId,
     pack: judged.pack,
     hadRow: row !== undefined,
-    autoChargeId: auto?.id ?? null,
+    autoChargeId,
     payment,
   });
 }

@@ -3,7 +3,7 @@ import { deliverOutbox } from "@/lib/analytics/outbox";
 import { cleanupUnattachedAttachments } from "@/lib/attachments/cleanup";
 import { settleDueAllowances } from "@/lib/billing/allowance";
 import { runAutoTopUps } from "@/lib/billing/auto-top-up-store";
-import { autoTopUpEnabled, billingEnabled } from "@/lib/billing/config";
+import { billingEnabled } from "@/lib/billing/config";
 import { processDueEvents, pruneEvents } from "@/lib/billing/events";
 import {
   checkDuePackOrders,
@@ -102,7 +102,7 @@ export const TASKS: readonly ScheduledTaskDefinition[] = [
     leaseMs: 15 * MINUTE,
     retryMs: MINUTE,
     run: async () => {
-      if (!autoTopUpEnabled()) {
+      if (!billingEnabled()) {
         return "";
       }
       const { followed, looked } = await runAutoTopUps();

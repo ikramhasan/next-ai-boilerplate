@@ -142,7 +142,7 @@ export const PACK_CHECKOUT_RATE_LIMIT = { window: 60, max: 6 } as const;
  */
 export const CREEM_CHARGE_TIMEOUT_MS = 30 * SECOND;
 /**
- * Before an open automatic purchase is asked about again: longer than the
+ * Before an open automatic purchase is first asked about again: longer than the
  * request itself, so two servers never send it at the same time.
  */
 export const TOP_UP_CHECK_DELAY_MS = 2 * MINUTE;
@@ -152,6 +152,8 @@ export const TOP_UP_CHECK_DELAY_MS = 2 * MINUTE;
  * key might charge again, so it is left as `unknown`.
  */
 export const TOP_UP_RESEND_MS = 23 * HOUR;
+/** How far the provider's clock may be behind ours when payments are looked up. */
+export const TOP_UP_CLOCK_SKEW_MS = 5 * MINUTE;
 /** A charge the provider is still working on is followed for this long. */
 export const TOP_UP_FOLLOW_MS = 7 * DAY;
 /** After finding the month's limit reached (or the plan ending). */

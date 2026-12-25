@@ -189,13 +189,24 @@ async function endDisputed(userId: string, subscriptionId: string) {
 async function handlePack(event: BillingEventRow, checkoutId: string) {
   if (event.type === "dispute.created") {
     log.error(`[billing] credit pack checkout ${checkoutId} was disputed`);
+    // First: the payment may show the money as returned, and syncing it
+    // would switch auto top-up off as a refund.
+    const [order] = await db
+      .select({ userId: creditPackOrder.userId })
+      .from(creditPackOrder)
+      .where(
+        and(
+          eq(creditPackOrder.source, billingSource()),
+          eq(creditPackOrder.checkoutId, checkoutId),
+        ),
+      );
+    if (order) {
+      await stopAutoTopUp(order.userId);
+    }
   }
   const result = await syncPackCheckout(checkoutId);
   switch (result.outcome) {
     case "granted":
-      if (event.type === "dispute.created") {
-        await stopAutoTopUp(result.userId);
-      }
       if (event.type === "refund.created" && !result.paymentRefunded) {
         throw new Error("The provider does not show the refund yet.");
       }

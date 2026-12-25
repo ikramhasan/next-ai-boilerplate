@@ -16,6 +16,7 @@ import {
   autoTopUp,
   autoTopUpCharge,
   billingEvent,
+  billingSubscription,
   creditPackOrder,
 } from "@/db/schema/billing";
 import { toolCharge } from "@/db/schema/chat";
@@ -26,11 +27,13 @@ import {
   followOpenCharges,
   getAutoTopUpView,
   runAutoTopUps,
+  sendDueNotices,
   setAutoTopUp,
   topUpIfLow,
   turnOffAutoTopUp,
 } from "@/lib/billing/auto-top-up-store";
 import { getBackend } from "@/lib/billing/backend";
+import * as config from "@/lib/billing/config";
 import {
   cancelPlan,
   endSubscriptionForDeletedAccount,
@@ -42,6 +45,7 @@ import {
   mockCalls,
   mockCheckoutOfCharge,
   mockDisputePack,
+  mockPayPackCheckout,
   mockRefundPack,
   mockSavedCard,
   mockSettleSavedCard,
@@ -54,6 +58,7 @@ import {
   stepMockSubscription,
 } from "@/lib/billing/mock-controls";
 import { startPackCheckout } from "@/lib/billing/packs-store";
+import { mailer } from "@/lib/email/transport";
 import {
   countEmails,
   deleteUsersAndCalls,
@@ -62,6 +67,8 @@ import {
 } from "./auth-harness";
 
 vi.mock("next/headers", () => import("./next-headers-mock"));
+// Real, and open to a spy: one test switches the feature off.
+vi.mock("@/lib/billing/config", { spy: true });
 
 /*
  * Auto top-up against the real database, with the mock provider: turned on
@@ -212,6 +219,7 @@ beforeEach(async () => {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.mocked(config.autoTopUpEnabled).mockReset();
 });
 
 afterAll(async () => {
@@ -442,7 +450,7 @@ describe("a charge that timed out", () => {
     expect(await charges(who.id)).toMatchObject([{ status: "paid", sends: 2 }]);
   });
 
-  it("is not sent again once the user turned it off, and a late payment still counts", async () => {
+  it("is not sent again once the user turned it off, nor after a day", async () => {
     const who = await turnedOn("topup-lost-off");
     await spend(who.id, 2900);
     await card(who.id, "request-lost");
@@ -479,6 +487,129 @@ describe("a charge that timed out", () => {
     await due(who.id);
     await followOpenCharges();
     expect(await packs(who.id)).toBe(2);
+  });
+});
+
+describe("a charge we were told the wrong thing about", () => {
+  beforeEach(() => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+  });
+
+  it("is found by its payment after the user turned it off, without charging again", async () => {
+    const who = await turnedOn("topup-lost-paid-off");
+    await spend(who.id, 2900);
+    // Charged; the answer and the webhook are both lost.
+    await card(who.id, "answer-lost");
+    await topUpIfLow(who.id);
+    await turnOffAutoTopUp(who.id);
+    await due(who.id);
+    await followOpenCharges();
+    expect(await packs(who.id)).toBe(2);
+    expect(await charges(who.id)).toMatchObject([
+      { status: "paid", paidCents: 1000 },
+    ]);
+    expect(new Set(sent()).size).toBe(1);
+  });
+
+  it("is not taken as charged from a payment that may be the user's own checkout", async () => {
+    const who = await turnedOn("topup-lost-checkout");
+    await spend(who.id, 2900);
+    await card(who.id, "request-lost");
+    await topUpIfLow(who.id);
+    const again = await setAutoTopUp(who, CHOICE, { newCard: true });
+    await turnOffAutoTopUp(who.id);
+    // Paid at the provider, not heard of here yet.
+    mockPayPackCheckout(checkoutOf("url" in again ? again.url : ""));
+    await due(who.id);
+    await followOpenCharges();
+    expect(sent()).toHaveLength(1);
+  });
+
+  it("is not closed by a refusal of the second request", async () => {
+    const who = await turnedOn("topup-lost-422");
+    await spend(who.id, 2900);
+    await card(who.id, "answer-lost");
+    await topUpIfLow(who.id);
+    await card(who.id, { refuses: "consent_revoked", evenKnownKeys: true });
+    await due(who.id);
+    await followOpenCharges();
+    expect(await charges(who.id)).toMatchObject([{ status: "open" }]);
+    const { customerId } = await setting(who.id);
+    await deliverMockWebhook(
+      "checkout.completed",
+      mockCheckoutOfCharge(customerId ?? ""),
+    );
+    expect(await packs(who.id)).toBe(2);
+  });
+
+  it.each(["unknown", "failed"] as const)(
+    "still grants a payment heard of after it was closed as %s",
+    async (status) => {
+      const who = await turnedOn(`topup-late-${status}`);
+      await spend(who.id, 2900);
+      await card(who.id, "answer-lost");
+      await topUpIfLow(who.id);
+      await db
+        .update(autoTopUpCharge)
+        .set({ status, settledAt: sql`now()`, nextCheckAt: null })
+        .where(eq(autoTopUpCharge.userId, who.id));
+      const { customerId } = await setting(who.id);
+      const object = mockCheckoutOfCharge(customerId ?? "");
+      await deliverMockWebhook("checkout.completed", object);
+      await deliverMockWebhook("checkout.completed", object);
+      expect(await packs(who.id)).toBe(2);
+      expect(await charges(who.id)).toMatchObject([{ status: "paid" }]);
+    },
+  );
+});
+
+describe("while the feature is switched off for everyone", () => {
+  it("finishes what is under way, buys nothing, and can still be turned off", async () => {
+    const waiting = await turnedOn("topup-flag");
+    await spend(waiting.id, 2900);
+    await card(waiting.id, "waits");
+    await topUpIfLow(waiting.id);
+    const low = await turnedOn("topup-flag-low");
+    await spend(low.id, 2900);
+    const { customerId } = await setting(waiting.id);
+    vi.mocked(config.autoTopUpEnabled).mockReturnValue(false);
+    mockSettleSavedCard(customerId ?? "", "paid");
+    await due(waiting.id);
+    await runAutoTopUps();
+    expect(await packs(waiting.id)).toBe(2);
+    expect(await packs(low.id)).toBe(1);
+    expect(await getAutoTopUpView(low.id)).toMatchObject({
+      on: true,
+      waiting: "hold",
+    });
+    await expect(setAutoTopUp(low, CHOICE)).rejects.toMatchObject({
+      code: "autoTopUpUnavailable",
+    });
+    await turnOffAutoTopUp(low.id);
+    expect(await getAutoTopUpView(low.id)).toBeNull();
+  });
+});
+
+describe("an email that could not be sent", () => {
+  it("is sent later, once", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const who = await turnedOn("topup-mail");
+    await spend(who.id, 2900);
+    const mail = vi
+      .spyOn(mailer, "sendMail")
+      .mockRejectedValue(new Error("mail is down"));
+    await topUpIfLow(who.id);
+    expect((await charges(who.id))[0]?.noticeDueAt).not.toBeNull();
+    mail.mockRestore();
+    await db
+      .update(autoTopUpCharge)
+      .set({ noticeDueAt: sql`now()` })
+      .where(eq(autoTopUpCharge.userId, who.id));
+    await sendDueNotices();
+    await sendDueNotices();
+    await waitForEmail(who.email, /credits added/);
+    expect(await countEmails(who.email, /credits added/)).toBe(1);
   });
 });
 
@@ -569,6 +700,35 @@ describe("a card that does not pay", () => {
 });
 
 describe("what makes it stop", () => {
+  it("a period that is over: the renewal's credits may be on their way", async () => {
+    const who = await turnedOn("topup-renewal");
+    await spend(who.id, 2900);
+    await db
+      .update(billingSubscription)
+      .set({
+        currentPeriodStart: sql`now() - interval '1 month'`,
+        currentPeriodEnd: sql`now() - interval '1 minute'`,
+      })
+      .where(eq(billingSubscription.userId, who.id));
+    await topUpIfLow(who.id);
+    expect(sent()).toEqual([]);
+    // Past the grace hour too, when the old month's credits have expired.
+    await db
+      .update(billingSubscription)
+      .set({
+        currentPeriodStart: sql`now() - interval '1 month'`,
+        currentPeriodEnd: sql`now() - interval '3 hours'`,
+      })
+      .where(eq(billingSubscription.userId, who.id));
+    await noHold(who.id);
+    await topUpIfLow(who.id);
+    expect(sent()).toEqual([]);
+    expect(await getAutoTopUpView(who.id)).toMatchObject({
+      on: true,
+      waiting: "hold",
+    });
+  });
+
   it("a plan that ended, and it waits while one is failing or ending", async () => {
     const who = await turnedOn("topup-plan");
     await spend(who.id, 2900);
@@ -576,7 +736,7 @@ describe("what makes it stop", () => {
     await topUpIfLow(who.id);
     expect(await getAutoTopUpView(who.id)).toMatchObject({
       on: true,
-      waiting: "plan",
+      waiting: "hold",
     });
     await resumePlan(who.id);
     await stepMockSubscription(who.id, "fail-payment");
@@ -630,6 +790,8 @@ describe("what makes it stop", () => {
     await spend(who.id, 2900);
     await topUpIfLow(who.id);
     const [bought] = await charges(who.id);
+    // The payment shows the money as returned, as Creem's sample does.
+    mockRefundPack(bought?.checkoutId ?? "");
     const event = mockDisputePack(bought?.checkoutId ?? "");
     const { checkout: _checkout, ...object } = (event?.object ?? {}) as Record<
       string,
@@ -746,6 +908,23 @@ describe("whose card it is", () => {
     await spend(first.id, 2900);
     await topUpIfLow(first.id);
     expect(sent()).toEqual([]);
+  });
+
+  it("lets a user change the card, also after a decline", async () => {
+    const who = await turnedOn("topup-new-card");
+    await spend(who.id, 2900);
+    await card(who.id, "declines");
+    await topUpIfLow(who.id);
+    const result = await setAutoTopUp(who, CHOICE, { newCard: true });
+    expect(await getAutoTopUpView(who.id)).toMatchObject({ on: false });
+    await payMockCheckout(
+      who.id,
+      checkoutOf("url" in result ? result.url : ""),
+    );
+    expect(await getAutoTopUpView(who.id)).toMatchObject({ on: true });
+    await spend(who.id, 1000);
+    await topUpIfLow(who.id);
+    expect(await packs(who.id)).toBe(3);
   });
 
   it("sends the permission of the last charge with the next", async () => {

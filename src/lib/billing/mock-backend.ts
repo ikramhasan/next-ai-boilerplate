@@ -86,6 +86,8 @@ interface MockCheckout {
 
 interface MockPayment {
   id: string;
+  /** When it was made. */
+  at: number;
   amountCents: number;
   /** Given back, as the payment shows it. */
   refundedCents: number;
@@ -112,7 +114,7 @@ export type MockCardBehaviour =
   /** The request never arrives. */
   | "request-lost"
   /** Turned down before the card is touched, with this code. */
-  | { refuses: string }
+  | { refuses: string; evenKnownKeys?: boolean }
   /** The store may not charge cards at all (403). */
   | "store-off";
 
@@ -376,6 +378,7 @@ function takePayment(charge: MockCardCharge): MockCheckout {
   const mock = state();
   const payment: MockPayment = {
     id: nextId("tran"),
+    at: Date.now(),
     amountCents: withTax(charge.amountCents),
     refundedCents: 0,
     lagCents: 0,
@@ -396,6 +399,22 @@ function takePayment(charge: MockCardCharge): MockCheckout {
   charge.state = "charged";
   charge.checkoutId = checkout.id;
   return checkout;
+}
+
+/** What the store's settings or the card answer whatever the key. */
+function refusedOutright(
+  card: MockSavedCard | undefined,
+): { refused: string } | null {
+  if (card?.behaviour === "store-off") {
+    throw new BillingUpstreamError("Creem (mock) answered 403.", {
+      retryable: false,
+      status: 403,
+      code: "saved_card_charges_unavailable",
+    });
+  }
+  return typeof card?.behaviour === "object" && card.behaviour.evenKnownKeys
+    ? { refused: card.behaviour.refuses }
+    : null;
 }
 
 const backend: BillingBackend = {
@@ -459,12 +478,9 @@ const backend: BillingBackend = {
     const externalId = externalIdOfProduct(productId);
     const card = mock.cards.get(customerId);
     mock.calls.push(`charge:${key}`);
-    if (card?.behaviour === "store-off") {
-      throw new BillingUpstreamError("Creem (mock) answered 403.", {
-        retryable: false,
-        status: 403,
-        code: "saved_card_charges_unavailable",
-      });
+    const turnedDown = refusedOutright(card);
+    if (turnedDown) {
+      return turnedDown;
     }
     const request = JSON.stringify([
       customerId,
@@ -519,6 +535,21 @@ const backend: BillingBackend = {
       throw lost;
     }
     return { charge: parseSavedCardCharge(rawCardCharge(charge)) };
+  },
+
+  async listPaymentIds({ customerId, productId, since }) {
+    failIfAsked();
+    return [...state().checkouts.values()].flatMap((checkout) => {
+      const payment = checkout.order
+        ? state().payments.get(checkout.order.transactionId)
+        : undefined;
+      return payment &&
+        checkout.customerId === customerId &&
+        productIdOf(checkout.externalId) === productId &&
+        payment.at >= since.getTime()
+        ? [payment.id]
+        : [];
+    });
   },
 
   async getSavedCardCharge(chargeId) {
@@ -714,6 +745,7 @@ export function mockPayPackCheckout(
   checkout.units = units;
   const payment: MockPayment = {
     id: nextId("tran"),
+    at: Date.now(),
     amountCents: withTax(pack.priceCents * units),
     refundedCents: 0,
     lagCents: 0,

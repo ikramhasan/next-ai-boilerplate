@@ -983,13 +983,17 @@ scheduler, 1 min ─┴─► balance below the level?
   taxed like the last payment. The first pack, bought at the checkout, does
   not count: the user was there. Limits offered are at least twice the
   pack's price and levels at most half its credits.
-- **A timeout** leaves the row open. Asking again is the same request with
-  the same key. It is only done while a purchase would be right anyway:
-  had the first request never arrived, this one charges. If the user has
-  turned it off meanwhile, nothing is sent; should the money have been
-  taken, the `checkout.completed` webhook still grants the credits.
+- **A timeout** leaves the row open. First the customer's payments for the
+  product are read (`wasCharged`): one that belongs to no order of ours is
+  this purchase, so the same request with the same key returns that charge
+  and grants its credits, also if the user has turned it off meanwhile.
+  With no such payment, the request is only repeated while a purchase would
+  be right anyway: had the first never arrived, this one charges. A refusal
+  of a repeated request does not close the row, since the first may have
+  charged. A payment heard of after the row was closed still grants.
 - **Waiting, not off:** a failed plan payment, a plan the user has set to
-  end, a plan payment that was refunded, a suspension, the month's limit.
+  end, a paid period that is over and whose renewal we have not heard of
+  (its credits may be seconds away), a plan payment that was refunded, a suspension, the month's limit.
   Looked at again every ten minutes.
 - **Off, with an email:** a decline (once: the user decides about their
   card, and Creem blocks it after a few), a card that can no longer be
@@ -1000,12 +1004,19 @@ scheduler, 1 min ─┴─► balance below the level?
   An address that moves to another account takes the customer with it: the
   payment that saves the new card switches the earlier holder off in the
   same transaction, and later charges carry the `consent_id` they were
-  agreed under.
+  agreed under. The email change itself forgets the card, before anyone else
+  can have the address.
+- **Another card.** "Use another card" goes through the checkout again; the
+  new card replaces the old one when it is paid.
+- **Switched off by the operator** (`CREEM_AUTO_TOP_UP` unset): nothing new
+  is bought, open purchases are still followed and emails still sent, and
+  whoever has it on still sees the card on the billing page, to turn it off.
 - **Deleting an account** switches it off once the subscription is ended. A
   charge the bank was still working on may complete afterwards; it is
   logged for a person to refund, like any pack paid for a deleted account.
 - **`saved_card_charge.failed` and `saved_card_consent.revoked`** are stored
-  and not acted on: an open purchase is asked about every two minutes, and
+  and not acted on: an open purchase is asked about from two
+  minutes on, less often as it ages, and
   a withdrawn permission is learnt from the next charge, which it refuses.
 
 ### The mock, and time

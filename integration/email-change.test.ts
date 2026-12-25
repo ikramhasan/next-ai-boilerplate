@@ -8,6 +8,7 @@ import {
   user,
   verification,
 } from "@/db/schema/auth";
+import { autoTopUp } from "@/db/schema/billing";
 import { emailChange } from "@/db/schema/email-change";
 import { waitlistEntry } from "@/db/schema/waitlist";
 import {
@@ -157,6 +158,19 @@ describe("changing the email", () => {
       .where(eq(verification.value, account.id));
     expect(before.length).toBeGreaterThan(0);
 
+    // Auto top-up: the provider files the saved card under the address.
+    await db.insert(autoTopUp).values({
+      userId: account.id,
+      source: "mock",
+      enabled: true,
+      pack: "credits-1000",
+      priceCents: 1000,
+      creditMicros: 1_000_000_000,
+      thresholdMicros: 250_000_000,
+      monthlyLimitCents: 5000,
+      customerId: `mock_cust_${crypto.randomUUID()}`,
+    });
+
     const newEmail = uniqueEmail("moved");
     const { verified, next } = await throughCurrent(account, newEmail);
     expect(verified).toEqual({
@@ -201,6 +215,12 @@ describe("changing the email", () => {
         .from(emailChange)
         .where(eq(emailChange.userId, account.id)),
     ).toEqual([]);
+    expect(
+      await db
+        .select({ enabled: autoTopUp.enabled, card: autoTopUp.customerId })
+        .from(autoTopUp)
+        .where(eq(autoTopUp.userId, account.id)),
+    ).toEqual([{ enabled: false, card: null }]);
     // The old address is told; the audit log has it.
     const notice = await waitForEmail(account.email, /email was changed/);
     expect(notice.text).toContain(newEmail);

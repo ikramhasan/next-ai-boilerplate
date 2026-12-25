@@ -228,7 +228,7 @@
       "limitLine": "Up to {limit} a month",
       "waiting": {
         "limit": "Monthly limit reached",
-        "plan": "On hold until your plan renews"
+        "hold": "On hold"
       },
       "reasons": {
         "declined": "Your card was declined",
@@ -244,9 +244,10 @@
       "thresholdOption": "{credits} credits",
       "limit": "Monthly limit, tax included",
       "firstPurchase": "You buy the first {credits} credits now. After that, your card is charged {price} plus tax each time.",
-      "savedCard": "Your saved card is charged {price} plus tax each time.",
+      "savedCard": "Your saved card is charged {price} plus tax each time, right away if your balance is already below.",
       "continue": "Continue to payment",
-      "save": "Save"
+      "save": "Save",
+      "anotherCard": "Use another card"
     },
     "errors": {
       "unavailable": "Billing isn't available.",

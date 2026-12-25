@@ -25,7 +25,7 @@ import { PLAN_CURRENCY } from "./plans";
 import type { SubscriptionSnapshot } from "./state";
 
 /*
- * Creem's REST API over `fetch`: the thirteen calls the app makes, nothing
+ * Creem's REST API over `fetch`: the fourteen calls the app makes, nothing
  * else. Deliberately not the `creem` SDK (it ships an MCP server and its
  * dependencies into the production image for a handful of requests).
  *
@@ -55,6 +55,9 @@ function isRetryableStatus(status: number): boolean {
 }
 
 const RETRY_DELAY_MS = 300;
+
+/** The statuses of a payment that went through, whatever came after. */
+const TOOK_MONEY = ["paid", "refunded", "partially_refunded", "chargeback"];
 
 /** The REST origin the key belongs to: test keys never reach the live API. */
 function baseUrlFor(apiKey: string): string {
@@ -270,6 +273,22 @@ export function createCreemBackend({
         return { refused: code ?? "refused" };
       }
       throw failure(`Creem POST ${path}`, response.status, json);
+    },
+
+    async listPaymentIds({ customerId, productId, since }) {
+      const raw = await read("/v1/transactions/search", {
+        query: {
+          customer_id: customerId,
+          product_id: productId,
+          created_after: since.toISOString(),
+          page_size: 50,
+        },
+      });
+      const { items } = parsed("transaction list", () => parseSearchPage(raw));
+      return items
+        .map((item) => parsed("transaction", () => parsePayment(item)))
+        .filter((payment) => TOOK_MONEY.includes(payment.status))
+        .map((payment) => payment.id);
     },
 
     async getSavedCardCharge(chargeId) {

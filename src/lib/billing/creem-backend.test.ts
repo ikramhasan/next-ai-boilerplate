@@ -379,6 +379,32 @@ describe("charging a saved card", () => {
     expect(calls[1]?.body).toMatchObject({ consent_id: "consent_1" });
   });
 
+  it("looks up a customer's payments for a product, only those that went through", async () => {
+    const { fetchImpl, calls } = scripted(
+      json({
+        items: [
+          { id: "tran_1", status: "paid", amount: 1000 },
+          { id: "tran_2", status: "declined", amount: 1000 },
+          { id: "tran_3", status: "refunded", amount: 1000 },
+        ],
+      }),
+    );
+    expect(
+      await createCreemBackend({ apiKey: TEST_KEY, fetchImpl }).listPaymentIds({
+        customerId: "cust_1",
+        productId: "prod_auto",
+        since: new Date("2026-12-25T10:00:00.000Z"),
+      }),
+    ).toEqual(["tran_1", "tran_3"]);
+    expect(calls[0]?.method).toBe("GET");
+    expect(calls[0]?.url.pathname).toBe("/v1/transactions/search");
+    expect(Object.fromEntries(calls[0]?.url.searchParams ?? [])).toMatchObject({
+      customer_id: "cust_1",
+      product_id: "prod_auto",
+      created_after: "2026-12-25T10:00:00.000Z",
+    });
+  });
+
   it("tells a decline and a refusal from an answer that settles nothing", async () => {
     const ask = (answer: Response | Error) =>
       createCreemBackend({

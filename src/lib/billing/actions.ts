@@ -192,6 +192,8 @@ const autoTopUpSchema = z.object({
   pack: z.enum(PACK_IDS),
   threshold: z.literal(TOP_UP_THRESHOLDS),
   monthlyLimitCents: z.literal(TOP_UP_LIMITS),
+  /** Go to the checkout to save another card, though one is saved. */
+  newCard: z.boolean().default(false),
 });
 
 /**
@@ -204,11 +206,12 @@ export async function setAutoTopUpAction(
   return runAction(
     autoTopUpSchema,
     input,
-    (choice, user) =>
+    ({ newCard, ...choice }, user) =>
       answer(async () => {
         const result = await setAutoTopUp(
           { id: user.id, email: user.email },
           choice,
+          { newCard },
         );
         if ("on" in result) {
           return { url: null };

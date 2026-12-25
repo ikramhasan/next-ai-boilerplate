@@ -157,6 +157,6 @@ export interface AutoTopUpView {
   hasCard: boolean;
   /** Why it is off; null while on or never set up. */
   offReason: TopUpOffReason | null;
-  /** On, but not buying for now. */
-  waiting: "limit" | "plan" | null;
+  /** On, but not buying: the month's limit, or the plan (`hold`). */
+  waiting: "limit" | "hold" | null;
 }

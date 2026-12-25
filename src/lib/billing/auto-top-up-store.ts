@@ -53,6 +53,7 @@ import {
   PACK_CHECK_DELAYS_MS,
   TOP_UP_BATCH_SIZE,
   TOP_UP_CHECK_DELAY_MS,
+  TOP_UP_CLOCK_SKEW_MS,
   TOP_UP_CONCURRENCY,
   TOP_UP_FOLLOW_MS,
   TOP_UP_LOOK_AGAIN_MS,
@@ -62,7 +63,11 @@ import {
 } from "./limits";
 import { providerLink } from "./manage";
 import { CREDIT_PACKS, currentPackId, type PackId } from "./packs";
-import { packRefusal, syncPackCheckout } from "./packs-store";
+import {
+  packRefusal,
+  syncPackCheckout,
+  unwatchOldCheckouts,
+} from "./packs-store";
 import { autoPackProductIdFor } from "./products";
 import { sameInstant } from "./state";
 import { findLiveSubscription } from "./sync";
@@ -141,14 +146,20 @@ function soldAsAgreed(row: AutoTopUpRow): PackId | null {
 /**
  * Whether the plan lets a pack be bought without asking: `yes`, `later`
  * (a failed payment, a pause, a plan the user is leaving, a period whose
- * payment went back), or `ended`.
+ * payment went back, or one that is over and whose renewal we have not
+ * heard of: its credits may be seconds away), or `ended`.
  */
 async function planStanding(
   tx: Transaction | typeof db,
   userId: string,
 ): Promise<"yes" | "later" | "ended"> {
   const [subscription] = await tx
-    .select()
+    .select({
+      status: billingSubscription.status,
+      currentPeriodStart: billingSubscription.currentPeriodStart,
+      refundedPeriodStart: billingSubscription.refundedPeriodStart,
+      inPeriod: sql<boolean>`${billingSubscription.currentPeriodEnd} > now()`,
+    })
     .from(billingSubscription)
     .where(
       and(
@@ -167,7 +178,7 @@ async function planStanding(
     subscription.refundedPeriodStart,
     subscription.currentPeriodStart,
   );
-  return paid && !refunded ? "yes" : "later";
+  return paid && !refunded && subscription.inPeriod ? "yes" : "later";
 }
 
 async function isSuspended(tx: Transaction, userId: string): Promise<boolean> {
@@ -408,6 +419,9 @@ async function applyCharge(
   }
 }
 
+/** The statuses the provider documents for a request it did not act on. */
+const TURNED_AWAY: readonly number[] = [400, 401, 403, 404];
+
 /** Ask the provider to charge the card, and take in the answer. */
 async function send(purchase: AutoTopUpChargeRow): Promise<void> {
   try {
@@ -418,21 +432,23 @@ async function send(purchase: AutoTopUpChargeRow): Promise<void> {
       amountCents: purchase.priceCents,
       consentId: purchase.consentId,
     });
-    if ("refused" in answer) {
+    if ("charge" in answer) {
+      await applyCharge(purchase, answer.charge);
+    } else if (purchase.sends === 1) {
       await closeFailed(purchase, answer.refused);
     } else {
-      await applyCharge(purchase, answer.charge);
+      // Refused now, but an earlier request went unanswered and may have
+      // charged: a refusal of this one says nothing about that one.
+      log.warn(
+        `[billing] automatic purchase ${purchase.id} was refused when asked again (${answer.refused}): still open`,
+      );
     }
   } catch (error) {
-    // The very first request turned away as wrong (a bad key, no such
-    // customer) charged nothing. After an earlier one went unanswered, the
-    // same answer says nothing about that one: it stays open.
-    const status = error instanceof BillingUpstreamError ? error.status : null;
+    // The same for a request turned away as wrong (a bad key, no such
+    // customer): only the very first one shows that nothing was charged.
     const turnedAway =
       error instanceof BillingUpstreamError &&
-      !error.retryable &&
-      status !== undefined &&
-      status !== 409;
+      TURNED_AWAY.includes(error.status ?? 0);
     if (turnedAway && purchase.sends === 1) {
       const code = (error as BillingUpstreamError).code;
       await closeFailed(
@@ -531,16 +547,60 @@ async function each<T>(
   await Promise.all(Array.from({ length: TOP_UP_CONCURRENCY }, worker));
 }
 
-/** Send the same request again, if a purchase would be right anyway. */
+/**
+ * Whether the provider has a payment only this purchase can explain: of
+ * its customer, for its product, made since, and of no order of ours. A
+ * checkout the user has open for the same product could explain it too, so
+ * with one there is no telling. Reading: it can never charge anyone.
+ */
+async function wasCharged(purchase: AutoTopUpChargeRow): Promise<boolean> {
+  const payments = await getBackend().listPaymentIds({
+    customerId: purchase.customerId,
+    productId: purchase.productId,
+    since: new Date(purchase.createdAt.getTime() - TOP_UP_CLOCK_SKEW_MS),
+  });
+  if (payments.length === 0) {
+    return false;
+  }
+  const orders = await db
+    .select({ transactionId: creditPackOrder.transactionId })
+    .from(creditPackOrder)
+    .where(
+      and(
+        eq(creditPackOrder.source, purchase.source),
+        or(
+          inArray(creditPackOrder.transactionId, payments),
+          and(
+            eq(creditPackOrder.userId, purchase.userId),
+            eq(creditPackOrder.status, "pending"),
+            isNotNull(creditPackOrder.topUpThresholdMicros),
+          ),
+        ),
+      ),
+    );
+  return (
+    orders.every((order) => order.transactionId !== null) &&
+    payments.some((id) => orders.every((order) => order.transactionId !== id))
+  );
+}
+
+/**
+ * Send the same request again: when the first one is known to have charged
+ * (the key then only returns that charge), or when a purchase would be
+ * right anyway (the first may never have arrived, and this one charges).
+ */
 async function sendAgain(purchase: AutoTopUpChargeRow): Promise<void> {
+  const charged = await wasCharged(purchase);
   const again = await db.transaction(async (tx) => {
-    const row = await mayBuy(tx, purchase.userId);
-    const same =
-      row?.customerId === purchase.customerId &&
-      row.pack === purchase.pack &&
-      row.priceCents === purchase.priceCents;
-    if (!same) {
-      return null;
+    if (!charged) {
+      const row = autoTopUpEnabled() ? await mayBuy(tx, purchase.userId) : null;
+      const same =
+        row?.customerId === purchase.customerId &&
+        row.pack === purchase.pack &&
+        row.priceCents === purchase.priceCents;
+      if (!same) {
+        return null;
+      }
     }
     const [updated] = await tx
       .update(autoTopUpCharge)
@@ -594,7 +654,10 @@ export async function followOpenCharges(): Promise<number> {
     .for("update", { skipLocked: true });
   const taken = await db
     .update(autoTopUpCharge)
-    .set({ nextCheckAt: msFromNow(TOP_UP_CHECK_DELAY_MS) })
+    .set({
+      // The older, the less often: a tenth of its age, up to an hour.
+      nextCheckAt: sql`now() + least(greatest((now() - ${autoTopUpCharge.createdAt}) / 10, make_interval(secs => ${TOP_UP_CHECK_DELAY_MS / 1000})), interval '1 hour')`,
+    })
     .where(inArray(autoTopUpCharge.id, due))
     .returning();
   await each(taken, follow);
@@ -619,13 +682,16 @@ async function usersRunningLow(): Promise<string[]> {
   return result.rows.map((row) => row.user_id);
 }
 
-/** The scheduler's pass. */
+/**
+ * The scheduler's pass. What is under way is finished and told also after
+ * the feature is switched off: only new purchases stop.
+ */
 export async function runAutoTopUps(): Promise<{
   followed: number;
   looked: number;
 }> {
   const followed = await followOpenCharges();
-  const low = await usersRunningLow();
+  const low = autoTopUpEnabled() ? await usersRunningLow() : [];
   await each(low, topUpIfLow);
   await sendDueNotices();
   return { followed, looked: low.length };
@@ -741,14 +807,43 @@ export async function sendDueNotices(userId?: string): Promise<void> {
 const givenUp = (since: Date | null) =>
   since !== null && Date.now() - since.getTime() > TOP_UP_NOTICE_GIVE_UP_MS;
 
+/** Put the choice in force on the saved card; false: there is none. */
+async function turnOnWithSavedCard(
+  userId: string,
+  agreed: Pick<
+    AutoTopUpRow,
+    | "pack"
+    | "priceCents"
+    | "creditMicros"
+    | "thresholdMicros"
+    | "monthlyLimitCents"
+  >,
+): Promise<boolean> {
+  const rows = await db
+    .update(autoTopUp)
+    .set({
+      ...agreed,
+      enabled: true,
+      offReason: null,
+      holdUntil: null,
+      noticeDueAt: null,
+      switchedAt: sql`now()`,
+    })
+    .where(and(mine(userId), isNotNull(autoTopUp.customerId)))
+    .returning({ id: autoTopUp.id });
+  return rows.length > 0;
+}
+
 /**
  * Turn it on, or change it. With a saved card it is in force at once;
  * without one the user buys the first pack at a checkout that saves it
  * (`url`), and what they chose waits on that order until it is paid.
+ * `newCard`: go to the checkout anyway, to charge another card from now on.
  */
 export async function setAutoTopUp(
   account: { id: string; email: string },
   choice: AutoTopUpChoice,
+  { newCard = false }: { newCard?: boolean } = {},
 ): Promise<{ on: true } | { url: string }> {
   if (!(autoTopUpEnabled() && isAllowedChoice(choice))) {
     throw new BillingRefusal("autoTopUpUnavailable");
@@ -760,23 +855,15 @@ export async function setAutoTopUp(
   const { credits, priceCents } = CREDIT_PACKS[choice.pack];
   const creditMicros = credits * MICRO_CREDITS_PER_CREDIT;
   const thresholdMicros = choice.threshold * MICRO_CREDITS_PER_CREDIT;
-  const [set] = await db
-    .update(autoTopUp)
-    .set({
-      enabled: true,
-      offReason: null,
-      pack: choice.pack,
-      priceCents,
-      creditMicros,
+  const saved = { pack: choice.pack, priceCents, creditMicros };
+  const on =
+    !newCard &&
+    (await turnOnWithSavedCard(account.id, {
+      ...saved,
       thresholdMicros,
       monthlyLimitCents: choice.monthlyLimitCents,
-      holdUntil: null,
-      noticeDueAt: null,
-      switchedAt: sql`now()`,
-    })
-    .where(and(mine(account.id), isNotNull(autoTopUp.customerId)))
-    .returning({ id: autoTopUp.id });
-  if (set) {
+    }));
+  if (on) {
     nudgeAutoTopUp(account.id);
     return { on: true };
   }
@@ -799,6 +886,7 @@ export async function setAutoTopUp(
     topUpMonthlyLimitCents: choice.monthlyLimitCents,
     nextCheckAt: msFromNow(PACK_CHECK_DELAYS_MS[0] ?? 0),
   });
+  await unwatchOldCheckouts(account.id);
   return { url };
 }
 
@@ -819,10 +907,11 @@ export async function turnOffAutoTopUp(userId: string): Promise<void> {
 export async function getAutoTopUpView(
   userId: string,
 ): Promise<AutoTopUpView | null> {
-  if (!autoTopUpEnabled()) {
+  const [row] = await db.select().from(autoTopUp).where(mine(userId));
+  // Whoever has it on sees it, to turn it off, whether it is offered or not.
+  if (!(autoTopUpEnabled() || row?.enabled)) {
     return null;
   }
-  const [row] = await db.select().from(autoTopUp).where(mine(userId));
   if (!row) {
     return {
       on: false,
@@ -847,9 +936,13 @@ export async function getAutoTopUpView(
 }
 
 /** Why it would not buy right now although it is on; null: it would. */
-async function waitingFor(row: AutoTopUpRow): Promise<"plan" | "limit" | null> {
-  if ((await planStanding(db, row.userId)) !== "yes") {
-    return "plan";
+async function waitingFor(
+  row: AutoTopUpRow,
+): Promise<AutoTopUpView["waiting"]> {
+  const buying =
+    autoTopUpEnabled() && (await planStanding(db, row.userId)) === "yes";
+  if (!buying) {
+    return "hold";
   }
   const spent = await spentThisMonth(db, row.userId);
   return spent + expectedFor(row) > row.monthlyLimitCents ? "limit" : null;
