@@ -1,4 +1,4 @@
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { closeDb, db } from "@/db/client";
 import { passkey, session, signInDevice, user } from "@/db/schema/auth";
@@ -381,7 +381,45 @@ describe("the email cannot be stopped", () => {
       );
     await sendDueSignInAlerts();
     expect(await alertsTo(account.email)).toBe(0);
-    // Someone signs in: they are not kept waiting for that.
+    // A device noted now is not kept waiting for that, even when the last
+    // try was too recent for its own sign-in to try again.
+    await db
+      .update(signInDevice)
+      .set({ alertTriedAt: new Date() })
+      .where(
+        and(
+          eq(signInDevice.userId, account.id),
+          isNotNull(signInDevice.alertId),
+          isNull(signInDevice.settledAt),
+        ),
+      );
+    await signIn(account);
+    expect(await alertsTo(account.email)).toBe(0);
+    await sendDueSignInAlerts(new Date(Date.now() + 16 * 60_000));
+    await settled(account.id);
+    expect(await alertsTo(account.email)).toBe(2);
+  });
+
+  it("retries an unsent email at the next sign-in", async () => {
+    const account = await createVerifiedUser("alerts-recovered");
+    const send = vi
+      .spyOn(mailer, "sendMail")
+      .mockRejectedValue(new Error("451 try later"));
+    try {
+      await signIn(account);
+      await expect.poll(() => send.mock.calls.length).toBeGreaterThan(0);
+    } finally {
+      send.mockRestore();
+    }
+    await db
+      .update(signInDevice)
+      .set({ alertTriedAt: new Date(Date.now() - 20 * 60_000) })
+      .where(
+        and(
+          eq(signInDevice.userId, account.id),
+          isNull(signInDevice.settledAt),
+        ),
+      );
     await signIn(account);
     await settled(account.id);
     expect(await alertsTo(account.email)).toBe(2);

@@ -344,19 +344,20 @@ async function sendAlert(alertId: string): Promise<void> {
  * The scheduler's pass: accounts with an email the mail server did not
  * accept, or with devices still waiting for one (held back by the limit, or
  * noted by a server that died). An unsent email is tried after 15 minutes,
- * then less and less often as its devices age, at least every six hours.
+ * then less and less often as the account's newest waiting device ages, at least
+ * every six hours: a device just noted never waits out an old outage.
  */
 export async function sendDueSignInAlerts(now = new Date()): Promise<number> {
   const deadline = Date.now() + PASS_MS;
   const unsent = sql`${signInDevice.alertId} is not null`;
-  const gap = sql`least(greatest(interval '15 minutes', (${now}::timestamptz - ${signInDevice.createdAt}) / 10), interval '6 hours')`;
+  const gap = sql`least(greatest(interval '15 minutes', (${now}::timestamptz - max(${signInDevice.createdAt})) / 10), interval '6 hours')`;
   const due = await db
     .select({ userId: signInDevice.userId })
     .from(signInDevice)
     .where(isUnsettled(now))
     .groupBy(signInDevice.userId)
     .having(
-      sql`not bool_or(${unsent}) or bool_or(${unsent} and ${signInDevice.alertTriedAt} < ${now}::timestamptz - ${gap})`,
+      sql`not bool_or(${unsent}) or max(${signInDevice.alertTriedAt}) < ${now}::timestamptz - ${gap}`,
     )
     // Accounts held back by the limit must not crowd out the others.
     .orderBy(sql`random()`)
@@ -386,6 +387,10 @@ export async function pruneSignInDevices(now = new Date()): Promise<number> {
         and(
           isNull(signInDevice.tokenHash),
           lt(signInDevice.lastSignInAt, before(LINK_TTL_MS + DAY_MS)),
+          or(
+            isNull(signInDevice.alertTriedAt),
+            lt(signInDevice.alertTriedAt, before(LINK_TTL_MS + DAY_MS)),
+          ),
         ),
       ),
     )
