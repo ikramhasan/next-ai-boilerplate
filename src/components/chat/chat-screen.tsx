@@ -499,16 +499,18 @@ function useBranches(
       { index: info.index, count: info.count, pending: pending === id },
     ]),
   );
-  function changeBranch(messageId: string, index: number) {
+  /** Asks for the version; it shows once its messages are here. */
+  function changeBranch(messageId: string, index: number): string | null {
     const target = source[messageId]?.siblingIds[index];
     if (!(chatId && target)) {
-      return;
+      return null;
     }
     setPending(messageId);
     app.sync.mutate({
       name: "chat.branch",
       args: { chatId, messageId: target },
     });
+    return target;
   }
   return { branches, changeBranch };
 }
@@ -570,6 +572,53 @@ function retryUnsent(session: ChatSession | null) {
   }
 }
 
+/** What came by switching versions (nothing before the first message). */
+function switchedInOf(
+  session: ChatSession | null,
+  messages: readonly ChatUIMessage[],
+) {
+  return session?.switchedInWith(messages);
+}
+
+/** Sending new text for a user message, as a new version of it. */
+function useEditing(
+  session: ChatSession | null,
+  {
+    waiting,
+    afterModeSaved,
+    onSent,
+  }: {
+    /** Something else comes first: nothing can be edited now. */
+    waiting: boolean;
+    afterModeSaved: (request: () => void) => void;
+    onSent: (session: ChatSession) => void;
+  },
+) {
+  const refused = useSyncExternalStore(
+    session?.refusedEdit.subscribe ?? noSubscribe,
+    () => session?.refusedEdit.get() ?? null,
+    () => null,
+  );
+  /** Returns the new message's id. */
+  function edit(messageId: string, text: string): string | null {
+    if (!session || waiting) {
+      return null;
+    }
+    const id = crypto.randomUUID();
+    session.markLive();
+    afterModeSaved(() => {
+      session.edit(id, messageId, text).catch(() => undefined);
+    });
+    onSent(session);
+    return id;
+  }
+  /** The editor of a refused edit was closed: its error goes too. */
+  function cancel() {
+    session?.dismissRefusedEdit();
+  }
+  return { blocked: waiting, refused, edit, cancel };
+}
+
 /** The server has the chat once its answer streams (or has streamed). */
 function savedOnServer(
   status: string,
@@ -627,16 +676,16 @@ function useChatUrl(chatId: string | null, saved: boolean, isNew: boolean) {
 }
 
 /**
- * Once the server has the message this tab sent (`saved`, while it
- * answers), the replica keeps a copy of the chat with it, marked older than
+ * Once the server answers the message this tab sent (never before: a
+ * refused edit would leave a copy cut off at it), the replica keeps a copy of the chat with it, marked older than
  * the server's row: a reload mid-answer shows the question at once and then
  * fetches the rest.
  */
 function useSentCheckpoint(
   session: ChatSession | null,
   messages: readonly ChatUIMessage[],
-  busy: boolean,
-  saved: boolean,
+  /** The answer arrives: the server took the message. */
+  answering: boolean,
   branches: ChatSnapshot["branches"],
 ) {
   const app = useChatApp();
@@ -670,10 +719,10 @@ function useSentCheckpoint(
   });
   const lastUserId = lastUser?.id;
   useEffect(() => {
-    if (busy && saved && lastUserId) {
+    if (answering && lastUserId) {
       keep(lastUserId);
     }
-  }, [busy, saved, lastUserId]);
+  }, [answering, lastUserId]);
 }
 
 /**
@@ -781,7 +830,7 @@ export function ChatScreen(props: ChatScreenProps) {
   useViewedChat(chatId, props.unread);
   useOnlineStatus(session);
   useReplicaFreshness(chatId, session, reload);
-  useSentCheckpoint(session, messages, busy, saved, copy.branches);
+  useSentCheckpoint(session, messages, status === "streaming", copy.branches);
   useTurnEnd(session, status, saved, reload, () => setStopping(false));
 
   const { branches, changeBranch } = useBranches(chatId, copy.branches, reload);
@@ -829,6 +878,22 @@ export function ChatScreen(props: ChatScreenProps) {
     return created;
   }
 
+  /**
+   * What every sent message sets off besides the request itself.
+   * Declared before `deliver` calls it: the compiler skips the whole
+   * component otherwise, and every row renders on every keystroke.
+   */
+  function noteSent(target: ChatSession) {
+    rememberModelChoice(selection);
+    // The spinner until the server's row says it runs.
+    app.sync.overlay(
+      target.id,
+      { running: true, lastMessageAt: new Date().toISOString() },
+      "running",
+      RUN_OVERLAY_MS,
+    );
+  }
+
   /** Send a user message. Reads nothing of the composer's draft. */
   function deliver(text: string, files: FileUIPart[]) {
     const parts = partsOf(text, files);
@@ -847,14 +912,7 @@ export function ChatScreen(props: ChatScreenProps) {
         })
         .catch(() => undefined);
     });
-    rememberModelChoice(selection);
-    // The spinner until the server's row says it runs.
-    app.sync.overlay(
-      target.id,
-      { running: true, lastMessageAt: new Date().toISOString() },
-      "running",
-      RUN_OVERLAY_MS,
-    );
+    noteSent(target);
   }
 
   function send() {
@@ -890,6 +948,16 @@ export function ChatScreen(props: ChatScreenProps) {
   function sendReplies() {
     deliver(formatReplies(replies.take()), []);
   }
+
+  const editing = useEditing(session, {
+    // An edit empties the queue (the SDK's rule), so it waits for it.
+    waiting: [busy, offline.sendBlocked, queued.length > 0].includes(true),
+    afterModeSaved,
+    onSent: (target) => {
+      noteSent(target);
+      focusComposer();
+    },
+  });
 
   function stop() {
     if (!session) {
@@ -982,6 +1050,10 @@ export function ChatScreen(props: ChatScreenProps) {
           });
         }
       }}
+      onEdit={editing.edit}
+      editBlocked={editing.blocked}
+      refusedEdit={editing.refused}
+      onEditCancel={editing.cancel}
       onBranchOff={branchOff}
       branchOrigin={branchOrigin}
       loadTrace={traceLoaderFor(props.showUsage)}
@@ -997,6 +1069,7 @@ export function ChatScreen(props: ChatScreenProps) {
         }
       }}
       openedWith={openedWith}
+      switchedIn={switchedInOf(session, messages)}
       openedFrom={openedFrom}
       partial={partial}
       onNeedEarlier={props.onNeedEarlier}

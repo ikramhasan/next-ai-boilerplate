@@ -154,10 +154,32 @@ function textOf(input: UserMessageInput): string {
     .trim();
 }
 
+/**
+ * The history a new user message follows. Normally the branch on screen
+ * (the selected leaf and its ancestors). An edit (`editOf`, one of the
+ * chat's stored user messages) follows that message's ancestors instead,
+ * so the new message becomes its sibling: a new branch beside the old one,
+ * which stays as it was. Nothing stored is changed.
+ */
+async function submitPath(
+  existing: Chat | null,
+  editOf: string | undefined,
+): ReturnType<typeof messagePath> {
+  if (editOf === undefined) {
+    return existing ? messagePath(existing.id, existing.selectedLeafId) : [];
+  }
+  const edited = existing ? await findMessage(existing.id, editOf) : null;
+  if (!(existing && edited) || edited.role !== "user") {
+    refuse("not-found", "messageMissing");
+  }
+  return messagePath(existing.id, edited.parentId);
+}
+
 async function planSubmit(
   user: SessionUser,
   existing: Chat | null,
   raw: unknown,
+  editOf: string | undefined,
 ): Promise<PlannedTurn> {
   const parsed = userMessageSchema.safeParse(raw);
   if (!parsed.success) {
@@ -192,8 +214,7 @@ async function planSubmit(
   const userMessage = taken
     ? { ...parsed.data, id: crypto.randomUUID() }
     : parsed.data;
-  const parentId = existing?.selectedLeafId ?? null;
-  const path = existing ? await messagePath(existing.id, parentId) : [];
+  const path = await submitPath(existing, editOf);
   return {
     trigger: "submit",
     parentId: userMessage.id,
@@ -315,7 +336,7 @@ async function plan(
     }
     return planContinue(existing, body.message);
   }
-  return planSubmit(user, existing, body.message);
+  return planSubmit(user, existing, body.message, body.editOf);
 }
 
 /** Under the mock, `mock:compact` in the message compacts like a threshold. */
