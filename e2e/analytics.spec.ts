@@ -279,7 +279,7 @@ test("why a plan was cancelled is an event, its words are nowhere", async ({
   const session = await signIn(db, baseURL ?? "", "analytics-cancel");
   await addCookies(context, session);
   await openRecorded(page, "/settings/billing");
-  await page.getByRole("button", { name: "Choose Plus" }).click();
+  await page.getByRole("button", { name: "Upgrade to Plus" }).click();
   await page.getByRole("button", { name: /^Pay / }).click();
   // The page cleans its URL once its handlers are attached.
   await expect(page).toHaveURL(/\/settings\/billing$/);
