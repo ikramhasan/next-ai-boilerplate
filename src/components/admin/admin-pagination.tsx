@@ -46,7 +46,14 @@ function pageWindow(page: number, pageCount: number): (number | "gap")[] {
 
 /** `admin.pagination.range`'s `noun`. */
 export type AdminPaginationNoun =
-  "results" | "users" | "entries" | "runs" | "events" | "chats" | "ratings";
+  | "results"
+  | "users"
+  | "entries"
+  | "runs"
+  | "events"
+  | "chats"
+  | "ratings"
+  | "reports";
 
 function plainClick(event: MouseEvent) {
   return !(

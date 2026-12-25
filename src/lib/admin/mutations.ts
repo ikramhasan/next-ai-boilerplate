@@ -31,6 +31,7 @@ import {
   assertAdmin,
   authRequestHeaders,
 } from "@/lib/auth/session";
+import { forgetDevices } from "@/lib/auth/sign-in-devices";
 import { sendEmail } from "@/lib/email/send";
 import { waitlistInviteTemplate } from "@/lib/email/templates";
 import { normalizeWaitlistEmail } from "@/lib/waitlist/email";
@@ -55,7 +56,7 @@ type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
  * The target, locked for this transaction (the CLI's grant takes the same
  * lock, so a grant and a ban cannot interleave). Refuses self and admins.
  */
-async function lockTarget(
+export async function lockTarget(
   tx: Transaction,
   admin: AdminContext,
   userId: string,
@@ -169,6 +170,9 @@ export async function banUser(
     .delete(session)
     .where(eq(session.userId, input.userId))
     .returning({ id: session.id });
+  // The account may have been in someone else's hands: after the ban is
+  // lifted, no device is taken on trust (AGENTS.md "Sign-in alerts").
+  await forgetDevices(input.userId, "all", null);
   const turnsStopped = await stopUserTurns(input.userId);
   return { sessionsRevoked: revoked + late.length, turnsStopped };
 }
@@ -225,6 +229,7 @@ export async function revokeUserSessions(
     });
     return sessions.length;
   });
+  await forgetDevices(input.userId, "all", null);
   return { sessionsRevoked: revoked };
 }
 
@@ -248,6 +253,7 @@ async function lockSettings(tx: Transaction) {
 const SWITCH_ACTIONS = {
   signupsEnabled: "settings.signups_enabled",
   chatEnabled: "settings.chat_enabled",
+  publicLinksEnabled: "settings.public_links_enabled",
   referralsEnabled: "settings.referrals_enabled",
 } as const;
 

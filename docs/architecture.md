@@ -34,6 +34,8 @@ user ─┬─ chat ─┬─ message (a tree: parent_id; branches are siblings)
       │        ├─ chat_share (at most one: the link's id, the snapshot's last
       │        │    │         message, public or invited only)
       │        │    └─ chat_share_recipient (an invited email address)
+      │        ├─ share_report (what viewers of its public link reported;
+      │        │                nothing about who; settled by an admin)
       │        ├─ message_feedback (the owner's thumbs up/down on an answer,
       │        │                    optional note; one per message)
       │        └─ run (one workflow run = one assistant turn, or the continuation after an approval or answers)
@@ -59,7 +61,8 @@ admin_event  (audit log of admin changes, CLI grants and admins' reads of
               users' chats; append-only)
 signup_credit_claim (HMAC of each email that had sign-up credits; outlives
               the account; no reference to user)
-app_setting  (one row: signups_enabled, chat_enabled, credit markup, sign-up
+app_setting  (one row: signups_enabled, chat_enabled, public_links_enabled,
+              referrals_enabled, credit markup, sign-up
               credits; missing = on, defaults from limits.ts)
 referral_code (a user's invite code)
 referral     (who invited whom, on what terms, and what became of it; either
@@ -401,7 +404,7 @@ What admins change reaches the chat like this:
   (`refuseBannedSession` in `security-plugin.ts`; `get-session` answers as
   signed out), and lifting the ban deletes the user's sessions too
   (`integration/admin-security.test.ts` races sign-ins against bans).
-- **Switches.** `startChatTurn` refuses with `chat-paused` (kind `paused`,
+- **Switches** (public links: "Sharing"). `startChatTurn` refuses with `chat-paused` (kind `paused`,
   503) for everyone, admins included; sign-up is refused in `/api/sign-up`,
   in the security plugin (`/sign-up/email`, before the email is looked at)
   and in `databaseHooks.user.create.before` (any other way of creating a
@@ -500,6 +503,21 @@ owner's components with `readOnly`: "The user stopped this response", and
 the latest turn's pending approval or questions say they wait for the user,
 with no controls (an older unanswered one keeps "Declined" / "Not
 answered", which is what the model was told).
+
+**Reports.** `/admin/reports` (`src/lib/admin/share-reports.ts`) lists the
+chats whose public link somebody reported ("Sharing"), one entry per chat
+and decision: the owner, each report's reason and note, and whether the
+link is public, invited only, taken down or gone. It is the only place an
+admin learns anything about a share, and only of a reported chat; there is
+no list of shares and nobody's recipients. Reading it writes no audit row
+(reports are addressed to the people running the app); "Open chat" is the
+audited chat view at the message the reporter saw. Taking down, restoring
+and dismissing are sudo, each in one transaction with its `admin_event`
+(`share.take_down`, `share.restore`, `share.dismiss_reports`: chat and share
+ids and counts, no title and no note). A takedown follows the rule for
+mutations (never one's own link nor another admin's); a dismissal changes
+nothing about the account, so only one's own live link is refused. The
+navigation shows how many chats wait.
 
 **Revenue.** `/admin/revenue` (`src/lib/admin/revenue.ts`, the arithmetic
 in `revenue-math.ts`) shows the business: MRR and ARR, subscribers and
@@ -1382,8 +1400,9 @@ read it, nothing more. Rules for changing it are in AGENTS.md ("Sharing").
   working the moment that address signs up. Public (`is_public`): anyone
   with the link, signed out included.
 - **One predicate.** `resolveShareAccess` (`access.ts`) answers owner,
-  invited or public in one query that also joins the owner's ban; a banned
-  owner's shares do not exist. The page, the image route and "Shared with
+  invited or public in one query that also reads the owner's ban, an admin's
+  takedown and the app-wide switch; a banned owner's shares and a link that
+  was taken down do not exist, for the owner either. The page, the image route and "Shared with
   me" all go through it (the lists through the same SQL fragments).
 - **A snapshot, not a copy.** The share stores `leaf_message_id`, the last
   message of the owner's selected branch when it was shared, and viewers get
@@ -1449,10 +1468,51 @@ read it, nothing more. Rules for changing it are in AGENTS.md ("Sharing").
   never says whether an address has one. The owner is not told who opened the chat; `viewed_at`
   only clears the recipient's own "new" dot and the badge on their
   account menu.
-- **Shared with me** is a page, `/shared` (signed-in, in the app shell),
-  linked from the account menu: the chats shared with the user's verified
-  address (`listSharedWithMe`), newest first, read per request. Public
-  shares the user merely opened are not listed.
+- **Shared chats** is a page in the app shell, linked from the account menu,
+  with two tabs that are pages of their own, both read per request, newest
+  first. `/shared`, "Shared with me": the chats shared with the user's
+  verified address (`listSharedWithMe`); public shares the user merely
+  opened are not listed. `/shared/by-me`, "Shared by me": every link the
+  user has (`listSharedByMe`, 50 at a time, `?show=`), public ones and ones
+  for invited people told apart, to open, copy and stop. It counts who was
+  invited and never says whether anyone looked.
+- **Reports.** The page of a public link has "Report" for everyone who can
+  open it but the owner, signed out included
+  (`POST /api/share/<id>/report`): same origin, a bounded body, a limit on
+  attempts, Turnstile, then limits per client and overall (`limits.ts`), and
+  one 404 whatever makes a share unreportable. A `share_report` row holds
+  the chat, the last message the viewer saw, a reason and an optional note.
+  Nothing about the reporter is stored, signed in or not; the limits count
+  a keyed hash of the client's address, apart from the report. Past 20 open
+  reports a chat takes no more (the answer is the same). A report belongs
+  to the chat, so it outlives the link and goes with the chat.
+- **Takedown.** An admin settles a reported chat's open reports together on
+  `/admin/reports` ("Admin"): dismiss the ones on
+  screen (one that arrived meanwhile stays open), or take the link down, which
+  sets `chat_share.taken_down_at`. From the next request the page, its
+  images and "Shared with me" treat it as missing (a shared chat has no
+  export of its own; one would have to pass `resolveShareAccess`). The row
+  stays, and that is what stops the owner: while it is there, `owner.ts`
+  refuses to publish, invite, update or stop (`refuseRemoved`), in a chat
+  branched off it too. Links that branches already have go down with it (the
+  same `taken_down_at`, by which a restore brings back exactly those, even
+  when a chat in between was deleted). A branch reported itself can be taken
+  down again for itself, and then stays down when its source comes back. If
+  the owner deletes the chat that was taken down, its reports go too and
+  its branches' links stay down for good. This
+  follows `branched_from_chat_id` downwards only, so it is a hurdle and not
+  a wall: the chat a removed branch came from can still be shared (what was
+  wrong may have come after they parted), deleting the original frees its
+  unshared branches, and nothing stops someone pasting the text into a new
+  chat; a ban is the answer to that. The owner is told by email (`notices.ts`), in "Shared by me" and in
+  the share dialog, never that anyone reported it. An admin can restore the
+  link: the same address opens for the same people.
+- **The switch** (`app_setting.public_links_enabled`, Admin → Settings)
+  turns "Anyone with the link" off for the whole app. Invited people keep
+  their access: the owner named each of them. The shares keep `is_public`,
+  so turning it back on opens the same links (not the ones taken down).
+  Meanwhile the owner sees "Anyone with the link (turned off)", cannot
+  choose it, and can make a chat invited-only so that it stays closed.
 - **Coming back after sign-up.** The invited address may have no account.
   `next` is carried from sign-in to sign-up, into `POST /api/sign-up`, into
   the verification link (`callbackURL=/verify-email?status=ok&next=…`,
@@ -1590,6 +1650,77 @@ closed across client navigations, whose layout is not refetched) and saves
 an `announcement_dismissal` row through `dismissAnnouncementAction`, so it
 stays closed on every device. A new announcement shows to everyone again.
 A change reaches open tabs on their next full load; nothing polls.
+
+## Sign-in alerts
+
+When an account is opened on a new device, its owner gets an email with a link
+that signs that device out. The code is `src/lib/auth/sign-in-devices.ts`, the
+table `sign_in_device`.
+
+**What "new" means.** A device is a browser that holds our cookie: 256 random
+bits, `HttpOnly`, 400 days (the longest browsers allow), renewed at each
+sign-in, and named `__Host-…` over https so no other subdomain can plant one.
+The table keeps a hash of it together with the user's id, so two people
+sharing a browser each have their own row and the rows do not show it. User
+agents and addresses decide nothing: they change by themselves, and a thief
+with a password can send any user agent. The price is that a private window or
+cleared cookies look new, because nothing tells them from a stranger; the
+email says so. A row goes 400 days after the last sign-in, when its cookie is
+gone as well.
+
+**Who gets none.** An account's first sign-in is noted quietly
+(`user.devices_known_since`). That covers signing up, and the first sign-in of
+every account that existed before this. It happens once: the mark stays when
+all devices are gone, so an account left alone for years still sends an email.
+
+**Every way in.** `noteDevice` runs after Better Auth's own hooks for every
+request that ends with a new session, whichever endpoint made it: password,
+second factor, passkey, Google. (Confirming an email address does not sign
+anyone in here; were `autoSignInAfterVerification` turned on, it would be
+covered.) A password sign-in waiting for its second factor has no session yet
+and sends nothing. A password change and turning two-factor on or off replace
+the session of the request; that is not a sign-in, and the new session keeps
+the device of the old one.
+
+**Sending.** The device row is written in the request, the email is not
+waited for, and none of it can fail the sign-in. It runs only after a complete
+sign-in, so it tells nobody whether an account exists. A device is recognized
+only when its email was accepted by the mail server: until then the row is
+unsettled, and the scheduler (`sign-in-alerts`, every minute) sends it if the
+process died, and retries a refusal after 15 minutes, then ever less often (at
+least every six hours), for 30 days; a new sign-in retries it as well. An account gets at most three emails an hour, and none while an earlier
+one is unsent (a mail outage would otherwise end in dozens); devices past that wait, and the next email
+names all of them, with one link for all. The email leaves out the account's
+name and uses the language it had before the sign-in, since whoever got in can
+change both.
+
+**The link.** `<alert id>.<HMAC>` under `BETTER_AUTH_SECRET`, so nothing in the
+database opens it and an email sent twice carries the same one. It works signed
+out, because the owner may read it on any device, and for 30 days. The page
+only shows the devices; the button posts the token and ends every session
+started on them, replacements included (`session.device_id`), and the devices
+are new again. A session that replaces one in that very moment is ended by
+`carryDevice`. The page then points to what the link cannot do: whoever has
+the password can sign in again, so it leads to the password reset, which signs
+out everywhere (accounts without a password go to Settings → Security), and when
+the account has passkeys it says they outlive a reset, since one may be the
+intruder's. Someone else holding the
+email can only sign that one device out.
+
+**Forgetting.** Signing a device out in Settings makes it new again. Signing out
+all the others (the user, an email change, an admin's sign-out or ban) does so for every device but
+the browser it was done from. A password change or reset does it only for devices
+first seen in the last 30 days: people reset passwords because they forget them,
+and an email for each device they have had for years would teach them to ignore
+these.
+
+**What it does not cover.** Someone who copies a browser's cookies (malware on
+the device) has its session, and with the password as well can sign in later as
+that device without an email, until it is forgotten. Rotating the cookie would
+expose that only when both sides sign in again, and would cost false alerts
+whenever a response is lost. Someone who controls the mailbox reads the
+email. The first sign-in after this shipped is quiet even if it was not the
+owner's.
 
 ## Who may have an account
 

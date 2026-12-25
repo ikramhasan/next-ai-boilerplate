@@ -13,6 +13,7 @@ import {
   revokeUserSession,
 } from "@/lib/auth/data";
 import { authRequestHeaders, getCurrentSession } from "@/lib/auth/session";
+import { forgetDevices } from "@/lib/auth/sign-in-devices";
 
 /*
  * Server actions for auth and settings. Each one re-checks the session
@@ -120,10 +121,12 @@ export async function revokeOtherSessions(
         user.id,
         current.session.id,
       );
+      const headers = await authRequestHeaders();
+      await forgetDevices(user.id, "all", headers);
       await recordAuthEvent({
         type: "sessions_revoked",
         userId: user.id,
-        headers: await authRequestHeaders(),
+        headers,
         detail: { count: revoked },
       });
       return { revoked };

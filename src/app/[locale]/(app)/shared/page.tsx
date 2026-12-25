@@ -1,18 +1,8 @@
-import type { Metadata } from "next";
-import { getTranslations } from "next-intl/server";
 import { Suspense } from "react";
-import {
-  SharedWithMeList,
-  SharedWithMeSkeleton,
-} from "@/components/share/shared-with-me-list";
-import { SharedWithMePageFrame } from "@/components/share/shared-with-me-page";
+import { SharedListSkeleton } from "@/components/share/shared-list";
+import { SharedWithMeList } from "@/components/share/shared-with-me-list";
 import { requireUser } from "@/lib/auth/session";
 import { listSharedWithMe } from "@/lib/sharing/viewer";
-
-export async function generateMetadata(): Promise<Metadata> {
-  const t = await getTranslations("metadata");
-  return { title: t("sharedWithMe") };
-}
 
 /**
  * "Shared with me": the chats other people shared with the user's verified
@@ -21,11 +11,9 @@ export async function generateMetadata(): Promise<Metadata> {
  */
 export default function SharedWithMePage() {
   return (
-    <SharedWithMePageFrame>
-      <Suspense fallback={<SharedWithMeSkeleton />}>
-        <List />
-      </Suspense>
-    </SharedWithMePageFrame>
+    <Suspense fallback={<SharedListSkeleton />}>
+      <List />
+    </Suspense>
   );
 }
 

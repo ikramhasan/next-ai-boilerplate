@@ -312,7 +312,10 @@ export function ConfirmDialog({
               type="button"
               variant="tertiary"
               disabled={pending}
-              onClick={() => onOpenChange(false)}
+              onClick={() => {
+                setError(null);
+                onOpenChange(false);
+              }}
             >
               {tCommon("actions.cancel")}
             </Button>

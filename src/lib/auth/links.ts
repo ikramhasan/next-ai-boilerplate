@@ -70,3 +70,10 @@ export function signInUrl(): string {
 export function forgotPasswordUrl(): string {
   return new URL("/forgot-password", origin()).toString();
 }
+
+/** Where a new-device email's link lands; opening it changes nothing. */
+export function signInAlertUrl(token: string): string {
+  const url = new URL("/sign-in-alert", origin());
+  url.searchParams.set("token", token);
+  return url.toString();
+}

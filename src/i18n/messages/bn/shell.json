@@ -103,7 +103,7 @@
     "signOut": "সাইন আউট",
     "connections": "সংযোগ",
     "accountWithNew": "অ্যাকাউন্ট: {name}, {count, plural, other {#টি নতুন শেয়ার করা চ্যাট}}",
-    "sharedWithMe": "আমার সঙ্গে শেয়ার করা",
+    "sharedChats": "শেয়ার করা চ্যাট",
     "newBadge": "{count, number}",
     "newBadgeOverflow": "{max, number}+",
     "newCount": "{count, plural, other {#টি নতুন}}",

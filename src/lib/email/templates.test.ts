@@ -13,6 +13,7 @@ const {
   referralInviteTemplate,
   referralRewardTemplate,
   resetPasswordTemplate,
+  shareRemovedTemplate,
   verifyEmailTemplate,
   waitlistInviteTemplate,
 } = await import("@/lib/email/templates");
@@ -128,6 +129,28 @@ describe("email templates", () => {
     expect(note.subject).toBe("Groceries");
     expect(note.text.startsWith("Milk\n\nBread\n\n")).toBe(true);
     expect(note.html).toContain('<html lang="bn">');
+  });
+});
+
+describe("shareRemovedTemplate", () => {
+  it("names the owner's chat, escaped, and never mentions a report", () => {
+    for (const locale of ["en", "bn"] as const) {
+      const email = shareRemovedTemplate({
+        chatTitle: hostile,
+        withBranches: true,
+        locale,
+      });
+      expect(email.html).not.toContain("<img src=x");
+      expect(email.text).toContain(hostile);
+      expect(email.subject + email.text).not.toMatch(/report|রিপোর্ট/i);
+    }
+    expect(
+      shareRemovedTemplate({
+        chatTitle: null,
+        withBranches: false,
+        locale: "en",
+      }).text,
+    ).toMatch(/^(?=.*one of your chats)(?!.*branched)/s);
   });
 });
 
