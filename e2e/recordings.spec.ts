@@ -31,6 +31,12 @@ const recording = (name: string, script = "") => ({
   buffer: Buffer.concat([WAV, Buffer.from(script)]),
 });
 
+/**
+ * A transcription is the scripted work (1.5 s) plus the worker's and the
+ * page's next look at it: more than the default 5 seconds on a busy machine.
+ */
+const TRANSCRIBED = { timeout: 20_000 };
+
 const card = (page: Page, name: string) =>
   page.locator(`[data-attachment="${name}"]`);
 const send = (page: Page) => page.getByRole("button", { name: "Send message" });
@@ -110,9 +116,18 @@ test("a failed recording says why, and costs nothing", async ({
     recording("c.wav", "mock:silent"),
     { ...recording("d.mp3"), buffer: Buffer.from("only words, no song") },
   );
-  await expect(card(page, "a.wav")).toContainText("couldn't be transcribed");
-  await expect(card(page, "b.wav")).toContainText("No sound could be read");
-  await expect(card(page, "c.wav")).toContainText("No speech found");
+  await expect(card(page, "a.wav")).toContainText(
+    "couldn't be transcribed",
+    TRANSCRIBED,
+  );
+  await expect(card(page, "b.wav")).toContainText(
+    "No sound could be read",
+    TRANSCRIBED,
+  );
+  await expect(card(page, "c.wav")).toContainText(
+    "No speech found",
+    TRANSCRIBED,
+  );
   await expect(card(page, "d.mp3")).toContainText("not what its name says");
   // Only the one that may work another time offers to try again.
   await expect(page.getByRole("button", { name: "Retry b.wav" })).toHaveCount(
@@ -120,7 +135,10 @@ test("a failed recording says why, and costs nothing", async ({
   );
   await page.getByRole("button", { name: "Retry a.wav" }).click();
   await expect(card(page, "a.wav")).toContainText("Transcribing…");
-  await expect(card(page, "a.wav")).toContainText("couldn't be transcribed");
+  await expect(card(page, "a.wav")).toContainText(
+    "couldn't be transcribed",
+    TRANSCRIBED,
+  );
   await expect
     .poll(() => charges(session.userId))
     .toEqual({ calls: 1, open: 0 });

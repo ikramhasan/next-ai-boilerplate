@@ -76,8 +76,8 @@ export interface WorkerTiming {
 
 const TIMING: WorkerTiming = {
   sendRetryMs: [5000, 20_000],
-  // Two seconds for a voice note, ten for a long meeting.
-  pollMs: (ageMs) => Math.min(2000 + ageMs / 15, 10_000),
+  // Every second for a voice note, every ten for a long meeting.
+  pollMs: (ageMs) => Math.min(1000 + ageMs / 15, 10_000),
 };
 
 export const callKeyOf = (id: string) => `transcription:${id}`;

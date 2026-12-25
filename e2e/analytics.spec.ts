@@ -165,7 +165,7 @@ test("a chat is reported in figures, its words in the recording only", async ({
     });
   await expect(
     page.locator(`[data-attachment="${recordingName}.wav"]`),
-  ).toContainText("Audio ·");
+  ).toContainText("Audio ·", { timeout: 20_000 });
   await composer(page).fill(`Remember ${secret} please mock:tool`);
   await composer(page).press("Enter");
   await expect(page).toHaveURL(/\/chat\//);

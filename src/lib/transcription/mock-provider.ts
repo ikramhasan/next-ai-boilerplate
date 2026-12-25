@@ -21,7 +21,7 @@ import type { TranscriptionProvider } from "./types";
 const SCRIPTS = ["silent", "unreadable", "unavailable", "slow"] as const;
 type Script = (typeof SCRIPTS)[number] | "talk";
 
-const WORK_MS = 2500;
+const WORK_MS = 1500;
 const SLOW_WORK_MS = 20_000;
 /** The length of a file that does not say. */
 const DEFAULT_MS = 60_000;

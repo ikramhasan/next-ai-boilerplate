@@ -1377,7 +1377,7 @@ most two files are on their way to Soniox at once per server process
 (`MAX_SENDING`), each streamed; one part in flight holds 8 MB.
 
 With `AI_MOCK=true` the provider is `mock-provider.ts`: a scripted
-conversation after 2.5 seconds, metered the same. A file whose first 64 KB
+conversation after 1.5 seconds, metered the same. A file whose first 64 KB
 hold `mock:slow` (20 s), `mock:silent`, `mock:unreadable` or
 `mock:unavailable` plays that part.
 
