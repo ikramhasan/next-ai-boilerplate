@@ -18,6 +18,14 @@ function UsageStory() {
   );
 }
 
+function CompactStory() {
+  return (
+    <Toolbar>
+      <ContextMeter percent={42} onCompact={() => undefined} />
+    </Toolbar>
+  );
+}
+
 function StatesStory() {
   const cases: [string, number][] = [
     ["Empty", 0],
@@ -65,7 +73,7 @@ function GrowingStory() {
 }
 
 // What a user (not an admin) gets: a whole percentage, no token figures in
-// the tooltip, the accessible name or the DOM.
+// the popover, the accessible name or the DOM.
 function PercentOnlyStory() {
   const cases: [string, number][] = [
     ["Under 1% (rounded up to 1)", 1],
@@ -124,10 +132,15 @@ function WorstCaseStory() {
 
 export const stories: StoryFile = {
   description:
-    "A tiny ring for the composer toolbar showing how much of the context window the conversation fills. Hover or focus for exact figures (admins) or the percentage only (everyone else). From 80% it turns warning and shows the percentage; from 95% danger.",
+    "A tiny ring for the composer toolbar showing how much of the context window the conversation fills. Hover or press for exact figures (admins) or the percentage only (everyone else), and to compact the conversation. From 80% it turns warning and shows the percentage; from 95% danger.",
   layout: "padded",
   stories: [
     { name: "Usage", render: UsageStory },
+    {
+      name: "Compact now",
+      description: "The conversation can be summarized: press the ring.",
+      render: CompactStory,
+    },
     {
       name: "States",
       description: "Empty, a sliver, half, warning, danger, full.",

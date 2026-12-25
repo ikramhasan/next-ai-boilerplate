@@ -562,8 +562,21 @@ export function revenueRangeToParams(range: RevenueRange): URLSearchParams {
   return params;
 }
 
-/** The query keys the revenue range owns (`useAdminUrl`). */
-export const REVENUE_RANGE_KEYS = ["range", "from", "to"] as const;
+/** The page of the revenue page's cancellation answers, `?cancellations=`. */
+export function parseAdminCancellationsPage(input: SearchParamsInput): number {
+  return page.parse(toRecord(input).cancellations);
+}
+
+/**
+ * The query keys a new revenue range replaces (`useAdminUrl`): its own, and
+ * the page of the answers, which starts over.
+ */
+export const REVENUE_RANGE_KEYS = [
+  "range",
+  "from",
+  "to",
+  "cancellations",
+] as const;
 
 /** Inclusive UTC days to `[from, to)` bounds; either may be open. */
 export function dayBounds(

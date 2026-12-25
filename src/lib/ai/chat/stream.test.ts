@@ -184,6 +184,35 @@ describe("toUIChunkStream", () => {
     expect(message?.metadata?.status).toBe("completed");
   });
 
+  it("streams a summary run as a row of its own, never as the answer", async () => {
+    const end = { status: "completed", compaction: "done" };
+    const chunks = await collect(
+      [
+        {
+          type: "custom",
+          kind: "app.compacted",
+          writeId: "wrun_test:compacted",
+          providerMetadata: { app: end },
+        },
+      ],
+      0,
+      { compacting: true },
+    );
+    expect(chunks[0]).toMatchObject({
+      type: "start",
+      messageId: "compaction:wrun_test",
+      messageMetadata: {
+        status: "streaming",
+        compaction: "running",
+        summaryOf: decoration.messageId,
+      },
+    });
+    expect(chunks).toContainEqual({
+      type: "message-metadata",
+      messageMetadata: end,
+    });
+  });
+
   it("sizes the context by the latest call, not the turn's sum", async () => {
     const metadata = metadataChunks(await collect(raw));
     // Call one: 12 + 1610 + 180 in, 49 out of which 12 thinking.

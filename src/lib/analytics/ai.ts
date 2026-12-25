@@ -135,6 +135,35 @@ export function reportToolCall(runId: string, toolCallId: string): void {
   });
 }
 
+/** What a run is there: a trace, named after what it did. */
+export function reportTrace(
+  name: "answer" | "compaction",
+  input: {
+    runId: string;
+    userId: string;
+    chatId: string;
+    status: string;
+    errorKind: string | null;
+    durationMs: number | null;
+  },
+): void {
+  analyticsClient()?.captureAi({
+    distinctId: input.userId,
+    event: "$ai_trace",
+    uuid: eventId(`trace:${input.runId}`),
+    timestamp: new Date(),
+    properties: {
+      $ai_trace_id: input.runId,
+      $ai_session_id: input.chatId,
+      $ai_span_name: name,
+      $ai_latency: (input.durationMs ?? 0) / 1000,
+      $ai_is_error: input.status === "failed",
+      ...(input.errorKind ? { $ai_error: input.errorKind } : {}),
+      status: input.status,
+    },
+  });
+}
+
 /** The answer as a whole: the trace, and the product event about it. */
 export function reportAnswer(input: {
   runId: string;
@@ -151,32 +180,15 @@ export function reportAnswer(input: {
   if (!client) {
     return;
   }
-  const trace = {
-    $ai_trace_id: input.runId,
-    $ai_session_id: input.chatId,
-  };
-  const timestamp = new Date();
-  client.captureAi({
-    distinctId: input.userId,
-    event: "$ai_trace",
-    uuid: eventId(`trace:${input.runId}`),
-    timestamp,
-    properties: {
-      ...trace,
-      $ai_span_name: "answer",
-      $ai_latency: (input.durationMs ?? 0) / 1000,
-      $ai_is_error: input.status === "failed",
-      ...(input.errorKind ? { $ai_error: input.errorKind } : {}),
-      status: input.status,
-    },
-  });
+  reportTrace("answer", input);
   client.capture({
     distinctId: input.userId,
     event: "answer_finished",
     uuid: eventId(`answer:${input.runId}`),
-    timestamp,
+    timestamp: new Date(),
     properties: {
-      ...trace,
+      $ai_trace_id: input.runId,
+      $ai_session_id: input.chatId,
       status: input.status,
       error_kind: input.errorKind,
       duration_ms: input.durationMs,

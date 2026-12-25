@@ -490,6 +490,8 @@ function compactionParts(
 
 /** How long the mock takes to write a summary: long enough to be seen. */
 const MOCK_COMPACTION_MS = 1_500;
+/** The same after a `mock:slow` message: time to reload, queue or stop. */
+const MOCK_SLOW_COMPACTION_MS = 20_000;
 
 function isDelta(part: ModelStreamPart | undefined): boolean {
   return part?.type === "text-delta" || part?.type === "reasoning-delta";
@@ -551,6 +553,27 @@ function streamParts(
   });
 }
 
+/** A real summary takes a while; a stop cuts it off at once. */
+async function compactionPause(options: ModelCallOptions) {
+  const last = options.prompt.findLast((message) => message.role === "user");
+  const slow = detectScenario(textOf(last)) === "slow";
+  const signal = options.abortSignal;
+  await new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(
+      resolve,
+      slow ? MOCK_SLOW_COMPACTION_MS : MOCK_COMPACTION_MS,
+    );
+    signal?.addEventListener(
+      "abort",
+      () => {
+        clearTimeout(timer);
+        reject(signal.reason);
+      },
+      { once: true },
+    );
+  });
+}
+
 /** `doStream` of the mock: the scripted answer for this prompt. */
 export async function mockDoStream(
   options: ModelCallOptions,
@@ -561,7 +584,7 @@ export async function mockDoStream(
 ): Promise<ModelStreamResult> {
   options.abortSignal?.throwIfAborted();
   if (purpose === "compaction") {
-    await new Promise((resolve) => setTimeout(resolve, MOCK_COMPACTION_MS));
+    await compactionPause(options);
     return {
       stream: streamParts(
         compactionParts(options.prompt, modelId),

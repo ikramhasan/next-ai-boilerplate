@@ -740,6 +740,9 @@ GitHub and on the server (a lock), never overlap.
 VM: `sudo -u deploy next-ai-boilerplate-deploy deploy <sha> < /dev/null`.
 Or run the workflow by hand (Actions > Deploy > Run workflow) with an earlier
 commit of `main` that passed CI, which rebuilds it.
+A release from before "Compact now" (migration `0036_compact-now`) cannot
+continue a chat compacted with it: its next message fails at Anthropic until
+the newer release is back.
 
 **Checks.** Nothing deploys that did not pass CI
 (`.github/workflows/ci.yml`: every check in CONTRIBUTING.md, "What CI

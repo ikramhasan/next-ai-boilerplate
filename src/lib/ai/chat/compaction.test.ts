@@ -1,17 +1,22 @@
 import { describe, expect, it } from "vitest";
 import {
+  COMPACT_NOW_MIN_TOKENS,
   COMPACTION_RETRY_GROWTH_TOKENS,
   COMPACTION_THRESHOLD_TOKENS,
 } from "@/lib/ai/limits";
 import {
   afterCompaction,
+  canCompactAfter,
   compactionDue,
   compactionMessage,
   compactionOf,
+  compactionRowId,
   compactionThreshold,
+  withoutCompactionRow,
 } from "./compaction";
 import { toModelHistory } from "./history";
 import type { ChatMessageUsage, ChatUIMessage } from "./types";
+import { redactMessage } from "./usage-visibility";
 
 function usage(contextTokens?: number): ChatMessageUsage {
   return {
@@ -158,6 +163,116 @@ describe("afterCompaction", () => {
     expect(
       afterCompaction(history, { messageId: "elsewhere" }).map(({ id }) => id),
     ).toEqual(["u1", "a1", "u2", "a2"]);
+  });
+});
+
+describe("a summary asked for at an answer", () => {
+  const atAnswer = { ...block, messageId: "a1" };
+
+  it("covers that answer too", () => {
+    const history = [user("u1"), answer("a1"), user("u2"), answer("a2")];
+    expect(afterCompaction(history, atAnswer).map(({ id }) => id)).toEqual([
+      "u2",
+      "a2",
+    ]);
+    expect(afterCompaction(history.slice(0, 2), atAnswer)).toEqual([]);
+  });
+
+  it("is sent first, then the next question", async () => {
+    const history = [user("u1"), answer("a1"), user("u2", "And Nara?")];
+    expect(await toModelHistory(history, { compaction: atAnswer })).toEqual([
+      compactionMessage(atAnswer),
+      { role: "user", content: [{ type: "text", text: "And Nara?" }] },
+    ]);
+  });
+});
+
+describe("canCompactAfter", () => {
+  const long = (metadata: ChatUIMessage["metadata"] = {}): ChatUIMessage => {
+    const message = answer("a1", COMPACT_NOW_MIN_TOKENS);
+    return {
+      ...message,
+      metadata: {
+        ...message.metadata,
+        requestedModel: "claude-opus-5-6",
+        ...metadata,
+      },
+    };
+  };
+
+  it("needs a finished answer", () => {
+    expect(canCompactAfter(long())).toBe(true);
+    expect(canCompactAfter(long({ status: "stopped" }))).toBe(true);
+    for (const status of [
+      "streaming",
+      "failed",
+      "refused",
+      "awaiting-approval",
+      "awaiting-input",
+    ] as const) {
+      expect(canCompactAfter(long({ status }))).toBe(false);
+    }
+    expect(canCompactAfter(user("u1"))).toBe(false);
+    expect(canCompactAfter(undefined)).toBe(false);
+  });
+
+  it("is not offered for a short chat or one just compacted", () => {
+    expect(canCompactAfter(long({ usage: usage(1000) }))).toBe(false);
+    expect(canCompactAfter(long({ usage: usage() }))).toBe(false);
+    expect(canCompactAfter(long({ compactedAfter: true }))).toBe(false);
+  });
+
+  it("says the same to the browser, which has a percentage only", () => {
+    for (const tokens of [24_000, 24_999, 25_000, 29_000, 31_000, 90_000]) {
+      const stored = long({ usage: usage(tokens) });
+      const seen = redactMessage(stored, { showUsage: false });
+      expect(canCompactAfter(seen)).toBe(canCompactAfter(stored));
+    }
+  });
+});
+
+describe("withoutCompactionRow", () => {
+  const row: ChatUIMessage = {
+    id: compactionRowId("wrun_1"),
+    role: "assistant",
+    parts: [],
+  };
+
+  it("marks the answer once the summary is done", () => {
+    const shown = withoutCompactionRow(
+      [user("u1"), answer("a1", 90_000), row],
+      {
+        compaction: "done",
+        summaryOf: "a1",
+        usage: usage(6000),
+      },
+    );
+    expect(shown.map(({ id }) => id)).toEqual(["u1", "a1"]);
+    expect(shown[1]?.metadata).toMatchObject({
+      status: "completed",
+      compactedAfter: true,
+      usage: { contextTokens: 6000 },
+    });
+  });
+
+  it("marks no other answer once the user switched versions", () => {
+    const shown = withoutCompactionRow(
+      [user("u1b"), answer("a1b", 90_000), row],
+      { compaction: "done", summaryOf: "a1", usage: usage(6000) },
+    );
+    expect(shown).toEqual([user("u1b"), answer("a1b", 90_000)]);
+  });
+
+  it("leaves the answer unmarked without one", () => {
+    const shown = withoutCompactionRow(
+      [user("u1"), answer("a1", 90_000), row],
+      {
+        compaction: "skipped",
+        summaryOf: "a1",
+        status: "stopped",
+      },
+    );
+    expect(shown[1]).toEqual(answer("a1", 90_000));
   });
 });
 

@@ -1,3 +1,5 @@
+import type { CancelReason } from "@/lib/billing/cancel-answer";
+
 /*
  * Every product event the app sends, and exactly what each carries. The
  * compiler refuses anything else, so nothing content-like can slip in.
@@ -36,12 +38,20 @@ export interface ServerEvents {
   answer_rated: { rating: "up" | "down" | "cleared"; $ai_trace_id?: string };
   turn_refused: { reason: string };
   checkout_started: { kind: "plan" | "credit_pack"; product: string };
+  /** What they picked in the cancel dialog; never what they wrote. */
+  cancel_reason_given: {
+    product: string;
+    interval: Interval;
+    reasons: readonly CancelReason[];
+    commented: boolean;
+  };
   /** About the invited person. */
   referral_joined: { via: "sign_up" | "code" };
   feature_used: {
     feature:
       | "attachment"
       | "branch"
+      | "compact"
       | "connection"
       | "dictation"
       | "export"
