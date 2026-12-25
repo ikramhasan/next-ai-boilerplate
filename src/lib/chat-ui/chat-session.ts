@@ -1,6 +1,8 @@
 import { Chat } from "@ai-sdk/react";
+import { isToolUIPart } from "ai";
 import type { ChatUIMessage } from "@/lib/ai/chat/types";
 import type { Effort, ModelId } from "@/lib/ai/models";
+import { ASK_USER_TOOL } from "@/lib/ai/tools/schemas";
 import { readyToContinue } from "./auto-send";
 import { createChatTransport } from "./transport";
 
@@ -146,6 +148,10 @@ export class ChatSession {
           : undefined,
       sending: (messageId) => {
         this.unsentId = messageId;
+        // Asked now, even if a refusal brought it back before.
+        this.switchedIn = new Set(
+          [...this.switchedIn].filter((id) => id !== messageId),
+        );
       },
       setRunId: (runId) => {
         this.runId = runId;
@@ -372,6 +378,17 @@ export class ChatSession {
   }
 }
 
+/** Whether a message holds a request or questions nobody has answered. */
+function asks(message: ChatUIMessage): boolean {
+  return message.parts.some(
+    (part) =>
+      isToolUIPart(part) &&
+      (part.state === "approval-requested" ||
+        (part.type === `tool-${ASK_USER_TOOL}` &&
+          part.state === "input-available")),
+  );
+}
+
 /** Whether the server's copy should replace what this tab shows. */
 export function shouldAdopt(
   client: readonly ChatUIMessage[],
@@ -405,7 +422,10 @@ export function shouldAdopt(
     return (
       mine?.id !== message.id ||
       mine.metadata?.status !== message.metadata?.status ||
-      mine.parts.length !== message.parts.length
+      mine.parts.length !== message.parts.length ||
+      // The user moved on from it, on another device: it no longer asks,
+      // and its status still says it waits (`settleUnanswered`).
+      (asks(mine) && !asks(message))
     );
   });
 }

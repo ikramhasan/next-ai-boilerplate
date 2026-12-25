@@ -54,6 +54,23 @@ describe("shouldAdopt", () => {
     expect(shouldAdopt(client, server)).toBe(true);
   });
 
+  it("adopts an answer that no longer asks, never one that still does", () => {
+    const asking = (state: string): ChatUIMessage[] => [
+      message("u1"),
+      {
+        ...message("a1", "awaiting-approval"),
+        parts: [
+          { type: "tool-sendNoteToSelf", toolCallId: "c", state },
+        ] as unknown as ChatUIMessage["parts"],
+      },
+    ];
+    const waiting = asking("approval-requested");
+    expect(shouldAdopt(waiting, asking("output-denied"))).toBe(true);
+    // Answered here a moment ago: the server's copy is behind.
+    expect(shouldAdopt(asking("approval-responded"), waiting)).toBe(false);
+    expect(shouldAdopt(waiting, waiting)).toBe(false);
+  });
+
   it("leaves an identical copy alone", () => {
     const client = [message("u1"), message("a1", "completed")];
     expect(shouldAdopt(client, [...client])).toBe(false);
@@ -271,9 +288,21 @@ describe("editing a sent message", () => {
     chat.dismissRefusedEdit();
     expect(ids(chat).at(-1)).toBe("u3");
     expect(chat.chat.error).toBeDefined();
-    const sent = chat.edit("newer", "u3", "Shorter");
+    // Sent again, it is a question asked now.
+    expect(chat.switchedInWith(chat.chat.messages).has("u3")).toBe(true);
+    const again = chat.chat.sendMessage({
+      messageId: "u3",
+      id: "u3",
+      role: "user",
+      parts: [],
+    });
     await vi.waitFor(() => expect(server.bodies).toHaveLength(3));
-    expect(server.bodies[2]).not.toHaveProperty("editOf");
+    expect(chat.switchedInWith(chat.chat.messages).has("u3")).toBe(false);
+    server.reply(refusal());
+    await again;
+    const sent = chat.edit("newer", "u3", "Shorter");
+    await vi.waitFor(() => expect(server.bodies).toHaveLength(4));
+    expect(server.bodies[3]).not.toHaveProperty("editOf");
     server.reply(refusal());
     await sent;
   });
