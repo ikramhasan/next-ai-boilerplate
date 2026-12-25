@@ -57,7 +57,12 @@ import {
 } from "@/lib/storage/s3";
 import { transcriptionCharge, transcriptionSeconds } from "./charge";
 import type { RecordingRefusal, RecordingState } from "./protocol";
-import { ACTIVE_STATUSES, callKeyOf, kickTranscription } from "./worker";
+import {
+  ACTIVE_STATUSES,
+  callKeyOf,
+  holdOwner,
+  kickTranscription,
+} from "./worker";
 
 /*
  * Attaching a recording (audio or video), in the requests the browser
@@ -225,6 +230,14 @@ async function drop(
   throw new RecordingRefused(code);
 }
 
+/** The upload is still going (`dropIdleUploads`). */
+async function touch(id: string): Promise<void> {
+  await db
+    .update(attachment)
+    .set({ updatedAt: new Date() })
+    .where(eq(attachment.id, id));
+}
+
 /**
  * Store one part. `read` gets the length it must have and returns the
  * body, after the checks that need no body. The first part says what the
@@ -241,6 +254,7 @@ export async function storeRecordingPart(
   if (!row.uploadId || length === null) {
     throw new RecordingRefused("not_found");
   }
+  await touch(id);
   const body = await read(length);
   if (partNumber === 1 && !detectRecording(body, row.filename)) {
     await drop(user.id, id, "unsupported_type");
@@ -254,11 +268,7 @@ export async function storeRecordingPart(
   if (!stored) {
     throw new RecordingRefused("not_found");
   }
-  // Still going (`dropIdleUploads`).
-  await db
-    .update(attachment)
-    .set({ updatedAt: new Date() })
-    .where(eq(attachment.id, id));
+  await touch(id);
 }
 
 /** Make the parts one object, once they are all there. */
@@ -327,6 +337,9 @@ async function reserve(
     await tx.execute(
       sql`select pg_advisory_xact_lock(hashtextextended(${`transcription:${user.id}`}, 0))`,
     );
+    if (!(await holdOwner(tx, user.id))) {
+      throw new RecordingRefused("not_found");
+    }
     const live = await tx
       .select({
         attachmentId: transcription.attachmentId,
@@ -391,6 +404,7 @@ export async function startRecording(
   id: string,
 ): Promise<RecordingState> {
   const row = await ownRecording(user.id, id);
+  await touch(id);
   await assemble(row);
   const current = await recordingState(user.id, id);
   if (current.state !== "failed") {

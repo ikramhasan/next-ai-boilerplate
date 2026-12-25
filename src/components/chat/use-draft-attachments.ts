@@ -13,6 +13,7 @@ import { MAX_CONCURRENT_UPLOADS } from "@/lib/attachments/limits";
 import {
   deleteUpload,
   MAX_FILES,
+  RecordingGoneError,
   readRecording,
   rejectReason,
   TOO_MANY_FILES,
@@ -111,9 +112,12 @@ export function useDraftAttachments(
   // Uploads waiting for a free slot, oldest first, and how many are in flight.
   const waiting = useRef<string[]>([]);
   const inFlight = useRef(0);
+  // Recordings waiting to be transcribed after others, by their card.
+  const turns = useRef(new Map<string, ReturnType<typeof setTimeout>>());
 
   useEffect(() => {
     const uploads = pending.current;
+    const waitingTurns = turns.current;
     // Hidden (`<Activity>`), the screen's elements stay in the document and
     // its uploads go on; unmounted, they leave it. Checked once the commit
     // that hid or removed it is done.
@@ -125,6 +129,9 @@ export function useDraftAttachments(
         }
         for (const upload of uploads.values()) {
           upload.controller.abort();
+        }
+        for (const timer of waitingTurns.values()) {
+          clearTimeout(timer);
         }
       }, 0);
     };
@@ -282,11 +289,21 @@ export function useDraftAttachments(
             ? error.problem
             : { key: "failedTryAgain" };
         if (problem.key === "tooManyTranscriptions") {
-          // Its turn comes: the state asked for next says "not started".
-          setTimeout(
-            () => update(localId, { transcribing: true }),
-            RECORDING_TURN_MS,
+          turns.current.set(
+            localId,
+            setTimeout(() => transcribe(localId, id), RECORDING_TURN_MS),
           );
+          return;
+        }
+        if (error instanceof RecordingGoneError) {
+          // Trying again uploads it again, while this page has the file.
+          forgetRecordings(chatKey, [id]);
+          update(localId, {
+            state: "error",
+            error: uploadProblemText(tErrors, problem),
+            recordingId: undefined,
+            rejected: !pending.current.has(localId),
+          });
           return;
         }
         failRecording(id, problem, {
@@ -428,6 +445,7 @@ export function useDraftAttachments(
     const item = items.find((entry) => entry.localId === localId);
     pending.current.get(localId)?.controller.abort();
     pending.current.delete(localId);
+    clearTimeout(turns.current.get(localId));
     if (item?.recordingId) {
       forgetRecordings(chatKey, [item.recordingId]);
     }

@@ -34,10 +34,10 @@ export const MAX_ACTIVE_TRANSCRIPTIONS = 4;
 
 /**
  * A recording's upload that got no part for this long was given up: it is
- * dropped when the user opens another one (a part takes a minute even at
- * 1 Mbit/s).
+ * dropped when the user opens another one. Four parts sharing 1 Mbit/s take
+ * under five minutes each.
  */
-export const RECORDING_IDLE_MS = 5 * 60 * 1000;
+export const RECORDING_IDLE_MS = 15 * 60 * 1000;
 
 /** Largest PDF (stored as uploaded). */
 export const MAX_PDF_BYTES = 20 * 1024 * 1024;

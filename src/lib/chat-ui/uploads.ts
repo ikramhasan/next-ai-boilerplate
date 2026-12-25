@@ -257,6 +257,14 @@ export function uploadAttachment(
   });
 }
 
+/** The server does not have the recording any more. */
+export class RecordingGoneError extends UploadError {
+  constructor() {
+    super({ key: "failedTryAgain" }, false);
+    this.name = "RecordingGoneError";
+  }
+}
+
 const RECORDINGS = "/api/attachments/recordings";
 /** Waits before a part, or a question, is sent again. */
 const RETRY_DELAYS_MS = [1000, 4000, 10_000] as const;
@@ -265,6 +273,9 @@ const isRetryable = (status: number) => status >= 500 || status === 429;
 
 /** An upload's error, in words that fit a recording. */
 function recordingError(status: number, body: string): UploadError {
+  if (status === 404) {
+    return new RecordingGoneError();
+  }
   const problem = uploadErrorMessage(status, body);
   const fitting: Partial<Record<UploadProblem["key"], UploadProblem>> = {
     // It has a recording's name, so it is not what its name says.

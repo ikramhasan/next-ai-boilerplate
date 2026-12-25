@@ -5,7 +5,11 @@ import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MESSAGES } from "@/i18n/messages";
 import { MAX_CONCURRENT_UPLOADS } from "@/lib/attachments/limits";
-import { UploadError, type UploadedAttachment } from "@/lib/chat-ui/uploads";
+import {
+  RecordingGoneError,
+  UploadError,
+  type UploadedAttachment,
+} from "@/lib/chat-ui/uploads";
 import type { RecordingState } from "@/lib/transcription/protocol";
 
 type Options = { onSent?: () => void; signal?: AbortSignal };
@@ -341,15 +345,66 @@ describe("recordings in a draft", () => {
     unmount();
   });
 
-  it("waits its turn, and starts one that was left before it started", async () => {
+  it("starts one that a reload left before it started", async () => {
+    localStorage.setItem(
+      KEY,
+      JSON.stringify([
+        { id: "left", name: "a.mp3", size: 1, mediaType: "audio/mpeg" },
+      ]),
+    );
+    answers.set("left", { state: "failed", error: "not_started" });
+    const { unmount } = renderDraft();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10);
+    });
+    expect(transcribed).toEqual(["left"]);
+    unmount();
+  });
+
+  it("uploads again when the server no longer has it", async () => {
+    refusal = new RecordingGoneError();
+    const { result, unmount } = renderDraft();
+    await act(async () => result.current.add([song("a.mp3")]));
+    const [item] = result.current.items;
+    expect(item).toMatchObject({ state: "error", rejected: false });
+    expect(item?.recordingId).toBeUndefined();
+    expect(localStorage.getItem(KEY)).toBeNull();
+    refusal = null;
+    await act(async () => result.current.retry(item?.localId ?? ""));
+    expect(result.current.items[0]).toMatchObject({
+      state: "processing",
+      recordingId: "rec-a.mp3",
+    });
+    unmount();
+  });
+
+  it("stops waiting for a turn when removed", async () => {
+    refusal = new UploadError({ key: "tooManyTranscriptions" }, true);
+    const { result, unmount } = renderDraft();
+    await act(async () => result.current.add([song("a.mp3")]));
+    act(() => result.current.remove(result.current.items[0]?.localId ?? ""));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(31_000);
+    });
+    expect(transcribed).toHaveLength(1);
+    unmount();
+  });
+
+  it("waits its turn while others are transcribed", async () => {
     refusal = new UploadError({ key: "tooManyTranscriptions" }, true);
     const { result, unmount } = renderDraft();
     await act(async () => result.current.add([song("a.mp3")]));
     expect(result.current.items[0]?.state).toBe("processing");
     refusal = null;
-    answers.set("rec-a.mp3", { state: "failed", error: "not_started" });
+    // An earlier try failed: asking how it is going would say so again.
+    answers.set("rec-a.mp3", { state: "failed", error: "unavailable" });
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(30_100);
+      await vi.advanceTimersByTimeAsync(29_000);
+    });
+    expect(result.current.items[0]?.state).toBe("processing");
+    answers.clear();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1100);
     });
     expect(transcribed).toHaveLength(2);
     answers.set("rec-a.mp3", ready("rec-a.mp3"));

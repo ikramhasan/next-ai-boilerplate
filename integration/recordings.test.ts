@@ -850,7 +850,7 @@ describe("leaving nothing with us", () => {
     expect((await open(alice.browser, "c.mp4", half)).status).toBe(413);
     await db
       .update(attachment)
-      .set({ updatedAt: sql`now() - interval '10 minutes'` })
+      .set({ updatedAt: sql`now() - interval '20 minutes'` })
       .where(eq(attachment.id, stopped));
     expect((await open(alice.browser, "c.mp4", half)).status).toBe(201);
     expect(await attachmentOf(stopped)).toBeUndefined();

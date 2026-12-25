@@ -2501,7 +2501,7 @@ caught.
 - Recordings: an upload does not survive a reload, only its transcription
   does: the browser cannot reach the file again. The parts left behind are
   deleted as the page goes, else when the user attaches another recording
-  (after 5 minutes without a part), else by the hourly cleanup after a day;
+  (after 15 minutes without a part), else by the hourly cleanup after a day;
   until then the file counts against the quota.
 - Recordings: a transcribed one that is never sent is deleted a day after its
   upload began, like any unsent attachment, though it was paid for.

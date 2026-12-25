@@ -51,6 +51,11 @@ const BUSY_RETRY_MS = 60_000;
 const CLEANUP_RETRY_MS = 60 * 60 * 1000;
 /** …and at a row after an error of our own (database, storage). */
 const ERROR_RETRY_MS = 30_000;
+/**
+ * …and at one let go while its job was being created: long enough for the
+ * job to show in the provider's list, or it would be created twice.
+ */
+const STARTED_RETRY_MS = 15_000;
 /** The provider deletes everything by itself after 30 days. */
 const PROVIDER_RETENTION_DAYS = 31;
 /** Files on their way to the provider at once, per server process. */
@@ -78,7 +83,14 @@ const TIMING: WorkerTiming = {
 export const callKeyOf = (id: string) => `transcription:${id}`;
 
 /** The process is stopping, or another one took the row over. */
-class LetGo extends Error {}
+class LetGo extends Error {
+  constructor(
+    /** Nobody should take the row before this long. */
+    readonly pauseMs = 0,
+  ) {
+    super();
+  }
+}
 
 const stopping = new AbortController();
 const running = new Map<string, Promise<void>>();
@@ -255,16 +267,21 @@ type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 /**
  * Taken first by whatever writes a transcription and its charge: deleting
  * the account locks the same rows in an order of its own, and now waits
- * for this one row instead of for each of them.
+ * for this one row instead of for each of them. False: no such account.
  */
-async function holdOwner(tx: Transaction, row: Row): Promise<void> {
-  if (row.userId) {
-    await tx
-      .select({ id: user.id })
-      .from(user)
-      .where(eq(user.id, row.userId))
-      .for("key share");
+export async function holdOwner(
+  tx: Transaction,
+  userId: string | null,
+): Promise<boolean> {
+  if (!userId) {
+    return false;
   }
+  const held = await tx
+    .select({ id: user.id })
+    .from(user)
+    .where(eq(user.id, userId))
+    .for("key share");
+  return held.length > 0;
 }
 
 /** End the row without a transcript, giving the reserve back. */
@@ -274,7 +291,7 @@ async function fail(
   error: NonNullable<Row["error"]>,
 ): Promise<Row> {
   return db.transaction(async (tx) => {
-    await holdOwner(tx, row);
+    await holdOwner(tx, row.userId);
     const failed = await lease.save(
       { status: "failed", error, finishedAt: new Date() },
       tx,
@@ -330,7 +347,8 @@ async function sendOnce(lease: Lease, before: Row): Promise<Row> {
   if (!fileId) {
     const file = await waitingAttachment(row);
     const object =
-      file && (await getObject(storedStorageKey(file.originalKey)));
+      file &&
+      (await lease.during(getObject(storedStorageKey(file.originalKey))));
     if (!object) {
       // Removed by the user, before anything was started.
       return fail(lease, row, "unavailable");
@@ -348,14 +366,18 @@ async function sendOnce(lease: Lease, before: Row): Promise<Row> {
   if (!(await waitingAttachment(row))) {
     return fail(lease, row, "unavailable");
   }
-  const jobId = await lease.during(provider.start(fileId, row.id));
+  const jobId = await lease
+    .during(provider.start(fileId, row.id))
+    .catch((error: unknown) => {
+      throw error instanceof LetGo ? new LetGo(STARTED_RETRY_MS) : error;
+    });
   return lease.save({ providerJobId: jobId, status: "transcribing" });
 }
 
 /** The provider's refusal of a try to send; rethrows anything else. */
 function refusalOf(lease: Lease, error: unknown): ProviderError {
   if (lease.signal.aborted) {
-    throw new LetGo();
+    throw error instanceof LetGo ? error : new LetGo();
   }
   if (!(error instanceof ProviderError)) {
     throw error;
@@ -442,16 +464,18 @@ async function finish(
       silent: rendered.silent,
       truncated,
     };
-    await putObject({
-      key: storedStorageKey(file.storageKey),
-      body: stored.bytes,
-      contentType: "text/plain",
-      contentLength: stored.bytes.byteLength,
-    });
+    await lease.during(
+      putObject({
+        key: storedStorageKey(file.storageKey),
+        body: stored.bytes,
+        contentType: "text/plain",
+        contentLength: stored.bytes.byteLength,
+      }),
+    );
   }
   const now = new Date();
   const { done, kept } = await db.transaction(async (tx) => {
-    await holdOwner(tx, row);
+    await holdOwner(tx, row.userId);
     if (row.attachmentId) {
       // Before the transcription's row: removing the attachment locks them
       // in this order.
@@ -645,7 +669,9 @@ export async function runTranscription(
       pauseMs = await work(lease, row, timing);
     }
   } catch (error) {
-    if (!(error instanceof LetGo || lease.signal.aborted)) {
+    if (error instanceof LetGo) {
+      pauseMs = error.pauseMs;
+    } else if (!lease.signal.aborted) {
       log.error("[transcription] a step failed, trying again later", error);
       pauseMs = ERROR_RETRY_MS;
     }
