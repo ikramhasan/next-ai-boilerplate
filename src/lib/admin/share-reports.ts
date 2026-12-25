@@ -6,7 +6,6 @@ import {
   inArray,
   isNotNull,
   isNull,
-  ne,
   sql,
 } from "drizzle-orm";
 import { db } from "@/db/client";
@@ -193,6 +192,14 @@ function withBranches(chatId: string) {
   )`;
 }
 
+/** The share went down in the same takedown as this chat's (itself included). */
+function wentDownWith(chatId: string) {
+  return sql`${chatShare.takenDownAt} = (
+    select own.taken_down_at from ${chatShare} own
+    where own.chat_id = ${chatId}
+  )`;
+}
+
 /** Settle the chat's open reports (`only`: just these); how many. */
 async function settle(
   tx: Transaction,
@@ -228,34 +235,39 @@ export async function takeDownShare(
   assertAdmin(admin);
   const origin = await requestOrigin();
   const ownerId = await reportedOwner(input.chatId);
-  await db.transaction(async (tx) => {
+  const withOthers = await db.transaction(async (tx) => {
     const target = await lockTarget(tx, admin, ownerId);
     const [share] = await tx
-      .update(chatShare)
-      .set({ takenDownAt: sql`now()` })
+      .select({
+        id: chatShare.id,
+        isPublic: chatShare.isPublic,
+        takenDownAt: chatShare.takenDownAt,
+      })
+      .from(chatShare)
       .where(
         and(
           eq(chatShare.chatId, input.chatId),
           eq(chatShare.userId, target.id),
-          isNull(chatShare.takenDownAt),
         ),
       )
-      .returning({ id: chatShare.id, isPublic: chatShare.isPublic });
-    if (!share) {
+      .for("update");
+    const reports = await settle(tx, input.chatId, "removed");
+    // Already down (with the chat it was branched off) and reported itself:
+    // it gets a takedown of its own, which the other's restore leaves alone.
+    if (!share || (share.takenDownAt !== null && reports === 0)) {
       throw new ActionError(404, "admin.errors.linkGone");
     }
-    const branches = await tx
+    const taken = await tx
       .update(chatShare)
       .set({ takenDownAt: sql`now()` })
       .where(
         and(
           withBranches(input.chatId),
           eq(chatShare.userId, target.id),
-          isNull(chatShare.takenDownAt),
+          or(isNull(chatShare.takenDownAt), wentDownWith(input.chatId)),
         ),
       )
       .returning({ id: chatShare.id });
-    const reports = await settle(tx, input.chatId, "removed");
     await insertAdminEvent(tx, {
       admin,
       origin,
@@ -263,25 +275,27 @@ export async function takeDownShare(
       target,
       details: {
         chatId: input.chatId,
-        shareId: share.id,
+        shareIds: taken.map((row) => row.id),
         wasPublic: share.isPublic,
-        branches: branches.length,
         reports,
       },
     });
+    return taken.length > 1;
   });
-  await sendShareRemovedNotice(input.chatId).catch((error: unknown) =>
-    log.error(
-      "[sharing] takedown email failed",
-      localOnly(error instanceof Error ? error.message : String(error)),
-    ),
+  await sendShareRemovedNotice(input.chatId, withOthers).catch(
+    (error: unknown) =>
+      log.error(
+        "[sharing] takedown email failed",
+        localOnly(error instanceof Error ? error.message : String(error)),
+      ),
   );
   return { removed: true };
 }
 
 /**
- * Undo a takedown: the same link, and those of branches that went with it,
- * open again for whom they did before.
+ * Undo a takedown: every link that went down in it opens again, for whom it
+ * did before. They are found by their common time, not by their branches: a
+ * chat in between may be deleted by now.
  */
 export async function restoreShare(
   admin: AdminContext,
@@ -292,33 +306,26 @@ export async function restoreShare(
   const ownerId = await reportedOwner(input.chatId);
   return db.transaction(async (tx) => {
     const target = await lockTarget(tx, admin, ownerId);
-    // The branches first: they are found by this link's own time.
-    await tx
-      .update(chatShare)
-      .set({ takenDownAt: null })
+    const [decided] = await tx
+      .select({ id: shareReport.id })
+      .from(shareReport)
       .where(
         and(
-          withBranches(input.chatId),
-          eq(chatShare.userId, target.id),
-          ne(chatShare.chatId, input.chatId),
-          sql`${chatShare.takenDownAt} = (
-            select own.taken_down_at from ${chatShare} own
-            where own.chat_id = ${input.chatId}
-          )`,
-        ),
-      );
-    const [share] = await tx
-      .update(chatShare)
-      .set({ takenDownAt: null })
-      .where(
-        and(
-          eq(chatShare.chatId, input.chatId),
-          eq(chatShare.userId, target.id),
-          isNotNull(chatShare.takenDownAt),
+          eq(shareReport.chatId, input.chatId),
+          eq(shareReport.resolution, "removed"),
         ),
       )
-      .returning({ id: chatShare.id, isPublic: chatShare.isPublic });
-    if (!share) {
+      .limit(1);
+    const restored = decided
+      ? await tx
+          .update(chatShare)
+          .set({ takenDownAt: null })
+          .where(
+            and(eq(chatShare.userId, target.id), wentDownWith(input.chatId)),
+          )
+          .returning({ id: chatShare.id })
+      : [];
+    if (restored.length === 0) {
       throw new ActionError(404, "admin.errors.linkGone");
     }
     await insertAdminEvent(tx, {
@@ -328,8 +335,7 @@ export async function restoreShare(
       target,
       details: {
         chatId: input.chatId,
-        shareId: share.id,
-        isPublic: share.isPublic,
+        shareIds: restored.map((row) => row.id),
       },
     });
     return { restored: true };

@@ -345,6 +345,11 @@ describe("reporting", () => {
     const limited = await post(shareId, REASON);
     expect(limited.status).toBe(429);
     expect(Number(limited.headers.get("retry-after"))).toBeGreaterThan(0);
+    // No address to tell people apart by: nobody else's few count.
+    const unknown = { "x-app-peer-ip": "" };
+    for (let sent = 0; sent <= REPORTS_PER_CLIENT.max; sent++) {
+      expect((await post(shareId, REASON, unknown)).status).toBe(200);
+    }
     // Counted under a hash: the table never holds the address with it.
     const counters = await db.execute<{ key: string }>(
       "select key from rate_limit where key like 'app:share-report:%'",
@@ -509,7 +514,7 @@ describe("a takedown", () => {
     expect(event).toMatchObject({
       targetUserId: owner.id,
       targetEmail: owner.email,
-      details: { chatId, shareId, wasPublic: true, reports: 1 },
+      details: { chatId, shareIds: [shareId], wasPublic: true, reports: 1 },
     });
     expect(JSON.stringify(event)).not.toContain("Trip planning");
     const context = await requireAdminApi();
@@ -530,7 +535,7 @@ describe("a takedown", () => {
     });
     expect((await loadSharedChat(shareId, null))?.access).toBe("public");
     expect(await lastEvent("share.restore")).toMatchObject({
-      details: { chatId, shareId, isPublic: true },
+      details: { chatId, shareIds: [shareId] },
     });
     expect(await actions.restoreShare({ chatId })).toMatchObject({
       ok: false,
@@ -561,12 +566,41 @@ describe("a takedown", () => {
       expect(await loadSharedChat(shareId, null)).toBeNull();
     }
     expect(await loadSharedChat(other.shareId, null)).not.toBeNull();
+    // The chat in between goes: what hung on it still comes back.
+    await deleteChat(owner.id, branch.chatId);
     await actions.restoreShare({ chatId: source.chatId });
-    for (const { shareId } of [source, branch, deeper]) {
+    for (const { shareId } of [source, deeper]) {
       expect(await loadSharedChat(shareId, null)).not.toBeNull();
     }
     // Taken down for itself, before: it stays down.
     expect(await loadSharedChat(earlier.shareId, null)).toBeNull();
+  });
+
+  it("of a branch that is already down is its own, and outlives its source's restore", async () => {
+    const source = await publicChat();
+    const { chatId } = await seedChat(owner.id, {
+      branchedFromChatId: source.chatId,
+    });
+    const shareId =
+      (await setSharePublic(owner.id, chatId, true))?.shareId ?? "";
+    await reportShare(source.shareId, null, REASON);
+    await reportShare(shareId, null, REASON);
+    await actions.takeDownShare({ chatId: source.chatId });
+    const context = await requireAdminApi();
+    expect((await entryOf(context, chatId))?.link).toBe("removed");
+    // Down with its source, but not for itself: nothing to restore yet.
+    expect(await actions.restoreShare({ chatId })).toMatchObject({
+      ok: false,
+      status: 404,
+    });
+    expect(await actions.takeDownShare({ chatId })).toMatchObject({ ok: true });
+    expect(await actions.takeDownShare({ chatId })).toMatchObject({
+      ok: false,
+      status: 404,
+    });
+    await actions.restoreShare({ chatId: source.chatId });
+    expect(await loadSharedChat(source.shareId, null)).not.toBeNull();
+    expect(await loadSharedChat(shareId, null)).toBeNull();
   });
 
   it("never leaves a removed chat shareable when the owner stops it at the same moment", async () => {

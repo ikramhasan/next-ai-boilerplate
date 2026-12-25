@@ -444,7 +444,8 @@
       "holdDays": "Hold days: {change}",
       "monthlyCap": "Monthly limit: {change}",
       "invited": "Invited {email}",
-      "reports": "{count, plural, one {# report} other {# reports}}"
+      "reports": "{count, plural, one {# report} other {# reports}}",
+      "links": "{count, plural, one {# link} other {# links}}"
     }
   },
   "audit": {
@@ -1274,7 +1275,7 @@
     "showAll": "{count, plural, one {Show # more} other {Show # more}}",
     "confirmTakeDown": {
       "title": "Take down this link?",
-      "body": "It stops opening for everyone, invited people included, and the chat can't be shared again. {name} gets an email."
+      "body": "It stops opening for everyone, invited people included, and so do links of chats branched off it. The chat can't be shared again. {name} gets an email."
     },
     "confirmDismiss": {
       "title": "Dismiss these reports?",
@@ -1282,7 +1283,7 @@
     },
     "confirmRestore": {
       "title": "Restore this link?",
-      "body": "It opens again for the same people as before."
+      "body": "It opens again for the same people as before, with every link that went down with it."
     },
     "done": {
       "removed": "Link taken down",

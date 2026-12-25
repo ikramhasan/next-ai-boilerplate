@@ -13,7 +13,11 @@ import { shareRemovedTemplate } from "@/lib/email/templates";
  * nothing about any report. Here, not in `src/lib/admin/`: the chat's title
  * goes to its owner and never to the admin who acted.
  */
-export async function sendShareRemovedNotice(chatId: string): Promise<void> {
+export async function sendShareRemovedNotice(
+  chatId: string,
+  /** Links of chats branched off it went down as well. */
+  withBranches: boolean,
+): Promise<void> {
   const [row] = await db
     .select({ title: chat.title, email: user.email, locale: user.locale })
     .from(chatShare)
@@ -27,6 +31,7 @@ export async function sendShareRemovedNotice(chatId: string): Promise<void> {
     row.email,
     shareRemovedTemplate({
       chatTitle: row.title,
+      withBranches,
       locale: isLocale(row.locale) ? row.locale : DEFAULT_LOCALE,
     }),
   );

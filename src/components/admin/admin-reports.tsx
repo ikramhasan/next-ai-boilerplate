@@ -202,6 +202,7 @@ export function AdminReports({
             <Entry
               key={`${entry.chatId}:${entry.resolvedAt?.toISOString() ?? "open"}`}
               entry={entry}
+              restorable={filters.status === "removed"}
               onAsk={(decision) => {
                 setTarget(entry);
                 setAsking(decision);
@@ -258,14 +259,16 @@ export function AdminReports({
 
 function Entry({
   entry,
+  restorable,
   onAsk,
 }: {
   entry: AdminReportEntry;
+  /** Its reports ended in a takedown, which can be undone. */
+  restorable: boolean;
   onAsk: (decision: Decision) => void;
 }) {
   const t = useTranslations("admin.reports");
   const open = entry.resolvedAt === null;
-  const live = entry.link === "public" || entry.link === "restricted";
   return (
     <li
       data-testid="admin-report"
@@ -288,7 +291,7 @@ function Entry({
       </div>
       <Reports reports={entry.reports} />
       <div className="flex flex-wrap items-center gap-2">
-        {open && live ? (
+        {open && entry.link !== "none" ? (
           <Button
             size="sm"
             variant="destructive"
@@ -302,7 +305,7 @@ function Entry({
             {t("dismiss")}
           </Button>
         ) : null}
-        {!open && entry.link === "removed" ? (
+        {restorable && entry.link === "removed" ? (
           <Button size="sm" variant="tertiary" onClick={() => onAsk("restore")}>
             {t("restore")}
           </Button>

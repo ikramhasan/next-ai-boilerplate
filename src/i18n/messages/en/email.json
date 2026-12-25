@@ -111,6 +111,7 @@
     "titled": "We reviewed the link to your chat “{title}” and removed it. It no longer opens for anyone, and the chat can't be shared again.",
     "untitled": "We reviewed the link to one of your chats and removed it. It no longer opens for anyone, and the chat can't be shared again.",
     "kept": "The chat itself is still in your account.",
-    "footnote": "If you think this is a mistake, contact support."
+    "footnote": "If you think this is a mistake, contact support.",
+    "branches": "Links to chats you branched off it are closed too."
   }
 }

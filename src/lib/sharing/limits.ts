@@ -44,6 +44,12 @@ export const MAX_OPEN_REPORTS_PER_CHAT = 20;
  */
 export const REPORT_ATTEMPTS_PER_CLIENT = { window: 60 * 60, max: 30 } as const;
 
+/**
+ * Attempts from everyone whose address the server cannot see, together
+ * (`resolveClientIp`): only a bound on the calls to Cloudflare.
+ */
+export const REPORT_ATTEMPTS_UNKNOWN = { window: 60 * 60, max: 1000 } as const;
+
 /** Reports from one client address per window. */
 export const REPORTS_PER_CLIENT = { window: 60 * 60, max: 5 } as const;
 

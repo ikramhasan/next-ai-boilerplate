@@ -523,13 +523,18 @@ export function chatSharedTemplate(input: {
 export function shareRemovedTemplate(input: {
   /** Null for an untitled chat. */
   chatTitle: string | null;
+  /** Links of chats branched off it were closed too. */
+  withBranches: boolean;
   locale: Locale;
 }): EmailContent {
   const { locale } = input;
   const t = getServerTranslator(locale, "email");
-  const removed = input.chatTitle
+  const link = input.chatTitle
     ? t("shareRemoved.titled", { title: displayTitle(input.chatTitle) })
     : t("shareRemoved.untitled");
+  const removed = input.withBranches
+    ? `${link} ${t("shareRemoved.branches")}`
+    : link;
   const kept = t("shareRemoved.kept");
   const footnote = t("shareRemoved.footnote");
   return {

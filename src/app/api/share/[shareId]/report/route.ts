@@ -10,6 +10,7 @@ import { log } from "@/lib/log";
 import {
   MAX_REPORT_NOTE_CHARS,
   REPORT_ATTEMPTS_PER_CLIENT,
+  REPORT_ATTEMPTS_UNKNOWN,
   REPORTS_GLOBAL,
   REPORTS_PER_CLIENT,
   SHARE_REPORT_REASONS,
@@ -58,12 +59,10 @@ async function readBody(
 }
 
 /** The client in the counters' keys: never its address itself. */
-function clientKey(ip: string | null): string {
-  return ip === null
-    ? "unknown"
-    : createHmac("sha256", env.BETTER_AUTH_SECRET)
-        .update(`share-report:${ip}`)
-        .digest("base64url");
+function clientKey(ip: string): string {
+  return createHmac("sha256", env.BETTER_AUTH_SECRET)
+    .update(`share-report:${ip}`)
+    .digest("base64url");
 }
 
 function rateLimited(retryAfter: number): Response {
@@ -80,11 +79,18 @@ async function report(request: Request, shareId: string): Promise<Response> {
     return json(400, { error: "invalid_request" });
   }
   const ip = resolveClientIp(request.headers, env.TRUST_CLOUDFLARE_PROXY);
-  const client = clientKey(ip);
-  const attempts = await consumeRateLimit(
-    `share-report:attempt:${client}`,
-    REPORT_ATTEMPTS_PER_CLIENT,
-  );
+  // Without a client address nobody can be told apart: one person's few
+  // would use up everybody's, so larger limits for all of them hold alone.
+  const client = ip === null ? null : clientKey(ip);
+  const attempts = client
+    ? await consumeRateLimit(
+        `share-report:attempt:${client}`,
+        REPORT_ATTEMPTS_PER_CLIENT,
+      )
+    : await consumeRateLimit(
+        "share-report:attempt:unknown",
+        REPORT_ATTEMPTS_UNKNOWN,
+      );
   if (!attempts.allowed) {
     return rateLimited(attempts.retryAfter);
   }
@@ -94,9 +100,7 @@ async function report(request: Request, shareId: string): Promise<Response> {
       ? json(400, { error: "captcha_failed" })
       : json(503, { error: "captcha_unavailable" });
   }
-  // Without a client address one person's few reports would use up
-  // everybody's: the captcha and the global limit hold alone then.
-  const perClient = ip
+  const perClient = client
     ? await consumeRateLimit(
         `share-report:client:${client}`,
         REPORTS_PER_CLIENT,

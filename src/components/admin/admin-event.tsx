@@ -535,7 +535,12 @@ function invitedFact(details: Details, t: EventsT): string | null {
 
 function reportsFact(details: Details, t: EventsT): string[] {
   const reports = number(details.reports);
-  return reports ? [t("facts.reports", { count: reports })] : [];
+  const links = textList(details.shareIds).length;
+  return present([
+    reports ? t("facts.reports", { count: reports }) : null,
+    // One is what the sentence says.
+    links > 1 ? t("facts.links", { count: links }) : null,
+  ]);
 }
 
 const FACTS: Record<string, FactsOf> = {
@@ -665,6 +670,7 @@ const FACTS: Record<string, FactsOf> = {
   "settings.public_links_enabled": (details, t) =>
     switchFacts(details, t, t("facts.on"), t("facts.off")),
   "share.take_down": (details, t) => reportsFact(details, t),
+  "share.restore": (details, t) => reportsFact(details, t),
   "share.dismiss_reports": (details, t) => reportsFact(details, t),
   "waitlist.remove": (details, t) =>
     details.wasInvited === true ? [t("facts.wasInvited")] : [],

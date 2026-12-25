@@ -1392,7 +1392,11 @@ read it, nothing more. Rules for changing it are in AGENTS.md ("Sharing").
   stays, and that is what stops the owner: while it is there, `owner.ts`
   refuses to publish, invite, update or stop (`refuseRemoved`), in a chat
   branched off it too. Links that branches already have go down with it (the
-  same `taken_down_at`, by which a restore brings back exactly those). This
+  same `taken_down_at`, by which a restore brings back exactly those, even
+  when a chat in between was deleted). A branch reported itself can be taken
+  down again for itself, and then stays down when its source comes back. If
+  the owner deletes the chat that was taken down, its reports go too and
+  its branches' links stay down for good. This
   follows `branched_from_chat_id` downwards only, so it is a hurdle and not
   a wall: the chat a removed branch came from can still be shared (what was
   wrong may have come after they parted), deleting the original frees its
