@@ -258,15 +258,15 @@ Every variable is declared and validated in [`src/env.ts`](./src/env.ts)
 and documented in [`.env.example`](./.env.example). The optional features
 switch on with their keys:
 
-| Feature         | Variables                                                      | When unset                                 |
-| --------------- | -------------------------------------------------------------- | ------------------------------------------ |
-| Claude          | `ANTHROPIC_API_KEY`, `APP_ANTHROPIC_BASE_URL`                  | Required unless `AI_MOCK=true`             |
-| Web search      | `TINYFISH_API_KEY`                                             | Required unless `AI_MOCK=true`             |
-| Speech to text  | `SONIOX_API_KEY`, `SONIOX_REGION`                              | No microphone button, no audio or video    |
-| Connections     | `COMPOSIO_API_KEY` (or `COMPOSIO_MOCK=true`)                   | No connections page, tools or menu entry   |
-| Plans           | `CREEM_API_KEY`, `CREEM_WEBHOOK_SECRET` (or `CREEM_MOCK=true`) | Everyone on the Free plan, no billing page |
-| Google sign-in  | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`                     | Email, password and passkeys only          |
-| Storyboard      | `ENABLE_STORYBOARD`                                            | Off in production builds                   |
+| Feature        | Variables                                                      | When unset                                 |
+| -------------- | -------------------------------------------------------------- | ------------------------------------------ |
+| Claude         | `ANTHROPIC_API_KEY`, `APP_ANTHROPIC_BASE_URL`                  | Required unless `AI_MOCK=true`             |
+| Web search     | `TINYFISH_API_KEY`                                             | Required unless `AI_MOCK=true`             |
+| Speech to text | `SONIOX_API_KEY`, `SONIOX_REGION`                              | No microphone button, no audio or video    |
+| Connections    | `COMPOSIO_API_KEY` (or `COMPOSIO_MOCK=true`)                   | No connections page, tools or menu entry   |
+| Plans          | `CREEM_API_KEY`, `CREEM_WEBHOOK_SECRET` (or `CREEM_MOCK=true`) | Everyone on the Free plan, no billing page |
+| Google sign-in | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`                     | Email, password and passkeys only          |
+| Storyboard     | `ENABLE_STORYBOARD`                                            | Off in production builds                   |
 
 App limits (rates, concurrency, sizes, credit defaults) are
 constants in [`src/lib/ai/limits.ts`](./src/lib/ai/limits.ts) and
