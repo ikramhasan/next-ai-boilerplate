@@ -90,7 +90,8 @@ output, step results, encrypted) in the `workflow` schema and its queue in
 
 1. **POST** `{ id, message, model, effort }`. Rate limit, credits
    (`src/lib/ai/limits.ts`). The plan (submit,
-   regenerate, approval, answer) is resolved against stored messages, and
+   regenerate, approval, answer) is resolved against stored messages (an
+   edit is a submit with `editOf`: see "Editing a sent message"), and
    the attachments its history carries are checked against the
    conversation's budget (see "Attachments"). Then a
    concurrency slot is claimed (`claimTurnStart`: a `turn_start` row,
@@ -216,6 +217,29 @@ it.
 - **Testing**: `mock:compact` under `AI_MOCK` compacts like a real
   threshold, and the mock answers with the summary it read
   (`e2e/compaction.spec.ts`).
+
+## Editing a sent message
+
+The pencil under a message the user sent turns it into a field. Sending makes
+a new version of the message, with the same files, and answers it; "‹ 1/2 ›"
+under the message switches between the versions, as it does for answers.
+
+- **Nothing stored changes.** The request is an ordinary submit with `editOf`,
+  the id of the stored user message. `submitPath` (`start-turn.ts`) plans the
+  turn from that message's parent, so the new message is its sibling; the old
+  one, its answers and any share of them stay. Only the chat's own user
+  messages qualify; anything else is the same 404 as a missing message. The
+  memory snapshot and the compaction summary follow the new branch.
+- **A request, not a queued edit:** it starts a turn and spends credits, so it
+  needs a connection. It waits while an answer is being written and while
+  messages wait to be sent (an edit would empty that queue).
+- **A refused edit loses nothing** (`ChatSession.edit`): until the server
+  answers with a run, the session keeps what it showed. If the server refuses,
+  the conversation comes back and the editor opens again with the text and the
+  reason.
+- **Switching versions keeps the message where it is on screen**
+  (`HoldVersion`, `conversation.tsx`). Messages that come with a version are
+  history (`switchedIn`): the scroller never goes to them as if just asked.
 
 ## Branching off a chat
 

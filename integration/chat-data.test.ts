@@ -536,6 +536,63 @@ describe("loadChat", () => {
       .where(eq(message.id, main.answer2));
   });
 
+  it("shows what the user moved on from as over, never as waiting", async () => {
+    const chatId = id();
+    const leaf = id();
+    await db.insert(chat).values({
+      id: chatId,
+      userId: alice.id,
+      modelId: "claude-opus-5-6",
+      effort: "medium",
+    });
+    const stored = [
+      {
+        type: "tool-sendNoteToSelf",
+        toolCallId: "call-1",
+        state: "approval-requested",
+        input: { subject: "s", body: "b" },
+        approval: { id: "ap-1" },
+      },
+      {
+        type: "tool-askUser",
+        toolCallId: "call-2",
+        state: "input-available",
+        input: { questions: [] },
+      },
+    ];
+    await db.insert(message).values({
+      id: leaf,
+      chatId,
+      role: "assistant",
+      parts: stored,
+      status: "awaiting-approval",
+      metadata: { status: "awaiting-approval" },
+    });
+    await db
+      .update(chat)
+      .set({ selectedLeafId: leaf })
+      .where(eq(chat.id, chatId));
+    const shown = async () =>
+      (await loadChat(alice.id, chatId, FULL))?.uiMessages.at(-1)?.parts;
+    expect(await shown()).toEqual(stored);
+
+    // What `recordTurn` does when a new message comes instead of an answer.
+    await db
+      .update(message)
+      .set({ status: "completed" })
+      .where(eq(message.id, leaf));
+    expect(await shown()).toMatchObject([
+      { state: "output-denied", approval: { id: "ap-1", approved: false } },
+      { state: "output-available", output: { status: "dismissed" } },
+    ]);
+    const [row] = await db
+      .select({ parts: message.parts })
+      .from(message)
+      .where(eq(message.id, leaf));
+    expect(row?.parts).toEqual(stored);
+    await db.delete(chat).where(eq(chat.id, chatId));
+  });
+
   it("is null for another user's chat and for garbage ids", async () => {
     expect(await loadChat(bob.id, main.chatId, FULL)).toBeNull();
     expect(await loadChat(alice.id, "not-a-uuid", FULL)).toBeNull();

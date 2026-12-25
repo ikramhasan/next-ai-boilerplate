@@ -1,6 +1,7 @@
 "use client";
 
 import { useTranslations } from "next-intl";
+import type { ReactNode } from "react";
 import { Bubble, BubbleContent } from "@/components/ui/bubble";
 import {
   ChatMessageActions,
@@ -419,7 +420,17 @@ function UserText({ text }: { text: string }) {
   );
 }
 
-export function UserMessage({ message }: { message: RenderableMessage }) {
+export function UserMessage({
+  message,
+  editor,
+  actions,
+}: {
+  message: RenderableMessage;
+  /** In place of the text and the actions while the message is edited. */
+  editor?: ReactNode;
+  /** After "Copy": what the chat's owner can do, and the versions. */
+  actions?: ReactNode;
+}) {
   const text = textOf(message);
   const sentAt = message.metadata?.sentAt;
   const files = filesOf(message);
@@ -427,7 +438,8 @@ export function UserMessage({ message }: { message: RenderableMessage }) {
     <Message align="end" data-role="user">
       <MessageContent className="items-end">
         {files.length > 0 ? <FileParts files={files} /> : null}
-        {text ? (
+        {editor}
+        {text && !editor ? (
           <Bubble align="end" className="max-w-[min(85%,36rem)]">
             <BubbleContent
               data-quotable="text"
@@ -437,11 +449,12 @@ export function UserMessage({ message }: { message: RenderableMessage }) {
             </BubbleContent>
           </Bubble>
         ) : null}
-        {text || sentAt !== undefined ? (
+        {!editor && (text || actions || sentAt !== undefined) ? (
           <MessageFooter className="min-h-8 px-0">
             <ChatMessageActions>
               {sentAt === undefined ? null : <MessageTime sentAt={sentAt} />}
               {text ? <ChatMessageCopyAction value={text} /> : null}
+              {actions}
             </ChatMessageActions>
           </MessageFooter>
         ) : null}
