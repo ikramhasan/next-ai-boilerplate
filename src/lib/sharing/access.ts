@@ -1,7 +1,7 @@
 import "server-only";
-import { and, eq, not, type SQL, sql } from "drizzle-orm";
+import { and, eq, type SQL, sql } from "drizzle-orm";
 import { db } from "@/db/client";
-import { userBan } from "@/db/schema/admin";
+import { appSetting, userBan } from "@/db/schema/admin";
 import { user } from "@/db/schema/auth";
 import { chat } from "@/db/schema/chat";
 import { chatShare, chatShareRecipient } from "@/db/schema/share";
@@ -15,10 +15,11 @@ import type { ShareAccess } from "./types";
  * - An invited person: signed in, email verified, and their lower-cased
  *   address equals a recipient row. Never a token: forwarding an
  *   invitation gives nobody anything.
- * - Anyone, signed in or not, when the share is public.
+ * - Anyone, signed in or not, when the share is public and an admin has not
+ *   switched public links off for the whole app.
  *
- * And nobody while the owner is banned: a banned owner's shares look
- * exactly like missing ones. Every reader (the shared page, its images,
+ * And nobody, the owner included, once an admin took the link down or while
+ * the owner is banned: both look exactly like a missing share. Every reader (the shared page, its images,
  * "shared with me") goes through `resolveShareAccess`, or for lists through
  * the SQL fragments below, which are the same predicate.
  */
@@ -46,18 +47,28 @@ export interface ResolvedShare {
   ownerName: string;
   chatTitle: string | null;
   leafMessageId: string;
+  /** Anyone with the link gets in right now (the app's switch included). */
   isPublic: boolean;
   snapshotAt: Date;
 }
 
-/** SQL: the owner (`ownerId`) has an active ban (an expired one is none). */
-export function ownerIsBanned(ownerId: typeof chatShare.userId): SQL {
-  return sql`exists (
+/**
+ * SQL: the `chat_share` row is in force: not taken down by an admin, and
+ * its owner has no active ban (an expired one is none).
+ */
+export function shareIsLive(): SQL {
+  return sql`(${chatShare.takenDownAt} is null and not exists (
     select 1 from ${userBan}
-    where ${userBan.userId} = ${ownerId}
+    where ${userBan.userId} = ${chatShare.userId}
       and (${userBan.expiresAt} is null or ${userBan.expiresAt} > now())
-  )`;
+  ))`;
 }
+
+/** SQL: public links work in this app (the admin's switch; on by default). */
+const PUBLIC_LINKS_ON = sql`coalesce((
+  select ${appSetting.publicLinksEnabled} from ${appSetting}
+  where ${appSetting.id}
+), true)`;
 
 /**
  * The address a viewer is matched on, or null when they cannot be an
@@ -69,8 +80,8 @@ export function invitedEmailOf(viewer: ShareViewer): string | null {
 
 /**
  * The share `shareId` and how `viewer` may see it, or null: a malformed id,
- * a missing share, a banned owner, or a viewer with no access all look the
- * same. One query.
+ * a missing share, one that was taken down, a banned owner, or a viewer
+ * with no access all look the same. One query.
  */
 export async function resolveShareAccess(
   shareId: string,
@@ -89,7 +100,7 @@ export async function resolveShareAccess(
       ownerName: user.name,
       chatTitle: chat.title,
       leafMessageId: chatShare.leafMessageId,
-      isPublic: chatShare.isPublic,
+      isPublic: sql<boolean>`(${chatShare.isPublic} and ${PUBLIC_LINKS_ON})`,
       snapshotAt: chatShare.snapshotAt,
       invited:
         email === null
@@ -103,7 +114,7 @@ export async function resolveShareAccess(
     .from(chatShare)
     .innerJoin(chat, eq(chat.id, chatShare.chatId))
     .innerJoin(user, eq(user.id, chatShare.userId))
-    .where(and(eq(chatShare.id, id), not(ownerIsBanned(chatShare.userId))));
+    .where(and(eq(chatShare.id, id), shareIsLive()));
   if (!row) {
     return null;
   }

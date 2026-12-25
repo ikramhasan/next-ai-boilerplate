@@ -4,6 +4,7 @@ import { stories as adminAuditLogStories } from "@/stories/components/admin-audi
 import { stories as adminChatViewStories } from "@/stories/components/admin-chat-view.stories";
 import { stories as adminFeedbackStories } from "@/stories/components/admin-feedback.stories";
 import { stories as adminReferralsStories } from "@/stories/components/admin-referrals.stories";
+import { stories as adminReportsStories } from "@/stories/components/admin-reports.stories";
 import { stories as adminRevenueStories } from "@/stories/components/admin-revenue.stories";
 import { stories as adminSettingsStories } from "@/stories/components/admin-settings.stories";
 import { stories as adminStatStories } from "@/stories/components/admin-stat.stories";
@@ -97,6 +98,7 @@ import { stories as questionnaireStories } from "@/stories/components/questionna
 import { stories as radioGroupStories } from "@/stories/components/radio-group.stories";
 import { stories as reasoningStories } from "@/stories/components/reasoning.stories";
 import { stories as referralsStories } from "@/stories/components/referrals.stories";
+import { stories as reportShareStories } from "@/stories/components/report-share.stories";
 import { stories as resizableStories } from "@/stories/components/resizable.stories";
 import { stories as runInspectorStories } from "@/stories/components/run-inspector.stories";
 import { stories as scrollAreaStories } from "@/stories/components/scroll-area.stories";
@@ -104,7 +106,7 @@ import { stories as selectStories } from "@/stories/components/select.stories";
 import { stories as separatorStories } from "@/stories/components/separator.stories";
 import { stories as shareDialogStories } from "@/stories/components/share-dialog.stories";
 import { stories as sharedChatConversationStories } from "@/stories/components/shared-chat-conversation.stories";
-import { stories as sharedWithMeStories } from "@/stories/components/shared-with-me.stories";
+import { stories as sharedChatsStories } from "@/stories/components/shared-chats.stories";
 import { stories as sheetStories } from "@/stories/components/sheet.stories";
 import { stories as sidebarStories } from "@/stories/components/sidebar.stories";
 import { stories as skeletonStories } from "@/stories/components/skeleton.stories";
@@ -176,6 +178,7 @@ export const storyFiles: Record<StorySlug, StoryFile> = {
   "admin-feedback": adminFeedbackStories,
   "admin-revenue": adminRevenueStories,
   "admin-referrals": adminReferralsStories,
+  "admin-reports": adminReportsStories,
   "admin-waitlist": adminWaitlistStories,
   "admin-audit-log": adminAuditLogStories,
   "admin-settings": adminSettingsStories,
@@ -283,7 +286,8 @@ export const storyFiles: Record<StorySlug, StoryFile> = {
   "conversation-list": conversationListStories,
   "share-dialog": shareDialogStories,
   referrals: referralsStories,
-  "shared-with-me": sharedWithMeStories,
+  "shared-chats": sharedChatsStories,
+  "report-share": reportShareStories,
   "user-menu": userMenuStories,
   "shared-chat-conversation": sharedChatConversationStories,
   waveform: waveformStories,

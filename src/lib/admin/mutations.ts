@@ -56,7 +56,7 @@ type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
  * The target, locked for this transaction (the CLI's grant takes the same
  * lock, so a grant and a ban cannot interleave). Refuses self and admins.
  */
-async function lockTarget(
+export async function lockTarget(
   tx: Transaction,
   admin: AdminContext,
   userId: string,
@@ -253,6 +253,7 @@ async function lockSettings(tx: Transaction) {
 const SWITCH_ACTIONS = {
   signupsEnabled: "settings.signups_enabled",
   chatEnabled: "settings.chat_enabled",
+  publicLinksEnabled: "settings.public_links_enabled",
   referralsEnabled: "settings.referrals_enabled",
 } as const;
 

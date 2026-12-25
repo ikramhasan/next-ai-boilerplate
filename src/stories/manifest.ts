@@ -67,6 +67,7 @@ export const storyManifest = [
   { slug: "admin-feedback", title: "Admin Feedback", group: "Admin" },
   { slug: "admin-revenue", title: "Admin Revenue", group: "Admin" },
   { slug: "admin-referrals", title: "Admin Referrals", group: "Admin" },
+  { slug: "admin-reports", title: "Admin Reports", group: "Admin" },
   { slug: "admin-waitlist", title: "Admin Waitlist", group: "Admin" },
   { slug: "admin-audit-log", title: "Admin Audit Log", group: "Admin" },
   { slug: "admin-settings", title: "Admin Settings", group: "Admin" },
@@ -127,7 +128,8 @@ export const storyManifest = [
   { slug: "conversation-list", title: "Conversation List", group: "AI" },
   { slug: "share-dialog", title: "Share Dialog", group: "AI" },
   { slug: "referrals", title: "Referrals", group: "AI" },
-  { slug: "shared-with-me", title: "Shared With Me", group: "AI" },
+  { slug: "shared-chats", title: "Shared Chats", group: "AI" },
+  { slug: "report-share", title: "Report Share", group: "AI" },
   { slug: "user-menu", title: "User Menu", group: "AI" },
   {
     slug: "shared-chat-conversation",

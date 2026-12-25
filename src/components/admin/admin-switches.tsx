@@ -1,6 +1,11 @@
 "use client";
 
-import { GiftIcon, MessageSquareIcon, UserPlusIcon } from "lucide-react";
+import {
+  GiftIcon,
+  GlobeIcon,
+  MessageSquareIcon,
+  UserPlusIcon,
+} from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { type FormEvent, useState } from "react";
@@ -21,6 +26,7 @@ import { Switch } from "@/components/ui/switch";
 import { toast } from "@/components/ui/toast";
 import {
   setChatEnabled,
+  setPublicLinksEnabled,
   setReferralsEnabled,
   setSignupsEnabled,
 } from "@/lib/admin/actions";
@@ -34,11 +40,12 @@ import { type ConfirmPassword, useAdminSudo } from "./use-admin-sudo";
  * switch only moves once the server agreed (the page refreshes).
  */
 
-type SwitchName = "signups" | "chat" | "referrals";
+type SwitchName = "signups" | "chat" | "publicLinks" | "referrals";
 
 export interface AdminSwitchHandlers {
   setSignupsEnabled: typeof setSignupsEnabled;
   setChatEnabled: typeof setChatEnabled;
+  setPublicLinksEnabled: typeof setPublicLinksEnabled;
   setReferralsEnabled: typeof setReferralsEnabled;
   confirmPassword?: ConfirmPassword;
 }
@@ -46,6 +53,7 @@ export interface AdminSwitchHandlers {
 const SERVER_ACTIONS: AdminSwitchHandlers = {
   setSignupsEnabled,
   setChatEnabled,
+  setPublicLinksEnabled,
   setReferralsEnabled,
 };
 
@@ -53,6 +61,7 @@ const SERVER_ACTIONS: AdminSwitchHandlers = {
 const ICONS: Record<SwitchName, typeof UserPlusIcon> = {
   signups: UserPlusIcon,
   chat: MessageSquareIcon,
+  publicLinks: GlobeIcon,
   referrals: GiftIcon,
 };
 
@@ -64,6 +73,7 @@ function ShownIcon({ name }: { name: SwitchName }) {
 export function AdminSwitches({
   signupsEnabled,
   chatEnabled,
+  publicLinksEnabled,
   referralsEnabled,
   updatedAt,
   adminEmail,
@@ -71,6 +81,7 @@ export function AdminSwitches({
 }: {
   signupsEnabled: boolean;
   chatEnabled: boolean;
+  publicLinksEnabled: boolean;
   /** Absent where no plans are sold: there is nothing to refer to. */
   referralsEnabled?: boolean;
   updatedAt: Date | string | null;
@@ -92,6 +103,7 @@ export function AdminSwitches({
   const state: Record<SwitchName, boolean> = {
     signups: signupsEnabled,
     chat: chatEnabled,
+    publicLinks: publicLinksEnabled,
     referrals: referralsEnabled ?? false,
   };
   // The dialog keeps its words while it closes.
@@ -105,8 +117,8 @@ export function AdminSwitches({
   const target = shown.target;
   const names: SwitchName[] =
     referralsEnabled === undefined
-      ? ["chat", "signups"]
-      : ["chat", "signups", "referrals"];
+      ? ["chat", "signups", "publicLinks"]
+      : ["chat", "signups", "publicLinks", "referrals"];
   const step = `${shown.name}.${target ? "turnOn" : "turnOff"}` as const;
 
   async function confirm(event: FormEvent) {
@@ -119,6 +131,7 @@ export function AdminSwitches({
     const flip = {
       signups: handlers.setSignupsEnabled,
       chat: handlers.setChatEnabled,
+      publicLinks: handlers.setPublicLinksEnabled,
       referrals: handlers.setReferralsEnabled,
     }[asking];
     const action = (): Promise<ActionResult<{ enabled: boolean }>> =>

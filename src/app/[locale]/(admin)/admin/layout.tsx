@@ -3,6 +3,7 @@ import { Suspense } from "react";
 import { AdminNeedsTwoFactor } from "@/components/admin/admin-needs-two-factor";
 import { AdminShell } from "@/components/admin/admin-shell";
 import { AdminMessagesProvider } from "@/components/admin-messages-provider";
+import { countOpenShareReports } from "@/lib/admin/share-reports";
 import { getAdminGate } from "@/lib/auth/session";
 import { billingEnabled } from "@/lib/billing/config";
 
@@ -66,6 +67,7 @@ async function GatedAdmin({ children }: { children: React.ReactNode }) {
       <AdminShell
         user={{ name: user.name, email: user.email, image: user.image }}
         billing={billingEnabled()}
+        openReports={await countOpenShareReports(gate.admin)}
         defaultOpen={jar.get("sidebar_state")?.value !== "false"}
       >
         {children}
