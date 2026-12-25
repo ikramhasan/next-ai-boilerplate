@@ -11,6 +11,7 @@ const STATUS: Record<RecordingError, number> = {
   recording_too_long: 413,
   out_of_credits: 402,
   not_enough_credits: 402,
+  too_many_transcriptions: 429,
   transcription_paused: 503,
   transcription_unavailable: 503,
 };

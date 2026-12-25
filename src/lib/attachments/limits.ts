@@ -26,6 +26,19 @@ export const RECORDING_PART_BYTES = 8 * 1024 * 1024;
  */
 export const MAX_RECORDING_SECONDS = 3 * 60 * 60;
 
+/**
+ * Recordings of one user being transcribed at once. The browser holds the
+ * rest back until one is done.
+ */
+export const MAX_ACTIVE_TRANSCRIPTIONS = 4;
+
+/**
+ * A recording's upload that got no part for this long was given up: it is
+ * dropped when the user opens another one (a part takes a minute even at
+ * 1 Mbit/s).
+ */
+export const RECORDING_IDLE_MS = 5 * 60 * 1000;
+
 /** Largest PDF (stored as uploaded). */
 export const MAX_PDF_BYTES = 20 * 1024 * 1024;
 
@@ -125,6 +138,12 @@ export const ATTACHMENT_QUOTA_BYTES = 1024 * 1024 * 1024;
 
 /** Uploads per user per hour. */
 export const UPLOAD_RATE_LIMIT = { window: 60 * 60, max: 100 } as const;
+
+/**
+ * Requests per user per hour to start transcribing: a recording that waits
+ * for its turn asks every 30 seconds.
+ */
+export const TRANSCRIBE_RATE_LIMIT = { window: 60 * 60, max: 1200 } as const;
 
 /** Uploads one user may have in flight at once (per server process). */
 export const MAX_CONCURRENT_UPLOADS = 4;

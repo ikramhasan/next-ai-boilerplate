@@ -19,6 +19,7 @@ import { creditGrant } from "@/db/schema/credit";
 import { transcription } from "@/db/schema/transcription";
 import { cleanupUnattachedAttachments } from "@/lib/attachments/cleanup";
 import {
+  MAX_ACTIVE_TRANSCRIPTIONS,
   MAX_RECORDING_BYTES,
   RECORDING_PART_BYTES,
 } from "@/lib/attachments/limits";
@@ -442,6 +443,7 @@ describe("attaching a recording", () => {
     const id = await uploaded(alice.browser, "x.mp3", fixture("voice.wav"));
     await start(alice.browser, id);
     expect((await attachmentOf(id))?.filename).toBe("x.wav");
+    await run(kicked[0] ?? "");
   });
 
   it("refuses sizes and lengths over the limits", async () => {
@@ -538,7 +540,7 @@ describe("what it costs", () => {
     ];
     const answers = await Promise.all(ids.map((id) => start(bob.browser, id)));
     const statuses = answers.map(({ status }) => status);
-    expect(statuses.filter((status) => status === 200).length).toBeLessThan(2);
+    expect(statuses.sort()).toEqual([200, 402, 402]);
     expect(await credits(bob.id)).toBeGreaterThanOrEqual(0);
     for (const id of kicked) {
       await run(id);
@@ -780,6 +782,47 @@ describe("when things go wrong", () => {
     nothingLeft();
   });
 
+  it("ends one the provider refuses to talk about", async () => {
+    const before = await credits(alice.id);
+    const { id, job } = await begun(alice.browser);
+    remote.on.job = () => {
+      throw new ProviderError("the key was revoked", "refused");
+    };
+    await run(job);
+    expect(await stateOf(alice.browser, id)).toEqual({ state: "transcribing" });
+    await db
+      .update(transcription)
+      .set({ createdAt: sql`now() - interval '3 hours'`, leaseUntil: null })
+      .where(eq(transcription.id, job));
+    await run(job);
+    expect(await stateOf(alice.browser, id)).toEqual({
+      state: "failed",
+      error: "timeout",
+    });
+    expect(await credits(alice.id)).toBe(before);
+  });
+
+  it("runs a few of a user's recordings at once, the rest wait", async () => {
+    const ids: string[] = [];
+    for (let n = 0; n <= MAX_ACTIVE_TRANSCRIPTIONS; n++) {
+      ids.push(await uploaded(alice.browser, "voice.wav"));
+    }
+    const answers = await Promise.all(
+      ids.map((id) => start(alice.browser, id)),
+    );
+    const refused = answers.filter(({ status }) => status === 429);
+    expect(refused).toHaveLength(1);
+    expect(await refused[0]?.json()).toEqual({
+      error: "too_many_transcriptions",
+    });
+    for (const job of kicked) {
+      await run(job);
+    }
+    const waiting = ids[answers.findIndex(({ status }) => status === 429)];
+    expect((await start(alice.browser, waiting ?? "")).status).toBe(200);
+    await run(kicked.at(-1) ?? "");
+  });
+
   it("ends one that takes far too long", async () => {
     const before = await credits(alice.id);
     const { id, job } = await begun(alice.browser);
@@ -798,6 +841,24 @@ describe("when things go wrong", () => {
 });
 
 describe("leaving nothing with us", () => {
+  it("frees the quota of an upload that stopped, not of one going on", async () => {
+    const half = MAX_RECORDING_BYTES;
+    const idsOf = async (response: Response) =>
+      ((await response.json()) as { id: string }).id;
+    const stopped = await idsOf(await open(alice.browser, "a.mp4", half));
+    const going = await idsOf(await open(alice.browser, "b.mp4", half));
+    expect((await open(alice.browser, "c.mp4", half)).status).toBe(413);
+    await db
+      .update(attachment)
+      .set({ updatedAt: sql`now() - interval '10 minutes'` })
+      .where(eq(attachment.id, stopped));
+    expect((await open(alice.browser, "c.mp4", half)).status).toBe(201);
+    expect(await attachmentOf(stopped)).toBeUndefined();
+    expect(await attachmentOf(going)).toBeDefined();
+    await deleteAllUserAttachments(alice.id);
+    await db.delete(attachment).where(eq(attachment.userId, alice.id));
+  });
+
   it("drops the parts of an upload that was cancelled or left", async () => {
     const opened = await open(alice.browser, "a.wav", RECORDING_PART_BYTES + 9);
     const { id } = (await opened.json()) as { id: string };

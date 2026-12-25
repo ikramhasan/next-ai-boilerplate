@@ -55,6 +55,8 @@ import { attachmentDimensions } from "./message-parts";
 const PROCESSING_DELAY_MS = 500;
 /** How often the server is asked about recordings being transcribed. */
 const RECORDING_POLL_MS = 2000;
+/** Until a recording is offered again while others are being transcribed. */
+const RECORDING_TURN_MS = 30_000;
 
 export interface DraftAttachment {
   localId: string;
@@ -220,6 +222,14 @@ export function useDraftAttachments(
           };
         }),
       );
+    } else if (answer.error === "not_started") {
+      // Left between the upload and the start, or refused then: ask again,
+      // and it starts or says why not.
+      const item = items.find((entry) => entry.recordingId === id);
+      if (item) {
+        transcribe(item.localId, id);
+      }
+      return;
     } else {
       failRecording(id, transcriptionProblem(answer.error), {
         final: answer.error === "unreadable",
@@ -255,6 +265,7 @@ export function useDraftAttachments(
       progress: 1,
       error: undefined,
       recordingId: id,
+      transcribing: false,
     });
     transcribeRecording(id)
       .then((answer) => {
@@ -270,6 +281,14 @@ export function useDraftAttachments(
           error instanceof UploadError
             ? error.problem
             : { key: "failedTryAgain" };
+        if (problem.key === "tooManyTranscriptions") {
+          // Its turn comes: the state asked for next says "not started".
+          setTimeout(
+            () => update(localId, { transcribing: true }),
+            RECORDING_TURN_MS,
+          );
+          return;
+        }
         failRecording(id, problem, {
           // The server has looked at the file and dropped it.
           final:
@@ -442,6 +461,12 @@ export function useDraftAttachments(
     for (const item of items) {
       if (item.previewUrl) {
         URL.revokeObjectURL(item.previewUrl);
+      }
+    }
+    for (const item of items) {
+      // Failed, and the message went without it.
+      if (item.recordingId && !item.uploaded) {
+        deleteUpload(item.recordingId);
       }
     }
     forgetRecordings(

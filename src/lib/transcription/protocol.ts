@@ -30,4 +30,5 @@ export type RecordingRefusal =
   | "transcription_paused"
   | "out_of_credits"
   | "not_enough_credits"
-  | "recording_too_long";
+  | "recording_too_long"
+  | "too_many_transcriptions";

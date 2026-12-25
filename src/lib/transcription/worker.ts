@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { and, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import { db } from "@/db/client";
 import { attachment } from "@/db/schema/attachment";
+import { user } from "@/db/schema/auth";
 import { modelCall } from "@/db/schema/chat";
 import { transcription } from "@/db/schema/transcription";
 import { DEFAULT_CREDIT_MARKUP_BPS } from "@/lib/ai/limits";
@@ -57,7 +58,8 @@ const MAX_SENDING = 2;
 /** Rows the scheduler starts per tick. */
 const RESUME_BATCH = 20;
 
-const ACTIVE = ["queued", "sending", "transcribing"] as const;
+/** A transcription with these is running. */
+export const ACTIVE_STATUSES = ["queued", "sending", "transcribing"] as const;
 
 /** Waits between tries and between looks; tests shorten them. */
 export interface WorkerTiming {
@@ -173,6 +175,21 @@ class Lease {
     }
   }
 
+  /** `call`'s answer, or `LetGo` at once when the row is no longer ours. */
+  async during<T>(call: Promise<T>): Promise<T> {
+    const { promise: gone, reject } = Promise.withResolvers<never>();
+    const letGo = () => reject(new LetGo());
+    this.signal.addEventListener("abort", letGo);
+    if (this.signal.aborted) {
+      letGo();
+    }
+    try {
+      return await Promise.race([call, gone]);
+    } finally {
+      this.signal.removeEventListener("abort", letGo);
+    }
+  }
+
   /** Give the row back: at once for anyone, or not before `afterMs`. */
   async release(afterMs = 0): Promise<void> {
     clearInterval(this.timer);
@@ -193,7 +210,10 @@ const inFuture = (ms: number) =>
 /** Rows with work left that nobody holds. */
 const due = () =>
   and(
-    or(inArray(transcription.status, [...ACTIVE]), transcription.cleanupDue),
+    or(
+      inArray(transcription.status, [...ACTIVE_STATUSES]),
+      transcription.cleanupDue,
+    ),
     or(
       isNull(transcription.leaseUntil),
       lt(transcription.leaseUntil, sql`now()`),
@@ -230,6 +250,23 @@ async function waitingAttachment(row: Row) {
     : null;
 }
 
+type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+/**
+ * Taken first by whatever writes a transcription and its charge: deleting
+ * the account locks the same rows in an order of its own, and now waits
+ * for this one row instead of for each of them.
+ */
+async function holdOwner(tx: Transaction, row: Row): Promise<void> {
+  if (row.userId) {
+    await tx
+      .select({ id: user.id })
+      .from(user)
+      .where(eq(user.id, row.userId))
+      .for("key share");
+  }
+}
+
 /** End the row without a transcript, giving the reserve back. */
 async function fail(
   lease: Lease,
@@ -237,6 +274,7 @@ async function fail(
   error: NonNullable<Row["error"]>,
 ): Promise<Row> {
   return db.transaction(async (tx) => {
+    await holdOwner(tx, row);
     const failed = await lease.save(
       { status: "failed", error, finishedAt: new Date() },
       tx,
@@ -261,7 +299,9 @@ const REASONS = {
 
 /** What an earlier try left at the provider under our reference. */
 async function adopt(lease: Lease, row: Row): Promise<Row> {
-  const { fileIds, jobIds } = await transcriptionProvider().find(row.id);
+  const { fileIds, jobIds } = await lease.during(
+    transcriptionProvider().find(row.id),
+  );
   const [fileId] = fileIds;
   const [jobId] = jobIds;
   return lease.save({
@@ -308,7 +348,7 @@ async function sendOnce(lease: Lease, before: Row): Promise<Row> {
   if (!(await waitingAttachment(row))) {
     return fail(lease, row, "unavailable");
   }
-  const jobId = await provider.start(fileId, row.id);
+  const jobId = await lease.during(provider.start(fileId, row.id));
   return lease.save({ providerJobId: jobId, status: "transcribing" });
 }
 
@@ -358,7 +398,9 @@ async function follow(
   const since = Date.now();
   for (;;) {
     try {
-      const job = await transcriptionProvider().job(row.providerJobId);
+      const job = await lease.during(
+        transcriptionProvider().job(row.providerJobId),
+      );
       if (job?.status !== "running") {
         return job ?? { status: "failed", durationMs: null, unreadable: false };
       }
@@ -391,7 +433,7 @@ async function finish(
   } | null = null;
   if (file) {
     const rendered = renderTranscript(
-      await transcriptionProvider().transcript(row.providerJobId),
+      await lease.during(transcriptionProvider().transcript(row.providerJobId)),
       { kind: kindOf(row.format), durationMs },
     );
     const { text, truncated } = capText(rendered.text);
@@ -409,6 +451,16 @@ async function finish(
   }
   const now = new Date();
   const { done, kept } = await db.transaction(async (tx) => {
+    await holdOwner(tx, row);
+    if (row.attachmentId) {
+      // Before the transcription's row: removing the attachment locks them
+      // in this order.
+      await tx
+        .select({ id: attachment.id })
+        .from(attachment)
+        .where(eq(attachment.id, row.attachmentId))
+        .for("update");
+    }
     const done = await lease.save(
       {
         status: "completed",
@@ -487,7 +539,7 @@ async function cleanUp(lease: Lease, row: Row): Promise<boolean> {
   const jobs = new Set([row.providerJobId]);
   // More than one try, or none that got an answer: there may be others.
   if (row.attempts > 1 || !(row.providerFileId && row.providerJobId)) {
-    const found = await provider.find(row.id);
+    const found = await lease.during(provider.find(row.id));
     for (const id of found.fileIds) {
       files.add(id);
     }
@@ -496,13 +548,13 @@ async function cleanUp(lease: Lease, row: Row): Promise<boolean> {
     }
   }
   for (const id of jobs) {
-    if (id && !(await provider.deleteJob(id))) {
+    if (id && !(await lease.during(provider.deleteJob(id)))) {
       return false;
     }
   }
   for (const id of files) {
     if (id) {
-      await provider.deleteFile(id);
+      await lease.during(provider.deleteFile(id));
     }
   }
   await lease.save({
@@ -530,17 +582,17 @@ async function conclude(
   row: Row & { providerJobId: string },
   timing: WorkerTiming,
 ): Promise<Row> {
-  const job = await follow(lease, row, timing);
-  if (job.status !== "completed") {
-    return fail(lease, row, errorOf(job));
-  }
   try {
+    const job = await follow(lease, row, timing);
+    if (job.status !== "completed") {
+      return await fail(lease, row, errorOf(job));
+    }
     return await finish(lease, row, job.durationMs);
   } catch (error) {
     if (error instanceof LetGo || ageOf(row) <= DEADLINE_MS) {
       throw error;
     }
-    log.error("[transcription] could not store a transcript", error);
+    log.error("[transcription] gave up on a transcription", error);
     return fail(lease, row, "timeout");
   }
 }

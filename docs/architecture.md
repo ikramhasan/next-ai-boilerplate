@@ -1321,12 +1321,18 @@ called `recording.<extension>` and the row's id, nothing about the user.
 an hour (`TRANSCRIPTION_PRICE_NANO_USD_PER_HOUR`), and reports the length, not
 the cost. One `model_call` row of purpose `transcription` per attempt,
 reserve-then-settle like dictation: the length the file states is charged
-before it is sent (a file that does not state one: the five hours Soniox takes
-at most), then the length Soniox reports replaces it. The client's word is
+before it is sent (estimated from the bit rate for AAC, and for MP3 without a
+frame count; the five hours Soniox takes at most when the file says nothing),
+then the length Soniox reports replaces it. The client's word is
 never used.
 
 - A file that states a length costing more than the user has is refused; one
-  that does not needs credits left. Admins are metered, never blocked.
+  that does not (an estimate included) needs credits left.
+- A file can state a false length, and then costs more than was reserved, or
+  plays longer than three hours. What it cost is charged all the same, into a
+  negative balance, which stops the next one. At most four of a user's
+  recordings run at once (`MAX_ACTIVE_TRANSCRIPTIONS`), which bounds what an
+  account can owe; the browser offers the next one when its turn comes. Admins are metered, never blocked.
 - Removing the file, the chat or the account while Soniox works does not stop
   the charge: the job is followed to its end and settled, and its transcript
   is not fetched. Before the job exists, removing it is free.
@@ -2494,7 +2500,11 @@ caught.
   meeting, and compare the charge with Soniox's usage page.
 - Recordings: an upload does not survive a reload, only its transcription
   does: the browser cannot reach the file again. The parts left behind are
-  deleted by the hourly cleanup after a day.
+  deleted as the page goes, else when the user attaches another recording
+  (after 5 minutes without a part), else by the hourly cleanup after a day;
+  until then the file counts against the quota.
+- Recordings: a transcribed one that is never sent is deleted a day after its
+  upload began, like any unsent attachment, though it was paid for.
 - Billing: a real renewal, a real failed renewal and a real dispute have
   never been observed (Creem has no test clock, and a test card that pays
   cannot be made to fail later). `past_due`, `unpaid` and

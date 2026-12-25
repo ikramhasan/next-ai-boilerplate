@@ -340,4 +340,33 @@ describe("recordings in a draft", () => {
     expect(localStorage.getItem(KEY)).toBeNull();
     unmount();
   });
+
+  it("waits its turn, and starts one that was left before it started", async () => {
+    refusal = new UploadError({ key: "tooManyTranscriptions" }, true);
+    const { result, unmount } = renderDraft();
+    await act(async () => result.current.add([song("a.mp3")]));
+    expect(result.current.items[0]?.state).toBe("processing");
+    refusal = null;
+    answers.set("rec-a.mp3", { state: "failed", error: "not_started" });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_100);
+    });
+    expect(transcribed).toHaveLength(2);
+    answers.set("rec-a.mp3", ready("rec-a.mp3"));
+    await tick();
+    expect(result.current.ready).toBe(1);
+    unmount();
+  });
+
+  it("removes a failed one when the message goes without it", async () => {
+    const { result, unmount } = renderDraft();
+    await act(async () => result.current.add([song("a.mp3")]));
+    answers.set("rec-a.mp3", { state: "failed", error: "unavailable" });
+    await tick();
+    act(() => {
+      result.current.take();
+    });
+    expect(deleted).toEqual(["rec-a.mp3"]);
+    unmount();
+  });
 });

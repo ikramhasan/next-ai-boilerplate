@@ -50,6 +50,7 @@ describe("detectRecording", () => {
     ["voice.flac", "flac"],
     ["voice.wav", "wav"],
     ["voice.aiff", "aiff"],
+    ["voice.amr", "amr"],
   ])("knows %s from its bytes", (name, format) => {
     expect(detectRecording(headOf(load(name)), name)).toBe(format);
   });
@@ -111,14 +112,7 @@ describe("recordingLength", () => {
 
   it("says nothing when the file does not", async () => {
     expect(await lengthOf("fragmented.mp4")).toBeNull();
-    expect(
-      await recordingLength(
-        "amr",
-        reader(new Uint8Array(64)).read,
-        64,
-        new Uint8Array(64),
-      ),
-    ).toBeNull();
+    expect(await lengthOf("voice.amr")).toBeNull();
   });
 
   it("survives a WAV whose recorder never wrote its size", async () => {

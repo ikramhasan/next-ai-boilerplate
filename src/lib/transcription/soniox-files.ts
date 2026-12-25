@@ -29,6 +29,8 @@ const TIMEOUT_MS = 30_000;
 const TRANSCRIPT_TIMEOUT_MS = 120_000;
 /** An upload that moves nothing for this long is given up. */
 const UPLOAD_IDLE_MS = 60_000;
+/** …and one that is sent waits this long for its answer. */
+const UPLOAD_ANSWER_MS = 5 * 60_000;
 /** Pages of a list read at most (1,000 entries each; it holds 2,000). */
 const MAX_PAGES = 10;
 
@@ -239,6 +241,7 @@ async function uploadFile({
     yield head;
     yield* source;
     yield tail;
+    request.setTimeout(UPLOAD_ANSWER_MS);
   }, request);
   let answer: { status: number; text: string };
   try {

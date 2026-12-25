@@ -101,6 +101,7 @@ const SERVER_ERRORS: Record<string, UploadProblem> = {
     values: { hours: MAX_RECORDING_SECONDS / 3600 },
   },
   out_of_credits: { key: "outOfCredits" },
+  too_many_transcriptions: { key: "tooManyTranscriptions" },
   not_enough_credits: { key: "notEnoughCredits" },
   transcription_paused: { key: "transcriptionUnavailable" },
   transcription_unavailable: { key: "transcriptionUnavailable" },
@@ -359,8 +360,12 @@ export async function uploadRecording(
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ filename: file.name, size: file.size }),
-    signal,
   });
+  // Not cancelled with `signal`: the server may have opened it, and only
+  // its answer says what to remove. Nor does a page being left run the
+  // `catch` below.
+  const leaving = () => deleteUpload(id);
+  window.addEventListener("pagehide", leaving);
   try {
     for (let start = 0, part = 1; start < file.size; start += partBytes) {
       const url = `${RECORDINGS}/${id}/parts/${part++}`;
@@ -375,6 +380,8 @@ export async function uploadRecording(
   } catch (error) {
     deleteUpload(id);
     throw error;
+  } finally {
+    window.removeEventListener("pagehide", leaving);
   }
 }
 
@@ -409,9 +416,10 @@ export function transcriptionProblem(
     : { key: "transcriptionFailed" };
 }
 
-/** Remove an upload that was never sent (best effort). */
+/** Remove an upload that was never sent (best effort, the page may go). */
 export function deleteUpload(id: string) {
   fetch(`/api/attachments/${encodeURIComponent(id)}`, {
     method: "DELETE",
+    keepalive: true,
   }).catch(() => undefined);
 }

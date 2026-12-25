@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { expect, type Page, test } from "@playwright/test";
 import type { Client } from "pg";
 import { addCookies, letTimePass } from "./admin-helpers.mts";
@@ -152,6 +153,19 @@ test("a chat is reported in figures, its words in the recording only", async ({
     });
   await uploaded;
   await expect(page.getByText(fileName).first()).toBeVisible();
+  // A recording: its name, and what was said in it (the mock's script).
+  const recordingName = `voicemail${Date.now()}`;
+  await page
+    .locator('input[type="file"]')
+    .first()
+    .setInputFiles({
+      name: `${recordingName}.wav`,
+      mimeType: "audio/wav",
+      buffer: readFileSync("test-fixtures/recordings/voice.wav"),
+    });
+  await expect(
+    page.locator(`[data-attachment="${recordingName}.wav"]`),
+  ).toContainText("Audio ·");
   await composer(page).fill(`Remember ${secret} please mock:tool`);
   await composer(page).press("Enter");
   await expect(page).toHaveURL(/\/chat\//);
@@ -217,14 +231,21 @@ test("a chat is reported in figures, its words in the recording only", async ({
       ),
     );
   await expect.poll(recording, { timeout: 30_000 }).toContain('"adds":[{');
-  for (const text of [secret, draft, fileName]) {
+  for (const text of [secret, draft, fileName, recordingName]) {
     await expect.poll(recording, { timeout: 30_000 }).toContain(text);
   }
 
   // What the server did for this page names the page's recording.
   expect((await seen('"key":"sessionId"')).count).toBeGreaterThan(0);
 
-  for (const text of [secret, draft, fileName, session.email]) {
+  for (const text of [
+    secret,
+    draft,
+    fileName,
+    recordingName,
+    "fourteenth of March",
+    session.email,
+  ]) {
     const found = await seen(text, "rest");
     expect(found.total).toBeGreaterThan(0);
     // The address is on the person, set by the server, and nowhere else.

@@ -1,5 +1,5 @@
 import { json } from "@/lib/attachments/http";
-import { UPLOAD_RATE_LIMIT } from "@/lib/attachments/limits";
+import { TRANSCRIBE_RATE_LIMIT } from "@/lib/attachments/limits";
 import { consumeRateLimit } from "@/lib/auth/rate-limit";
 import { withUser } from "@/lib/auth/route";
 import { answerRecording } from "@/lib/transcription/http";
@@ -18,7 +18,7 @@ export const POST = withUser<Context>(async (_request, { params, user }) => {
   const { id } = await params;
   const limit = await consumeRateLimit(
     `attachments:transcribe:${user.id}`,
-    UPLOAD_RATE_LIMIT,
+    TRANSCRIBE_RATE_LIMIT,
   );
   if (!limit.allowed) {
     return json(

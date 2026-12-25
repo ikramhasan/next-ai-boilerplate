@@ -1,5 +1,16 @@
 import "server-only";
-import { and, desc, eq, isNull } from "drizzle-orm";
+import {
+  and,
+  desc,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  lt,
+  ne,
+  or,
+  sql,
+} from "drizzle-orm";
 import { db } from "@/db/client";
 import { attachment } from "@/db/schema/attachment";
 import { modelCall } from "@/db/schema/chat";
@@ -13,7 +24,9 @@ import {
 } from "@/lib/attachments/file-types";
 import { sanitizeFilename } from "@/lib/attachments/filename";
 import {
+  MAX_ACTIVE_TRANSCRIPTIONS,
   MAX_RECORDING_SECONDS,
+  RECORDING_IDLE_MS,
   RECORDING_PART_BYTES,
 } from "@/lib/attachments/limits";
 import {
@@ -23,9 +36,11 @@ import {
   recordingLength,
 } from "@/lib/attachments/recording";
 import {
+  deleteStoredObjects,
   deleteUnattachedAttachment,
   fitsQuota,
   QuotaExceededError,
+  storedKeyColumns,
 } from "@/lib/attachments/store";
 import { attachmentUrl, isAttachmentId } from "@/lib/attachments/url";
 import type { SessionUser } from "@/lib/auth/session";
@@ -42,7 +57,7 @@ import {
 } from "@/lib/storage/s3";
 import { transcriptionCharge, transcriptionSeconds } from "./charge";
 import type { RecordingRefusal, RecordingState } from "./protocol";
-import { callKeyOf, kickTranscription } from "./worker";
+import { ACTIVE_STATUSES, callKeyOf, kickTranscription } from "./worker";
 
 /*
  * Attaching a recording (audio or video), in the requests the browser
@@ -88,12 +103,32 @@ async function checkMayTranscribe(user: SessionUser): Promise<void> {
   }
 }
 
+/**
+ * Delete the user's uploads that stopped half-way (a reload, a lost
+ * connection): the browser cannot carry on with them, and each holds the
+ * whole file's share of the quota.
+ */
+async function dropIdleUploads(userId: string): Promise<void> {
+  const rows = await db
+    .delete(attachment)
+    .where(
+      and(
+        eq(attachment.userId, userId),
+        isNotNull(attachment.uploadId),
+        lt(attachment.updatedAt, new Date(Date.now() - RECORDING_IDLE_MS)),
+      ),
+    )
+    .returning(storedKeyColumns);
+  await deleteStoredObjects(rows);
+}
+
 /** Reserve the quota and open the upload; returns the attachment's id. */
 export async function openRecording(
   user: SessionUser,
   { filename, size }: { filename: string; size: number },
 ): Promise<string> {
   await checkMayTranscribe(user);
+  await dropIdleUploads(user.id);
   // By its name for now; the first part decides.
   const claimed = recordingFormatOfName(filename) ?? "mp3";
   const originalKey = newAttachmentKey(user.id);
@@ -219,6 +254,11 @@ export async function storeRecordingPart(
   if (!stored) {
     throw new RecordingRefused("not_found");
   }
+  // Still going (`dropIdleUploads`).
+  await db
+    .update(attachment)
+    .set({ updatedAt: new Date() })
+    .where(eq(attachment.id, id));
 }
 
 /** Make the parts one object, once they are all there. */
@@ -261,19 +301,15 @@ async function inspect(
     : null;
 }
 
-/** Postgres's unique violation: another request started it first. */
-function isUniqueViolation(error: unknown): boolean {
-  for (let cause = error; cause instanceof Error; cause = cause.cause) {
-    if ((cause as { code?: unknown }).code === "23505") {
-      return true;
-    }
-  }
-  return false;
-}
-
 /**
- * Insert the transcription and charge its reserve, together. Null when the
- * recording already has one that is running or done.
+ * Insert the transcription and charge its reserve, together, under the
+ * user's lock: files started side by side are looked at one after another,
+ * each with the reserves of those before it. Null when the recording
+ * already has one that is running or done.
+ *
+ * A file's own word on its length only sizes the reserve, so a false one
+ * makes the provider's bill arrive after the fact. The cap on how many one
+ * user may have running bounds that; what they owe then stops the next.
  */
 async function reserve(
   user: SessionUser,
@@ -287,58 +323,63 @@ async function reserve(
     creditMarkupBps,
     "reserve",
   );
-  // A file that openly costs more than is left is not started. One that
-  // does not say how long it is only needs credits left, like a turn.
-  const enough = (remainingMicros: number) =>
-    user.isAdmin ||
-    (length?.declared
-      ? remainingMicros >= charge.creditMicros
-      : remainingMicros > 0);
-  if (!enough((await readCreditBalance(user.id)).remainingMicros)) {
-    throw new RecordingRefused("not_enough_credits");
-  }
-  let id: string;
-  try {
-    id = await db.transaction(async (tx) => {
-      const [row] = await tx
-        .insert(transcription)
-        .values({ attachmentId, userId: user.id, format })
-        .returning({ id: transcription.id });
-      if (!row) {
-        throw new Error("The transcription's row was not inserted.");
-      }
-      await tx.insert(modelCall).values({
-        userId: user.id,
-        callKey: callKeyOf(row.id),
-        stepId: "transcription",
-        attempt: 1,
-        purpose: "transcription",
-        status: "started",
-        requestedModelId: TRANSCRIPTION_MODEL_ID,
-        servedModelId: TRANSCRIPTION_MODEL_ID,
-        creditMarkupBps,
-        ...charge,
-        startedAt: new Date(),
-      });
-      return row.id;
-    });
-  } catch (error) {
-    if (isUniqueViolation(error)) {
+  return db.transaction(async (tx) => {
+    await tx.execute(
+      sql`select pg_advisory_xact_lock(hashtextextended(${`transcription:${user.id}`}, 0))`,
+    );
+    const live = await tx
+      .select({
+        attachmentId: transcription.attachmentId,
+        status: transcription.status,
+      })
+      .from(transcription)
+      .where(
+        and(
+          eq(transcription.userId, user.id),
+          or(
+            eq(transcription.attachmentId, attachmentId),
+            inArray(transcription.status, [...ACTIVE_STATUSES]),
+          ),
+          ne(transcription.status, "failed"),
+        ),
+      );
+    if (live.some((row) => row.attachmentId === attachmentId)) {
       return null;
     }
-    throw error;
-  }
-  // Several files started side by side all passed the check above: now
-  // that each one's reserve counts, look again and take this one back.
-  const { remainingMicros } = await readCreditBalance(user.id);
-  if (!enough(remainingMicros + charge.creditMicros)) {
-    await db.transaction(async (tx) => {
-      await tx.delete(modelCall).where(eq(modelCall.callKey, callKeyOf(id)));
-      await tx.delete(transcription).where(eq(transcription.id, id));
+    if (live.length >= MAX_ACTIVE_TRANSCRIPTIONS) {
+      throw new RecordingRefused("too_many_transcriptions");
+    }
+    // A file that openly costs more than is left is not started. One that
+    // does not say how long it is only needs credits left, like a turn.
+    const { remainingMicros } = await readCreditBalance(user.id, tx);
+    const enough = length?.declared
+      ? remainingMicros >= charge.creditMicros
+      : remainingMicros > 0;
+    if (!(enough || user.isAdmin)) {
+      throw new RecordingRefused("not_enough_credits");
+    }
+    const [row] = await tx
+      .insert(transcription)
+      .values({ attachmentId, userId: user.id, format })
+      .returning({ id: transcription.id });
+    if (!row) {
+      throw new Error("The transcription's row was not inserted.");
+    }
+    await tx.insert(modelCall).values({
+      userId: user.id,
+      callKey: callKeyOf(row.id),
+      stepId: "transcription",
+      attempt: 1,
+      purpose: "transcription",
+      status: "started",
+      requestedModelId: TRANSCRIPTION_MODEL_ID,
+      servedModelId: TRANSCRIPTION_MODEL_ID,
+      creditMarkupBps,
+      ...charge,
+      startedAt: new Date(),
     });
-    throw new RecordingRefused("not_enough_credits");
-  }
-  return id;
+    return row.id;
+  });
 }
 
 /**

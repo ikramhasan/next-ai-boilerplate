@@ -8,9 +8,9 @@ import { recordingFormatOfName } from "@/lib/attachments/file-types";
  *
  * Every number in here comes from a stranger's file: offsets are checked
  * against the file's size, and every walk over chunks takes a bounded number
- * of steps. A lie costs nothing: the length only sizes the reserve and
- * refuses what is openly too long, and the charge is the length the
- * provider measured.
+ * of steps. The length may be a lie: it only sizes the reserve and refuses
+ * what is openly too long, and the charge is the length the provider
+ * measured (`reserve` in `src/lib/transcription/recordings.ts`).
  */
 
 /** Bytes from `start`, at most `length`, fewer at the file's end. */

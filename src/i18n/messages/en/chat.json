@@ -202,7 +202,8 @@
     "transcriptionFailed": "It couldn't be transcribed. Try again.",
     "transcriptionUnavailable": "Recordings can't be transcribed right now. Try again later.",
     "outOfCredits": "You've used all your credits.",
-    "notEnoughCredits": "Not enough credits for a recording this long."
+    "notEnoughCredits": "Not enough credits for a recording this long.",
+    "tooManyTranscriptions": "Other recordings are still being transcribed. Try again in a moment."
   },
   "models": {
     "title": "Models",
