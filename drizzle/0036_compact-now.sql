@@ -1,0 +1,2 @@
+ALTER TABLE "run" DROP CONSTRAINT "run_trigger_check";--> statement-breakpoint
+ALTER TABLE "run" ADD CONSTRAINT "run_trigger_check" CHECK ("run"."trigger" in ('submit', 'regenerate', 'approval', 'answer', 'compact'));

@@ -323,6 +323,19 @@
         "ytd": "Year to date",
         "all": "All time"
       }
+    },
+    "cancellations": {
+      "title": "Why people cancel",
+      "empty": "No answers yet",
+      "resumed": "Resumed",
+      "reasons": {
+        "price": "Too expensive",
+        "unused": "Not using it enough",
+        "quality": "Answer quality",
+        "features": "Missing features",
+        "reliability": "Slow or unreliable",
+        "usability": "Hard to use"
+      }
     }
   },
   "stat": {
@@ -763,7 +776,8 @@
       "submit": "Submit",
       "regenerate": "Regenerate",
       "approval": "Approval",
-      "answer": "Answer"
+      "answer": "Answer",
+      "compact": "Compact now"
     },
     "efforts": {
       "low": "low effort",

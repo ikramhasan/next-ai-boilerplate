@@ -1,5 +1,5 @@
 {
-  "id": "e51bb6e8-a19f-4ecd-b430-fad40e7b9fd2",
+  "id": "c9936de5-7a15-4bcb-8984-d847c3f47a84",
   "prevId": "85447e84-e19d-44b8-bb0c-1565ea1811d4",
   "version": "7",
   "dialect": "postgresql",
@@ -359,13 +359,6 @@
           "type": "bigint",
           "primaryKey": false,
           "notNull": false
-        },
-        "public_links_enabled": {
-          "name": "public_links_enabled",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": true
         },
         "referrals_enabled": {
           "name": "referrals_enabled",
@@ -4349,7 +4342,7 @@
         },
         "run_trigger_check": {
           "name": "run_trigger_check",
-          "value": "\"run\".\"trigger\" in ('submit', 'regenerate', 'approval', 'answer')"
+          "value": "\"run\".\"trigger\" in ('submit', 'regenerate', 'approval', 'answer', 'compact')"
         },
         "run_permission_mode_check": {
           "name": "run_permission_mode_check",
@@ -7490,12 +7483,6 @@
           "notNull": true,
           "default": "now()"
         },
-        "taken_down_at": {
-          "name": "taken_down_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -7708,134 +7695,6 @@
         "chat_share_recipient_email_lower_check": {
           "name": "chat_share_recipient_email_lower_check",
           "value": "\"chat_share_recipient\".\"email\" = lower(\"chat_share_recipient\".\"email\")"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.share_report": {
-      "name": "share_report",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "uuidv7()"
-        },
-        "chat_id": {
-          "name": "chat_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "leaf_message_id": {
-          "name": "leaf_message_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "reason": {
-          "name": "reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "note": {
-          "name": "note",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "resolved_at": {
-          "name": "resolved_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "resolution": {
-          "name": "resolution",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {
-        "share_report_chat_id_idx": {
-          "name": "share_report_chat_id_idx",
-          "columns": [
-            {
-              "expression": "chat_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "share_report_open_idx": {
-          "name": "share_report_open_idx",
-          "columns": [
-            {
-              "expression": "chat_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "created_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"share_report\".\"resolved_at\" is null",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "share_report_chat_id_fkey": {
-          "name": "share_report_chat_id_fkey",
-          "tableFrom": "share_report",
-          "tableTo": "chat",
-          "columnsFrom": [
-            "chat_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "share_report_reason_check": {
-          "name": "share_report_reason_check",
-          "value": "\"share_report\".\"reason\" in ('harmful', 'harassment', 'sexual', 'private', 'scam', 'other')"
-        },
-        "share_report_note_check": {
-          "name": "share_report_note_check",
-          "value": "length(\"share_report\".\"note\") between 1 and 500"
-        },
-        "share_report_resolved_check": {
-          "name": "share_report_resolved_check",
-          "value": "(\"share_report\".\"resolved_at\" is null) = (\"share_report\".\"resolution\" is null) and (\"share_report\".\"resolution\" is null or \"share_report\".\"resolution\" in ('removed', 'dismissed'))"
         }
       },
       "isRLSEnabled": false

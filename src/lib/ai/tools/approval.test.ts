@@ -1,5 +1,6 @@
 import type { ModelMessage } from "ai";
 import { describe, expect, it, vi } from "vitest";
+import { compactionMessage } from "@/lib/ai/chat/compaction";
 import {
   approvalNeeded,
   chatToolApproval,
@@ -126,6 +127,15 @@ describe("hasOutsideContent", () => {
     ]) {
       expect(hasOutsideContent([result(name)])).toBe(true);
     }
+  });
+
+  it("is true for a summary, which may retell such content", () => {
+    expect(
+      hasOutsideContent([
+        compactionMessage({ messageId: "a1", summary: "S", signature: "s" }),
+        { role: "user", content: [{ type: "text", text: "Hi" }] },
+      ]),
+    ).toBe(true);
   });
 
   it("is true for an attachment in a user message", () => {

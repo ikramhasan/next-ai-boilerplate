@@ -1,11 +1,18 @@
 import type { ModelMessage } from "ai";
 import {
+  COMPACT_NOW_MIN_TOKENS,
   COMPACTION_MAX_WINDOW_SHARE,
   COMPACTION_RETRY_GROWTH_TOKENS,
   COMPACTION_THRESHOLD_TOKENS,
 } from "@/lib/ai/limits";
 import { MODELS, type ModelId } from "@/lib/ai/models";
-import { type ChatUIMessage, isFullUsage } from "./types";
+import { isRatableStatus } from "@/lib/feedback/types";
+import {
+  type ChatMessageMetadata,
+  type ChatUIMessage,
+  isFullUsage,
+} from "./types";
+import { contextFillOf } from "./usage-visibility";
 
 /*
  * Compaction: when a conversation grows past `COMPACTION_THRESHOLD_TOKENS`,
@@ -25,11 +32,19 @@ import { type ChatUIMessage, isFullUsage } from "./types";
  * Decided once per turn by `startChatTurn` (`compactionDue`), never inside
  * the workflow; the call runs in a step (`compactConversation`,
  * `compaction-run.ts`). Pure: the workflow imports it.
+ *
+ * The user can also ask for one ("Compact now", `compact-now.ts`): a run of
+ * its own, with no message. Its summary is keyed to the chat's latest answer
+ * and covers everything through it, so the branch continues with the block
+ * and the next user message.
  */
 
-/** A summary that replaces everything before `messageId` for the model. */
+/** A summary that replaces the messages before it for the model. */
 export interface CompactionBlock {
-  /** The user message whose turn made it. */
+  /**
+   * The user message whose turn made it (it covers everything before), or
+   * the answer it was asked for at (it covers that one too).
+   */
   messageId: string;
   summary: string;
   /** Anthropic's signature: the block goes back exactly as it came. */
@@ -109,6 +124,70 @@ export function compactionDue(
   return size - failedAt >= COMPACTION_RETRY_GROWTH_TOKENS;
 }
 
+/**
+ * Whether "Compact now" makes sense at `last`, the chat's latest message: an
+ * answer that ended with something said (none that failed, still waits for
+ * the user or is being written), that no summary covers yet, with enough
+ * context behind it. The browser asks with what the viewer may see (a
+ * percentage), the server with the stored figures: both round the same way,
+ * so they agree.
+ */
+export function canCompactAfter(
+  last: Pick<ChatUIMessage, "role" | "metadata"> | undefined,
+): boolean {
+  const metadata = last?.metadata;
+  if (
+    last?.role !== "assistant" ||
+    !isRatableStatus(metadata?.status) ||
+    metadata?.compactedAfter
+  ) {
+    return false;
+  }
+  const fill = contextFillOf(metadata ?? {});
+  return (
+    fill !== undefined &&
+    (fill.percent * fill.window) / 100 >= COMPACT_NOW_MIN_TOKENS
+  );
+}
+
+const COMPACTION_ROW = "compaction:";
+
+/**
+ * The id under which a "Compact now" run streams (`stream.ts`). It writes no
+ * message: this row is only what the chat shows while the summary is
+ * written, and is never stored.
+ */
+export function compactionRowId(runId: string): string {
+  return `${COMPACTION_ROW}${runId}`;
+}
+
+export function isCompactionRow(message: { id: string } | undefined): boolean {
+  return message?.id.startsWith(COMPACTION_ROW) ?? false;
+}
+
+/**
+ * The messages once a "Compact now" run ended: without its row, and the
+ * answer it went through with what the run left on it, as the server stored
+ * it (`compact-now-store.ts`). That answer may not be here: the user can
+ * switch to another version of the conversation meanwhile.
+ */
+export function withoutCompactionRow(
+  messages: readonly ChatUIMessage[],
+  end: ChatMessageMetadata | undefined,
+): ChatUIMessage[] {
+  const left: ChatMessageMetadata = {
+    ...(end?.usage ? { usage: end.usage } : {}),
+    ...(end?.compaction === "done" ? { compactedAfter: true } : {}),
+  };
+  return messages
+    .filter((message) => !isCompactionRow(message))
+    .map((message) =>
+      message.id === end?.summaryOf
+        ? { ...message, metadata: { ...message.metadata, ...left } }
+        : message,
+    );
+}
+
 /** The context the latest answer that says so left behind. */
 function latestContextTokens(
   messages: readonly ChatUIMessage[],
@@ -124,9 +203,10 @@ function latestContextTokens(
 
 /**
  * The part of `history` the model reads after `compaction`: from its user
- * message on. The whole history when the summary is not on it.
+ * message on, or what follows its answer (`CompactionBlock.messageId`). The
+ * whole history when the summary is not on it.
  */
-export function afterCompaction<T extends { id: string }>(
+export function afterCompaction<T extends { id: string; role: string }>(
   history: readonly T[],
   compaction: Pick<CompactionBlock, "messageId"> | null,
 ): T[] {
@@ -136,7 +216,12 @@ export function afterCompaction<T extends { id: string }>(
   const index = history.findIndex(
     (message) => message.id === compaction.messageId,
   );
-  return index === -1 ? [...history] : history.slice(index);
+  if (index === -1) {
+    return [...history];
+  }
+  return history.slice(
+    history[index]?.role === "assistant" ? index + 1 : index,
+  );
 }
 
 /**

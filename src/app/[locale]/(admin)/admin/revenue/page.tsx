@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import { Suspense } from "react";
+import { AdminCancellationsView } from "@/components/admin/admin-cancellations";
 import { AdminPage } from "@/components/admin/admin-page";
 import { AdminRevenueView } from "@/components/admin/admin-revenue";
 import { AdminRevenueRange } from "@/components/admin/admin-revenue-range";
@@ -9,7 +10,11 @@ import {
   UsageRangeBody,
   UsageRangeProvider,
 } from "@/components/usage/usage-range-control";
-import { parseRevenueRange } from "@/lib/admin/filters";
+import { getAdminCancellations } from "@/lib/admin/cancellations";
+import {
+  parseAdminCancellationsPage,
+  parseRevenueRange,
+} from "@/lib/admin/filters";
 import { getAdminRevenue } from "@/lib/admin/revenue";
 import { withSearchParams } from "@/lib/auth/redirect";
 import { requireAdmin } from "@/lib/auth/session";
@@ -18,7 +23,8 @@ import { billingEnabled } from "@/lib/billing/config";
 /**
  * Revenue (`getAdminRevenue`) over the range in the URL
  * (`parseRevenueRange`, the last 12 months by default): MRR, subscribers,
- * how they move, convert and stay, and the margin after AI cost. Without
+ * how they move, convert and stay, the margin after AI cost, and why people
+ * cancelled. Without
  * paid plans in this deployment there is nothing to show: the ordinary
  * 404, like the billing page.
  */
@@ -44,6 +50,11 @@ async function AdminRevenuePageContent({
   const t = await getTranslations("admin.pages.revenue");
   const range = parseRevenueRange(query);
   const revenue = await getAdminRevenue(admin, range);
+  const cancellations = await getAdminCancellations(
+    admin,
+    revenue.window,
+    parseAdminCancellationsPage(query),
+  );
   return (
     <UsageRangeProvider>
       <AdminPage
@@ -56,8 +67,9 @@ async function AdminRevenuePageContent({
           />
         }
       >
-        <UsageRangeBody>
+        <UsageRangeBody className="flex flex-col gap-6">
           <AdminRevenueView revenue={revenue} />
+          <AdminCancellationsView cancellations={cancellations} />
         </UsageRangeBody>
       </AdminPage>
     </UsageRangeProvider>

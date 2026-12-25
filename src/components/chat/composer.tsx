@@ -156,6 +156,8 @@ export interface ComposerProps {
    * percentage for everyone else (`ContextMeter`'s two modes).
    */
   context?: ComposerContext;
+  /** "Compact now" in the context meter; absent when it makes no sense. */
+  onCompact?: () => void;
   connection: ConnectionState;
   onReconnect?: () => void;
   /** The composer's root, for focusing its field from outside. */
@@ -653,7 +655,9 @@ function ComposerBody(
       toolbarStart={toolbarStart}
       toolbarEnd={
         <>
-          {props.context ? <ContextMeter {...props.context} /> : null}
+          {props.context ? (
+            <ContextMeter {...props.context} onCompact={props.onCompact} />
+          ) : null}
           {props.dictationButton}
           {send}
         </>

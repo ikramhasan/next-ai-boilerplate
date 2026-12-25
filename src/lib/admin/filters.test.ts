@@ -12,6 +12,7 @@ import {
   dayBounds,
   escapeLike,
   MAX_PAGE_SIZE,
+  parseAdminCancellationsPage,
   parseAdminChatList,
   parseAdminChatView,
   parseAdminEventFilters,
@@ -520,5 +521,16 @@ describe("referrals", () => {
       page: 1,
       pageSize: 25,
     });
+  });
+});
+
+describe("cancellation answers", () => {
+  it("reads its own page, beside the revenue range", () => {
+    expect(
+      parseAdminCancellationsPage({ range: "90d", cancellations: "3" }),
+    ).toBe(3);
+    for (const cancellations of [undefined, "0", "-1", "x"]) {
+      expect(parseAdminCancellationsPage({ cancellations })).toBe(1);
+    }
   });
 });

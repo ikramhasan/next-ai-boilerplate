@@ -257,8 +257,22 @@
     {
       "idx": 36,
       "version": "7",
-      "when": 1798170970421,
-      "tag": "0036_public-link-controls",
+      "when": 1798170660745,
+      "tag": "0036_compact-now",
+      "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1798207322857,
+      "tag": "0037_plan-cancellation",
+      "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1798210918402,
+      "tag": "0038_public-link-controls",
       "breakpoints": true
     }
   ]

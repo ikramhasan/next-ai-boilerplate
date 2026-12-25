@@ -25,7 +25,8 @@ import { user } from "./auth";
  *
  *   chat ─┬─ message (a tree: parent_id; branches are siblings)
  *         ├─ chat_compaction (a summary that replaces everything before
- *         │                   a user message, for the model only)
+ *         │                   a user message, or everything through an
+ *         │                   answer, for the model only)
  *         └─ run (one per workflow run = one assistant turn or continuation)
  *               ├─ model_call  (every provider call that completed, billed)
  *               ├─ tool_charge (every paid request a tool made, billed)
@@ -90,6 +91,7 @@ export const RUN_TRIGGERS = [
   "regenerate",
   "approval",
   "answer",
+  "compact",
 ] as const;
 export const TOOL_CALL_STATUSES = [
   "input-available",
@@ -231,11 +233,12 @@ export const message = pgTable(
 
 /**
  * A summary of a conversation, written by Claude (on-demand compaction,
- * `src/lib/ai/chat/compaction.ts`), that takes the place of every message
- * before `message_id` (a user message) in what the model reads from then
- * on. The messages themselves stay as they are, and the chat shows them
+ * `src/lib/ai/chat/compaction.ts`), that takes the place of earlier messages
+ * in what the model reads from then on: every message before `message_id`
+ * when that is a user message (its turn compacted first), every message
+ * through it when it is an answer (the user pressed "Compact now"). The messages themselves stay as they are, and the chat shows them
  * all: only the model's history starts here. `signature` is Anthropic's;
- * the block goes back to the API exactly as it came. One per user message,
+ * the block goes back to the API exactly as it came. One per message,
  * so a re-run step finds the summary it already made. Conversation content
  * (like `message`): admins read it only through the audited chat view.
  */
@@ -246,7 +249,10 @@ export const chatCompaction = pgTable(
     chatId: uuid()
       .notNull()
       .references(() => chat.id, { onDelete: "cascade" }),
-    /** The user message whose turn made it. Everything before it is summarized. */
+    /**
+     * The user message whose turn made it (everything before it is
+     * summarized), or the answer it was asked for at (that one included).
+     */
     messageId: uuid()
       .notNull()
       .references(() => message.id, { onDelete: "cascade" }),
@@ -276,7 +282,11 @@ export const run = pgTable(
     assistantMessageId: uuid()
       .notNull()
       .references(() => message.id, { onDelete: "cascade" }),
-    /** The user message that prompted it (null for approval continuations). */
+    /**
+     * The user message that prompted it (null for approval continuations and
+     * for `compact`, which writes no message: `assistant_message_id` is then
+     * the answer the summary goes through).
+     */
     userMessageId: uuid().references(() => message.id, {
       onDelete: "set null",
     }),
