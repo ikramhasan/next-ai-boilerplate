@@ -33,6 +33,7 @@ const LISTED = [
   "/connections",
   "/connections/callback",
   "/connections/mock-authorize",
+  "/connections/servers/[id]",
   "/forgot-password",
   "/i/[code]",
   "/privacy",

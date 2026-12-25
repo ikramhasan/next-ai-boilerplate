@@ -231,6 +231,7 @@ fixtures. To see a particular state, put a trigger in a message:
 | `mock:slow`                                     | A ~20 s answer, to try stop and reload   |
 | `mock:rate-limit`, `mock:overloaded`, …         | Provider errors (full list in AGENTS.md) |
 | `mock:connect`, `mock:integration`              | Connections (with `COMPOSIO_MOCK=true`)  |
+| `mock:server:<tool>`                            | A tool of an MCP server you added        |
 
 ### Using real Claude
 
@@ -270,7 +271,8 @@ switch on with their keys:
 | Claude          | `ANTHROPIC_API_KEY`, `APP_ANTHROPIC_BASE_URL`                  | Required unless `AI_MOCK=true`             |
 | Web search      | `TINYFISH_API_KEY`                                             | Required unless `AI_MOCK=true`             |
 | Voice dictation | `SONIOX_API_KEY`, `SONIOX_REGION`                              | No microphone button                       |
-| Connections     | `COMPOSIO_API_KEY` (or `COMPOSIO_MOCK=true`)                   | No connections page, tools or menu entry   |
+| Connections     | `COMPOSIO_API_KEY` (or `COMPOSIO_MOCK=true`)                   | No apps to connect                         |
+| Own MCP servers | `MCP_SERVERS_ENABLED` (on unless `false`)                      | On                                         |
 | Plans           | `CREEM_API_KEY`, `CREEM_WEBHOOK_SECRET` (or `CREEM_MOCK=true`) | Everyone on the Free plan, no billing page |
 | Google sign-in  | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`                     | Email, password and passkeys only          |
 | Storyboard      | `ENABLE_STORYBOARD`                                            | Off in production builds                   |

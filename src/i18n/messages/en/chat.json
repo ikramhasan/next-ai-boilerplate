@@ -293,6 +293,7 @@
     "saveFilesFailed": "{count, plural, one {Couldn't save the file} other {Couldn't save the files}}",
     "moreDetails": "{count, plural, one {and # more detail} other {and # more details}}",
     "moreActions": "{count, plural, one {Show # more action} other {Show # more actions}}",
+    "showEverything": "Show everything",
     "hidden": "Hidden",
     "memorySave": "{state, select, error {Couldn't save to memory} done {Saved to memory} other {Saving to memory}}",
     "memoryUpdate": "{state, select, error {Couldn't update memory} done {Memory updated} other {Updating memory}}",
@@ -326,7 +327,23 @@
     "runDeclinedCount": "{count, plural, one {Didn't run # action in {apps}} other {Didn't run # actions in {apps}}}",
     "runDeclinedAny": "Didn't run the actions",
     "memorySaveDeclined": "Didn't save to memory",
-    "memoryRemoveDeclined": "Didn't remove from memory"
+    "memoryRemoveDeclined": "Didn't remove from memory",
+    "serverFind": "{state, select, error {Couldn't look at your servers} done {Looked for tools on your servers} other {Looking for tools on your servers}}",
+    "serverCall": "{state, select, error {Couldn't run “{tool}” on {server}} done {Ran “{tool}” on {server}} other {Running “{tool}” on {server}}}",
+    "serverCallAny": "{state, select, error {Couldn't use your server} done {Used your server} other {Using your server}}",
+    "serverUnknown": "Couldn't confirm whether “{tool}” ran on {server}",
+    "serverStopped": "Stopped “{tool}” on {server}",
+    "serverSignIn": "{server} needs you to sign in",
+    "serverRequest": "Run “{tool}” on {server}?",
+    "serverDeclined": "Didn't run “{tool}” on {server}",
+    "serverRead": "{state, select, error {Couldn't read from {server}} done {Read from {server}} other {Reading from {server}}}",
+    "serverReadRequest": "Read from {server}?",
+    "serverReadDeclined": "Didn't read from {server}",
+    "serverAddress": "Address",
+    "sharedServerFind": "{state, select, error {Couldn't look for tools} done {Looked for tools} other {Looking for tools}}",
+    "sharedServerCall": "{state, select, error {Couldn't use a connected tool} done {Used a connected tool} other {Using a connected tool}}",
+    "sharedServerRequest": "Use a connected tool?",
+    "sharedServerDeclined": "Didn't use the tool"
   },
   "sources": {
     "title": "Sources",
@@ -535,5 +552,29 @@
   },
   "approvals": {
     "waiting": "Waiting for your approval"
+  },
+  "servers": {
+    "asks": "{server} asks",
+    "send": "Send",
+    "decline": "Decline",
+    "open": "Open page",
+    "done": "Done",
+    "optional": "(optional)",
+    "choose": "Choose",
+    "unusualAddress": "This address uses unusual letters. Make sure you know the site.",
+    "alwaysAllow": "Always allow this tool",
+    "signIn": "Sign in",
+    "signInTo": "Sign in to {server}",
+    "signedIn": "{server} is ready",
+    "continueMessage": "I've signed in to {server}.",
+    "dismiss": "Not now",
+    "failed": "That didn't work. Try again.",
+    "invalid": {
+      "required": "Enter a value.",
+      "text": "Between {min} and {max} characters.",
+      "number": "Enter a number in the allowed range.",
+      "format": "This isn't in the right format.",
+      "choices": "Choose a different number of options."
+    }
   }
 }

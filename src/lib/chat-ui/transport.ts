@@ -40,6 +40,11 @@ export interface TransportBindings {
   /** A user message is on its way to the server. */
   sending(messageId: string): void;
   setRunId(runId: string): void;
+  /**
+   * The run to resume goes on with a message that has parts already (it was
+   * approved, say): its stream holds only what came after them.
+   */
+  continues(): boolean;
   connection: ConnectionReporter;
 }
 
@@ -235,7 +240,7 @@ export function requestBody(
 }
 
 export function createChatTransport(bindings: TransportBindings) {
-  return new WorkflowChatTransport<ChatUIMessage>({
+  const transport = new WorkflowChatTransport<ChatUIMessage>({
     api: "/api/chat",
     fetch: resilientFetch(bindings.connection),
     maxConsecutiveErrors: 5,
@@ -265,5 +270,10 @@ export function createChatTransport(bindings: TransportBindings) {
           : `/api/chat/${chat}/stream`,
       };
     },
+  });
+  // A replay from the run's first chunk is the whole message, so the SDK
+  // empties it first; not when an earlier run wrote its beginning.
+  return Object.defineProperty(transport, "resumeStreamIsReplay", {
+    get: () => !bindings.continues(),
   });
 }

@@ -302,7 +302,7 @@ describe("two runs asked for at once", () => {
       runId,
       chatId,
       messageId: answer,
-      features: { connections: false, memory: true },
+      features: { connections: false, memory: true, servers: false },
       stopped: true,
     });
     expect(end).toBeNull();
@@ -378,7 +378,7 @@ describe("the end of a run", () => {
         runId,
         chatId: ids.chatId,
         messageId: ids.answer,
-        features: { connections: false, memory: true },
+        features: { connections: false, memory: true, servers: false },
         stopped,
       });
     return { ...ids, runId, end };

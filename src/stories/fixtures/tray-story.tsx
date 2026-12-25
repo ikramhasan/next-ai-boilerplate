@@ -92,6 +92,7 @@ export function useStoryTray(
   const [messages, setMessages] = useState<ChatUIMessage[]>([...initial]);
   const [draft, setDraft] = useState("");
   const tray = useChatTrayState({
+    chatId: null,
     last: readOnly ? undefined : messages.at(-1),
     busy,
     onApproval: (id, approved) =>

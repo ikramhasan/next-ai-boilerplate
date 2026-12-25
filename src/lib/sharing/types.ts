@@ -168,6 +168,10 @@ export interface SharedSaveMemoryOutput {
   replaced: boolean;
 }
 
+export interface SharedServerOutput {
+  worked: boolean;
+}
+
 /** Each tool's input and output as a viewer receives them. */
 export type SharedToolSchemas = {
   getCurrentTime: { input: CurrentTimeInput; output: SharedCurrentTimeOutput };
@@ -208,6 +212,17 @@ export type SharedToolSchemas = {
   saveFile: { input: Record<string, never>; output: SharedEmptyOutput };
   saveMemory: { input: Record<string, never>; output: SharedSaveMemoryOutput };
   deleteMemory: { input: Record<string, never>; output: SharedEmptyOutput };
+  // The owner's own servers: that one was used and how it went. Never its
+  // name, its tools' names, an argument, a uri or anything it returned.
+  findServerTools: { input: Record<string, never>; output: SharedEmptyOutput };
+  callServerTool: {
+    input: Record<string, never>;
+    output: SharedServerOutput;
+  };
+  readServerResource: {
+    input: Record<string, never>;
+    output: SharedServerOutput;
+  };
 };
 
 /**

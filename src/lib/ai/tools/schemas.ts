@@ -592,6 +592,133 @@ export const deleteMemoryOutput = z.object({
   content: z.string(),
 });
 
+/*
+ * The user's own MCP servers (`src/lib/mcp/`). Three static tools whatever
+ * servers a user has: the tool list is the cached prefix, thinking is bound
+ * to it, and a server changes its tools whenever it likes. A server goes by
+ * the name the user gave it.
+ */
+
+const serverName = z
+  .string()
+  .min(1)
+  .max(100)
+  .describe("The server's name, as findServerTools returned it.");
+
+export const findServerToolsInput = z.object({
+  query: z
+    .string()
+    .max(300)
+    .optional()
+    .describe(
+      "What you want to do, in a few words (such as 'create issue'), or a tool's exact name. Leave it out to list the servers and what their tools are called.",
+    ),
+  server: serverName.optional().describe("Look at this server only."),
+});
+
+const jsonSchema = z.record(z.string(), z.unknown());
+
+export const findServerToolsOutput = z.object({
+  servers: z.array(
+    z.object({
+      name: z.string(),
+      status: z.enum(["ready", "needs-sign-in", "unreachable"]),
+      /** What the server says about itself. */
+      about: z.string().optional(),
+      /** Without a query: the names of its tools. */
+      tools: z.array(z.string()).optional(),
+    }),
+  ),
+  tools: z.array(
+    z.object({
+      server: z.string(),
+      name: z.string(),
+      title: z.string().optional(),
+      description: z.string().optional(),
+      input: jsonSchema,
+      output: jsonSchema.optional(),
+    }),
+  ),
+  resources: z.array(
+    z.object({
+      server: z.string(),
+      uri: z.string(),
+      /** The uri has parts in braces to fill in. */
+      template: z.boolean().optional(),
+      name: z.string(),
+      description: z.string().optional(),
+      mimeType: z.string().optional(),
+    }),
+  ),
+  note: z.string(),
+});
+
+export const callServerToolInput = z.object({
+  server: serverName,
+  tool: z
+    .string()
+    .min(1)
+    .max(200)
+    .describe("The tool's name, as findServerTools returned it."),
+  arguments: z
+    .looseObject({})
+    .optional()
+    .describe(
+      "The tool's arguments, following its input schema exactly. Leave it out for a tool without any.",
+    ),
+});
+
+/** What came back from a server (`ServerContent` in `src/lib/mcp/result.ts`). */
+const serverContent = {
+  text: z.string().optional(),
+  data: z.unknown().optional(),
+  files: z
+    .array(
+      z.object({
+        url: z.string(),
+        name: z.string(),
+        kind: z.enum(["image", "file"]),
+        markdown: z.string(),
+      }),
+    )
+    .optional(),
+  links: z.array(z.object({ uri: z.string(), name: z.string() })).optional(),
+  notes: z.array(z.string()).optional(),
+};
+
+const SERVER_OUTCOMES = [
+  "done",
+  "failed",
+  /** The user has to sign in at the server first. */
+  "needs-sign-in",
+  /** It was cut off: nobody knows whether it did anything. */
+  "unknown",
+  /** The user stopped the answer. */
+  "stopped",
+] as const;
+
+export const callServerToolOutput = z.object({
+  outcome: z.enum(SERVER_OUTCOMES),
+  ...serverContent,
+});
+
+export const readServerResourceInput = z.object({
+  server: serverName,
+  uri: z
+    .string()
+    .min(1)
+    .max(2000)
+    .describe(
+      "The resource's uri, as findServerTools or a tool's result gave it, with any parts in braces filled in.",
+    ),
+});
+
+export type FindServerToolsInput = z.infer<typeof findServerToolsInput>;
+export type FindServerToolsOutput = z.infer<typeof findServerToolsOutput>;
+export type CallServerToolInput = z.infer<typeof callServerToolInput>;
+export type CallServerToolOutput = z.infer<typeof callServerToolOutput>;
+export type ReadServerResourceInput = z.infer<typeof readServerResourceInput>;
+export type ReadServerResourceOutput = z.infer<typeof callServerToolOutput>;
 export type ComposioSearchToolsInput = z.infer<typeof composioSearchToolsInput>;
 export type ComposioGetToolSchemasInput = z.infer<
   typeof composioGetToolSchemasInput
@@ -654,6 +781,9 @@ const TOOL_NAMES = [
   "saveFile",
   "saveMemory",
   "deleteMemory",
+  "findServerTools",
+  "callServerTool",
+  "readServerResource",
 ] as const;
 export type ChatToolName = (typeof TOOL_NAMES)[number];
 
@@ -692,6 +822,8 @@ export const OPTIONAL_TOOLS = {
   ],
   /** Saved memories: on per user (`user_setting.memory_enabled`). */
   memory: ["saveMemory", "deleteMemory"],
+  /** The user's own MCP servers: on while one of them is. */
+  servers: ["findServerTools", "callServerTool", "readServerResource"],
 } as const satisfies Record<string, readonly ChatToolName[]>;
 
 export type ChatToolFeature = keyof typeof OPTIONAL_TOOLS;
@@ -711,6 +843,16 @@ export const CONNECTION_TOOLS = OPTIONAL_TOOLS.connections;
 export const MEMORY_TOOLS: ReadonlySet<string> = new Set<ChatToolName>(
   OPTIONAL_TOOLS.memory,
 );
+
+/** The tools of the user's own servers (`OPTIONAL_TOOLS.servers`). */
+export const SERVER_TOOLS = OPTIONAL_TOOLS.servers;
+
+/** The two that ask per call (`classifyServerCall` in `approval.ts`). */
+export const SERVER_CALL_TOOLS = [
+  "callServerTool",
+  "readServerResource",
+] as const satisfies readonly ChatToolName[];
+export type ServerCallTool = (typeof SERVER_CALL_TOOLS)[number];
 
 type OptionalToolName = (typeof OPTIONAL_TOOLS)[ChatToolFeature][number];
 
@@ -795,4 +937,13 @@ export type ChatToolSchemas = {
   saveFile: { input: SaveFileInput; output: SaveFileOutput };
   saveMemory: { input: SaveMemoryInput; output: SaveMemoryOutput };
   deleteMemory: { input: DeleteMemoryInput; output: DeleteMemoryOutput };
+  findServerTools: {
+    input: FindServerToolsInput;
+    output: FindServerToolsOutput;
+  };
+  callServerTool: { input: CallServerToolInput; output: CallServerToolOutput };
+  readServerResource: {
+    input: ReadServerResourceInput;
+    output: ReadServerResourceOutput;
+  };
 };

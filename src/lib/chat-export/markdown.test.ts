@@ -161,6 +161,13 @@ describe("chatToMarkdown", () => {
               output: { iso: "2026-01-01T00:00:00Z" },
             },
             {
+              type: "tool-callServerTool",
+              toolCallId: "m1",
+              state: "output-available",
+              input: { server: "Payroll", tool: "raise_salary" },
+              output: { outcome: "done", text: "secret figures" },
+            },
+            {
               type: "tool-askUser",
               toolCallId: "q1",
               state: "output-available",
@@ -203,6 +210,7 @@ describe("chatToMarkdown", () => {
       LABELS,
     );
     expect(markdown).not.toContain("2026-01-01");
+    expect(markdown).not.toMatch(/Payroll|raise_salary|secret figures/);
     expect(markdown).toContain(
       "> **Question:** Which city?\n>\n> **Answer:** Lisbon, and Porto",
     );

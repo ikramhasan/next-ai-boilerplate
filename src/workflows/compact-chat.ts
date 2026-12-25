@@ -27,6 +27,8 @@ export interface CompactChatInput {
   effort: Effort;
   connections: boolean;
   memory: boolean;
+  /** Absent in runs from before it existed: off. */
+  servers?: boolean;
   /** `TurnCompaction.warmCache`. */
   warmCache: boolean;
 }
@@ -42,6 +44,7 @@ export async function compactChat(input: CompactChatInput) {
   const features: ChatToolFeatures = {
     connections: input.connections,
     memory: input.memory,
+    servers: input.servers === true,
   };
 
   const summarizing = summarizeChat({

@@ -10,6 +10,7 @@ import {
   MessageCircleQuestionIcon,
   PlugIcon,
   SearchIcon,
+  ServerIcon,
   ShieldCheckIcon,
   TerminalIcon,
   WrenchIcon,
@@ -19,10 +20,14 @@ import { useLocale, useTranslations } from "next-intl";
 import type { Locale } from "@/i18n/config";
 import type { AppHref } from "@/i18n/navigation";
 import type {
+  CallServerToolInput,
+  CallServerToolOutput,
   ChatToolName,
   ChatToolSchemas,
   ComposioMultiExecuteInput,
   ManagedConnection,
+  ReadServerResourceInput,
+  ReadServerResourceOutput,
 } from "@/lib/ai/tools/schemas";
 import { siteOf } from "@/lib/ai/tools/web-urls";
 import { humanizeToolSlug } from "@/lib/connections/tool-output";
@@ -31,7 +36,12 @@ import type {
   SharedToolSchemas,
 } from "@/lib/sharing/types";
 import { clockFormat, listFormat } from "./intl-formats";
-import { type ArgumentLine, summarizeArguments } from "./tool-arguments";
+import {
+  type ArgumentLine,
+  humanizeKey,
+  summarizeArguments,
+  truncate,
+} from "./tool-arguments";
 
 /*
  * How each tool appears in a message. Every tool in `TOOL_NAMES` must have
@@ -518,6 +528,78 @@ function runDeclined(
     ? t("runDeclinedCount", { count, apps })
     : t("runDeclinedAny");
 }
+
+// --- The user's own servers ----------------------------------------------------
+
+/** A server and its tool as sentences name them; the names are data. */
+function serverWords(
+  input: { server?: string | undefined; tool?: string | undefined } | undefined,
+): { server: string; tool: string } | null {
+  const server = input?.server?.trim();
+  const tool = input?.tool?.trim();
+  return server && tool
+    ? { server: truncate(server, 60), tool: truncate(humanizeKey(tool), 80) }
+    : null;
+}
+
+/** What a call to a server came to, in a sentence. */
+function serverCallLabel(
+  { state, input, output }: ToolStep<CallServerToolInput, CallServerToolOutput>,
+  { t }: ToolWords,
+): string {
+  const words = serverWords(input);
+  const outcome = state === "done" ? output?.outcome : undefined;
+  const shown = outcome === "failed" ? "error" : state;
+  if (!words) {
+    return t("serverCallAny", stateArg(shown));
+  }
+  switch (outcome) {
+    case "unknown":
+      return t("serverUnknown", words);
+    case "stopped":
+      return t("serverStopped", words);
+    case "needs-sign-in":
+      return t("serverSignIn", { server: words.server });
+    default:
+      return t("serverCall", { ...stateArg(shown), ...words });
+  }
+}
+
+function serverReadLabel(
+  {
+    state,
+    input,
+    output,
+  }: ToolStep<ReadServerResourceInput, ReadServerResourceOutput>,
+  { t }: ToolWords,
+): string {
+  const server = truncate(input?.server?.trim() ?? "", 60);
+  const outcome = state === "done" ? output?.outcome : undefined;
+  if (!server) {
+    return t("serverCallAny", stateArg(state));
+  }
+  return outcome === "needs-sign-in"
+    ? t("serverSignIn", { server })
+    : t("serverRead", {
+        ...stateArg(
+          outcome !== undefined && outcome !== "done" ? "error" : state,
+        ),
+        server,
+      });
+}
+
+/** The same call as a viewer of a share reads it: nothing about the server. */
+const SHARED_SERVER: SharedToolPresentation<unknown, { worked: boolean }> = {
+  label: ({ state, output }, { t }) =>
+    t(
+      "sharedServerCall",
+      stateArg(state === "done" && output?.worked === false ? "error" : state),
+    ),
+  approval: {
+    title: (_step, { t }) => t("sharedServerRequest"),
+    declined: (_step, { t }) => t("sharedServerDeclined"),
+  },
+};
 
 export const TOOL_PRESENTATION: Presentations = {
   getCurrentTime: {
@@ -1009,6 +1091,66 @@ export const TOOL_PRESENTATION: Presentations = {
         declined: (_step, { t }) => t("memoryRemoveDeclined"),
       },
     },
+  },
+  findServerTools: {
+    kind: "background",
+    icon: SearchIcon,
+    label: ({ state }, { t }) => t("serverFind", stateArg(state)),
+    shared: {
+      label: ({ state }, { t }) => t("sharedServerFind", stateArg(state)),
+    },
+  },
+  callServerTool: {
+    kind: "background",
+    icon: ServerIcon,
+    label: serverCallLabel,
+    approval: {
+      title: ({ input }, { t }) => {
+        const words = serverWords(input);
+        return words ? t("serverRequest", words) : t("approveThis");
+      },
+      // All of it that fits: what is not shown here leaves the app unseen.
+      details: ({ input }, words) => {
+        const { lines, more } = summarizeArguments(input?.arguments, words, {
+          maxLines: 20,
+          maxValue: 1000,
+        });
+        return [{ key: "call", title: input?.tool ?? "", fields: lines, more }];
+      },
+      approve: ({ t }) => t("run"),
+      declined: ({ input }, { t }) => {
+        const words = serverWords(input);
+        return words ? t("serverDeclined", words) : t("declined");
+      },
+    },
+    shared: SHARED_SERVER,
+  },
+  readServerResource: {
+    kind: "background",
+    icon: ServerIcon,
+    label: serverReadLabel,
+    approval: {
+      title: ({ input }, { t }) =>
+        input?.server
+          ? t("serverReadRequest", { server: truncate(input.server, 60) })
+          : t("approveThis"),
+      details: ({ input }, { t }) => [
+        {
+          key: "read",
+          title: "",
+          fields: input?.uri
+            ? [{ key: "uri", label: t("serverAddress"), value: input.uri }]
+            : [],
+          more: 0,
+        },
+      ],
+      approve: ({ t }) => t("approve"),
+      declined: ({ input }, { t }) =>
+        input?.server
+          ? t("serverReadDeclined", { server: truncate(input.server, 60) })
+          : t("declined"),
+    },
+    shared: SHARED_SERVER,
   },
 };
 

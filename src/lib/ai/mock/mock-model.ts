@@ -22,6 +22,7 @@ import {
   mockTokens,
   mockUsage,
   scriptFor,
+  serverToolOf,
   withoutSnapshotBlocks,
 } from "./scenarios";
 
@@ -145,6 +146,7 @@ export function readMockPrompt(
   const toolResult = toolResultOf(last);
   const memoryBlock = memoryBlockOf(messages);
   const summary = summaryOf(messages);
+  const serverTool = serverToolOf(textOf(lastUser));
   return {
     // The app's snapshot is not the user's words: never a trigger.
     scenario: detectScenario(withoutSnapshotBlocks(textOf(lastUser))),
@@ -157,6 +159,7 @@ export function readMockPrompt(
     toolResults: toolResultsSinceUser(messages),
     ...(memoryBlock ? { memoryBlock } : {}),
     ...(summary ? { summary } : {}),
+    ...(serverTool ? { serverTool } : {}),
     // Missing when the caller does not say (tests): offered.
     ...(tools
       ? {

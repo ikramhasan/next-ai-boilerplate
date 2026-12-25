@@ -144,6 +144,7 @@ export const storyManifest = [
   { slug: "tool-approval", title: "Tool Approval", group: "AI" },
   { slug: "tool-row", title: "Tool Row", group: "AI" },
   { slug: "composer-tray", title: "Composer Tray", group: "AI" },
+  { slug: "mcp-servers", title: "MCP Servers", group: "AI" },
   { slug: "memory-tools", title: "Memory Tools", group: "AI" },
   { slug: "waveform", title: "Waveform", group: "Voice" },
   { slug: "audio-player", title: "Audio Player", group: "Voice" },

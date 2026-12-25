@@ -74,6 +74,7 @@ import { stories as labelStories } from "@/stories/components/label.stories";
 import { stories as loaderStories } from "@/stories/components/loader.stories";
 import { stories as markdownStories } from "@/stories/components/markdown.stories";
 import { stories as markerStories } from "@/stories/components/marker.stories";
+import { stories as mcpServersStories } from "@/stories/components/mcp-servers.stories";
 import { stories as memoryToolsStories } from "@/stories/components/memory-tools.stories";
 import { stories as menubarStories } from "@/stories/components/menubar.stories";
 import { stories as messageStories } from "@/stories/components/message.stories";
@@ -263,6 +264,7 @@ export const storyFiles: Record<StorySlug, StoryFile> = {
   "tool-approval": toolApprovalStories,
   "tool-row": toolRowStories,
   "composer-tray": composerTrayStories,
+  "mcp-servers": mcpServersStories,
   "memory-tools": memoryToolsStories,
   "credit-meter": creditMeterStories,
   "answer-files": answerFilesStories,
