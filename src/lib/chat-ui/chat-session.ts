@@ -156,6 +156,7 @@ export class ChatSession {
     const transport = createChatTransport({
       selection: () => ({ model: this.model, effort: this.effort }),
       runId: () => this.runId,
+      continues: () => continuesMessage(this.chat.messages),
       editOf: (messageId) =>
         this.sentEdit?.id === messageId && !this.sentEdit.first
           ? this.sentEdit.editOf
@@ -382,6 +383,10 @@ export class ChatSession {
     this.runId = runId;
     this.resumedRunId = runId;
     this.live = false;
+    const continued = continuedMessages(this.chat.messages);
+    if (continued) {
+      this.chat.messages = continued;
+    }
     this.chat.resumeStream().catch(() => undefined);
   }
 
@@ -516,6 +521,45 @@ export class ChatSession {
       await this.chat.stop();
     }
   }
+}
+
+/** Whether a run goes on writing this message, which has parts already. */
+export function continuesMessage(messages: readonly ChatUIMessage[]): boolean {
+  const last = messages.at(-1);
+  return last?.role === "assistant" && last.parts.length > 0;
+}
+
+/**
+ * The conversation as it is while a run continues its last message (after
+ * an approval), or null when the run writes a new one. The stored copy
+ * still holds the request; a run that goes on got its answer. A request
+ * that was declined says so in the stream's first chunks.
+ */
+export function continuedMessages(
+  messages: readonly ChatUIMessage[],
+): ChatUIMessage[] | null {
+  const last = messages.at(-1);
+  if (!(last && continuesMessage(messages))) {
+    return null;
+  }
+  const parts = last.parts.map((part) => {
+    if ("approval" in part && part.state === "approval-requested") {
+      return {
+        ...part,
+        state: "approval-responded",
+        approval: { ...part.approval, approved: true },
+      } as ChatUIMessage["parts"][number];
+    }
+    // The SDK starts a resumed message from nothing unless one of its parts
+    // may still get its result. Questions the user answered may, and this
+    // is how it knows; the stored message replaces it when the run ends.
+    return isToolUIPart(part) &&
+      part.type === `tool-${ASK_USER_TOOL}` &&
+      part.state === "input-available"
+      ? { ...part, providerExecuted: true }
+      : part;
+  });
+  return [...messages.slice(0, -1), { ...last, parts }];
 }
 
 /** Whether a message holds a request or questions nobody has answered. */

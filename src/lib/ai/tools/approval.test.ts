@@ -288,3 +288,59 @@ describe("chatToolApproval", () => {
     expect(multiExecuteSlugs(null)).toEqual([]);
   });
 });
+
+describe("calls to the user's own servers", () => {
+  const call = (toolName: string) => ({
+    toolCall: {
+      toolCallId: "call-1",
+      toolName,
+      input: { server: "Notes", tool: "create_note" },
+    },
+    messages: [] as ModelMessage[],
+  });
+  const asks = (runs: boolean | Error) =>
+    vi.fn(() =>
+      runs instanceof Error ? Promise.reject(runs) : Promise.resolve(runs),
+    );
+
+  it("ask unless the call is known to run unasked, and when unsure", async () => {
+    for (const name of ["callServerTool", "readServerResource"]) {
+      const cases: [boolean | Error, string][] = [
+        [false, "user-approval"],
+        [true, "not-applicable"],
+        [new Error("no database"), "user-approval"],
+      ];
+      for (const [runs, expected] of cases) {
+        const decide = chatToolApproval("ask", undefined, asks(runs));
+        expect(await decide(call(name))).toBe(expected);
+      }
+    }
+  });
+
+  it("never ask in bypass mode, nor for looking at the lists", async () => {
+    const classify = asks(false);
+    const bypass = chatToolApproval("bypass", undefined, classify);
+    expect(await bypass(call("callServerTool"))).toBe("not-applicable");
+    const ask = chatToolApproval("ask", undefined, classify);
+    expect(await ask(call("findServerTools"))).toBe("not-applicable");
+    expect(classify).not.toHaveBeenCalled();
+  });
+
+  it("make the conversation hold outside content", () => {
+    expect(
+      hasOutsideContent([
+        {
+          role: "tool",
+          content: [
+            {
+              type: "tool-result",
+              toolCallId: "call-1",
+              toolName: "findServerTools",
+              output: { type: "json", value: {} },
+            },
+          ],
+        },
+      ]),
+    ).toBe(true);
+  });
+});

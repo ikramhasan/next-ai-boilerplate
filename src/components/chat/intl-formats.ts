@@ -64,3 +64,10 @@ export function numberFormat(locale: Locale): Intl.NumberFormat {
     () => new Intl.NumberFormat(intlLocale(locale)),
   );
 }
+
+export function percentFormat(locale: Locale): Intl.NumberFormat {
+  return cached(
+    `percent:${locale}`,
+    () => new Intl.NumberFormat(intlLocale(locale), { style: "percent" }),
+  );
+}

@@ -542,8 +542,13 @@ users see "Dictation isn't available right now."
 
 ## 15. Connections (Composio)
 
-Optional. Without `COMPOSIO_API_KEY` the app has no connections page and
-the model has no connection tools.
+Optional. Without `COMPOSIO_API_KEY` the connections page lists no apps and
+the model has no connection tools. (Users can still add MCP servers of their
+own there. `MCP_SERVERS_ENABLED=false` turns that off, and with both off the
+page is gone. The app must be able to reach public https addresses for it, and
+never needs `MCP_TEST_ORIGINS`, which is for tests. What users saved for their
+servers is encrypted under `BETTER_AUTH_SECRET`: after a new secret they enter
+their headers and sign in again.)
 
 1. Create a project at platform.composio.dev and copy its API key into
    `COMPOSIO_API_KEY`. Use a project of its own for production: the key can

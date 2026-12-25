@@ -1063,6 +1063,7 @@ export function ChatScreen(props: ChatScreenProps) {
 
   // What the latest answer waits for sits on the composer (`chat-tray.tsx`).
   const tray = useChatTrayState({
+    chatId,
     last,
     busy,
     onApproval: (id, approved) => {

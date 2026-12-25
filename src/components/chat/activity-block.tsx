@@ -5,6 +5,8 @@ import { type ReactNode, useEffect, useEffectEvent, useState } from "react";
 import { useLastShown } from "@/hooks/use-last-shown";
 import { SAVE_FILE_TOOL } from "@/lib/ai/tools/schemas";
 import { useChatAudience } from "./chat-audience";
+import { useChatTray } from "./chat-tray";
+import { percentFormat } from "./intl-formats";
 import { useReasoningTimes } from "./message-parts";
 import { SiteIcon } from "./message-sources";
 import { sourcesOf } from "./sources";
@@ -216,6 +218,22 @@ function toolsLabel(
   };
 }
 
+/** How far a server says it is with the call that runs now. */
+function useProgress(
+  active: boolean,
+  last: ActivityItem | undefined,
+): string | undefined {
+  const locale = useLocale();
+  const progress = useChatTray()?.progress;
+  const percent =
+    active && last?.kind === "tool"
+      ? progress?.get(last.part.toolCallId)
+      : undefined;
+  return percent === undefined
+    ? undefined
+    : percentFormat(locale).format(percent / 100);
+}
+
 export function ActivityBlock({
   items,
   active,
@@ -241,6 +259,7 @@ export function ActivityBlock({
     (item) => item.kind === "tool" || item.text.trim().length > 0,
   );
   const last = items.at(-1);
+  const progress = useProgress(active, last);
   const live = active && audience === "owner";
 
   let label: ReactNode;
@@ -295,7 +314,7 @@ export function ActivityBlock({
     <ToolRow
       slot="activity"
       label={label}
-      detail={active ? undefined : detail}
+      detail={active ? progress : detail}
       failed={failed}
       live={live}
       state={active ? "running" : "done"}

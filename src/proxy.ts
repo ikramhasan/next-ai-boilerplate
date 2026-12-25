@@ -11,6 +11,7 @@ import {
 } from "@/lib/connections/config";
 import { isDictationEnabled } from "@/lib/dictation/config";
 import { log } from "@/lib/log";
+import { mcpServersEnabled } from "@/lib/mcp/config";
 import {
   REFERRAL_COOKIE,
   REFERRAL_COOKIE_MAX_AGE,
@@ -118,6 +119,12 @@ function isSwitchedOff(pathname: string): boolean {
     pathname === "/admin/referrals"
   ) {
     return !billingEnabled();
+  }
+  if (pathname.startsWith("/connections/servers/")) {
+    return !mcpServersEnabled();
+  }
+  if (pathname === "/connections") {
+    return !(connectionsEnabled() || mcpServersEnabled());
   }
   return isConnectionsPath(pathname) && !connectionsEnabled();
 }

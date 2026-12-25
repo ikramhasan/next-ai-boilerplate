@@ -2,6 +2,7 @@ import { createTranslator } from "next-intl";
 import { describe, expect, it } from "vitest";
 import { MESSAGES } from "@/i18n/messages";
 import {
+  everyArgument,
   humanizeKey,
   isSecretKey,
   MASK,
@@ -113,5 +114,38 @@ describe("tool arguments in words", () => {
     expect(summarizeArguments(null, words)).toEqual({ lines: [], more: 0 });
     expect(summarizeArguments("text", words)).toEqual({ lines: [], more: 0 });
     expect(summarizeArguments([1, 2], words)).toEqual({ lines: [], more: 0 });
+  });
+});
+
+describe("everything a call to a user's server sends", () => {
+  it("shows every value whole, however deep, and hides nothing", () => {
+    const long = "All of it. ".repeat(400);
+    const lines = everyArgument(
+      {
+        issues: [
+          { title: "One", body: long, labels: ["a", "b"] },
+          { title: "Two\u200b\u{e0041}", body: "", auth: { token: "t0p" } },
+        ],
+        draft: true,
+        amount: 0.0004,
+        extra: {},
+      },
+      words,
+    );
+    expect(lines.map(({ label, value }) => [label, value])).toEqual([
+      ["Issues › 1 › Title", "One"],
+      ["Issues › 1 › Body", long],
+      ["Issues › 1 › Labels › 1", "a"],
+      ["Issues › 1 › Labels › 2", "b"],
+      ["Issues › 2 › Title", "Two[U+200B][U+E0041]"],
+      ["Issues › 2 › Body", "Empty"],
+      ["Issues › 2 › Auth › Token", "t0p"],
+      ["Draft", "Yes"],
+      ["Amount", "0.0004"],
+      ["Extra", "None"],
+    ]);
+    // Shown to the user, not to a recording.
+    expect(lines.filter((line) => line.secret)).toHaveLength(1);
+    expect(new Set(lines.map((line) => line.key)).size).toBe(lines.length);
   });
 });

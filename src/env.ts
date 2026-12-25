@@ -223,6 +223,23 @@ export const env = createEnv({
     COMPOSIO_MOCK: z.stringbool().default(false),
 
     /**
+     * Users may add their own MCP servers (`src/lib/mcp/`): the server then
+     * connects to addresses they type (public ones, over https). False
+     * turns the feature off.
+     */
+    MCP_SERVERS_ENABLED: z.stringbool().default(true),
+    /**
+     * Tests only: comma-separated origins (`http://127.0.0.1:4711`) an MCP
+     * server may have although they are private or not https. Never set it
+     * where real users are: it opens those addresses to all of them.
+     */
+    MCP_TEST_ORIGINS: z
+      .string()
+      .default("")
+      .transform((value) => value.split(",").filter(Boolean))
+      .pipe(z.array(z.url({ protocol: /^https?$/ }))),
+
+    /**
      * Creem API key: paid plans and their monthly credits
      * (`src/lib/billing/`). A `creem_test_` key talks to the test store,
      * any other to the live one. Unset turns billing off unless CREEM_MOCK

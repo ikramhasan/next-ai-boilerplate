@@ -271,6 +271,62 @@ test("code the model runs and files it saves are in the recording only", async (
   }
 });
 
+test("a user's own server is in the recording only, its key nowhere", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const session = await signIn(db, baseURL ?? "", "analytics-server");
+  await addCookies(context, session);
+  const name = `Desk ${Date.now()}`;
+  const key = `walrus${Date.now()}`;
+  await openRecorded(page, "/connections");
+  await page.getByRole("button", { name: "Add server" }).click();
+  const dialog = page.getByRole("dialog");
+  // The scripted server, two ports below the app's (playwright.config.ts).
+  const port = Number(new URL(baseURL ?? "").port) - 2;
+  await dialog.getByLabel("Address").fill(`http://127.0.0.1:${port}/modern`);
+  await dialog.getByRole("button", { name: "Advanced" }).click();
+  await dialog.getByLabel("Name", { exact: true }).fill(name);
+  await dialog.getByRole("button", { name: "Add header" }).click();
+  await dialog.getByLabel("Header name").fill("X-Desk-Pass");
+  await dialog.getByLabel("Header value").fill(key);
+  await dialog.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(page.getByRole("heading", { name, level: 1 })).toBeVisible();
+
+  await page.goto("/");
+  await expect(async () => {
+    await composer(page).fill("Note it mock:server:create_note");
+    await expect(
+      page.getByRole("button", { name: "Send message" }),
+    ).toBeEnabled({ timeout: 500 });
+  }).toPass();
+  await composer(page).press("Enter");
+  const request = page.locator('[data-slot="approval-request"]');
+  await expect(request).toContainText("Milk and bread", { timeout: 60_000 });
+  await request.getByRole("button", { name: "Run", exact: true }).click();
+  await expect(page.getByText("Your server answered (done)")).toBeVisible({
+    timeout: 60_000,
+  });
+  await expect(page.getByRole("button", { name: "Stop" })).toHaveCount(0);
+  await page.goto("/settings/usage");
+  await expect
+    .poll(
+      async () =>
+        JSON.stringify(
+          (await eventsOf(session.userId)).filter(
+            ({ event }) => event === "$snapshot",
+          ),
+        ),
+      { timeout: 30_000 },
+    )
+    .toContain(name);
+  for (const text of [name, "X-Desk-Pass", "Milk and bread", "create_note"]) {
+    expect((await seen(text, "rest")).samples, text).toEqual([]);
+  }
+  expect((await seen(key)).samples).toEqual([]);
+});
+
 test("why a plan was cancelled is an event, its words are nowhere", async ({
   page,
   context,

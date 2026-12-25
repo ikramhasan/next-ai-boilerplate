@@ -4,6 +4,8 @@ import { defineConfig, devices } from "@playwright/test";
 const PORT = Number(process.env.E2E_PORT ?? 3939);
 // The stand-in analytics provider (e2e/analytics-server.mts).
 const ANALYTICS_PORT = PORT - 1;
+// The scripted MCP server users add as their own (e2e/mcp-server.mts).
+const MCP_PORT = PORT - 2;
 const isCI = Boolean(process.env.CI);
 // The projects that flip app-wide switches run after "chromium" so they never
 // run beside it on one server. CI shards "chromium" across machines and runs
@@ -87,6 +89,11 @@ export default defineConfig({
       reuseExistingServer: !isCI,
     },
     {
+      command: `node e2e/mcp-server.mts ${MCP_PORT}`,
+      url: `http://127.0.0.1:${MCP_PORT}/_seen`,
+      reuseExistingServer: !isCI,
+    },
+    {
       // CI builds in an earlier step; locally, build first so tests never run
       // stale code. `db:migrate` applies pending migrations, the app's and
       // the workflow tables' (idempotent).
@@ -104,6 +111,9 @@ export default defineConfig({
         // Connections use the in-process mock provider, never Composio (a
         // real key in `.env.local` is ignored while this is on).
         COMPOSIO_MOCK: "true",
+        // Users' own MCP servers may be the scripted one, though it is
+        // local and plain http; every other private address stays refused.
+        MCP_TEST_ORIGINS: `http://127.0.0.1:${MCP_PORT}`,
         // Billing uses the in-process mock provider too, never Creem.
         CREEM_MOCK: "true",
         // Analytics is on, sent to the stand-in: the server's side of it in

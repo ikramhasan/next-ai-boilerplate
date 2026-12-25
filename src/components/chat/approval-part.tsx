@@ -1,10 +1,14 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Field, FieldLabel } from "@/components/ui/field";
+import { allowNamedToolAction } from "@/lib/mcp/actions";
 import { useChatAudience } from "./chat-audience";
 import { MemoryEntryPreview } from "./memory-entry-preview";
+import { ServerArguments } from "./server-arguments";
 import {
   ApprovalDetails,
   PreviewText,
@@ -23,6 +27,7 @@ import {
 } from "./tool-presentation";
 import { ToolRow, WaitingLine } from "./tool-row";
 import { TrayHeader, TrayMark } from "./tray-parts";
+import { useNamedServers } from "./use-named-servers";
 
 /** Actions shown before "Show all" (a batch may hold up to 50). */
 const VISIBLE_ACTIONS = 4;
@@ -147,7 +152,10 @@ function RequestBody({ part, name }: { part: ToolPartData; name: string }) {
   const description = presentation.approval?.description?.(step, words);
   const code = presentation.code?.(step);
   const preview = presentation.preview?.(step, words);
-  const details = (presentation.approval?.details?.(step, words) ?? []).filter(
+  const calls = name === "callServerTool";
+  const details = (
+    (calls ? null : presentation.approval?.details?.(step, words)) ?? []
+  ).filter(
     (detail, _index, every) => detail.fields.length > 0 || every.length > 1,
   );
   const shownDetails = all ? details : details.slice(0, VISIBLE_ACTIONS);
@@ -155,7 +163,13 @@ function RequestBody({ part, name }: { part: ToolPartData; name: string }) {
   // A memory to forget is shown in its own words, looked up on the server
   // for the viewer's own id (never the model's words for it).
   const forgets = forgottenRef(name, step);
-  if (!(description || code || forgets || preview || details.length > 0)) {
+  const sent = calls
+    ? (step.input as { arguments?: object } | undefined)?.arguments
+    : undefined;
+  const sends = sent !== undefined && Object.keys(sent).length > 0;
+  if (
+    !(sends || description || code || forgets || preview || details.length > 0)
+  ) {
     return null;
   }
   return (
@@ -168,6 +182,7 @@ function RequestBody({ part, name }: { part: ToolPartData; name: string }) {
       {code ? <ToolCodeBlock code={code} /> : null}
       {forgets ? <MemoryEntryPreview entryRef={forgets} /> : null}
       {preview ? <PreviewText preview={preview} /> : null}
+      {sends ? <ServerArguments value={sent} /> : null}
       {shownDetails.length > 0 ? (
         <ApprovalDetails details={shownDetails} />
       ) : null}
@@ -190,6 +205,61 @@ function RequestBody({ part, name }: { part: ToolPartData; name: string }) {
  * with Gmail?"), Decline and Approve; under them what exactly would run,
  * in words. Only the owner ever gets it.
  */
+/** The call a request would make to one of the user's own servers. */
+function serverCallOf(
+  name: string,
+  step: ToolStep<unknown, unknown>,
+): { server: string; tool: string | null } | null {
+  const { server, tool } = (step.input ?? {}) as {
+    server?: unknown;
+    tool?: unknown;
+  };
+  return (name === "callServerTool" || name === "readServerResource") &&
+    typeof server === "string"
+    ? { server, tool: typeof tool === "string" ? tool : null }
+    : null;
+}
+
+/** Where the call goes, and whether the next one like it should ask. */
+function ServerCallNote({
+  call,
+  always,
+  onAlways,
+}: {
+  call: { server: string; tool: string | null };
+  always: string | null;
+  /** The version of the tool to allow (its fingerprint), or null. */
+  onAlways: (always: string | null) => void;
+}) {
+  const t = useTranslations("chat.servers");
+  const id = useId();
+  const [server] = useNamedServers([call.server], call.tool);
+  const version = server?.fingerprint;
+  return (
+    <div className="flex min-w-0 flex-col gap-2 px-3 pb-3 text-sm sm:ps-11">
+      {/* Its line is there from the start: nothing moves when it arrives. */}
+      <span dir="ltr" className="h-5 truncate text-start text-muted-foreground">
+        {server?.host}
+      </span>
+      {call.tool ? (
+        <Field orientation="horizontal" className="w-fit">
+          <Checkbox
+            id={id}
+            checked={always !== null}
+            disabled={!version}
+            onCheckedChange={(checked) =>
+              onAlways((checked === true && version) || null)
+            }
+          />
+          <FieldLabel htmlFor={id} className="font-normal">
+            {t("alwaysAllow")}
+          </FieldLabel>
+        </Field>
+      ) : null}
+    </div>
+  );
+}
+
 export function ApprovalRequest({
   part,
   disabled,
@@ -207,6 +277,19 @@ export function ApprovalRequest({
   const approvalId = part.approval?.id;
   const title = presentation.approval?.title(step, words) ?? t("approveThis");
   const Icon = presentation.icon;
+  const serverCall = serverCallOf(name, step);
+  const [always, setAlways] = useState<string | null>(null);
+  async function approve(id: string) {
+    if (always && serverCall?.tool) {
+      // Not saved: this call still runs, and the next one asks again.
+      await allowNamedToolAction({
+        server: serverCall.server,
+        tool: serverCall.tool,
+        fingerprint: always,
+      }).catch(() => undefined);
+    }
+    onApproval(id, true);
+  }
   return (
     <section
       data-slot="approval-request"
@@ -234,7 +317,11 @@ export function ApprovalRequest({
             <Button
               size="sm"
               disabled={disabled || !approvalId}
-              onClick={() => approvalId && onApproval(approvalId, true)}
+              onClick={() => {
+                if (approvalId) {
+                  approve(approvalId).catch(() => undefined);
+                }
+              }}
             >
               {presentation.approval?.approve(words) ?? t("approve")}
             </Button>
@@ -242,6 +329,13 @@ export function ApprovalRequest({
         }
       />
       <RequestBody part={part} name={name} />
+      {serverCall ? (
+        <ServerCallNote
+          call={serverCall}
+          always={always}
+          onAlways={setAlways}
+        />
+      ) : null}
     </section>
   );
 }

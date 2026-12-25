@@ -6,26 +6,27 @@ crashes, and where each piece lives. Rules for changing it are in AGENTS.md
 
 ## Moving parts
 
-| Piece            | File                                                                                     | Role                                                                                                                                                                               |
-| ---------------- | ---------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `POST /api/chat` | `src/lib/ai/chat/start-turn.ts`                                                          | Validates, enforces limits, works out the turn from the database (never from client-sent history), starts the run, saves the user message, streams the run back.                   |
-| The turn         | `src/workflows/chat-turn.ts`                                                             | One `"use workflow"` run per assistant turn: a `WorkflowAgent` (AI SDK) streaming into the run's durable stream, a stop hook, a title step, a final save.                          |
-| Model            | `src/lib/ai/chat/model.ts`, `meter.ts`                                                   | Wraps Anthropic (or the mock) inside each model step: loads attachment bytes, meters the call into `model_call`, times reasoning.                                                  |
-| Steps            | `src/lib/ai/chat/turn-steps.ts`, `src/lib/ai/tools/`                                     | The turn's own steps (save, title, mark the kept call) and the tools.                                                                                                              |
-| Stream pipeline  | `src/lib/ai/chat/stream.ts`                                                              | Raw durable stream to UI chunks, with usage as message metadata. The POST, every reconnect and the final save run the same deterministic pipeline, so chunk indexes agree.         |
-| Reconnect        | `/api/chat/[chatId]/stream`, `/api/chat/[chatId]/runs/[runId]/stream`                    | Replay a run's stream from a chunk index.                                                                                                                                          |
-| Stop             | `/api/chat/[chatId]/stop`                                                                | Resumes the run's hook with `stop`.                                                                                                                                                |
-| Client           | `src/lib/chat-ui/transport.ts`, `chat-session.ts`, `src/components/chat/chat-screen.tsx` | `useChat` with a transport that reconnects (retrying through outages) and a per-tab session registry.                                                                              |
-| Worker           | `src/server-startup.ts`                                                                  | The Postgres World's queue worker, in the server process; delivers jobs to `/.well-known/workflow/v1/flow` over loopback.                                                          |
-| Request guard    | `src/request-guard/`                                                                     | Loaded by Node before the server: only the worker's own deliveries (loopback plus a per-process credential) reach the workflow routes; records each request's peer IP.             |
-| Usage visibility | `src/lib/ai/chat/usage-visibility.ts`                                                    | Strips usage from message metadata on its way to a viewer who is not an admin (page, chat JSON, every stream), one chunk out per chunk in. Storage is untouched.                   |
-| Admin            | `src/lib/admin/`, `src/app/[locale]/(admin)/admin/`, `scripts/admin.mts`                 | Bans, per-user caps, app switches, read-only views of accounts and usage, and (audited) of a user's chats. See "Admin" below and AGENTS.md.                                        |
-| Credits          | `src/lib/credits/`, `usage-store.ts`                                                     | Each `model_call` is charged in credits (cost plus markup); a user's balance is grants minus charges, recomputed per read. See "Credits" below.                                    |
-| Attachments      | `src/lib/attachments/`, `/api/attachments`                                               | Uploads checked and turned, once, into what the model reads (WebP, PDF or text); the document converter makes PDFs of Word and PowerPoint. See "Attachments" below.                |
-| Connections      | `src/lib/connections/`, `src/lib/ai/tools/composio-*.ts`, `/connections`                 | Outside apps through Composio: four static tools that forward to its meta tools for the run's owner, a synced catalogue, per-user connect and disconnect. See "Connections" below. |
-| Sharing          | `src/lib/sharing/`, `src/app/[locale]/share/[id]/`, `/api/share`                         | A read-only snapshot of a chat for invited email addresses or anyone with the link; one access predicate, one sanitiser. See "Sharing" below.                                      |
-| Memory           | `src/lib/memory/`, `src/lib/ai/tools/memory.ts`, `/settings/memory`                      | A user's saved facts: a snapshot stored in a new user message, two tools that save and delete under caps, a settings page. See "Memory" below.                                     |
-| Local replica    | `src/lib/sync/`, `/api/sync`                                                             | The browser's copy of the user's chats: versions stamped at commit, a pull, a hint stream, queued edits. See "Local replica" below.                                                |
+| Piece              | File                                                                                     | Role                                                                                                                                                                               |
+| ------------------ | ---------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /api/chat`   | `src/lib/ai/chat/start-turn.ts`                                                          | Validates, enforces limits, works out the turn from the database (never from client-sent history), starts the run, saves the user message, streams the run back.                   |
+| The turn           | `src/workflows/chat-turn.ts`                                                             | One `"use workflow"` run per assistant turn: a `WorkflowAgent` (AI SDK) streaming into the run's durable stream, a stop hook, a title step, a final save.                          |
+| Model              | `src/lib/ai/chat/model.ts`, `meter.ts`                                                   | Wraps Anthropic (or the mock) inside each model step: loads attachment bytes, meters the call into `model_call`, times reasoning.                                                  |
+| Steps              | `src/lib/ai/chat/turn-steps.ts`, `src/lib/ai/tools/`                                     | The turn's own steps (save, title, mark the kept call) and the tools.                                                                                                              |
+| Stream pipeline    | `src/lib/ai/chat/stream.ts`                                                              | Raw durable stream to UI chunks, with usage as message metadata. The POST, every reconnect and the final save run the same deterministic pipeline, so chunk indexes agree.         |
+| Reconnect          | `/api/chat/[chatId]/stream`, `/api/chat/[chatId]/runs/[runId]/stream`                    | Replay a run's stream from a chunk index.                                                                                                                                          |
+| Stop               | `/api/chat/[chatId]/stop`                                                                | Resumes the run's hook with `stop`.                                                                                                                                                |
+| Client             | `src/lib/chat-ui/transport.ts`, `chat-session.ts`, `src/components/chat/chat-screen.tsx` | `useChat` with a transport that reconnects (retrying through outages) and a per-tab session registry.                                                                              |
+| Worker             | `src/server-startup.ts`                                                                  | The Postgres World's queue worker, in the server process; delivers jobs to `/.well-known/workflow/v1/flow` over loopback.                                                          |
+| Request guard      | `src/request-guard/`                                                                     | Loaded by Node before the server: only the worker's own deliveries (loopback plus a per-process credential) reach the workflow routes; records each request's peer IP.             |
+| Usage visibility   | `src/lib/ai/chat/usage-visibility.ts`                                                    | Strips usage from message metadata on its way to a viewer who is not an admin (page, chat JSON, every stream), one chunk out per chunk in. Storage is untouched.                   |
+| Admin              | `src/lib/admin/`, `src/app/[locale]/(admin)/admin/`, `scripts/admin.mts`                 | Bans, per-user caps, app switches, read-only views of accounts and usage, and (audited) of a user's chats. See "Admin" below and AGENTS.md.                                        |
+| Credits            | `src/lib/credits/`, `usage-store.ts`                                                     | Each `model_call` is charged in credits (cost plus markup); a user's balance is grants minus charges, recomputed per read. See "Credits" below.                                    |
+| Attachments        | `src/lib/attachments/`, `/api/attachments`                                               | Uploads checked and turned, once, into what the model reads (WebP, PDF or text); the document converter makes PDFs of Word and PowerPoint. See "Attachments" below.                |
+| Connections        | `src/lib/connections/`, `src/lib/ai/tools/composio-*.ts`, `/connections`                 | Outside apps through Composio: four static tools that forward to its meta tools for the run's owner, a synced catalogue, per-user connect and disconnect. See "Connections" below. |
+| Custom MCP servers | `src/lib/mcp/`, `src/lib/ai/tools/mcp-*.ts`, `/connections/servers/[id]`                 | Servers users add by address: three static tools that search and call them, a guarded network path, sealed secrets, OAuth. See "Custom MCP servers" below.                         |
+| Sharing            | `src/lib/sharing/`, `src/app/[locale]/share/[id]/`, `/api/share`                         | A read-only snapshot of a chat for invited email addresses or anyone with the link; one access predicate, one sanitiser. See "Sharing" below.                                      |
+| Memory             | `src/lib/memory/`, `src/lib/ai/tools/memory.ts`, `/settings/memory`                      | A user's saved facts: a snapshot stored in a new user message, two tools that save and delete under caps, a settings page. See "Memory" below.                                     |
+| Local replica      | `src/lib/sync/`, `/api/sync`                                                             | The browser's copy of the user's chats: versions stamped at commit, a pull, a hint stream, queued edits. See "Local replica" below.                                                |
 
 ## Data model
 
@@ -54,6 +55,11 @@ user ─┬─ chat ─┬─ message (a tree: parent_id; branches are siblings)
       ├─ user_setting (tool permission mode: ask | bypass; memory on/off)
       ├─ memory      (saved memories: one row per entry, `ref` the short id;
       │               source_chat_id set null when that chat goes)
+      ├─ mcp_server  (a server the user added: address, sealed secrets, its
+      │    │          lists as last read)
+      │    ├─ mcp_tool_rule (a tool that runs without asking, by fingerprint)
+      │    ├─ mcp_sign_in   (an OAuth sign-in on its way; one use)
+      │    └─ mcp_call      (a call in progress: progress, what the server asks)
       └─ connection_session (the Composio session of a chat, or of the
                       user for the connections page)
 
@@ -1194,6 +1200,124 @@ scripted in-process fake with a 30-app catalogue and a stand-in sign-in
 page (`/connections/mock-authorize`, a 404 otherwise). Its rows carry
 `source = 'mock'`, so tests on a developer's database leave the real
 catalogue alone.
+
+## Custom MCP servers
+
+Users add any remote MCP server by its address and the assistant uses its
+tools (`src/lib/mcp/`). It needs nothing from the operator and does not
+depend on connections. Rules for changing it are in AGENTS.md ("Custom MCP
+servers").
+
+**The protocol.** The official client (`@modelcontextprotocol/client`)
+speaks both generations. The current one (2026-07-28) has no handshake or
+session: every request stands on its own, and a server that needs something
+from the user ends the request with `input_required` and is called again with
+the answer. Most servers still speak an older one (2025-11-25 and before:
+`initialize`, a session, requests from the server on the open stream), and a
+few the first transport (HTTP+SSE). `connection.ts` tries them in that order
+and remembers what answered (`mcp_server.transport`, `protocol`). A
+connection lives for one piece of work; nothing is kept open between.
+
+**How the model finds and calls tools.** A user's servers cannot be in the
+tool list: it is the cached prefix, thinking blocks are bound to it, and runs
+replay against it, while a server changes its tools whenever it likes. So
+there are three static tools, offered while the user has a server switched
+on (`ChatTurnInput.servers`):
+
+1. `findServerTools` searches the lists we keep (`mcp_server.catalogue`) and
+   returns the best few tools with their schemas. The lists are read
+   again when they are older than the server's `ttlMs` (between a minute and
+   a day; ten minutes when it does not say), when a tool is missing, and
+   after a call the server refused as malformed.
+2. `callServerTool` calls one, and `readServerResource` reads a resource.
+
+What a server returns is ordinary tool output in the message, so later turns
+send the same bytes. Images and files become attachments of the answer.
+
+**A call, step by step** (`mcp-call.ts`, `calls.ts`). The tool is workflow
+code around steps, because a call can outlive any request:
+
+- `startCall` finds the tool, checks the permission again, connects, claims
+  the call (`tool_effect`) and sends it. How it ends is told apart with
+  care, because "failed" invites the model to try again: only a refusal by
+  the server, or a request that never got a connection, is `failed`
+  (`McpError.notRun`). A 5xx (a gateway's timeout included), a cut
+  connection, a deadline and an answer too large to read are `unknown`.
+- The server asks the user something: its questions go into `mcp_call`, the
+  run sleeps on a hook, the browser (which reads `/api/mcp/calls` while a call
+  runs) shows them in the composer's tray, `answerRequest` checks and seals
+  the answer and wakes the run, and `resumeCall` calls again with it. Ten
+  minutes without an answer count as "cancel". An older server asks on the
+  open connection instead: the step itself waits, five minutes at most and
+  for two questions of a user at a time, because it holds a worker. Or it
+  refuses until the user has opened a page (error -32042), which becomes
+  the same question. `patience.ts` is the clock of a request: news extends
+  it, up to a total, and it stands still while a question waits.
+- A user has at most six calls going, waiting ones included.
+- The server turns the call into a task (the tasks extension): the run
+  sleeps between `tasks/get` calls, for up to 15 minutes and ten questions. What
+  the user answers a task goes with the next look at it, again if it was
+  lost. A task is `failed` only when the server says so: one that cannot be
+  reached, or took too long, is `unknown`.
+- Stop closes the request (which cancels it), or cancels the task.
+
+**Approval.** A server's hint that a tool only reads is a claim by whoever
+runs it. In `ask` every call asks, until the user switches a tool to run
+without asking, in the request or on the server's page. That rule holds the
+fingerprint of the tool as it was on the screen: a server that later changes
+the tool's description, schemas or claims is asked about again. "Always
+allow all" on that page writes the same rule for each tool shown, so a tool
+the server adds later asks. The request
+shows every value the call sends, nested ones too, uncut and unmasked, with
+invisible characters spelled out (`server-arguments.tsx`): what it left out
+is what a planted instruction would hide. A resource runs unasked
+only when the server listed exactly that uri: any other is text the model
+wrote, and could carry the conversation out.
+
+**The network.** `guarded-fetch.ts` is the one way out. It accepts https
+only, and gives the socket a `lookup` that refuses a name unless all its
+addresses are public and then connects to those very addresses, so there is
+no moment between the check and the connection in which DNS can change.
+Redirects are not followed there; the SDK follows one only within the same
+origin, through the same function. OAuth discovery, registration and tokens
+take the same path with smaller limits. Every request has a deadline and a
+size limit counted after decompression, and reading a server's lists has one
+deadline and one budget for all of its pages.
+
+**What a server speaks** is remembered (`mcp_server.protocol`), so a call to a
+server of the current protocol is one request. Reading its lists always asks
+again, and an answer that is not the protocol forgets it.
+
+**Signing in** (`oauth.ts`, `sign-in.ts`). When a server answers 401, the
+page offers to sign in. The SDK does discovery (protected resource metadata,
+then OAuth or OpenID metadata), PKCE, resource indicators and the issuer
+checks. Our client is, in order: the id the user registered there; our
+metadata document's address (`/api/mcp/client-metadata`, where the
+authorization server reads clients from their address and we are on https);
+dynamic registration. If none works the page asks for a client id. A client id
+and secret can also sign in alone (client credentials). DPoP is used where
+the authorization server offers it. A server that later asks for more
+permissions (`insufficient_scope`) sends the user back with the old and new
+ones together, and stays "sign in" until they do. A refresh token works once,
+so one process at a time refreshes a server's (`refreshing_until`, a lease),
+and what it got is stored only over the version it started from: a sign-out
+in between stands. Signing out and removing a server revoke the token where
+the authorization server takes that; deleting the account only deletes it.
+
+**Secrets at rest** are AES-256-GCM under a key derived from
+`BETTER_AUTH_SECRET`, bound to their row and field. Rotating that secret
+means users sign in at their servers, and type their headers, again.
+
+**What is left out**, and why: stdio servers (they would run a user's
+command on our machine); sampling, roots and logging (deprecated by the
+specification, and sampling would let a server spend the user's credits);
+`subscriptions/listen` (a stream held open per user and server; the lists'
+age and errors do its work); MCP Apps (a server's own HTML needs an origin of
+its own); skills (still in beta, and instructions to follow need an approval
+of their own); events (nothing runs here while the user is away); a server's
+icons (third-party images in the page). The model is told about an image but
+does not see it. A server that asks the user something in the middle of
+reading a resource or filling in a prompt gets an error: only calls wait.
 
 ## Memory
 

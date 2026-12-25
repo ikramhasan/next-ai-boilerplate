@@ -18,5 +18,6 @@
   "sharedChats": "Shared chats",
   "invited": "You’re invited to {appName}",
   "referrals": "Invite friends",
+  "server": "Server",
   "signInAlert": "New sign-in"
 }

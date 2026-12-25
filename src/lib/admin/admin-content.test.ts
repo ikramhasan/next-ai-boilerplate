@@ -118,6 +118,12 @@ const ALLOWED_IMPORTS: {
   { source: /^@\/lib\/ai\/chat\/history$/, allowed: new Set() },
   { source: /^@\/lib\/ai\/chat\/questions$/, allowed: new Set() },
   { source: /^@\/lib\/attachments\/(store|model|serve)$/, allowed: new Set() },
+  // Users' own MCP servers: their addresses, secrets and tools.
+  {
+    source: /(^@\/db\/schema\/mcp$)|(\/schema\/mcp$)/,
+    allowed: new Set(),
+  },
+  { source: /^@\/lib\/mcp\//, allowed: new Set() },
   { source: /^\.\/chats$/, allowed: new Set() },
 ];
 
