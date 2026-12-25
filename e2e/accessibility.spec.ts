@@ -75,8 +75,12 @@ for (const look of LOOKS) {
     });
 
     test("a chat, its share dialog and settings", async ({ page, baseURL }) => {
+      // The account's language wins over the browser's.
+      await db.query('update "user" set locale = $1 where id = $2', [
+        locale,
+        session.userId,
+      ]);
       await addCookies(page.context(), session);
-      // After the session's cookies, which name the language it began in.
       await speak(page.context(), baseURL);
       await page.goto(`/chat/${chatId}`);
       await expect(page.locator("html")).toHaveAttribute("lang", locale);
