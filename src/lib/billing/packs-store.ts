@@ -191,7 +191,12 @@ export type PackSyncResult =
   | { outcome: "ignored"; reason: string };
 
 /** Payment statuses a pack is first granted on (a refund is applied after). */
-const PAID_PAYMENT_STATUSES = ["paid", "refunded", "partially_refunded"];
+const PAID_PAYMENT_STATUSES = [
+  "paid",
+  "refunded",
+  "partialRefund",
+  "partially_refunded",
+];
 
 function orderRow(tx: Transaction | typeof db, checkoutId: string) {
   return tx
@@ -423,7 +428,8 @@ async function ownerOf(
   }
   if (isAutoPackProduct(checkout.productExternalId)) {
     const purchase = await chargeBehindCheckout(db, checkout, pack.id);
-    if (purchase) {
+    const named = checkout.userId;
+    if (purchase && (named === null || named === purchase.userId)) {
       return { userId: purchase.userId, autoChargeId: purchase.id };
     }
     // Our own answer may have written the row, and settled the purchase,

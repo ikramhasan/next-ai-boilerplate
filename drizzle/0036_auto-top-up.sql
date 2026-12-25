@@ -10,6 +10,7 @@ CREATE TABLE "auto_top_up" (
 	"threshold_micros" bigint NOT NULL,
 	"monthly_limit_cents" integer NOT NULL,
 	"customer_id" text,
+	"card_key" uuid,
 	"consent_id" text,
 	"last_price_cents" integer DEFAULT 0 NOT NULL,
 	"last_paid_cents" integer DEFAULT 0 NOT NULL,
@@ -20,7 +21,7 @@ CREATE TABLE "auto_top_up" (
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "auto_top_up_source_check" CHECK ("auto_top_up"."source" in ('live', 'test', 'mock')),
 	CONSTRAINT "auto_top_up_off_reason_check" CHECK ("auto_top_up"."off_reason" in ('user', 'plan', 'declined', 'card', 'price', 'refunded', 'disputed', 'unknown') and not "auto_top_up"."enabled" or "auto_top_up"."off_reason" is null and "auto_top_up"."enabled"),
-	CONSTRAINT "auto_top_up_card_check" CHECK (not "auto_top_up"."enabled" or "auto_top_up"."customer_id" is not null),
+	CONSTRAINT "auto_top_up_card_check" CHECK ((not "auto_top_up"."enabled" or "auto_top_up"."customer_id" is not null) and ("auto_top_up"."customer_id" is null) = ("auto_top_up"."card_key" is null)),
 	CONSTRAINT "auto_top_up_amounts_check" CHECK ("auto_top_up"."price_cents" > 0 and "auto_top_up"."credit_micros" > 0 and "auto_top_up"."threshold_micros" > 0 and "auto_top_up"."monthly_limit_cents" >= "auto_top_up"."price_cents")
 );
 --> statement-breakpoint
@@ -28,6 +29,7 @@ CREATE TABLE "auto_top_up_charge" (
 	"id" uuid PRIMARY KEY DEFAULT uuidv7() NOT NULL,
 	"user_id" uuid NOT NULL,
 	"source" text NOT NULL,
+	"card_key" uuid NOT NULL,
 	"customer_id" text NOT NULL,
 	"product_id" text NOT NULL,
 	"consent_id" text,

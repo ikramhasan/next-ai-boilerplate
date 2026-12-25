@@ -57,7 +57,14 @@ function isRetryableStatus(status: number): boolean {
 const RETRY_DELAY_MS = 300;
 
 /** The statuses of a payment that went through, whatever came after. */
-const TOOK_MONEY = ["paid", "refunded", "partially_refunded", "chargeback"];
+const TOOK_MONEY = [
+  "paid",
+  "refunded",
+  "partialRefund",
+  "partially_refunded",
+  "chargeback",
+  "chargedBack",
+];
 
 /** The REST origin the key belongs to: test keys never reach the live API. */
 function baseUrlFor(apiKey: string): string {

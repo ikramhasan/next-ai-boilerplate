@@ -6,6 +6,7 @@ import {
   autoTopUp,
   autoTopUpCharge,
   type CreditPackOrderRow,
+  creditPackOrder,
 } from "@/db/schema/billing";
 import { log } from "@/lib/log";
 import { isWorthTelling, type TopUpOffReason } from "./auto-top-up";
@@ -23,6 +24,8 @@ import { CREDIT_PACKS, currentPackId } from "./packs";
 
 type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 type Database = Transaction | typeof db;
+
+const NO_CARD = { customerId: null, cardKey: null, consentId: null };
 
 /**
  * Turn it off, and say so by email when the user did not do it. Nothing
@@ -45,15 +48,34 @@ export async function switchOff(
       offReason: reason,
       noticeDueAt: isWorthTelling(reason) ? sql`now()` : null,
       switchedAt: sql`now()`,
-      ...(forgetCard && { customerId: null, consentId: null }),
+      ...(forgetCard && NO_CARD),
     })
     .where(and(mine, eq(autoTopUp.enabled, true)));
   if (forgetCard) {
-    await tx
-      .update(autoTopUp)
-      .set({ customerId: null, consentId: null })
-      .where(mine);
+    await tx.update(autoTopUp).set(NO_CARD).where(mine);
   }
+}
+
+/**
+ * The account's email changes. The provider files customers by address, so
+ * whoever has the old one next would be the customer we charge: forget the
+ * saved card, and what a checkout still open under that address would put
+ * in force (paying it still grants its pack).
+ */
+export async function leaveAddress(
+  tx: Transaction,
+  userId: string,
+): Promise<void> {
+  await switchOff(tx, userId, "card", { forgetCard: true });
+  await tx
+    .update(creditPackOrder)
+    .set({ topUpThresholdMicros: null, topUpMonthlyLimitCents: null })
+    .where(
+      and(
+        eq(creditPackOrder.userId, userId),
+        ne(creditPackOrder.status, "paid"),
+      ),
+    );
 }
 
 /**
@@ -74,8 +96,7 @@ async function detachOthers(
       offReason: sql`case when ${wasOn} then 'card' else ${autoTopUp.offReason} end`,
       noticeDueAt: sql`case when ${wasOn} then now() else ${autoTopUp.noticeDueAt} end`,
       switchedAt: sql`case when ${wasOn} then now() else ${autoTopUp.switchedAt} end`,
-      customerId: null,
-      consentId: null,
+      ...NO_CARD,
     })
     .where(
       and(
@@ -130,6 +151,7 @@ export async function turnOnFromOrder(
     thresholdMicros,
     monthlyLimitCents,
     customerId,
+    cardKey: sql`gen_random_uuid()`,
     consentId: null,
     lastPriceCents: priceCents * units,
     lastPaidCents: payment.amountPaidCents,

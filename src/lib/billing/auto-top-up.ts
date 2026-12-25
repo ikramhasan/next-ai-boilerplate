@@ -159,4 +159,6 @@ export interface AutoTopUpView {
   offReason: TopUpOffReason | null;
   /** On, but not buying: the month's limit, or the plan (`hold`). */
   waiting: "limit" | "hold" | null;
+  /** False once it is no longer offered: it can only be turned off. */
+  canChange: boolean;
 }

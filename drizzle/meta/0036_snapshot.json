@@ -1,5 +1,5 @@
 {
-  "id": "6c0a50f4-d67a-4e45-8b6b-74daa921c3d3",
+  "id": "142caa7e-41ec-45ad-8b9b-d0481cca4415",
   "prevId": "85447e84-e19d-44b8-bb0c-1565ea1811d4",
   "version": "7",
   "dialect": "postgresql",
@@ -2147,6 +2147,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "card_key": {
+          "name": "card_key",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
         "consent_id": {
           "name": "consent_id",
           "type": "text",
@@ -2305,7 +2311,7 @@
         },
         "auto_top_up_card_check": {
           "name": "auto_top_up_card_check",
-          "value": "not \"auto_top_up\".\"enabled\" or \"auto_top_up\".\"customer_id\" is not null"
+          "value": "(not \"auto_top_up\".\"enabled\" or \"auto_top_up\".\"customer_id\" is not null) and (\"auto_top_up\".\"customer_id\" is null) = (\"auto_top_up\".\"card_key\" is null)"
         },
         "auto_top_up_amounts_check": {
           "name": "auto_top_up_amounts_check",
@@ -2334,6 +2340,12 @@
         "source": {
           "name": "source",
           "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "card_key": {
+          "name": "card_key",
+          "type": "uuid",
           "primaryKey": false,
           "notNull": true
         },

@@ -1004,10 +1004,14 @@ scheduler, 1 min ─┴─► balance below the level?
   An address that moves to another account takes the customer with it: the
   payment that saves the new card switches the earlier holder off in the
   same transaction, and later charges carry the `consent_id` they were
-  agreed under. The email change itself forgets the card, before anyone else
-  can have the address.
-- **Another card.** "Use another card" goes through the checkout again; the
-  new card replaces the old one when it is paid.
+  agreed under. The email change itself forgets the card, and what a
+  checkout still open would have switched on, before anyone else can have
+  the address (`leaveAddress`).
+- **Another card.** "Buy with another card" goes through the checkout again;
+  the new card replaces the old one when it is paid. The provider's customer
+  stays the same, so each saved card has a key of ours (`card_key`), copied
+  onto its purchases: what becomes of an old card's purchase never switches
+  the new one off.
 - **Switched off by the operator** (`CREEM_AUTO_TOP_UP` unset): nothing new
   is bought, open purchases are still followed and emails still sent, and
   whoever has it on still sees the card on the billing page, to turn it off.

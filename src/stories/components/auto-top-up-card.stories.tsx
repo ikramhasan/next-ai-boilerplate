@@ -16,6 +16,7 @@ const OFF: AutoTopUpView = {
   hasCard: false,
   offReason: null,
   waiting: null,
+  canChange: true,
 };
 
 const ON: AutoTopUpView = {
@@ -24,6 +25,7 @@ const ON: AutoTopUpView = {
   hasCard: true,
   offReason: null,
   waiting: null,
+  canChange: true,
 };
 
 function Fake({

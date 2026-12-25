@@ -7,6 +7,7 @@ import {
   isNotNull,
   isNull,
   lte,
+  ne,
   or,
   sql,
 } from "drizzle-orm";
@@ -59,6 +60,7 @@ import {
   TOP_UP_LOOK_AGAIN_MS,
   TOP_UP_NOTICE_GIVE_UP_MS,
   TOP_UP_NOTICE_RETRY_MS,
+  TOP_UP_OLD_CARD_MS,
   TOP_UP_RESEND_MS,
 } from "./limits";
 import { providerLink } from "./manage";
@@ -251,7 +253,7 @@ function claimPurchase(
   return db.transaction(async (tx) => {
     const row = await mayBuy(tx, userId);
     // The pack may have been changed since its product was looked up.
-    if (!row?.customerId || row.pack !== agreed.pack) {
+    if (!(row?.customerId && row.cardKey) || row.pack !== agreed.pack) {
       return null;
     }
     const [claimed] = await tx
@@ -259,6 +261,7 @@ function claimPurchase(
       .values({
         userId,
         source: billingSource(),
+        cardKey: row.cardKey,
         customerId: row.customerId,
         productId: agreed.productId,
         consentId: row.consentId,
@@ -309,7 +312,7 @@ async function closeFailed(
       .where(mine(purchase.userId))
       .for("update");
     // The failure of a card the user has replaced since says nothing.
-    if (!closed || row?.customerId !== purchase.customerId) {
+    if (!closed || row?.cardKey !== purchase.cardKey) {
       return;
     }
     if ("off" in verdict) {
@@ -330,6 +333,18 @@ async function closeFailed(
   }
 }
 
+/** Whether the user still has the card this purchase was asked of. */
+async function holdsCard(
+  database: Transaction | typeof db,
+  purchase: AutoTopUpChargeRow,
+): Promise<boolean> {
+  const [row] = await database
+    .select({ cardKey: autoTopUp.cardKey })
+    .from(autoTopUp)
+    .where(mine(purchase.userId));
+  return row?.cardKey === purchase.cardKey;
+}
+
 /** The provider never said what happened: stop, and leave it to a person. */
 async function closeUnknown(purchase: AutoTopUpChargeRow): Promise<void> {
   const closed = await db.transaction(async (tx) => {
@@ -346,7 +361,7 @@ async function closeUnknown(purchase: AutoTopUpChargeRow): Promise<void> {
         ),
       )
       .returning({ id: autoTopUpCharge.id });
-    if (rows.length > 0) {
+    if (rows.length > 0 && (await holdsCard(tx, purchase))) {
       await switchOff(tx, purchase.userId, "unknown");
     }
     return rows.length > 0;
@@ -392,10 +407,7 @@ async function applyCharge(
         .update(autoTopUp)
         .set({ consentId: charge.consentId })
         .where(
-          and(
-            mine(purchase.userId),
-            eq(autoTopUp.customerId, purchase.customerId),
-          ),
+          and(mine(purchase.userId), eq(autoTopUp.cardKey, purchase.cardKey)),
         );
     }
     if (charged && checkoutId) {
@@ -548,12 +560,35 @@ async function each<T>(
 }
 
 /**
- * Whether the provider has a payment only this purchase can explain: of
- * its customer, for its product, made since, and of no order of ours. A
- * checkout the user has open for the same product could explain it too, so
- * with one there is no telling. Reading: it can never charge anyone.
+ * Whether the provider has a payment only this purchase can explain: made
+ * since by its customer, for its product, and of no order of ours. That
+ * decides whether to send the request again to someone who may have turned
+ * this off, and a wrong yes would charge them: so no, whenever anything
+ * else could explain it.
  */
 async function wasCharged(purchase: AutoTopUpChargeRow): Promise<boolean> {
+  // The customer may be someone else's by now: their payments are not ours.
+  const [holder] = await db
+    .select({ id: autoTopUp.id })
+    .from(autoTopUp)
+    .where(
+      and(mine(purchase.userId), eq(autoTopUp.customerId, purchase.customerId)),
+    );
+  // An earlier purchase that was never settled could have been paid late.
+  const [unsettled] = await db
+    .select({ id: autoTopUpCharge.id })
+    .from(autoTopUpCharge)
+    .where(
+      and(
+        eq(autoTopUpCharge.userId, purchase.userId),
+        eq(autoTopUpCharge.customerId, purchase.customerId),
+        eq(autoTopUpCharge.status, "unknown"),
+      ),
+    )
+    .limit(1);
+  if (!holder || unsettled) {
+    return false;
+  }
   const payments = await getBackend().listPaymentIds({
     customerId: purchase.customerId,
     productId: purchase.productId,
@@ -562,25 +597,38 @@ async function wasCharged(purchase: AutoTopUpChargeRow): Promise<boolean> {
   if (payments.length === 0) {
     return false;
   }
-  const orders = await db
+  // The user's own checkouts for such a product may have been paid without
+  // our hearing. Asked after the payments were listed, so one of theirs on
+  // the list is known when this is done. A failure here ends the attempt.
+  const checkouts = await db
+    .select({ checkoutId: creditPackOrder.checkoutId })
+    .from(creditPackOrder)
+    .where(
+      and(
+        eq(creditPackOrder.source, purchase.source),
+        eq(creditPackOrder.userId, purchase.userId),
+        ne(creditPackOrder.status, "paid"),
+        isNotNull(creditPackOrder.topUpThresholdMicros),
+      ),
+    )
+    .limit(TOP_UP_BATCH_SIZE);
+  if (checkouts.length === TOP_UP_BATCH_SIZE) {
+    return false;
+  }
+  for (const { checkoutId } of checkouts) {
+    await syncPackCheckout(checkoutId);
+  }
+  const known = await db
     .select({ transactionId: creditPackOrder.transactionId })
     .from(creditPackOrder)
     .where(
       and(
         eq(creditPackOrder.source, purchase.source),
-        or(
-          inArray(creditPackOrder.transactionId, payments),
-          and(
-            eq(creditPackOrder.userId, purchase.userId),
-            eq(creditPackOrder.status, "pending"),
-            isNotNull(creditPackOrder.topUpThresholdMicros),
-          ),
-        ),
+        inArray(creditPackOrder.transactionId, payments),
       ),
     );
-  return (
-    orders.every((order) => order.transactionId !== null) &&
-    payments.some((id) => orders.every((order) => order.transactionId !== id))
+  return payments.some((id) =>
+    known.every((order) => order.transactionId !== id),
   );
 }
 
@@ -595,7 +643,7 @@ async function sendAgain(purchase: AutoTopUpChargeRow): Promise<void> {
     if (!charged) {
       const row = autoTopUpEnabled() ? await mayBuy(tx, purchase.userId) : null;
       const same =
-        row?.customerId === purchase.customerId &&
+        row?.cardKey === purchase.cardKey &&
         row.pack === purchase.pack &&
         row.priceCents === purchase.priceCents;
       if (!same) {
@@ -623,7 +671,12 @@ async function sendAgain(purchase: AutoTopUpChargeRow): Promise<void> {
 async function follow(purchase: AutoTopUpChargeRow): Promise<void> {
   const age = Date.now() - purchase.createdAt.getTime();
   const { chargeId, checkoutId } = purchase;
-  if (age >= (chargeId ? TOP_UP_FOLLOW_MS : TOP_UP_RESEND_MS)) {
+  let giveUpAfter = chargeId ? TOP_UP_FOLLOW_MS : TOP_UP_RESEND_MS;
+  if (!(chargeId || (await holdsCard(db, purchase)))) {
+    // It will not be sent again, and it holds up the new card's purchases.
+    giveUpAfter = TOP_UP_OLD_CARD_MS;
+  }
+  if (age >= giveUpAfter) {
     await closeUnknown(purchase);
   } else if (checkoutId) {
     await syncPackCheckout(checkoutId);
@@ -876,15 +929,27 @@ export async function setAutoTopUp(
   const url = providerLink(checkout.url);
   // Not optional, unlike a plain pack's: without the row the payment would
   // grant the credits and leave this off.
-  await db.insert(creditPackOrder).values({
-    userId: account.id,
-    source: billingSource(),
-    checkoutId: checkout.id,
-    pack: choice.pack,
-    creditMicros,
-    topUpThresholdMicros: thresholdMicros,
-    topUpMonthlyLimitCents: choice.monthlyLimitCents,
-    nextCheckAt: msFromNow(PACK_CHECK_DELAYS_MS[0] ?? 0),
+  await db.transaction(async (tx) => {
+    await lockUser(tx, account.id);
+    const [owner] = await tx
+      .select({ email: user.email })
+      .from(user)
+      .where(eq(user.id, account.id));
+    if (owner?.email !== account.email) {
+      // Changed while the checkout was made: it is the old address's
+      // customer who would be charged (`leaveAddress`).
+      throw new BillingRefusal("autoTopUpUnavailable");
+    }
+    await tx.insert(creditPackOrder).values({
+      userId: account.id,
+      source: billingSource(),
+      checkoutId: checkout.id,
+      pack: choice.pack,
+      creditMicros,
+      topUpThresholdMicros: thresholdMicros,
+      topUpMonthlyLimitCents: choice.monthlyLimitCents,
+      nextCheckAt: msFromNow(PACK_CHECK_DELAYS_MS[0] ?? 0),
+    });
   });
   await unwatchOldCheckouts(account.id);
   return { url };
@@ -919,6 +984,7 @@ export async function getAutoTopUpView(
       hasCard: false,
       offReason: null,
       waiting: null,
+      canChange: true,
     };
   }
   const pack = currentPackId(row.pack);
@@ -932,6 +998,7 @@ export async function getAutoTopUpView(
     hasCard: row.customerId !== null,
     offReason: row.offReason,
     waiting: row.enabled ? await waitingFor(row) : null,
+    canChange: autoTopUpEnabled(),
   };
 }
 

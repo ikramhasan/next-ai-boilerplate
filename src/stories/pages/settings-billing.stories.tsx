@@ -58,6 +58,7 @@ function Fake({
     hasCard: false,
     offReason: null,
     waiting: null,
+    canChange: true,
   });
   const attempt = async (change: () => void): Promise<BillingResult> => {
     if (failing) {
@@ -131,6 +132,7 @@ function Fake({
                         hasCard: true,
                         offReason: null,
                         waiting: null,
+                        canChange: true,
                       }),
                     ),
                   onTurnOff: () =>

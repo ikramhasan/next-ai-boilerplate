@@ -80,7 +80,7 @@ export function AutoTopUpCard({ view, onSave, onTurnOff }: AutoTopUpCardProps) {
       <div className="flex items-center justify-between gap-4">
         <Status view={view} />
         <div className="flex shrink-0 items-center gap-2">
-          {view.on ? (
+          {view.on && view.canChange ? (
             <Button variant="ghost" size="sm" onClick={() => setOpen(true)}>
               {t("edit")}
             </Button>

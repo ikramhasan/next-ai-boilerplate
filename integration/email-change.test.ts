@@ -169,6 +169,7 @@ describe("changing the email", () => {
       thresholdMicros: 250_000_000,
       monthlyLimitCents: 5000,
       customerId: `mock_cust_${crypto.randomUUID()}`,
+      cardKey: crypto.randomUUID(),
     });
 
     const newEmail = uniqueEmail("moved");

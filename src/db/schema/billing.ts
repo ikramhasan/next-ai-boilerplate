@@ -343,6 +343,12 @@ export const autoTopUp = pgTable(
      */
     customerId: text(),
     /**
+     * New each time a card is saved, and copied onto every purchase made
+     * with it: the provider keeps one customer when the card changes, so
+     * this is what tells an old card's purchase from the new one's.
+     */
+    cardKey: uuid(),
+    /**
      * The permission the provider charged under last. Sent with later
      * charges, so a card someone else saved for the same customer is
      * refused, never charged.
@@ -383,7 +389,7 @@ export const autoTopUp = pgTable(
     ),
     check(
       "auto_top_up_card_check",
-      sql`not ${table.enabled} or ${table.customerId} is not null`,
+      sql`(not ${table.enabled} or ${table.customerId} is not null) and (${table.customerId} is null) = (${table.cardKey} is null)`,
     ),
     check(
       "auto_top_up_amounts_check",
@@ -409,6 +415,8 @@ export const autoTopUpCharge = pgTable(
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
     source: text({ enum: BILLING_SOURCES }).notNull(),
+    /** The card it was asked of (`auto_top_up.card_key`). */
+    cardKey: uuid().notNull(),
     // The request, frozen.
     customerId: text().notNull(),
     productId: text().notNull(),

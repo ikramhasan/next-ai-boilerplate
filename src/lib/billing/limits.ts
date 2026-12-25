@@ -152,6 +152,8 @@ export const TOP_UP_CHECK_DELAY_MS = 2 * MINUTE;
  * key might charge again, so it is left as `unknown`.
  */
 export const TOP_UP_RESEND_MS = 23 * HOUR;
+/** The same for one on a card the user has replaced: never sent again. */
+export const TOP_UP_OLD_CARD_MS = HOUR;
 /** How far the provider's clock may be behind ours when payments are looked up. */
 export const TOP_UP_CLOCK_SKEW_MS = 5 * MINUTE;
 /** A charge the provider is still working on is followed for this long. */

@@ -247,7 +247,7 @@
       "savedCard": "Your saved card is charged {price} plus tax each time, right away if your balance is already below.",
       "continue": "Continue to payment",
       "save": "Save",
-      "anotherCard": "Use another card"
+      "anotherCard": "Buy with another card"
     },
     "errors": {
       "unavailable": "Billing isn't available.",
