@@ -52,6 +52,26 @@ export function backupsIn(
     .sort((a, b) => a.id.localeCompare(b.id));
 }
 
+/** The newest good backup. One dated in the future (a clock was wrong) would
+ * keep the schedule from running, so it does not count. */
+export function newestGood(
+  backups: readonly Backup[],
+  now: Date,
+): string | undefined {
+  return backups.findLast(
+    ({ id, verified }) =>
+      verified && backupTime(id).getTime() <= now.getTime() + HOUR,
+  )?.id;
+}
+
+/**
+ * All but the newest three of the backups that never passed their test. A
+ * test that keeps failing must not fill the store with copies.
+ */
+export function surplusUnverified(backups: readonly Backup[]): Backup[] {
+  return backups.filter(({ verified }) => !verified).slice(0, -3);
+}
+
 /** Which backups are past `keepDays`; 0 keeps everything. */
 export function expiredBackups(
   backups: readonly Backup[],

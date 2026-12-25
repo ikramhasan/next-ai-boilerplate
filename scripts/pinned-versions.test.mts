@@ -50,6 +50,24 @@ describe("pinned versions", () => {
     expect(String(POSTGRES_MAJOR)).toBe(major);
   });
 
+  it("the app's container gets none of the backup job's variables", () => {
+    const compose = read("deploy/docker-compose.production.yml");
+    const service = (name: string) =>
+      compose
+        .split(new RegExp(`^ {2}${name}:$`, "m"))[1]
+        ?.split(/^ {2}\w/m)[0] ?? "";
+    const names = only(
+      service("backup").matchAll(/^ {6}((?:BACKUP|RESTORE)_\w+): /gm),
+      "backup variables",
+    );
+    expect(names.length).toBeGreaterThan(10);
+    const blanked = only(
+      service("app").matchAll(/^ {6}(\w+): ""$/gm),
+      "blanked variables",
+    );
+    expect(blanked.sort()).toEqual(names.sort());
+  });
+
   it("every object store image is the one docker-compose.yml runs", () => {
     const [store] = only(
       read("docker-compose.yml").matchAll(/image: (rustfs\/\S+)/g),

@@ -7,8 +7,10 @@ import {
   lastDue,
   msUntilNextRun,
   newBackupId,
+  newestGood,
   retryHours,
   staleness,
+  surplusUnverified,
 } from "./rules.mts";
 
 const now = new Date("2026-12-25T12:00:00Z");
@@ -62,6 +64,20 @@ describe("expiry", () => {
       ...all.slice(0, 3),
       ...failing,
     ]);
+  });
+
+  it("keeps three of those that never passed, and every good one", () => {
+    const bad = [9, 7, 5, 3, 1].map((days) => backup(days, false));
+    const good = [backup(8), backup(2)];
+    const all = [...bad, ...good].sort((a, b) => a.id.localeCompare(b.id));
+    expect(surplusUnverified(all)).toEqual(bad.slice(0, 2));
+    expect(surplusUnverified(bad.slice(0, 3))).toEqual([]);
+  });
+
+  it("does not take a backup from the future for the newest", () => {
+    const [today, future] = [backup(0), backup(-400)];
+    expect(newestGood([today, future], now)).toBe(today.id);
+    expect(newestGood([backup(1, false)], now)).toBeUndefined();
   });
 
   it("removes nothing when told to keep everything", () => {

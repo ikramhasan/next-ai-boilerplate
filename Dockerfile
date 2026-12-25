@@ -87,10 +87,11 @@ RUN apk upgrade --no-cache \
 # --- Migrations (one-shot) ---------------------------------------------------
 FROM runtime AS migrate
 # For the backup job (scripts/backup.mts): pg_dump and pg_restore, and the
-# server itself, which test restores run in. The major version is the one in
+# server itself with its extensions, which test restores run in. The major version is the one in
 # docker-compose.yml (scripts/pinned-versions.test.mts). /work holds a test
 # restore while it runs.
-RUN apk add --no-cache postgresql18=~18 postgresql18-client=~18 \
+RUN apk add --no-cache \
+      postgresql18=~18 postgresql18-client=~18 postgresql18-contrib=~18 \
     && install -d -o 1000 -g 1000 -m 0700 /work
 ENV BACKUP_WORK_DIR=/work
 WORKDIR /app

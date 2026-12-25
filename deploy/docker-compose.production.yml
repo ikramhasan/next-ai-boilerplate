@@ -66,6 +66,23 @@ services:
       args: *build-args
     image: ${APP_IMAGE:-next-ai-boilerplate}:${APP_VERSION:-latest}
     env_file: production.env
+    environment:
+      # The server on the internet has no business with the backups: whoever
+      # breaks into it must not be able to read or delete them.
+      BACKUP_ENCRYPTION_KEY: ""
+      BACKUP_S3_ENDPOINT: ""
+      BACKUP_S3_REGION: ""
+      BACKUP_S3_ACCESS_KEY_ID: ""
+      BACKUP_S3_SECRET_ACCESS_KEY: ""
+      BACKUP_S3_BUCKET: ""
+      BACKUP_S3_PREFIX: ""
+      BACKUP_S3_FORCE_PATH_STYLE: ""
+      BACKUP_AT: ""
+      BACKUP_KEEP_DAYS: ""
+      BACKUP_FILES: ""
+      BACKUP_MAX_AGE_HOURS: ""
+      BACKUP_HEARTBEAT_URL: ""
+      RESTORE_DATABASE_URL: ""
     depends_on:
       postgres:
         condition: service_healthy

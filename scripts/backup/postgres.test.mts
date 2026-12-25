@@ -1,9 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  cleanMessage,
-  parseDatabaseUrl,
-  describe as show,
-} from "./postgres.mts";
+import { cleanMessage, databaseName, parseDatabaseUrl } from "./postgres.mts";
 
 const parse = (url: string) => parseDatabaseUrl("X_URL", url);
 
@@ -48,7 +44,7 @@ describe("database URLs", () => {
   });
 
   it("are shown without the password", () => {
-    expect(show(parse("postgres://u:hunter2@h/d"))).toBe("d on h:5432");
+    expect(databaseName(parse("postgres://u:hunter2@h/d"))).toBe("d on h:5432");
   });
 });
 
@@ -61,7 +57,9 @@ describe("messages from Postgres", () => {
       'DETAIL:  Token "my private words" is invalid.',
       "CONTEXT:  JSON data, line 1: my private words",
       "Command was: COPY my private words",
-      'ERROR:  invalid value "my private words"',
+      'pg_restore: error: ERROR:  invalid value "my private words"',
+      'CONTEXT:  COPY chat, line 3: "Error: my "private" words"',
+      "Error: my private words, on a line of their own",
     ].join("\n");
     const message = cleanMessage(text);
     expect(message).toContain('"message"');

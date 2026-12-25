@@ -73,6 +73,9 @@ describe("differences", () => {
     expect(
       words("WHERE ((t)::text = ANY (ARRAY[('b'::character varying)::text]))"),
     ).toHaveLength(1);
+    expect(
+      words("WHERE (t)::text = ANY (ARRAY[('a'::character varying)::text])"),
+    ).toHaveLength(1);
   });
 
   it("allow a sequence to be ahead (it ignores snapshots), never behind", () => {

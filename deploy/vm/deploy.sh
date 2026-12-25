@@ -83,6 +83,15 @@ case "$verb" in
     # The compose file reads `env_file: production.env` beside itself.
     ln -sfn "$root/production.env" "$release/deploy/production.env"
 
+    # A recovery is under way (docs/deployment.md, "Recovering from a
+    # disaster"): put the release in place, and touch neither the database
+    # nor the services.
+    if [ -e "$root/recovering" ]; then
+      ln -sfn "$release" "$root/current"
+      echo "$root/recovering exists: $sha is in place, but nothing was migrated or started." >&2
+      exit 1
+    fi
+
     compose=(docker compose --project-name "$app" --file "$compose_file" --env-file "$root/production.env")
     export APP_IMAGE="$app" APP_VERSION="$sha"
 

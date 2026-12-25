@@ -11,6 +11,10 @@
 #   an object that was cut short, swapped or encrypted with another key;
 # - a restore refuses every database that is not empty, and leaves it as it
 #   was; into an empty one it works, and migrations then find nothing to do;
+# - a file the app's bucket lost keeps its copy and is reported, a deleted one is
+#   not;
+# - the scheduler, killed in the middle of a run, removes the readable copy, and
+#   started again it makes up for the missed backup, once;
 # - no secret is in a process's arguments or in the logs, nothing readable is
 #   in the store, and nothing stays behind in the work directory.
 #
@@ -30,20 +34,23 @@ network=$run_id
 db=$run_id-db
 s3=$run_id-s3
 runner=$run_id-runner
+scheduler=$run_id-scheduler
 scratch=$(mktemp -d)
 logs=$scratch/logs
 top=$scratch/top
 output=$scratch/main
 touch "$logs" "$top"
 background=()
+watcher=
 
 cleanup() {
   local status=$?
+  [[ -z $watcher ]] || kill "$watcher" 2>/dev/null || true
   [[ ${#background[@]} == 0 ]] || kill "${background[@]}" 2>/dev/null || true
   if [[ $status -ne 0 ]]; then
-    tail -n 30 "$scratch"/{main,copies,occupied,recovery} >&2 2>/dev/null || true
+    tail -n 30 "$scratch"/{main,copies,occupied,recovery,schedule} >&2 2>/dev/null || true
   fi
-  docker rm --force --volumes "$runner" "$db" "$s3" >/dev/null 2>&1 || true
+  docker rm --force --volumes "$runner" "$scheduler" "$db" "$s3" >/dev/null 2>&1 || true
   docker network rm "$network" >/dev/null 2>&1 || true
   rm -rf "$scratch"
   exit "$status"
@@ -87,21 +94,32 @@ for bucket in app store recovered; do
   rc bucket create "t/$bucket" >/dev/null
 done
 
-# One long-lived container, with exactly what the compose service gets.
-docker run --detach --init --name "$runner" --network "$network" \
-  --read-only --tmpfs /tmp --volume /work \
-  --security-opt no-new-privileges:true \
-  --env DATABASE_URL="$server/app" \
-  --env WORKFLOW_POSTGRES_URL="$server/app" \
-  --env S3_ENDPOINT="http://$s3:9000" --env S3_REGION=us-east-1 \
-  --env S3_ACCESS_KEY_ID=backup-test --env S3_SECRET_ACCESS_KEY="$s3_secret" \
-  --env S3_BUCKET=app \
-  --env BACKUP_S3_ENDPOINT="http://$s3:9000" --env BACKUP_S3_REGION=us-east-1 \
-  --env BACKUP_S3_ACCESS_KEY_ID=backup-test \
-  --env BACKUP_S3_SECRET_ACCESS_KEY="$s3_secret" \
-  --env BACKUP_S3_BUCKET=store --env BACKUP_S3_PREFIX=production \
-  --env BACKUP_ENCRYPTION_KEY="$key" \
-  "$image" sleep infinity >/dev/null
+# The compose service's container: the same limits, the same variables.
+service() { # service <name> [docker options ...] -- <command ...>
+  local name=$1 options=()
+  shift
+  while [[ $1 != -- ]]; do
+    options+=("$1")
+    shift
+  done
+  shift
+  docker run --detach --init --name "$name" --network "$network" \
+    --read-only --tmpfs /tmp --volume /work --memory 1g --cap-drop ALL \
+    --security-opt no-new-privileges:true \
+    --env DATABASE_URL="$server/app" \
+    --env WORKFLOW_POSTGRES_URL="$server/app" \
+    --env S3_ENDPOINT="http://$s3:9000" --env S3_REGION=us-east-1 \
+    --env S3_ACCESS_KEY_ID=backup-test --env S3_SECRET_ACCESS_KEY="$s3_secret" \
+    --env S3_BUCKET=app \
+    --env BACKUP_S3_ENDPOINT="http://$s3:9000" --env BACKUP_S3_REGION=us-east-1 \
+    --env BACKUP_S3_ACCESS_KEY_ID=backup-test \
+    --env BACKUP_S3_SECRET_ACCESS_KEY="$s3_secret" \
+    --env BACKUP_S3_BUCKET=store --env BACKUP_S3_PREFIX=production \
+    --env BACKUP_ENCRYPTION_KEY="$key" \
+    "${options[@]}" "$image" "$@" >/dev/null
+}
+# Most of the test runs commands in one that does nothing by itself.
+service "$runner" -- sleep infinity
 
 # backup [-e NAME=value ...] <command> ...: the output goes to $output.
 backup() {
@@ -164,7 +182,7 @@ step "Backing up while the database keeps changing"
 ) &
 background+=("$!")
 (while docker top "$runner" -eo pid,args >>"$top"; do sleep 0.2; done) &
-background+=("$!")
+watcher=$!
 before=$(sql 'select count(*) from message')
 backup run || fail "The backup failed"
 after=$(sql 'select count(*) from message')
@@ -176,9 +194,6 @@ grep -q 'restored and equal: .*the credit ledger' "$output" || fail "Nothing was
 grep -q '5 files present, 5 opened and equal' "$output" || fail "The files were not checked"
 good=$(newest)
 backup status || fail "status does not see the backup"
-if ! { grep -q pg_dump "$top" && grep -q pg_restore "$top"; }; then
-  fail "Never saw the programs run"
-fi
 
 step "Nothing readable in the store, nothing left behind"
 docker exec "$s3" sh -ec 'rc cp --recursive t/store/ /tmp/store/ >/dev/null 2>&1 || rc object copy --recursive t/store/ /tmp/store/ >/dev/null'
@@ -195,6 +210,16 @@ sql "delete from credit_grant where id in (select id from credit_grant limit 1);
 backup run || fail "The second backup failed"
 grep -q '5 files, 0 of them new' "$output" || fail "Files were copied again"
 lossy=$(newest)
+
+step "Files the app's bucket lost keep their copies"
+rc object remove t/app/attachments/2 >/dev/null
+rc object remove t/app/attachments/3 >/dev/null
+sql "delete from attachment where storage_key = 'attachments/3'"
+backup run || fail "The third backup failed"
+grep -q 'refers to 1 files the app' "$output" || fail "A lost file went unnoticed, or a deleted one was taken for lost"
+grep -q 'no heartbeat this time' "$output" || fail "A loss did not hold the heartbeat back"
+grep -q '4 files present' "$output" || fail "The lost file is not on the new list"
+lost=$(newest)
 # Forgeries only the key's holder can make: what the good backup claims to
 # hold, over the dump that lacks it; and an object under another's name.
 docker exec "$runner" node --input-type=module -e "
@@ -216,8 +241,7 @@ docker exec "$runner" node --input-type=module -e "
   await store.put('db/20200103T000000Z-cccccc', [bytes.subarray(0, 48 + 1048592)]);
 "
 
-# From here on nothing writes to the live database or the store, so the three
-# parts run side by side. Each keeps its own output.
+# From here on nothing writes to the live database, so these parts run side by side. Each keeps its own output.
 damaged_copies() {
 output=$scratch/copies
 refuses "table public.credit_grant has" verify 20200101T000000Z-aaaaaa
@@ -242,7 +266,7 @@ refuses "is not empty" -e "RESTORE_DATABASE_URL=$server/app" restore "$good"
 sql 'create database empty'
 refuses 'has the parameter "dbname"' -e "RESTORE_DATABASE_URL=$server/empty?dbname=app" restore "$good"
 refuses 'has the parameter "hostaddr"' -e "RESTORE_DATABASE_URL=$server/empty?hostaddr=127.0.0.1" restore "$good"
-local number=0
+local number=0 untouched
 for content in 'create schema other' 'create type mood as enum ()' \
   "create function f() returns int language sql as 'select 1'" \
   'create table t ()' 'create sequence s' 'select lo_create(1)' \
@@ -250,7 +274,9 @@ for content in 'create schema other' 'create type mood as enum ()' \
   number=$((number + 1))
   sql "create database occupied$number"
   sql "$content" "occupied$number" >/dev/null
+  untouched=$(state "occupied$number")
   refuses "is not empty" -e "RESTORE_DATABASE_URL=$server/occupied$number" restore "$good"
+  [[ $(state "occupied$number") == "$untouched" ]] || fail "A refused database changed: $content"
 done
 [[ $(state app) == "$live" ]] || fail "The live database changed"
 
@@ -282,15 +308,52 @@ docker exec "$s3" sh -ec 'for n in 1 2 3 4 5; do rc cat t/recovered/attachments/
 backup -e S3_BUCKET=recovered restore-files "$good"
 grep -q 'put back 0 files, 5 were already there' "$output" || fail "Files were written again"
 
+backup restore-files "$lost" || fail "The lost file was not restored"
+grep -q 'put back 1 files, 3 were already there' "$output" || fail "Not exactly the lost file was put back"
+docker exec "$s3" sh -ec 'rc cat t/app/attachments/2 | cmp - /tmp/files/attachments/2' || fail "The lost file came back different"
+
 # The plain archive can be read without this script.
 docker exec "$runner" sh -c "node scripts/backup.mts decrypt '$good' | pg_restore --file=- " >"$scratch/plain.sql" 2>"$output" || fail "decrypt did not give a pg_dump archive"
 grep -q 'plaintext-canary' "$scratch/plain.sql" || fail "decrypt did not give a pg_dump archive"
 
 }
 
-step "Damaged copies, occupied databases and a real recovery"
+# The command the compose service runs, killed and stopped as Docker does it.
+schedule() {
+output=$scratch/schedule
+# shellcheck disable=SC2329 # Called through `await`.
+in_schedule() { docker logs "$scheduler" >"$output" 2>&1; grep -qF -- "$1" "$output"; }
+await() {
+  for _ in $(seq 1 300); do
+    if "$@"; then return; fi
+    sleep 0.2
+  done
+  fail "Timed out: $*"
+}
+service "$scheduler" --env BACKUP_S3_PREFIX=scheduled -- node scripts/backup.mts schedule
+# Killed in the middle of its test restore: its readable copy goes.
+# shellcheck disable=SC2329 # Called through `await`.
+testing() { docker exec "$scheduler" sh -c 'ls /work/*/data/postmaster.pid' >/dev/null 2>&1; }
+await testing
+docker exec "$scheduler" pkill -KILL -f 'backup.mts run'
+await in_schedule "Next try in 1 h"
+[[ -z $(docker exec "$scheduler" ls -A /work) ]] || fail "A killed run's copy is still there"
+# Started again, it runs at once, as there is no good backup, and then waits.
+docker restart "$scheduler" >/dev/null
+await in_schedule ": done"
+[[ -z $(docker exec "$scheduler" ls -A /work) ]] || fail "The scheduled run left something"
+docker restart "$scheduler" >/dev/null
+sleep 3
+docker logs "$scheduler" >"$output" 2>&1
+[[ $(grep -c ': stored ' "$output") == 2 ]] || fail "It ran again although today's backup is good"
+docker stop --time 25 "$scheduler" >/dev/null
+[[ $(docker inspect --format '{{.State.ExitCode}}' "$scheduler") == 0 ]] || fail "It did not stop cleanly"
+cat "$output" >>"$logs"
+}
+
+step "Damaged copies, occupied databases, a real recovery, the schedule"
 parts=()
-for part in damaged_copies occupied_databases recovery; do
+for part in damaged_copies occupied_databases recovery schedule; do
   ("$part") &
   parts+=("$!")
 done
@@ -301,7 +364,11 @@ done
 background=()
 [[ -z $(docker exec "$runner" ls -A /work) ]] || fail "A test restore left something in the work directory"
 
+kill "$watcher" && watcher=
 step "No secret in arguments or logs"
+for program in pg_dump pg_restore initdb "restore $good"; do
+  grep -qF -- "$program" "$top" || fail "Never saw $program run"
+done
 for secret in "$password" "$s3_secret" "$key" plaintext-canary; do
   if grep -qF -- "$secret" "$logs" "$top"; then
     fail "A secret or a user's text is in the logs or a process's arguments"

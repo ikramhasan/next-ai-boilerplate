@@ -44,7 +44,9 @@ import {
   checkFiles,
   copyFiles,
   type FileList,
+  fileListOf,
   pruneFiles,
+  referencedFiles,
   restoreFiles,
 } from "./backup/files.mts";
 import {
@@ -54,11 +56,12 @@ import {
 } from "./backup/fingerprint.mts";
 import {
   assertEmpty,
+  assertRoom,
   assertSameDatabase,
   assertServerVersion,
   cleanMessage,
   connect,
-  describe,
+  databaseName,
   dump,
   lockMigrations,
   parseDatabaseUrl,
@@ -74,8 +77,10 @@ import {
   expiredBackups,
   msUntilNextRun,
   newBackupId,
+  newestGood,
   retryHours,
   staleness,
+  surplusUnverified,
 } from "./backup/rules.mts";
 import { open, SealError, seal } from "./backup/seal.mts";
 import { Store } from "./backup/storage.mts";
@@ -91,8 +96,7 @@ const backupStore = () => new Store(backupStorage(), stop.signal);
 const megabytes = (bytes: number) => `${(bytes / 1024 ** 2).toFixed(1)} MB`;
 
 async function newestVerified(store: Store): Promise<string | undefined> {
-  const backups = backupsIn(await store.list("db/"));
-  return backups.findLast((backup) => backup.verified)?.id;
+  return newestGood(backupsIn(await store.list("db/")), new Date());
 }
 
 // --- Backing up --------------------------------------------------------------
@@ -135,25 +139,28 @@ async function describeSource(client: pg.Client, id: string) {
 
 async function backUpDatabase(store: Store, id: string): Promise<void> {
   const [key] = encryptionKeys();
-  const source = parseDatabaseUrl("DATABASE_URL", required("DATABASE_URL"));
-  const client = await connect(source);
+  const live = parseDatabaseUrl("DATABASE_URL", required("DATABASE_URL"));
+  const client = await connect(live);
   try {
     await assertServerVersion(client);
-    await assertSameDatabase(client, source, stop.signal);
+    await assertSameDatabase(client, live, stop.signal);
     await lockMigrations(client);
     await client.query("begin isolation level repeatable read read only");
     const { rows } = await client.query<{ snapshot: string }>(
       "select pg_export_snapshot() as snapshot",
     );
+    const source = await describeSource(client, id);
+    // Before the upload: without room for its test, a backup is of no use.
+    await assertRoom(source.databaseBytes);
     const head: Manifest = {
-      ...(await describeSource(client, id)),
+      ...source,
       ...(await fingerprint(client)),
     };
     // The transaction stays open until the dump is done: it is what keeps
     // the snapshot, and so makes both see the same moment.
     const bytes = await store.put(
       `db/${id}`,
-      seal(dump(source, rows[0]?.snapshot ?? "", stop.signal), {
+      seal(dump(live, rows[0]?.snapshot ?? "", stop.signal), {
         key,
         context: `db:${id}`,
         head,
@@ -167,19 +174,53 @@ async function backUpDatabase(store: Store, id: string): Promise<void> {
   }
 }
 
-async function backUpFiles(store: Store, id: string): Promise<void> {
+async function* earlierLists(store: Store, id: string) {
+  const backups = backupsIn(await store.list("db/"));
+  for (const backup of backups.reverse()) {
+    const list = backup.id < id ? await openList(store, backup.id) : null;
+    if (list) {
+      yield list;
+    }
+  }
+}
+
+/** What the live database refers to now. */
+async function filesInUse(): Promise<string[]> {
+  const client = await connect(
+    parseDatabaseUrl("DATABASE_URL", required("DATABASE_URL")),
+  );
+  try {
+    await client.query("set default_transaction_read_only = on");
+    return [...(await referencedFiles(client)).keys()];
+  } finally {
+    await client.end().catch(() => undefined);
+  }
+}
+
+/** Returns how many files turned out to be lost since the last backup. */
+async function backUpFiles(store: Store, id: string): Promise<number> {
   const [key] = encryptionKeys();
   const app = new Store(appStorage(), stop.signal);
   // After the dump: a file is stored before its row is, so every file the
   // dump refers to is there by now.
-  const { list, copied } = await copyFiles(app, store, key);
+  const { files, copied } = await copyFiles(app, store, key);
+  const { list, newlyLost } = await fileListOf(
+    files,
+    await filesInUse(),
+    earlierLists(store, id),
+  );
   await store.put(
     `db/${id}.files`,
     seal([], { key, context: `list:${id}`, head: list }),
   );
-  console.info(
-    `[backup] ${id}: ${list.files.length} files, ${copied} of them new`,
-  );
+  console.info(`[backup] ${id}: ${files.length} files, ${copied} of them new`);
+  const kept = list.files.length - files.length;
+  if (kept + list.gone.length > 0) {
+    console.error(
+      `[backup] ${id}: LOST FILES: the database refers to ${kept + list.gone.length} files the app's bucket does not have. ${kept} have a copy here, kept until they are put back (restore-files) or deleted in the app; ${list.gone.length} have none.`,
+    );
+  }
+  return newlyLost;
 }
 
 // --- Reading a backup ----------------------------------------------------------
@@ -253,7 +294,7 @@ async function verify(store: Store, id: string): Promise<void> {
         await compare(client, manifest);
         const list = await openList(store, id);
         if (list) {
-          const { checked, warnings } = await checkFiles(
+          const checked = await checkFiles(
             store,
             encryptionKeys(),
             list,
@@ -262,9 +303,6 @@ async function verify(store: Store, id: string): Promise<void> {
           console.info(
             `[backup] ${id}: ${list.files.length} files present, ${checked} opened and equal`,
           );
-          for (const warning of warnings) {
-            console.warn(`[backup] ${id}: warning: ${warning}`);
-          }
         } else if (settings().files) {
           throw new BackupError(
             `${id} has no list of files: it is unfinished.`,
@@ -275,6 +313,10 @@ async function verify(store: Store, id: string): Promise<void> {
       }
     },
   );
+  if ((await store.list(`db/${id}.verified`)).length > 0) {
+    // Tested before. The store may not allow a second mark (object lock).
+    return;
+  }
   await store.put(
     `db/${id}.verified`,
     seal([], {
@@ -287,6 +329,23 @@ async function verify(store: Store, id: string): Promise<void> {
 
 // --- Keeping -------------------------------------------------------------------
 
+async function remove(store: Store, id: string): Promise<void> {
+  await store.delete(`db/${id}.verified`);
+  await store.delete(`db/${id}`);
+  await store.delete(`db/${id}.files`);
+}
+
+/** Runs whatever happened to the last backups, unlike `prune`. */
+async function removeSurplus(store: Store): Promise<void> {
+  if (settings().keepDays === 0) {
+    return;
+  }
+  for (const { id } of surplusUnverified(backupsIn(await store.list("db/")))) {
+    await remove(store, id);
+    console.info(`[backup] removed ${id}, which never passed its test`);
+  }
+}
+
 async function prune(store: Store): Promise<void> {
   const { keepDays } = settings();
   if (keepDays === 0) {
@@ -297,21 +356,19 @@ async function prune(store: Store): Promise<void> {
   const expired = new Set(expiredBackups(backups, keepDays, now));
   // Every list that stays must open before any file goes: one that cannot be
   // read could be the only one naming a file.
-  const lists: FileList[] = [];
+  // Only the names are kept: many lists of many files do not fit in memory.
+  const listed = new Set<string>();
   for (const backup of backups) {
     if (!expired.has(backup)) {
-      const list = await openList(store, backup.id);
-      if (list) {
-        lists.push(list);
+      for (const { name } of (await openList(store, backup.id))?.files ?? []) {
+        listed.add(name);
       }
     }
   }
   for (const { id } of expired) {
-    await store.delete(`db/${id}.verified`);
-    await store.delete(`db/${id}`);
-    await store.delete(`db/${id}.files`);
+    await remove(store, id);
   }
-  const files = await pruneFiles(store, lists, keepDays, now);
+  const files = await pruneFiles(store, listed, keepDays, now);
   if (expired.size > 0 || files > 0) {
     console.info(
       `[backup] removed ${expired.size} backups past ${keepDays} days and ${files} files only they had`,
@@ -337,14 +394,20 @@ async function sendHeartbeat(url: string | undefined): Promise<void> {
 async function run(): Promise<void> {
   const { files, heartbeatUrl } = settings();
   const store = backupStore();
+  await removeSurplus(store);
   const id = newBackupId(new Date());
   await backUpDatabase(store, id);
-  if (files) {
-    await backUpFiles(store, id);
-  }
+  const newlyLost = files ? await backUpFiles(store, id) : 0;
   await verify(store, id);
   await prune(store);
   console.info(`[backup] ${id}: done`);
+  if (newlyLost > 0) {
+    // The backup is good, the app's bucket is not: let the monitor tell.
+    console.error(
+      `[backup] ${newlyLost} files were lost since the last backup: no heartbeat this time`,
+    );
+    return;
+  }
   await sendHeartbeat(heartbeatUrl);
 }
 
@@ -389,7 +452,12 @@ async function schedule(): Promise<void> {
   parseDatabaseUrl("DATABASE_URL", required("DATABASE_URL"));
   const store = backupStore();
   if (files) {
-    appStorage();
+    const [app, backup] = [appStorage(), backupStorage()];
+    if (new URL(app.endpoint).host === new URL(backup.endpoint).host) {
+      console.warn(
+        "[backup] warning: the backups are at the same store as the app's files. What takes one may take both.",
+      );
+    }
   }
   await sweepTestDirectories();
   console.info(`[backup] every day at ${at} UTC`);
@@ -408,6 +476,8 @@ async function schedule(): Promise<void> {
         break;
       }
       failures += 1;
+      // A run that was killed could not clean up: its copy is readable.
+      await sweepTestDirectories();
       const hours = retryHours(failures);
       console.error(`[backup] ${messageOf(error)} Next try in ${hours} h.`);
       await pause(hours * 60 * MINUTE);
@@ -449,7 +519,7 @@ async function restore(wanted: string): Promise<void> {
     await assertEncoding(client, manifest);
     await assertEmpty(client, target);
 
-    console.info(`[backup] ${id}: restoring into ${describe(target)}`);
+    console.info(`[backup] ${id}: restoring into ${databaseName(target)}`);
     const { body } = await openBackup(store, id);
     await restoreDump(target, body, stop.signal);
     await compare(client, manifest);

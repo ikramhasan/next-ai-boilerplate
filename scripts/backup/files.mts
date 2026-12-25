@@ -5,6 +5,9 @@
  * each time), so each is copied once, encrypted, under a name that says
  * nothing about it. Every database backup has a list of the files that
  * existed with it; a copy is removed only when no kept backup lists it.
+ *
+ * A file the live database refers to but the app's bucket has lost stays on
+ * the lists, from one backup to the next, so its last copy never expires.
  */
 import { createHash, createHmac } from "node:crypto";
 import type pg from "pg";
@@ -18,10 +21,14 @@ interface ListedFile {
   size: number;
   /** The copy: `files/<name>`. */
   name: string;
+  /** Gone from the app's bucket; the copy is all that is left. */
+  lost?: true;
 }
 
 export interface FileList {
   files: ListedFile[];
+  /** Keys the database refers to that neither the bucket nor a copy has. */
+  gone: string[];
 }
 
 interface FileHead {
@@ -63,12 +70,27 @@ async function each<T>(
   }
 }
 
-/** Copy what is not copied yet. Returns the list to store with the backup. */
+/** Every file the database refers to, with its SHA-256 when it records it. */
+export async function referencedFiles(
+  client: pg.Client,
+): Promise<Map<string, string | null>> {
+  const { rows } = await client.query<{ key: string; hash: string | null }>(`
+    select storage_key as key, content_hash as hash from public.attachment where status = 'ready'
+    union all
+    select thumbnail_key, null from public.attachment where status = 'ready' and thumbnail_key is not null
+    union all
+    select original_key, null from public.attachment where status = 'ready' and original_key is not null
+    union all
+    select avatar_key, null from public."user" where avatar_key is not null`);
+  return new Map(rows.map(({ key, hash }) => [key, hash]));
+}
+
+/** Copy what is not copied yet. */
 export async function copyFiles(
   app: Store,
   backup: Store,
   key: Buffer,
-): Promise<{ list: FileList; copied: number }> {
+): Promise<{ files: ListedFile[]; copied: number }> {
   const existing = new Set((await backup.list("files/")).map((o) => o.key));
   const files: ListedFile[] = [];
   let copied = 0;
@@ -92,7 +114,49 @@ export async function copyFiles(
     }
     files.push({ key: file.key, size: file.size, name });
   });
-  return { list: { files }, copied };
+  return { files, copied };
+}
+
+/**
+ * The list to store: what the bucket has, and the copies of what it lost.
+ * `referenced` must be read from the live database after the copying, so a
+ * file its owner deleted meanwhile does not count as lost. `earlier` yields
+ * the lists of older backups, newest first; it is read only when needed.
+ */
+export async function fileListOf(
+  files: readonly ListedFile[],
+  referenced: Iterable<string>,
+  earlier: AsyncIterable<FileList>,
+): Promise<{ list: FileList; newlyLost: number }> {
+  const present = new Set(files.map(({ key }) => key));
+  const missing = new Set([...referenced].filter((key) => !present.has(key)));
+  const lost: ListedFile[] = [];
+  let known: Set<string> | undefined;
+  let newlyLost = missing.size;
+  if (missing.size > 0) {
+    for await (const list of earlier) {
+      // What the last backup already reported is not news.
+      known ??= new Set([
+        ...list.gone,
+        ...list.files.filter((file) => file.lost).map(({ key }) => key),
+      ]);
+      for (const { key, size, name } of list.files) {
+        if (missing.delete(key)) {
+          lost.push({ key, size, name, lost: true });
+        }
+      }
+      if (missing.size === 0) {
+        break;
+      }
+    }
+    newlyLost = [...missing, ...lost.map(({ key }) => key)].filter(
+      (key) => !known?.has(key),
+    ).length;
+  }
+  return {
+    list: { files: [...files, ...lost], gone: [...missing] },
+    newlyLost,
+  };
 }
 
 async function openCopy(
@@ -122,15 +186,15 @@ function sample<T>(items: readonly T[], count: number): T[] {
 
 /**
  * Check a backup's files against its restored database: every listed copy is
- * there, the database's files are listed, and a sample opens to the very
- * bytes the database recorded (its SHA-256).
+ * there, and a sample of those the database refers to opens to the very bytes
+ * it recorded (its SHA-256). Returns how many were opened.
  */
 export async function checkFiles(
   backup: Store,
   keys: readonly Buffer[],
   list: FileList,
   restored: pg.Client,
-): Promise<{ checked: number; warnings: string[] }> {
+): Promise<number> {
   const copies = new Map(
     (await backup.list("files/")).map(({ key, size }) => [key, size]),
   );
@@ -143,31 +207,10 @@ export async function checkFiles(
     );
   }
 
-  const { rows } = await restored.query<{ key: string; hash: string | null }>(`
-    select storage_key as key, content_hash as hash from public.attachment where status = 'ready'
-    union all
-    select thumbnail_key, null from public.attachment where status = 'ready' and thumbnail_key is not null
-    union all
-    select original_key, null from public.attachment where status = 'ready' and original_key is not null
-    union all
-    select avatar_key, null from public."user" where avatar_key is not null`);
-  const listed = new Map(list.files.map((file) => [file.key, file]));
-  const missing = rows.filter(({ key }) => !listed.has(key)).length;
-  const warnings: string[] = [];
-  if (missing > 0 && missing === rows.length) {
-    throw new BackupError(
-      `None of the ${missing} files the database refers to are in the app's bucket. Is S3_BUCKET right?`,
-    );
-  }
-  if (missing > 0) {
-    warnings.push(
-      `${missing} of the ${rows.length} files the database refers to were not in the app's bucket (deleted while the backup ran, or lost).`,
-    );
-  }
-
-  const checkable = rows.flatMap(({ key, hash }) => {
-    const file = listed.get(key);
-    return file ? [{ file, hash }] : [];
+  const referenced = await referencedFiles(restored);
+  const checkable = list.files.flatMap((file) => {
+    const hash = referenced.get(file.key);
+    return hash === undefined ? [] : [{ file, hash }];
   });
   const picked = sample(checkable, 25);
   await each(picked, async ({ file, hash }) => {
@@ -182,7 +225,7 @@ export async function checkFiles(
       throw new BackupError("A file's copy is not the file it was made from.");
     }
   });
-  return { checked: picked.length, warnings };
+  return picked.length;
 }
 
 /** Put back the files the app's bucket lacks. Never replaces or deletes. */
@@ -205,22 +248,19 @@ export async function restoreFiles(
 }
 
 /**
- * Remove copies no kept backup lists. Only ones older than the backups'
+ * Remove copies no kept backup lists (`listed`: their names). Only ones older than the backups'
  * keeping time, so a copy being made by another run is never one of them.
  */
 export async function pruneFiles(
   backup: Store,
-  lists: readonly FileList[],
+  listed: ReadonlySet<string>,
   keepDays: number,
   now: Date,
 ): Promise<number> {
-  const listed = new Set(
-    lists.flatMap(({ files }) => files.map(({ name }) => `files/${name}`)),
-  );
   const limit = now.getTime() - keepDays * DAY;
   const unused = (await backup.list("files/")).filter(
     ({ key, modified }) =>
-      COPY.test(key) && !listed.has(key) && modified.getTime() < limit,
+      COPY.test(key) && !listed.has(key.slice(6)) && modified.getTime() < limit,
   );
   await each(unused, ({ key }) => backup.delete(key));
   return unused.length;

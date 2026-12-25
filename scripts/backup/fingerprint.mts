@@ -275,16 +275,21 @@ function compareMaps<T>(
   return problems;
 }
 
+const VARCHAR_LIST =
+  /\(ARRAY\[('(?:[^']|'')*'::character varying(?:, '(?:[^']|'')*'::character varying)*)\]\)::text\[\]/g;
+
 /**
  * Postgres words one thing differently after a round trip: a list of
- * `varchar` constants compared as `text` (`(ARRAY['a'::character
- * varying])::text[]` comes back with the cast on each element). Casts between
- * those two types, and the parentheses around them, do not count.
+ * `varchar` constants compared as `text`, `(ARRAY['a'::character
+ * varying])::text[]`, comes back with the cast on each element. Exactly that
+ * is put into its later form; any other change of a definition counts.
  */
-function sameDefinition(a: string, b: string): boolean {
-  const plain = (text: string) =>
-    text.replace(/::(character varying|text)(\[\])?|[()]/g, "");
-  return a === b || plain(a) === plain(b);
+function settled(definition: string): string {
+  return definition.replace(
+    VARCHAR_LIST,
+    (_, list: string) =>
+      `ARRAY[${list.replace(/'(?:[^']|'')*'::character varying/g, "($&)::text")}]`,
+  );
 }
 
 /** Every way the restored copy differs from the original. No row content. */
@@ -300,7 +305,7 @@ export function differences(
       return a.hash === b.hash ? null : "has other content";
     }),
     ...compareMaps("", expected.definitions, actual.definitions, (a, b) =>
-      sameDefinition(a, b) ? null : "is defined differently",
+      settled(a) === settled(b) ? null : "is defined differently",
     ),
     ...compareMaps(
       "sequence ",

@@ -89,7 +89,7 @@ export function parseDatabaseUrl(name: string, value: string): Connection {
 }
 
 /** Shown to the operator: never the password. */
-export function describe(connection: Connection): string {
+export function databaseName(connection: Connection): string {
   return `${connection.database} on ${connection.host}:${connection.port}`;
 }
 
@@ -157,18 +157,31 @@ function programEnv(connection: Connection): NodeJS.ProcessEnv {
  * what went wrong are kept, and a quoted text only when it looks like a name.
  */
 export function cleanMessage(text: string): string {
-  return text
-    .split("\n")
-    .filter((line) => /\b(error|fatal|panic|warning)\b:/i.test(line))
-    .map((line) =>
-      line
-        .replace(/"([^"]*)"/g, (quoted, inner: string) =>
-          /^[\w.$-]{1,63}$/.test(inner) ? quoted : '"..."',
-        )
-        .slice(0, 300),
-    )
-    .slice(0, 10)
-    .join("\n");
+  const kept: string[] = [];
+  let quoting = false;
+  for (const line of text.split("\n")) {
+    if (/^(pg_\w+|psql|initdb): /.test(line)) {
+      quoting = false;
+    }
+    if (
+      /^\s*(DETAIL|CONTEXT|HINT|STATEMENT|QUERY|LINE \d+|Command was):/.test(
+        line,
+      )
+    ) {
+      // It and the lines after it, until a program speaks again.
+      quoting = true;
+    }
+    if (!quoting && /\b(error|fatal|panic|warning)\b:/i.test(line)) {
+      kept.push(
+        line
+          .replace(/"([^"]*)"/g, (quoted, inner: string) =>
+            /^[\w.$-]{1,63}$/.test(inner) ? quoted : '"..."',
+          )
+          .slice(0, 300),
+      );
+    }
+  }
+  return kept.slice(0, 10).join("\n");
 }
 
 function exitOf(child: ChildProcess): Promise<number | null> {
@@ -392,7 +405,7 @@ export async function assertEmpty(
   const found = await contentsOf(client);
   if (found.length > 0) {
     throw new BackupError(
-      `Refused: ${describe(connection)} is not empty (${found.join(", ")}). A backup is only ever restored into an empty database. Create a new one.`,
+      `Refused: ${databaseName(connection)} is not empty (${found.join(", ")}). A backup is only ever restored into an empty database. Create a new one.`,
     );
   }
 }
@@ -434,8 +447,28 @@ export async function sweepTestDirectories(): Promise<void> {
     if (!(pid && started) || (await startedAt(Number(pid))) === started) {
       continue;
     }
+    await stopOrphan(directory);
     await rm(directory, { recursive: true, force: true });
     console.info("[backup] removed what an interrupted test restore left");
+  }
+}
+
+/** The test server of a killed run, if it still runs in this directory. */
+async function stopOrphan(directory: string): Promise<void> {
+  const data = path.join(directory, "data");
+  const file = await readFile(path.join(data, "postmaster.pid"), "utf8").catch(
+    () => "",
+  );
+  const pid = Number(file.split("\n")[0]);
+  if (!(pid > 1)) {
+    return;
+  }
+  const command = await readFile(`/proc/${pid}/cmdline`, "utf8").catch(
+    () => "",
+  );
+  // The pid may be another process's by now.
+  if (command.split("\0").includes(data)) {
+    process.kill(pid, "SIGQUIT");
   }
 }
 
@@ -454,7 +487,9 @@ const PROVIDERS: Record<string, string> = {
 };
 
 /** A test restore must not fill the disk the live database may be on. */
-async function assertRoom(directory: string, databaseBytes: number) {
+export async function assertRoom(databaseBytes: number): Promise<void> {
+  const directory = workDirectory();
+  await mkdir(directory, { recursive: true });
   const disk = await statfs(directory);
   const free = disk.bavail * disk.bsize;
   const needed = databaseBytes * 2 + 1024 ** 3;
@@ -481,10 +516,9 @@ export async function withThrowawayServer<T>(
   if (process.getuid?.() === 0) {
     throw new BackupError("Postgres does not run as root. Use another user.");
   }
-  const root = workDirectory();
-  await mkdir(root, { recursive: true });
   await sweepTestDirectories();
-  await assertRoom(root, databaseBytes);
+  await assertRoom(databaseBytes);
+  const root = workDirectory();
   // mkdtemp: mode 0700.
   const directory = await mkdtemp(path.join(root, "restore-test-"));
   let server: ChildProcess | undefined;

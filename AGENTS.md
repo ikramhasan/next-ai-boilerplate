@@ -89,7 +89,7 @@ Admin power is the most valuable thing in the app to an attacker; AI agents prob
 - `pg` and libpq read some URL parameters differently: both get the parts `parseDatabaseUrl` made, unknown parameters are refused, and `assertSameDatabase` proves both reach one database.
 - **Encrypted before it leaves the process**, always through `seal.mts`; never write a dump or a file's bytes to disk in the clear. The format is read years later: change it only as a new version beside the old one.
 - Passwords go to programs in their environment, never as arguments. What Postgres says is logged through `cleanMessage` (it quotes rows).
-- **"Verified" means restored and compared** (`fingerprint.mts`): rows, content, definitions, sequences, ledger, files. A new kind of schema object is added to its query. Old backups go, and the heartbeat is sent, only after a verified one.
+- **"Verified" means restored and compared** (`fingerprint.mts`): rows, content, definitions, sequences, ledger, files. A new kind of schema object is added to its query, a new column that names a stored file to `referencedFiles` (else its lost copies expire), a new `BACKUP_*` variable is blanked for `app` in the production compose file. Old backups go, and the heartbeat is sent, only after a verified one.
 - `scripts/test-backup-image.sh <migrate image>` attacks all of this with the real image (CI: "Docker images"). A change to the job extends it.
 
 ## Durable chat runs
