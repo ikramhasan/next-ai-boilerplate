@@ -564,6 +564,8 @@ jobs:
           cache-from: type=gha,scope=ci
       - name: Boot the images (migrate, ready, non-root, clean shutdown)
         run: scripts/smoke-test-image.sh "$APP_IMAGE" "$MIGRATE_IMAGE"
+      - name: Back up, restore and attack a database with the image
+        run: scripts/test-backup-image.sh "$MIGRATE_IMAGE"
       - name: Install Trivy
         run: |
           curl --fail --silent --show-error --location --output "$RUNNER_TEMP/trivy.tar.gz" \

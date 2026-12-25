@@ -158,8 +158,10 @@
         "src/instrumentation.ts",
         "src/instrumentation-node.ts",
         "src/request-guard/guard.ts",
+        "scripts/backup/**",
         "scripts/db-migrate.mts",
         "scripts/admin.mts",
+        "scripts/backup.mts",
         "scripts/billing.mts",
         "perf/**"
       ],

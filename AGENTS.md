@@ -81,6 +81,17 @@ Admin power is the most valuable thing in the app to an attacker; AI agents prob
 - Migrations run before the new code starts and while the old code still runs: add columns as nullable or with defaults, and remove things in a later release.
 - No `drizzle-kit push`: migrations are the only way the schema changes.
 
+## Backups
+
+`scripts/backup.mts` (docs/deployment.md, section 19; docs/architecture.md, "Backups"). It holds everyone's chats and can write a database: keep these exactly.
+
+- **It can never damage a database.** `DATABASE_URL` is only read. A test restore runs in a Postgres server of its own (`withThrowawayServer`: a new directory, a unix socket, no network) and is never given a URL. A real restore goes only to `RESTORE_DATABASE_URL` (no default), only when `assertEmpty` holds, in one transaction, under the migrations' lock. Never add `--clean`, a drop, a "force" flag or another way to name the target.
+- `pg` and libpq read some URL parameters differently: both get the parts `parseDatabaseUrl` made, unknown parameters are refused, and `assertSameDatabase` proves both reach one database.
+- **Encrypted before it leaves the process**, always through `seal.mts`; never write a dump or a file's bytes to disk in the clear. The format is read years later: change it only as a new version beside the old one.
+- Passwords go to programs in their environment, never as arguments. What Postgres says is logged through `cleanMessage` (it quotes rows).
+- **"Verified" means restored and compared** (`fingerprint.mts`): rows, content, definitions, sequences, ledger, files. A new kind of schema object is added to its query. Old backups go, and the heartbeat is sent, only after a verified one.
+- `scripts/test-backup-image.sh <migrate image>` attacks all of this with the real image (CI: "Docker images"). A change to the job extends it.
+
 ## Durable chat runs
 
 Read `docs/architecture.md` first. A turn is a Workflow SDK run (`src/workflows/chat-turn.ts`) that the runtime replays from its stored history after a crash or restart. These rules keep replays correct:

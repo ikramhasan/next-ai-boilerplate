@@ -1,8 +1,9 @@
 /*
  * Gather everything `scripts/db-migrate.mts` (and the admin CLI,
- * `scripts/admin.mts`, which needs only `pg`) needs at runtime into one
- * directory, for the Docker image's `migrate` target: the script, the
- * app's migrations, and only the files of `pg` and the Workflow SDK's
+ * `scripts/admin.mts`, which needs only `pg`, and the backup job,
+ * `scripts/backup.mts`, which adds the S3 client) needs at runtime into one
+ * directory, for the Docker image's `migrate` target: the scripts, the
+ * app's migrations, and only the files of `pg`, the S3 client and the Workflow SDK's
  * bootstrap (graphile-worker, its migrations) that they load. The same file
  * tracing Next.js uses for its standalone output finds them, so the image
  * carries a few megabytes instead of every production dependency.
@@ -29,14 +30,16 @@ const { nodeFileTrace } = require("next/dist/compiled/@vercel/nft");
 
 const worldEntry = require.resolve("@workflow/world-postgres");
 const worldSetup = path.join(path.dirname(worldEntry), "..", "bin", "setup.js");
-const { fileList } = await nodeFileTrace([worldSetup, require.resolve("pg")], {
-  base: root,
-});
+const { fileList } = await nodeFileTrace(
+  [worldSetup, require.resolve("pg"), require.resolve("@aws-sdk/client-s3")],
+  { base: root },
+);
 
 // The packages' own top-level links, which the script resolves through.
 const files = new Set([
   ...fileList,
   "node_modules/pg",
+  "node_modules/@aws-sdk/client-s3",
   "node_modules/@workflow/world-postgres",
 ]);
 
@@ -56,7 +59,13 @@ for (const extra of [
   "scripts/db-migrate.mts",
   // The admin CLI (`node scripts/admin.mts grant <email>`): same needs.
   "scripts/admin.mts",
+  // The backup job, which also needs the PostgreSQL programs (Dockerfile).
+  "scripts/backup.mts",
+  "scripts/backup",
 ]) {
-  cpSync(path.join(root, extra), path.join(out, extra), { recursive: true });
+  cpSync(path.join(root, extra), path.join(out, extra), {
+    recursive: true,
+    filter: (file) => !/\.test\.mts$|test-seed\.sql$/.test(file),
+  });
 }
 console.info(`[bundle-migrate] ${files.size} files -> ${out}`);

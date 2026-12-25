@@ -178,6 +178,71 @@ services:
     restart: "no"
     networks: [backend]
 
+  # Daily encrypted backups of the database and the files to another S3 bucket,
+  # each one proven by restoring it (profile `backups`: add it to
+  # COMPOSE_PROFILES and set BACKUP_* in production.env; docs/deployment.md,
+  # "Backups"). It only reads the database. The test restore runs in a
+  # Postgres server of its own inside this container, in /work.
+  backup:
+    profiles: [backups]
+    build:
+      context: ..
+      target: migrate
+      args: *build-args
+    image: ${APP_IMAGE:-next-ai-boilerplate}-migrate:${APP_VERSION:-latest}
+    command: ["node", "scripts/backup.mts", "schedule"]
+    # Only what it needs, not all of production.env.
+    environment:
+      APP_VERSION: ${APP_VERSION:-}
+      DATABASE_URL: ${DATABASE_URL}
+      S3_ENDPOINT: ${S3_ENDPOINT:-}
+      S3_REGION: ${S3_REGION:-auto}
+      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-}
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-}
+      S3_BUCKET: ${S3_BUCKET:-}
+      S3_FORCE_PATH_STYLE: ${S3_FORCE_PATH_STYLE:-true}
+      BACKUP_ENCRYPTION_KEY: ${BACKUP_ENCRYPTION_KEY:-}
+      BACKUP_S3_ENDPOINT: ${BACKUP_S3_ENDPOINT:-}
+      BACKUP_S3_REGION: ${BACKUP_S3_REGION:-auto}
+      BACKUP_S3_ACCESS_KEY_ID: ${BACKUP_S3_ACCESS_KEY_ID:-}
+      BACKUP_S3_SECRET_ACCESS_KEY: ${BACKUP_S3_SECRET_ACCESS_KEY:-}
+      BACKUP_S3_BUCKET: ${BACKUP_S3_BUCKET:-}
+      BACKUP_S3_PREFIX: ${BACKUP_S3_PREFIX:-}
+      BACKUP_S3_FORCE_PATH_STYLE: ${BACKUP_S3_FORCE_PATH_STYLE:-true}
+      BACKUP_AT: ${BACKUP_AT:-}
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-}
+      BACKUP_FILES: ${BACKUP_FILES:-}
+      BACKUP_MAX_AGE_HOURS: ${BACKUP_MAX_AGE_HOURS:-}
+      BACKUP_HEARTBEAT_URL: ${BACKUP_HEARTBEAT_URL:-}
+      # Set only while recovering.
+      RESTORE_DATABASE_URL: ${RESTORE_DATABASE_URL:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+      s3-init:
+        condition: service_completed_successfully
+        required: false
+    # Reaps the throwaway server's processes.
+    init: true
+    stop_grace_period: 40s
+    read_only: true
+    tmpfs:
+      - /tmp
+    volumes:
+      # On disk, not in memory, and this container's alone.
+      - /work
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    # The app comes first.
+    mem_limit: 1g
+    cpu_shares: 256
+    restart: unless-stopped
+    # `edge` is its way out, to the backup store.
+    networks: [backend, edge]
+
   # Cloudflare Tunnel: an outbound connection to Cloudflare, so the server
   # needs no open inbound port. In the tunnel's public hostname settings,
   # point the service at http://app:3000.

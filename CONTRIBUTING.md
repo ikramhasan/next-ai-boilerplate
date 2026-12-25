@@ -68,7 +68,7 @@ required to merge, and it is green only when every job is.
 | Integration tests                       | A failing test against real Postgres, S3, Mailpit and the converter                                                                                                                  |
 | Production build                        | A build error or warning                                                                                                                                                             |
 | End-to-end                              | A Playwright test that fails three times in a row (a test that passes on a retry is reported as flaky in the summary)                                                                |
-| Docker images                           | An image that does not build, migrate, become ready, run as non-root and shut down cleanly; a fixable high or critical vulnerability (Trivy)                                         |
+| Docker images                           | An image that does not build, migrate, become ready, run as non-root and shut down cleanly; a backup that does not restore (`scripts/test-backup-image.sh`); a fixable high or critical vulnerability (Trivy)                                         |
 | Dependency review                       | A pull request that adds a dependency with a known vulnerability                                                                                                                     |
 
 The end-to-end shards are split by how long each test took
