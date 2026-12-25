@@ -1247,7 +1247,9 @@ code around steps, because a call can outlive any request:
 runs it. In `ask` every call asks, until the user switches a tool to run
 without asking, in the request or on the server's page. That rule holds the
 fingerprint of the tool as it was on the screen: a server that later changes
-the tool's description, schemas or claims is asked about again. The request
+the tool's description, schemas or claims is asked about again. "Always
+allow all" on that page writes the same rule for each tool shown, so a tool
+the server adds later asks. The request
 shows every value the call sends, nested ones too, uncut and unmasked, with
 invisible characters spelled out (`server-arguments.tsx`): what it left out
 is what a planted instruction would hide. A resource runs unasked

@@ -56,6 +56,8 @@ export interface ServerViewProps {
     tool: McpServerDetail["tools"][number],
     allowed: boolean,
   ) => Outcome;
+  /** Every tool shown at once. */
+  onAllowAll: (allowed: boolean) => Outcome;
   onChange: (draft: ServerDraft) => Outcome;
   onRefresh: () => Outcome;
   onSignIn: () => Outcome;
@@ -345,6 +347,7 @@ export function ServerView({
   signInFailed = false,
   onEnabled,
   onAllow,
+  onAllowAll,
   onChange,
   onRefresh,
   onSignIn,
@@ -398,12 +401,21 @@ export function ServerView({
           title={t("tools")}
           action={
             server.tools.length > 0 ? (
-              <span
-                aria-hidden
-                className="text-xs font-normal text-muted-foreground"
-              >
-                {t("allowColumn")}
-              </span>
+              <div className="flex items-center gap-3">
+                <span
+                  aria-hidden
+                  className="text-xs font-normal text-muted-foreground"
+                >
+                  {t(server.tools.length > 1 ? "allowAll" : "allowColumn")}
+                </span>
+                {server.tools.length > 1 ? (
+                  <SavedSwitch
+                    checked={server.tools.every((tool) => tool.allowed)}
+                    label={t("allowAll")}
+                    onSave={onAllowAll}
+                  />
+                ) : null}
+              </div>
             ) : null
           }
         >

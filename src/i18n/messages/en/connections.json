@@ -149,6 +149,7 @@
       "tools": "Tools",
       "noTools": "This server has no tools.",
       "allowColumn": "Always allow",
+      "allowAll": "Always allow all",
       "allow": "Always allow {tool}",
       "readOnly": "Read-only",
       "prompts": "Prompts",
@@ -170,6 +171,7 @@
     "errors": {
       "off": "Adding servers isn't available here.",
       "missing": "This server no longer exists.",
+      "toolsChanged": "This server's tools have changed. Look at them again first.",
       "full": "You've added as many servers as you can. Remove one first.",
       "nameTaken": "You already have a server with this name.",
       "name": "Enter a name.",

@@ -417,6 +417,51 @@ export async function setToolAllowed(
   return true;
 }
 
+/**
+ * The same for every tool of a server. Only the tools the user was looking
+ * at are allowed, and none when one of them has changed by now: a tool the
+ * server adds later asks. Asking again covers every rule there is, those of
+ * tools the server no longer lists included.
+ */
+export async function setAllToolsAllowed(
+  userId: string,
+  id: string,
+  {
+    allowed,
+    tools,
+  }: { allowed: boolean; tools: { name: string; fingerprint: string }[] },
+): Promise<"not-found" | "changed" | null> {
+  const row = await findServer(userId, id);
+  if (!row) {
+    return "not-found";
+  }
+  if (!allowed) {
+    await db.delete(mcpToolRule).where(eq(mcpToolRule.serverId, row.id));
+    return null;
+  }
+  const seen = new Map(tools.map((tool) => [tool.name, tool.fingerprint]));
+  const current = new Map(
+    row.catalogue.tools.map((tool) => [tool.name, tool.fingerprint]),
+  );
+  if ([...seen].some(([name, print]) => current.get(name) !== print)) {
+    return "changed";
+  }
+  await db
+    .insert(mcpToolRule)
+    .values(
+      [...seen].map(([toolName, fingerprint]) => ({
+        serverId: row.id,
+        toolName,
+        fingerprint,
+      })),
+    )
+    .onConflictDoUpdate({
+      target: [mcpToolRule.serverId, mcpToolRule.toolName],
+      set: { fingerprint: sql`excluded.fingerprint` },
+    });
+  return null;
+}
+
 /** Whether the user lets this very version of the tool run without asking. */
 export async function isToolAllowed(
   row: McpServerRow,

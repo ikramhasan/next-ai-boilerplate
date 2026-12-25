@@ -90,6 +90,7 @@ function Page({
         signInFailed={signInFailed}
         onEnabled={done}
         onAllow={done}
+        onAllowAll={done}
         onChange={failed}
         onRefresh={done}
         onSignIn={failed}
@@ -212,6 +213,23 @@ export const stories: StoryFile = {
     },
     { name: "Empty list", render: () => <List servers={[]} /> },
     { name: "Ready", render: () => <Page server={DETAIL} /> },
+    {
+      name: "Every tool allowed",
+      render: () => (
+        <Page
+          server={{
+            ...DETAIL,
+            tools: DETAIL.tools.map((tool) => ({ ...tool, allowed: true })),
+          }}
+        />
+      ),
+    },
+    {
+      name: "One tool",
+      render: () => (
+        <Page server={{ ...DETAIL, tools: DETAIL.tools.slice(0, 1) }} />
+      ),
+    },
     {
       name: "Sign in needed",
       render: () => (

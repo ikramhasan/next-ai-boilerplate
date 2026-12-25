@@ -203,6 +203,43 @@ test("a call asks first, then runs; an allowed tool no longer asks", async ({
   expect(problems).toEqual([]);
 });
 
+test("every tool is allowed at once, and asks again the same way", async ({
+  page,
+  baseURL,
+}) => {
+  const problems = watchConsole(page);
+  await signedIn(page, baseURL);
+  await addServer(page, baseURL, "/modern");
+  const all = page.getByRole("switch", { name: "Always allow all" });
+  const tools = page.locator('[data-slot="mcp-tool"]').getByRole("switch");
+  const allowed = page
+    .locator('[data-slot="mcp-tool"]')
+    .getByRole("switch", { checked: true });
+  const count = await tools.count();
+  expect(count).toBeGreaterThan(1);
+  await expect(all).not.toBeChecked();
+  await hydrated(all);
+  await all.click();
+  await expect(allowed).toHaveCount(count);
+
+  await startChat(page, "Write it mock:server:create_note");
+  await expect(answer(page)).toContainText("Your server answered (done)");
+  await expect(request(page)).toHaveCount(0);
+
+  await page.goto("/connections");
+  await page.locator('[data-slot="mcp-server"]').getByRole("link").click();
+  await expect(all).toBeChecked();
+  // One tool that asks: not all of them are allowed any more.
+  await toolRow(page, "echo").getByRole("switch").click();
+  await expect(all).not.toBeChecked();
+  await all.click();
+  await expect(allowed).toHaveCount(count);
+  await all.click();
+  await expect(allowed).toHaveCount(0);
+  await expect(all).not.toBeChecked();
+  expect(problems).toEqual([]);
+});
+
 test("a declined call never reaches the server", async ({ page, baseURL }) => {
   await signedIn(page, baseURL);
   await addServer(page, baseURL, "/modern");

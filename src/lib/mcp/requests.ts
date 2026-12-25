@@ -7,6 +7,7 @@ import {
   MAX_MCP_HEADER_VALUE_CHARS,
   MAX_MCP_HEADERS,
   MAX_MCP_NAME_CHARS,
+  MAX_MCP_TOOLS,
   MAX_MCP_URL_CHARS,
 } from "./limits";
 import { oneLine } from "./text";
@@ -119,6 +120,21 @@ export const allowToolSchema = z.object({
   tool: z.string().min(1).max(200),
   allowed: z.boolean(),
   fingerprint: z.string().max(100),
+});
+
+/** Every tool on the page the user looks at, each as it was shown. */
+export const allowAllToolsSchema = z.object({
+  id: z.uuid(),
+  allowed: z.boolean(),
+  tools: z
+    .array(
+      z.object({
+        name: z.string().min(1).max(200),
+        fingerprint: z.string().max(100),
+      }),
+    )
+    .min(1)
+    .max(MAX_MCP_TOOLS),
 });
 
 export const allowNamedToolSchema = z.object({

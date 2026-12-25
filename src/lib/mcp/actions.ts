@@ -9,6 +9,7 @@ import { mcpServersEnabled } from "./config";
 import { McpClientNeededError, McpError, McpSignInError } from "./errors";
 import { completeArgument, getPromptText } from "./prompts";
 import {
+  allowAllToolsSchema,
   allowNamedToolSchema,
   allowToolSchema,
   answerSchema,
@@ -29,6 +30,7 @@ import {
   refreshServer,
   removeServer,
   type ServerRefusal,
+  setAllToolsAllowed,
   setServerEnabled,
   setToolAllowed,
   signOutOfServer,
@@ -238,6 +240,27 @@ export async function allowToolAction(input: unknown): Promise<ActionResult> {
     input,
     async ({ id, tool, ...rule }, user) => {
       if (!(await setToolAllowed(user.id, id, tool, rule))) {
+        throw missing();
+      }
+      return null;
+    },
+    { rateLimit: EDITS },
+  );
+}
+
+/** The same for every tool on the server's page. */
+export async function allowAllToolsAction(
+  input: unknown,
+): Promise<ActionResult> {
+  return runAction(
+    allowAllToolsSchema,
+    input,
+    async ({ id, ...rule }, user) => {
+      const refusal = await setAllToolsAllowed(user.id, id, rule);
+      if (refusal === "changed") {
+        throw new ActionError(409, "connections.servers.errors.toolsChanged");
+      }
+      if (refusal) {
         throw missing();
       }
       return null;

@@ -8,6 +8,7 @@ import {
   listenForConnectionChanges,
 } from "@/lib/connections/broadcast";
 import {
+  allowAllToolsAction,
   allowToolAction,
   changeServerAction,
   completeArgumentAction,
@@ -73,6 +74,23 @@ export function ServerViewContainer({
       onAllow={({ name, fingerprint }, allowed) =>
         then(allowToolAction({ id, tool: name, allowed, fingerprint }))
       }
+      onAllowAll={async (allowed) => {
+        const problem = await then(
+          allowAllToolsAction({
+            id,
+            allowed,
+            tools: server.tools.map(({ name, fingerprint }) => ({
+              name,
+              fingerprint,
+            })),
+          }),
+        );
+        if (problem) {
+          // The tools may have changed: show them as they are now.
+          router.refresh();
+        }
+        return problem;
+      }}
       onChange={(draft) => then(changeServerAction({ id, ...draft }))}
       onRefresh={() => then(refreshServerAction({ id }))}
       onSignIn={() =>
