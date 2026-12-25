@@ -10,7 +10,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { onEnter } from "./composer";
+import { onEnter } from "./enter-key";
 import type { Replies } from "./use-replies";
 
 /*

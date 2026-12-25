@@ -1,6 +1,8 @@
 import { Chat } from "@ai-sdk/react";
+import { isToolUIPart } from "ai";
 import type { ChatUIMessage } from "@/lib/ai/chat/types";
 import type { Effort, ModelId } from "@/lib/ai/models";
+import { ASK_USER_TOOL } from "@/lib/ai/tools/schemas";
 import { readyToContinue } from "./auto-send";
 import { createChatTransport } from "./transport";
 
@@ -23,9 +25,11 @@ export type ConnectionState =
   | { status: "resumed" }
   | { status: "completed-away" };
 
-class ConnectionStore {
-  private state: ConnectionState = { status: "connected" };
-  private listeners = new Set<() => void>();
+/** One value the screen subscribes to. */
+class ValueStore<T> {
+  private readonly listeners = new Set<() => void>();
+
+  constructor(private state: T) {}
 
   subscribe = (listener: () => void) => {
     this.listeners.add(listener);
@@ -34,14 +38,35 @@ class ConnectionStore {
     };
   };
 
-  get = (): ConnectionState => this.state;
+  get = (): T => this.state;
 
-  set(state: ConnectionState) {
+  set(state: T) {
     this.state = state;
     for (const listener of this.listeners) {
       listener();
     }
   }
+}
+
+/** An edit the server refused: the message it was for, and its text. */
+export interface RefusedEdit {
+  messageId: string;
+  text: string;
+}
+
+/** An edit on its way, until the server starts its turn. */
+interface SentEdit {
+  /** The new message's id. */
+  id: string;
+  /** The stored user message it replaces. */
+  editOf: string;
+  text: string;
+  /** That message never reached the server: this is its first version. */
+  first: boolean;
+  /** What the session showed, for when the server refuses. */
+  before: ChatUIMessage[];
+  partialHead: string | null;
+  unsentId: string | null;
 }
 
 export interface ChatSessionEvents {
@@ -64,7 +89,11 @@ export interface ChatSessionInit {
 export class ChatSession {
   readonly id: string;
   readonly chat: Chat<ChatUIMessage>;
-  readonly connection = new ConnectionStore();
+  readonly connection = new ValueStore<ConnectionState>({
+    status: "connected",
+  });
+  /** The last edit, if the server refused it (its editor opens again). */
+  readonly refusedEdit = new ValueStore<RefusedEdit | null>(null);
   runId: string | null;
   model: ModelId;
   effort: Effort;
@@ -87,6 +116,15 @@ export class ChatSession {
   };
   /** When this tab last saw a turn end (ms), to tell its own run from others'. */
   endedAt = 0;
+  private sentEdit: SentEdit | null = null;
+  /** The user message sent last, until the server starts its turn. */
+  private unsentId: string | null = null;
+  /**
+   * Messages that came with another version of the conversation (a switch,
+   * a refused edit taken back) or joined above its end: history, never a
+   * scroll anchor. Replaced, never changed.
+   */
+  private switchedIn: ReadonlySet<string> = new Set();
 
   /**
    * While the session holds only the conversation's end: the id of the
@@ -104,9 +142,23 @@ export class ChatSession {
     const transport = createChatTransport({
       selection: () => ({ model: this.model, effort: this.effort }),
       runId: () => this.runId,
+      editOf: (messageId) =>
+        this.sentEdit?.id === messageId && !this.sentEdit.first
+          ? this.sentEdit.editOf
+          : undefined,
+      sending: (messageId) => {
+        this.unsentId = messageId;
+        // Asked now, even if a refusal brought it back before.
+        this.switchedIn = new Set(
+          [...this.switchedIn].filter((id) => id !== messageId),
+        );
+      },
       setRunId: (runId) => {
         this.runId = runId;
         this.resumedRunId = runId;
+        // The server took the message: an edit is a message like any other.
+        this.sentEdit = null;
+        this.unsentId = null;
       },
       connection: {
         retrying: (attempt, offline) =>
@@ -126,6 +178,7 @@ export class ChatSession {
       sendAutomaticallyWhen: readyToContinue,
       experimental_queue: true,
       onFinish: ({ message }) => {
+        this.takeBackEdit();
         this.stopping = false;
         this.endedAt = Date.now();
         if (this.connection.get().status !== "connected") {
@@ -139,6 +192,7 @@ export class ChatSession {
   /** A turn starts from this tab: watch it live. */
   markLive() {
     this.live = true;
+    this.refusedEdit.set(null);
   }
 
   /** The model and effort the next turn uses. */
@@ -152,8 +206,126 @@ export class ChatSession {
     this.chat.messages = messages;
   }
 
+  /**
+   * Send new text for one of the chat's user messages: a new version of it
+   * with the same files (the server keeps the old one as a sibling), then
+   * an answer to it. Everything after the message leaves the list. If the
+   * server refuses, the conversation comes back as it was and
+   * `refusedEdit` holds the text.
+   */
+  async edit(id: string, editOf: string, text: string): Promise<void> {
+    const before = this.chat.messages;
+    const original = before.find((message) => message.id === editOf);
+    if (original?.role !== "user") {
+      return;
+    }
+    if (this.busy) {
+      // An answer started since (another tab's): the text is not lost.
+      this.refusedEdit.set({ messageId: editOf, text });
+      return;
+    }
+    const files = original.parts.filter((part) => part.type === "file");
+    this.chat.clearError();
+    this.refusedEdit.set(null);
+    this.sentEdit = {
+      id,
+      editOf,
+      text,
+      first: this.isUnsent(editOf),
+      before,
+      partialHead: this.partialHead,
+      unsentId: this.unsentId,
+    };
+    if (this.partialHead === editOf) {
+      // Still the end only: the new version is its first message now.
+      this.partialHead = id;
+    }
+    await this.chat.sendMessage({
+      messageId: editOf,
+      id,
+      role: "user",
+      parts: text ? [...files, { type: "text", text }] : files,
+      metadata: { sentAt: Date.now() },
+    });
+  }
+
+  /**
+   * The server never got the message: it was refused, or stopped on its
+   * way. It is the last one then; nothing answers it.
+   */
+  private isUnsent(messageId: string): boolean {
+    return (
+      this.unsentId === messageId && this.chat.messages.at(-1)?.id === messageId
+    );
+  }
+
+  /** Close the editor of a refused edit; its error goes with it. */
+  dismissRefusedEdit() {
+    const refused = this.refusedEdit.get();
+    if (!refused) {
+      return;
+    }
+    this.refusedEdit.set(null);
+    // A message still not sent keeps an error, and the retry under it.
+    const last = this.chat.messages.at(-1);
+    if (!(last && this.isUnsent(last.id))) {
+      this.chat.clearError();
+    }
+  }
+
+  /**
+   * The request ended. An edit the server never started (refused, or
+   * stopped on its way) is taken back.
+   */
+  private takeBackEdit() {
+    const edit = this.sentEdit;
+    this.sentEdit = null;
+    if (!edit) {
+      return;
+    }
+    this.unsentId = edit.unsentId;
+    this.partialHead = edit.partialHead;
+    this.noteHistory(edit.before);
+    this.chat.messages = edit.before;
+    this.refusedEdit.set({ messageId: edit.editOf, text: edit.text });
+  }
+
+  /**
+   * `next` replaces what is shown: note what is history in it. All that is
+   * new in another version; else only what joins above (a message added at
+   * the end was asked just now, maybe on another device).
+   */
+  private noteHistory(next: readonly ChatUIMessage[]) {
+    const shown = new Set(this.chat.messages.map((message) => message.id));
+    const ids = next.map((message) => message.id);
+    const kept = new Set(ids);
+    const switched = [...shown].some((id) => !kept.has(id));
+    const end = switched ? ids.length : ids.findIndex((id) => shown.has(id));
+    const history = ids.slice(0, Math.max(end, 0));
+    if (history.some((id) => !shown.has(id))) {
+      this.switchedIn = new Set([
+        ...this.switchedIn,
+        ...history.filter((id) => !shown.has(id)),
+      ]);
+    }
+  }
+
+  /**
+   * The messages that came as history (`switchedIn`). Like `holdsAll`, pure in
+   * `messages` for a render: they change whenever this does.
+   */
+  switchedInWith(_messages: readonly ChatUIMessage[]): ReadonlySet<string> {
+    return this.switchedIn;
+  }
+
   /** Show what `adoption` decided (it says whether that is everything). */
   adopt(next: Adoption) {
+    this.noteHistory(next.messages);
+    const refused = this.refusedEdit.get();
+    if (refused && !next.messages.some(({ id }) => id === refused.messageId)) {
+      // Another version took its message's place.
+      this.dismissRefusedEdit();
+    }
     this.partialHead = next.whole ? null : (next.messages[0]?.id ?? null);
     this.chat.messages = next.messages;
   }
@@ -206,6 +378,17 @@ export class ChatSession {
   }
 }
 
+/** Whether a message holds a request or questions nobody has answered. */
+function asks(message: ChatUIMessage): boolean {
+  return message.parts.some(
+    (part) =>
+      isToolUIPart(part) &&
+      (part.state === "approval-requested" ||
+        (part.type === `tool-${ASK_USER_TOOL}` &&
+          part.state === "input-available")),
+  );
+}
+
 /** Whether the server's copy should replace what this tab shows. */
 export function shouldAdopt(
   client: readonly ChatUIMessage[],
@@ -239,7 +422,10 @@ export function shouldAdopt(
     return (
       mine?.id !== message.id ||
       mine.metadata?.status !== message.metadata?.status ||
-      mine.parts.length !== message.parts.length
+      mine.parts.length !== message.parts.length ||
+      // The user moved on from it, on another device: it no longer asks,
+      // and its status still says it waits (`settleUnanswered`).
+      (asks(mine) && !asks(message))
     );
   });
 }
