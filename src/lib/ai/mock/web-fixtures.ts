@@ -3,7 +3,7 @@ import type {
   SearchWebInput,
   SearchWebOutput,
 } from "@/lib/ai/tools/schemas";
-import { siteOf } from "@/lib/ai/tools/web-urls";
+import { siteOf } from "../tools/web-urls.ts";
 
 /*
  * What the web tools answer with AI_MOCK=true: fixed results on reserved

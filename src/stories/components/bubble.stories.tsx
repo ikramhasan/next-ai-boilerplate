@@ -70,7 +70,7 @@ function ReactionsStory() {
           <Button
             size="icon-xs"
             variant="ghost"
-            aria-label={liked ? "Remove thumbs up" : "Add thumbs up"}
+            aria-label={`Thumbs up, ${liked ? 2 : 1}`}
             aria-pressed={liked}
             className="w-auto gap-1 rounded-full px-2 tabular-nums md:w-auto"
             onClick={() => setLiked((value) => !value)}

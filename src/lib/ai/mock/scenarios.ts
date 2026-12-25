@@ -1,4 +1,4 @@
-import { MOCK_WEB_RESULTS } from "./web-fixtures";
+import { MOCK_WEB_RESULTS } from "./web-fixtures.ts";
 
 /*
  * The mock model's scripts (AI_MOCK=true). Pure and deterministic, so tests
@@ -23,6 +23,9 @@ import { MOCK_WEB_RESULTS } from "./web-fixtures";
  *                        answers citing it (the web tools answer from
  *                        fixtures under AI_MOCK)
  *   mock:slow            a slow stream (~20 s), for stop and reload tests
+ *   mock:realistic       a long answer at the pace of a real one (~20 s,
+ *                        `REALISTIC_PACE`), for the load test
+ *                        (perf/load/README.md)
  *   mock:endless         calls getCurrentTime on every step, never answers:
  *                        runs into MAX_STEPS_PER_RUN and is cut short
  *   mock:max-tokens      an answer cut off at max_tokens (finish "length")
@@ -98,6 +101,7 @@ export const MOCK_SCENARIOS = [
   "question",
   "search",
   "slow",
+  "realistic",
   "endless",
   "max-tokens",
   "stall",
@@ -195,6 +199,13 @@ export interface MockScript {
   toolCall: MockToolCall | null;
   /** Delay between chunks, in milliseconds. */
   delayMs: number;
+  /**
+   * Set: the first chunk comes after this long and the others `delayMs`
+   * apart by the clock, however slowly they are read, like a provider that
+   * keeps sending. Missing: each delay starts when the reader asks for the
+   * next chunk, so a slow server also slows the mock.
+   */
+  firstDelayMs?: number;
   finishReason: "stop" | "tool-calls" | "content-filter" | "length";
   rawFinishReason: string;
   /** Emit an error event after the text (stream-error). */
@@ -207,6 +218,13 @@ export interface MockScript {
 
 const FAST_MS = 25;
 const SLOW_MS = 300;
+
+/**
+ * `mock:realistic`: 1.5 s until the first chunk, then 16 chunks a second of
+ * three or four words, about 68 tokens a second. An assumption about
+ * how a large model answers, never compared with real Claude.
+ */
+const REALISTIC_PACE = { firstDelayMs: 1500, delayMs: 62.5 } as const;
 
 /** Split text into stream chunks of a few words, keeping spaces and newlines. */
 export function chunkText(text: string, wordsPerChunk = 3): string[] {
@@ -863,6 +881,14 @@ export function scriptFor(prompt: MockPrompt): MockScript {
       return base({
         chunks: chunkText(LONG_PARAGRAPHS.slice(0, 3).join("\n\n"), 3),
         delayMs: SLOW_MS,
+      });
+    case "realistic":
+      return base({
+        reasoning: LONG_PARAGRAPHS.slice(0, 2).join(" "),
+        chunks: chunkText(
+          [...LONG_PARAGRAPHS, ...LONG_PARAGRAPHS].join("\n\n"),
+        ),
+        ...REALISTIC_PACE,
       });
     case "max-tokens":
       return base({

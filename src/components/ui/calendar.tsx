@@ -5,10 +5,12 @@ import { ChevronDownIcon } from "lucide-react";
 import { useLocale } from "next-intl";
 import * as React from "react";
 import {
+  DateLib,
   type DayButton,
   DayPicker,
   getDefaultClassNames,
   type Locale,
+  labelDayButton,
 } from "react-day-picker";
 import { bn, enUS } from "react-day-picker/locale";
 import { type Button, buttonVariants } from "@/components/ui/button";
@@ -36,6 +38,7 @@ function Calendar({
   locale: localeProp,
   numerals,
   formatters,
+  labels,
   components,
   ...props
 }: React.ComponentProps<typeof DayPicker> & {
@@ -66,6 +69,20 @@ function Calendar({
         formatWeekdayName: (date) =>
           date.toLocaleString(tag, { weekday: "short" }),
         ...formatters,
+      }}
+      labels={{
+        // The day as a plain number ("29", not "29th"), as it is shown:
+        // speech input finds a button by the words on it.
+        labelDayButton: (date, modifiers, options, dateLib) => {
+          const { labelDayButton: ofLocale } = locale.labels ?? {};
+          const label =
+            typeof ofLocale === "function" ? ofLocale : labelDayButton;
+          return label(date, modifiers, options, dateLib).replace(
+            (dateLib ?? new DateLib(options)).format(date, "PPPP"),
+            date.toLocaleDateString(tag, { dateStyle: "full" }),
+          );
+        },
+        ...labels,
       }}
       classNames={{
         root: cn("w-fit", defaultClassNames.root),

@@ -2,6 +2,7 @@
 
 import { cn } from "cn";
 import type * as React from "react";
+import { HorizontalScroll } from "@/components/ui/horizontal-scroll";
 
 // HeroUI Table. `primary` (default): a surface-secondary shell (20px radius,
 // 4px sides and bottom) with the header on the shell and the body as a white
@@ -25,10 +26,7 @@ function Table({
       data-variant={variant}
       className="group/table relative grid w-full grid-cols-[minmax(0,1fr)] overflow-clip data-[variant=primary]:rounded-[min(32px,calc(var(--radius)*2.5))] data-[variant=primary]:bg-surface-secondary data-[variant=primary]:px-1 data-[variant=primary]:pb-1 data-[variant=widget]:mx-1.5 data-[variant=widget]:mb-1.5 data-[variant=widget]:w-auto data-[variant=widget]:rounded-b-xl"
     >
-      <div
-        data-slot="table-scroll-container"
-        className="scrollbar-thin overflow-x-auto"
-      >
+      <HorizontalScroll data-slot="table-scroll-container">
         <table
           data-slot="table"
           className={cn(
@@ -37,7 +35,7 @@ function Table({
           )}
           {...props}
         />
-      </div>
+      </HorizontalScroll>
     </div>
   );
 }

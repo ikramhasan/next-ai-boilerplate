@@ -76,6 +76,7 @@ export const storyManifest = [
   { slug: "spinner", title: "Spinner", group: "Feedback" },
   { slug: "separator", title: "Separator", group: "Layout" },
   { slug: "scroll-area", title: "Scroll Area", group: "Layout" },
+  { slug: "horizontal-scroll", title: "Horizontal Scroll", group: "Layout" },
   { slug: "resizable", title: "Resizable", group: "Layout" },
   { slug: "attachment", title: "Attachment", group: "AI" },
   { slug: "bubble", title: "Bubble", group: "AI" },

@@ -499,10 +499,30 @@ function streamParts(
   parts: ModelStreamPart[],
   delayMs: number,
   signal: AbortSignal | undefined,
-  /** Stay open and silent after the last part (until aborted). */
-  stall = false,
+  {
+    stall = false,
+    firstDelayMs,
+  }: {
+    /** Stay open and silent after the last part (until aborted). */
+    stall?: boolean;
+    /** Send by the clock (`MockScript.firstDelayMs`). */
+    firstDelayMs?: number | undefined;
+  } = {},
 ): ReadableStream<ModelStreamPart> {
   let index = 0;
+  const startedAt = performance.now();
+  let deltas = 0;
+  /** How long to wait before the next part. */
+  const waitFor = (part: ModelStreamPart | undefined): number => {
+    if (!isDelta(part)) {
+      return 0;
+    }
+    if (firstDelayMs === undefined) {
+      return delayMs;
+    }
+    const due = startedAt + firstDelayMs + deltas++ * delayMs;
+    return Math.max(0, due - performance.now());
+  };
   let timer: ReturnType<typeof setTimeout> | undefined;
   return new ReadableStream<ModelStreamPart>({
     start(controller) {
@@ -525,22 +545,19 @@ function streamParts(
       }
       return new Promise<void>((resolve) => {
         const part = parts[index];
-        timer = setTimeout(
-          () => {
-            if (signal?.aborted) {
-              resolve();
-              return;
-            }
-            if (part === undefined) {
-              controller.close();
-            } else {
-              controller.enqueue(part);
-              index++;
-            }
+        timer = setTimeout(() => {
+          if (signal?.aborted) {
             resolve();
-          },
-          isDelta(part) ? delayMs : 0,
-        );
+            return;
+          }
+          if (part === undefined) {
+            controller.close();
+          } else {
+            controller.enqueue(part);
+            index++;
+          }
+          resolve();
+        }, waitFor(part));
       });
     },
     cancel() {
@@ -591,12 +608,10 @@ export async function mockDoStream(
   const script = scriptFor(prompt);
   const parts = scriptParts(script, prompt.messageCount, modelId);
   return {
-    stream: streamParts(
-      parts,
-      script.delayMs,
-      options.abortSignal,
-      script.stall,
-    ),
+    stream: streamParts(parts, script.delayMs, options.abortSignal, {
+      stall: script.stall,
+      firstDelayMs: script.firstDelayMs,
+    }),
     response: { headers: { "request-id": `req_mock_${random()}` } },
   };
 }

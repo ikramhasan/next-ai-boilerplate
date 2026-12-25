@@ -1,0 +1,136 @@
+import { AxeBuilder } from "@axe-core/playwright";
+import { expect, type FrameLocator, type Page } from "@playwright/test";
+import {
+  CONTRAST_EXCEPTIONS,
+  ELEMENT_EXCEPTIONS,
+} from "./accessibility-exceptions.mts";
+
+/*
+ * Automated accessibility checks (axe-core): WCAG 2.2, levels A and AA. They
+ * find what a machine can see (a control without a name, text without enough
+ * contrast, roles that do not fit together), not whether a page makes sense
+ * to someone who listens to it. Known problems that stay are listed, each
+ * with its reason, in accessibility-exceptions.mts.
+ */
+
+const WCAG = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
+
+type Violation = Awaited<
+  ReturnType<AxeBuilder["analyze"]>
+>["violations"][number];
+type ViolationNode = Violation["nodes"][number];
+
+/**
+ * React has taken over the page's controls. Before that some names are not
+ * there yet (Base UI ties a label to its control in the browser), and the
+ * check would judge a page nobody uses for more than a moment.
+ */
+async function hydrated(page: Page) {
+  for (const frame of page.frames()) {
+    if (
+      new URL(frame.url(), page.url()).origin !== new URL(page.url()).origin
+    ) {
+      continue;
+    }
+    await frame.waitForFunction(() =>
+      [...document.querySelectorAll("a, button, input, textarea")].every(
+        (element) =>
+          Object.keys(element).some((key) => key.startsWith("__reactFiber$")),
+      ),
+    );
+  }
+}
+
+/** Colours halfway through a fade have the contrast of no design. */
+async function settled(page: Page) {
+  for (const frame of page.frames()) {
+    await frame.evaluate(() =>
+      Promise.all(
+        document
+          .getAnimations()
+          .filter(
+            ({ effect }) =>
+              effect?.getComputedTiming().endTime !== Number.POSITIVE_INFINITY,
+          )
+          .map((animation) => animation.finished.catch(() => undefined)),
+      ),
+    );
+  }
+}
+
+interface ContrastData {
+  fgColor?: string;
+  contrastRatio?: number;
+}
+
+/** Text in a colour of the design whose contrast is known and accepted. */
+function isKnownContrast(node: ViolationNode): boolean {
+  const { fgColor, contrastRatio = 0 } = (node.any[0]?.data ??
+    {}) as ContrastData;
+  return CONTRAST_EXCEPTIONS.some(
+    ({ colors, atLeast }) =>
+      fgColor !== undefined &&
+      colors.includes(fgColor) &&
+      contrastRatio >= atLeast,
+  );
+}
+
+async function isKnownElement(
+  page: Page,
+  rule: string,
+  node: ViolationNode,
+): Promise<boolean> {
+  const selectors = ELEMENT_EXCEPTIONS.filter(
+    (exception) => exception.rule === rule,
+  ).map((exception) => exception.target);
+  if (selectors.length === 0) {
+    return false;
+  }
+  // One selector per frame on the way to the element.
+  const path = node.target.flat();
+  let scope: Page | FrameLocator = page;
+  for (const frame of path.slice(0, -1)) {
+    scope = scope.frameLocator(frame);
+  }
+  return scope
+    .locator(path.at(-1) ?? "")
+    .first()
+    .evaluate((element, all) => element.matches(all), selectors.join(", "));
+}
+
+function describe({ id, help }: Violation, node: ViolationNode): string {
+  const { fgColor } = (node.any[0]?.data ?? {}) as ContrastData;
+  return [
+    `${id}: ${help}${fgColor ? ` (text ${fgColor})` : ""}`,
+    node.target.flat().join(" >>> "),
+    node.html.slice(0, 200),
+    ...(node.failureSummary ?? "").split("\n"),
+  ].join("\n  ");
+}
+
+/**
+ * Fails with every problem's rule, element and explanation. `within`: only
+ * this part of the page.
+ */
+export async function expectAccessible(page: Page, within?: string) {
+  await hydrated(page);
+  await settled(page);
+  const axe = new AxeBuilder({ page }).withTags(WCAG);
+  if (within) {
+    axe.include(within);
+  }
+  const { violations } = await axe.analyze();
+  const problems: string[] = [];
+  for (const violation of violations) {
+    for (const node of violation.nodes) {
+      const known =
+        violation.id === "color-contrast"
+          ? isKnownContrast(node)
+          : await isKnownElement(page, violation.id, node);
+      if (!known) {
+        problems.push(describe(violation, node));
+      }
+    }
+  }
+  expect(problems).toEqual([]);
+}

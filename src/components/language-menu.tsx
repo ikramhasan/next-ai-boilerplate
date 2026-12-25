@@ -110,7 +110,7 @@ export function LanguageMenu() {
           <Button
             variant="ghost"
             size="sm"
-            aria-label={t("label")}
+            aria-label={t("current", { language: LOCALE_NAMES[locale] })}
             disabled={pending}
             className="gap-1.5 text-muted-foreground"
           />

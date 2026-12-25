@@ -49,7 +49,7 @@
     "connect": "Connect",
     "connectLabel": "Connect {name}",
     "retry": "Try again",
-    "retryLabel": "Try connecting {name} again",
+    "retryLabel": "Try again to connect {name}",
     "connected": "Connected",
     "ready": "No setup needed",
     "noDescription": "No description.",

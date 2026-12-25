@@ -874,8 +874,11 @@ function MicSelectorTrigger({
 }: SelectPrimitive.Trigger.Props) {
   const { variant, keyboardOpenRef, descriptionId, hasDescription } =
     useMicSelectorContext();
+  const t = useTranslations("ui.micSelector");
   return (
     <SelectPrimitive.Trigger
+      // A `MicSelectorLabel` wins over it.
+      aria-label={t("microphone")}
       data-slot="mic-selector-trigger"
       aria-describedby={hasDescription ? descriptionId : undefined}
       onKeyDown={(event) => {

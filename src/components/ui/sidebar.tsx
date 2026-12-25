@@ -552,11 +552,17 @@ function SidebarMenuButton({
     tooltip?: string | React.ComponentProps<typeof TooltipContent>;
   } & VariantProps<typeof sidebarMenuButtonVariants>) {
   const { isMobile, state } = useSidebar();
+  // Collapsed to icons, the item's text is not displayed and names nothing.
+  const iconLabel =
+    typeof tooltip === "string" && state === "collapsed" && !isMobile
+      ? tooltip
+      : undefined;
   const comp = useRender({
     defaultTagName: "button",
     props: mergeProps<"button">(
       {
         className: cn(sidebarMenuButtonVariants({ variant, size }), className),
+        "aria-label": iconLabel,
       },
       props,
     ),

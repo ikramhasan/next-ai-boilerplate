@@ -120,6 +120,10 @@
     "ariaLabelNoLimit": "{label}: {figures} used, limit unknown",
     "ariaLabelPercent": "{label}: {percent} used"
   },
+  "combobox": {
+    "open": "Show options",
+    "clear": "Clear"
+  },
   "dropZone": {
     "fileType": "File type not accepted",
     "fileSize": "Larger than {size}",
@@ -145,6 +149,7 @@
     "fileError": "Couldn't load file",
     "uploading": "Uploading",
     "open": "Open {name}",
+    "imageErrorNamed": "{name}: Couldn't load image",
     "openWithMore": "{name}, and {count, plural, one {# more image} other {# more images}}",
     "moreCount": "+{count, number}",
     "position": "{current, number} of {count, number}",

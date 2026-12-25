@@ -118,7 +118,9 @@ test("a plan is bought at the checkout, and it and its credits are there on retu
   await expect(plan(page, "plus")).not.toContainText("2 months free");
   await expect(meter(page)).toContainText("Free plan");
 
-  await plan(page, "pro").getByRole("button", { name: "Choose Pro" }).click();
+  await plan(page, "pro")
+    .getByRole("button", { name: "Upgrade to Pro" })
+    .click();
   await expect(page).toHaveURL(/\/settings\/billing\/mock-checkout\?checkout=/);
   await expect(
     page.getByText("$100 / month").filter({ visible: true }),
@@ -173,7 +175,7 @@ test("an upgrade happens now, a lower plan waits for the period's end", async ({
   await expect(dialog.locator('[data-plan="plus"]')).toContainText(
     "Current plan",
   );
-  await dialog.getByRole("button", { name: "Choose Max" }).click();
+  await dialog.getByRole("button", { name: "Upgrade to Max" }).click();
   await expect(dialog.getByText("Upgrade to Max?")).toBeVisible();
   await expect(
     dialog.getByText(
@@ -182,7 +184,7 @@ test("an upgrade happens now, a lower plan waits for the period's end", async ({
   ).toBeVisible();
   // Back returns to the plans; nothing happened.
   await dialog.getByRole("button", { name: "Back" }).click();
-  await dialog.getByRole("button", { name: "Choose Max" }).click();
+  await dialog.getByRole("button", { name: "Upgrade to Max" }).click();
   await dialog.getByRole("button", { name: "Upgrade" }).click();
   await expect(dialog).toBeHidden();
   await expect(currentPlan(page)).toHaveText("Max");
@@ -195,7 +197,7 @@ test("an upgrade happens now, a lower plan waits for the period's end", async ({
 
   // A lower plan: nothing changes now, and it says when it will.
   await page.getByRole("button", { name: "Change plan" }).click();
-  await dialog.getByRole("button", { name: "Choose Pro" }).click();
+  await dialog.getByRole("button", { name: "Switch to Pro" }).click();
   await expect(dialog.getByText("Change to Pro?")).toBeVisible();
   await expect(dialog.getByText(/^Your plan changes on /)).toBeVisible();
   await dialog.getByRole("button", { name: "Change plan" }).click();

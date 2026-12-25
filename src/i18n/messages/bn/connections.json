@@ -49,7 +49,7 @@
     "connect": "সংযোগ করুন",
     "connectLabel": "{name} সংযোগ করুন",
     "retry": "আবার চেষ্টা করুন",
-    "retryLabel": "{name} আবার সংযোগ করার চেষ্টা করুন",
+    "retryLabel": "{name} সংযোগ করতে আবার চেষ্টা করুন",
     "connected": "সংযুক্ত",
     "ready": "কোনো সেটআপ লাগবে না",
     "noDescription": "কোনো বিবরণ নেই।",

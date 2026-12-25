@@ -17,7 +17,11 @@ export default defineConfig({
     // globals, so sharing workers would let one file's state leak into the
     // next. The suite is small; the startup cost is the price.
     isolate: true,
-    include: ["src/**/*.test.{ts,tsx}", "scripts/**/*.test.mts"],
+    include: [
+      "src/**/*.test.{ts,tsx}",
+      "scripts/**/*.test.mts",
+      "perf/**/*.test.mts",
+    ],
     setupFiles: ["./vitest.setup.ts"],
     restoreMocks: true,
     unstubGlobals: true,

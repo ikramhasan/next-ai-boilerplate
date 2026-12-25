@@ -17,6 +17,7 @@
   },
   "language": {
     "label": "Language",
+    "current": "Language: {language}",
     "description": "The language of menus, buttons and messages. The assistant answers in whatever language you write in.",
     "changed": "Language changed",
     "failed": "Couldn't change the language. Try again."

@@ -333,7 +333,7 @@
     "range": "{first}–{last} of {noun, select, users {{total, plural, one {# user} other {# users}}} entries {{total, plural, one {# entry} other {# entries}}} runs {{total, plural, one {# run} other {# runs}}} events {{total, plural, one {# event} other {# events}}} chats {{total, plural, one {# chat} other {# chats}}} ratings {{total, plural, one {# rating} other {# ratings}}} other {{total, plural, one {# result} other {# results}}}}",
     "rows": "Rows",
     "rowsPerPage": "Rows per page",
-    "prev": "Prev",
+    "prev": "Previous",
     "next": "Next",
     "page": "Page {page}"
   },

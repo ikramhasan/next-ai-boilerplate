@@ -131,6 +131,20 @@ const tileClassName =
 
 // The image inside a tile (or the preview): fades in over 200ms once loaded,
 // with the skeleton under it until then.
+/** Every word on the tile is in its name: speech input finds it by them. */
+function imageLabel(
+  t: ReturnType<typeof useTranslations<"ui.messageAttachment">>,
+  image: MessageAttachmentImageData,
+  more: number,
+) {
+  if (more > 0) {
+    return t("openWithMore", { name: image.alt, count: more });
+  }
+  return image.status === "error"
+    ? t("imageErrorNamed", { name: image.alt })
+    : t("open", { name: image.alt });
+}
+
 function GalleryImage({
   image,
   sizes,
@@ -249,11 +263,7 @@ function MessageAttachmentGallery({
               data-slot="message-attachment-image"
               data-status={status}
               disabled={!openable}
-              aria-label={
-                isLast
-                  ? t("openWithMore", { name: image.alt, count: hidden })
-                  : t("open", { name: image.alt })
-              }
+              aria-label={imageLabel(t, image, isLast ? hidden : 0)}
               onClick={() => setOpenIndex(index)}
               className={cn(
                 tileClassName,
