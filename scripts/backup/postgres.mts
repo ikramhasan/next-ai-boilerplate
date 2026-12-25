@@ -14,6 +14,7 @@ import {
   readdir,
   readFile,
   rm,
+  stat,
   statfs,
   writeFile,
 } from "node:fs/promises";
@@ -444,11 +445,16 @@ export async function sweepTestDirectories(): Promise<void> {
       () => null,
     );
     const [pid, started] = owner?.split(" ") ?? [];
-    if (!(pid && started) || (await startedAt(Number(pid))) === started) {
+    const inUse =
+      pid && started
+        ? (await startedAt(Number(pid))) === started
+        : // Made this very moment, or a removal that was cut off.
+          Date.now() - (await stat(directory)).mtimeMs < 10 * 60_000;
+    if (inUse) {
       continue;
     }
     await stopOrphan(directory);
-    await rm(directory, { recursive: true, force: true });
+    await removeTestDirectory(directory);
     console.info("[backup] removed what an interrupted test restore left");
   }
 }
@@ -469,7 +475,18 @@ async function stopOrphan(directory: string): Promise<void> {
   // The pid may be another process's by now.
   if (command.split("\0").includes(data)) {
     process.kill(pid, "SIGQUIT");
+    for (let tries = 0; tries < 50 && (await startedAt(pid)); tries += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
   }
+}
+
+/** The readable copy first and the owner's mark last, so that a removal that
+ * is cut off is finished by the next sweep. */
+async function removeTestDirectory(directory: string): Promise<void> {
+  const options = { recursive: true, force: true, maxRetries: 10 };
+  await rm(path.join(directory, "data"), options);
+  await rm(directory, options);
 }
 
 export interface ServerShape {
@@ -601,7 +618,7 @@ export async function withThrowawayServer<T>(
     // SIGQUIT: stop at once, there is nothing to save.
     server?.kill("SIGQUIT");
     await gone;
-    await rm(directory, { recursive: true, force: true, maxRetries: 5 });
+    await removeTestDirectory(directory);
   }
 }
 

@@ -90,13 +90,20 @@ export async function copyFiles(
   app: Store,
   backup: Store,
   key: Buffer,
-): Promise<{ files: ListedFile[]; copied: number }> {
-  const existing = new Set((await backup.list("files/")).map((o) => o.key));
+): Promise<{
+  files: ListedFile[];
+  copied: number;
+  /** Every copy there was before, by its name. */
+  copies: ReadonlySet<string>;
+}> {
+  const copies = new Set(
+    (await backup.list("files/")).map((copy) => copy.key.slice(6)),
+  );
   const files: ListedFile[] = [];
   let copied = 0;
   await each(await app.list(), async (file) => {
     const name = nameOf(key, file);
-    if (!existing.has(`files/${name}`)) {
+    if (!copies.has(name)) {
       const source = await app.get(file.key);
       if (!source) {
         // Deleted by its owner since the listing.
@@ -114,48 +121,62 @@ export async function copyFiles(
     }
     files.push({ key: file.key, size: file.size, name });
   });
-  return { files, copied };
+  return { files, copied, copies };
+}
+
+export interface EarlierList {
+  list: FileList;
+  /** Its backup passed its test, so its losses were reported. */
+  verified: boolean;
 }
 
 /**
  * The list to store: what the bucket has, and the copies of what it lost.
- * `referenced` must be read from the live database after the copying, so a
- * file its owner deleted meanwhile does not count as lost. `earlier` yields
- * the lists of older backups, newest first; it is read only when needed.
+ *
+ * `inUse` are the files the database refers to: only those the dump's
+ * snapshot referred to (stored before the bucket was read) and the live
+ * database still does (not deleted by their owner meanwhile), or an upload
+ * or a deletion during the backup would look like a loss.
+ *
+ * `earlier` yields the older lists, newest first, and is read only as far as
+ * needed. `newlyLost` counts what the last verified backup did not report.
  */
 export async function fileListOf(
   files: readonly ListedFile[],
-  referenced: Iterable<string>,
-  earlier: AsyncIterable<FileList>,
+  inUse: Iterable<string>,
+  copies: ReadonlySet<string>,
+  earlier: AsyncIterable<EarlierList>,
 ): Promise<{ list: FileList; newlyLost: number }> {
   const present = new Set(files.map(({ key }) => key));
-  const missing = new Set([...referenced].filter((key) => !present.has(key)));
+  const missing = new Set([...inUse].filter((key) => !present.has(key)));
+  if (missing.size === 0) {
+    return { list: { files: [...files], gone: [] }, newlyLost: 0 };
+  }
+  const all = [...missing];
   const lost: ListedFile[] = [];
-  let known: Set<string> | undefined;
-  let newlyLost = missing.size;
-  if (missing.size > 0) {
-    for await (const list of earlier) {
-      // What the last backup already reported is not news.
-      known ??= new Set([
+  const gone: string[] = [];
+  let reported: Set<string> | undefined;
+  for await (const { list, verified } of earlier) {
+    for (const { key, size, name } of list.files) {
+      if (copies.has(name) && missing.delete(key)) {
+        lost.push({ key, size, name, lost: true });
+      }
+    }
+    // That backup looked through the ones before it already.
+    gone.push(...list.gone.filter((key) => missing.delete(key)));
+    if (verified && !reported) {
+      reported = new Set([
         ...list.gone,
         ...list.files.filter((file) => file.lost).map(({ key }) => key),
       ]);
-      for (const { key, size, name } of list.files) {
-        if (missing.delete(key)) {
-          lost.push({ key, size, name, lost: true });
-        }
-      }
-      if (missing.size === 0) {
-        break;
-      }
     }
-    newlyLost = [...missing, ...lost.map(({ key }) => key)].filter(
-      (key) => !known?.has(key),
-    ).length;
+    if (missing.size === 0 && reported) {
+      break;
+    }
   }
   return {
-    list: { files: [...files, ...lost], gone: [...missing] },
-    newlyLost,
+    list: { files: [...files, ...lost], gone: [...gone, ...missing] },
+    newlyLost: all.filter((key) => !reported?.has(key)).length,
   };
 }
 

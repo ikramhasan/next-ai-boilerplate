@@ -72,6 +72,9 @@ describe("expiry", () => {
     const all = [...bad, ...good].sort((a, b) => a.id.localeCompare(b.id));
     expect(surplusUnverified(all)).toEqual(bad.slice(0, 2));
     expect(surplusUnverified(bad.slice(0, 3))).toEqual([]);
+    // Only the second has a list of files: it may name the only copy of one.
+    const listless = bad.map((b, at) => ({ ...b, hasFiles: at === 1 }));
+    expect(surplusUnverified(listless)).toEqual(listless.slice(0, 1));
   });
 
   it("does not take a backup from the future for the newest", () => {

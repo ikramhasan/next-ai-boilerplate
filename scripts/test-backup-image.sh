@@ -168,8 +168,15 @@ done
 
 step "Backing up while the database keeps changing"
 (
+  upload=100
   while true; do
-    sql "insert into message (id, chat_id, role, parts, status)
+    # Files uploaded meanwhile: they are not lost, only newer than the backup.
+    upload=$((upload + 1))
+    echo "$upload" >"$scratch/uploads"
+    docker exec "$s3" sh -c "echo $upload > /tmp/up && rc object copy /tmp/up t/app/attachments/$upload" >/dev/null 2>&1 || true
+    sql "insert into attachment (user_id, storage_key, filename, media_type, byte_size, content_hash, status)
+           select id, 'attachments/$upload', 'f', 'text/plain', 4, encode(sha256(('$upload' || chr(10))::bytea), 'hex'), 'ready' from \"user\" limit 1;
+         insert into message (id, chat_id, role, parts, status)
            select gen_random_uuid(), id, 'user', '[]', 'completed' from chat order by random() limit 20;
          insert into credit_grant (user_id, kind, amount_micros)
            select id, 'admin', 1000000 from \"user\" order by random() limit 5;
@@ -191,7 +198,13 @@ wait "${background[@]}" 2>/dev/null || true
 background=()
 [[ $before != "$after" ]] || fail "Nothing was written during the backup"
 grep -q 'restored and equal: .*the credit ledger' "$output" || fail "Nothing was compared"
-grep -q '5 files present, 5 opened and equal' "$output" || fail "The files were not checked"
+grep -Eq '[0-9]+ files present, ([5-9]|[1-9][0-9]) opened and equal' "$output" || fail "The files were not checked"
+if grep -q 'LOST FILES' "$output"; then
+  fail "Files uploaded during the backup were taken for lost"
+fi
+# Only the five from here on.
+sql "delete from attachment where byte_size = 4"
+docker exec "$s3" sh -c "for n in \$(seq 101 $(cat "$scratch/uploads")); do rc object remove t/app/attachments/\$n; done" >/dev/null 2>&1 || true
 good=$(newest)
 backup status || fail "status does not see the backup"
 
@@ -303,10 +316,10 @@ moved=$(docker exec -i "$db" psql -U app -d recovered -v ON_ERROR_STOP=1 -qAt <<
 
 # Files are put back, never replaced.
 backup -e S3_BUCKET=recovered restore-files "$good" || fail "The files were not restored"
-grep -q 'put back 5 files, 0 were already there' "$output" || fail "Not every file was put back"
+grep -Eq 'put back ([5-9]|[0-9]{2,}) files, 0 were already there' "$output" || fail "Not every file was put back"
 docker exec "$s3" sh -ec 'for n in 1 2 3 4 5; do rc cat t/recovered/attachments/$n | cmp - /tmp/files/attachments/$n; done' || fail "A file came back different"
 backup -e S3_BUCKET=recovered restore-files "$good"
-grep -q 'put back 0 files, 5 were already there' "$output" || fail "Files were written again"
+grep -Eq 'put back 0 files, [0-9]+ were already there' "$output" || fail "Files were written again"
 
 backup restore-files "$lost" || fail "The lost file was not restored"
 grep -q 'put back 1 files, 3 were already there' "$output" || fail "Not exactly the lost file was put back"

@@ -850,18 +850,23 @@ backup the app's database. **A backup is only ever restored into an empty
 database**: the script checks, and refuses anything else. So nothing here can
 overwrite what is left of the old one, and you never have to empty anything.
 
+Work in a root shell on the server (`sudo -i`): the files are root's, and
+`sudo` before each command would lose the variables below.
+
 **First, keep deploys out** (section 18). A deploy in the middle would migrate
-the empty database, or start the app on half of the data. On the server:
+the empty database, or start the app on half of the data. This waits for one
+that is running:
 
 ```bash
-sudo -u deploy touch /srv/next-ai-boilerplate/recovering
+cd /srv/next-ai-boilerplate && sudo -u deploy flock deploy.lock touch recovering
 ```
 
 While that file exists a deploy only puts its release in place, says so and
 fails: it touches neither the database nor the services.
 
 `$dc` stands for the compose command with its files. On a server set up by
-section 18:
+section 18 (in case A only after its deploy below, which creates `current`;
+again if another release arrives meanwhile):
 
 ```bash
 cd /srv/next-ai-boilerplate
@@ -878,8 +883,8 @@ the VM, once"), with the saved `production.env`: the _same_
 `WORKFLOW_POSTGRES_ENCRYPTION_KEYS` and `BACKUP_*`. Use the release the backup
 was made by, or a newer one:
 
-- with section 18, create the `recovering` file, point `DEPLOY_HOST` at the
-  new server and run the Deploy workflow. It ends as failed, with `nothing was
+- with section 18, create the `recovering` file, point `DEPLOY_HOST`
+  and `DEPLOY_KNOWN_HOSTS` at the new server and run the Deploy workflow. It ends as failed, with `nothing was
   migrated or started`, and now the images and `current` are there;
 - without it, build the images (`$dc build`).
 

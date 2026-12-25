@@ -65,11 +65,14 @@ export function newestGood(
 }
 
 /**
- * All but the newest three of the backups that never passed their test. A
- * test that keeps failing must not fill the store with copies.
+ * All but the newest three of the backups that never passed their test, and
+ * the newest of them with a list of files (it may be the only one that names
+ * a copy). A test that keeps failing must not fill the store.
  */
 export function surplusUnverified(backups: readonly Backup[]): Backup[] {
-  return backups.filter(({ verified }) => !verified).slice(0, -3);
+  const failed = backups.filter(({ verified }) => !verified);
+  const listing = failed.findLast(({ hasFiles }) => hasFiles);
+  return failed.slice(0, -3).filter((backup) => backup !== listing);
 }
 
 /** Which backups are past `keepDays`; 0 keeps everything. */

@@ -137,7 +137,8 @@ async function describeSource(client: pg.Client, id: string) {
   };
 }
 
-async function backUpDatabase(store: Store, id: string): Promise<void> {
+/** Returns the files the backed up database refers to. */
+async function backUpDatabase(store: Store, id: string): Promise<string[]> {
   const [key] = encryptionKeys();
   const live = parseDatabaseUrl("DATABASE_URL", required("DATABASE_URL"));
   const client = await connect(live);
@@ -156,6 +157,7 @@ async function backUpDatabase(store: Store, id: string): Promise<void> {
       ...source,
       ...(await fingerprint(client)),
     };
+    const files = [...(await referencedFiles(client)).keys()];
     // The transaction stays open until the dump is done: it is what keeps
     // the snapshot, and so makes both see the same moment.
     const bytes = await store.put(
@@ -169,6 +171,7 @@ async function backUpDatabase(store: Store, id: string): Promise<void> {
     console.info(
       `[backup] ${id}: stored ${Object.keys(head.tables).length} tables, ${megabytes(bytes)} encrypted`,
     );
+    return files;
   } finally {
     await client.end().catch(() => undefined);
   }
@@ -177,9 +180,20 @@ async function backUpDatabase(store: Store, id: string): Promise<void> {
 async function* earlierLists(store: Store, id: string) {
   const backups = backupsIn(await store.list("db/"));
   for (const backup of backups.reverse()) {
-    const list = backup.id < id ? await openList(store, backup.id) : null;
-    if (list) {
-      yield list;
+    if (backup.id >= id) {
+      continue;
+    }
+    try {
+      const list = await openList(store, backup.id);
+      if (list) {
+        yield { list, verified: backup.verified };
+      }
+    } catch (error) {
+      // An old list must not keep a new backup from being made.
+      stop.signal.throwIfAborted();
+      console.error(
+        `[backup] ${backup.id}: its list of files was skipped: ${messageOf(error)}`,
+      );
     }
   }
 }
@@ -198,15 +212,21 @@ async function filesInUse(): Promise<string[]> {
 }
 
 /** Returns how many files turned out to be lost since the last backup. */
-async function backUpFiles(store: Store, id: string): Promise<number> {
+async function backUpFiles(
+  store: Store,
+  id: string,
+  dumped: readonly string[],
+): Promise<number> {
   const [key] = encryptionKeys();
   const app = new Store(appStorage(), stop.signal);
   // After the dump: a file is stored before its row is, so every file the
   // dump refers to is there by now.
-  const { files, copied } = await copyFiles(app, store, key);
+  const { files, copied, copies } = await copyFiles(app, store, key);
+  const now = new Set(await filesInUse());
   const { list, newlyLost } = await fileListOf(
     files,
-    await filesInUse(),
+    dumped.filter((file) => now.has(file)),
+    copies,
     earlierLists(store, id),
   );
   await store.put(
@@ -394,10 +414,13 @@ async function sendHeartbeat(url: string | undefined): Promise<void> {
 async function run(): Promise<void> {
   const { files, heartbeatUrl } = settings();
   const store = backupStore();
-  await removeSurplus(store);
+  await removeSurplus(store).catch((error: unknown) => {
+    stop.signal.throwIfAborted();
+    console.error(`[backup] old copies stay: ${messageOf(error)}`);
+  });
   const id = newBackupId(new Date());
-  await backUpDatabase(store, id);
-  const newlyLost = files ? await backUpFiles(store, id) : 0;
+  const dumped = await backUpDatabase(store, id);
+  const newlyLost = files ? await backUpFiles(store, id, dumped) : 0;
   await verify(store, id);
   await prune(store);
   console.info(`[backup] ${id}: done`);
@@ -477,7 +500,11 @@ async function schedule(): Promise<void> {
       }
       failures += 1;
       // A run that was killed could not clean up: its copy is readable.
-      await sweepTestDirectories();
+      await sweepTestDirectories().catch((failure: unknown) => {
+        console.error(
+          `[backup] a readable copy is still in the work directory: ${messageOf(failure)}`,
+        );
+      });
       const hours = retryHours(failures);
       console.error(`[backup] ${messageOf(error)} Next try in ${hours} h.`);
       await pause(hours * 60 * MINUTE);
