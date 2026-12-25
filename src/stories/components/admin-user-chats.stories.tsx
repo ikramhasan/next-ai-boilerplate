@@ -92,6 +92,7 @@ function Chats({ data }: { data: AdminChatListData }) {
         now={ADMIN_NOW}
         hrefFor={(next) => `?page=${next}`}
         onPage={setPage}
+        onRunDetails={() => undefined}
       />
     </div>
   );

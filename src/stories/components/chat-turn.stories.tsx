@@ -62,13 +62,6 @@ import {
   ReasoningText,
   ReasoningTrigger,
 } from "@/components/ui/reasoning";
-import {
-  type RunData,
-  RunInspector,
-  RunInspectorContent,
-  RunInspectorSteps,
-  RunInspectorTrigger,
-} from "@/components/ui/run-inspector";
 
 const VERSIONS = [
   `Revenue grew **18%** quarter on quarter, mostly from the Enterprise plan.
@@ -109,54 +102,6 @@ const USAGE: MessageUsageData[] = [
     toolCalls: 0,
   },
 ];
-
-const RUN: RunData = {
-  model: "Claude Sonnet 4.5",
-  durationMs: 8_420,
-  totalTokens: 45_184,
-  cost: 0.0241,
-  steps: [
-    {
-      type: "model",
-      id: "m1",
-      model: "Claude Sonnet 4.5",
-      status: "success",
-      offsetMs: 0,
-      durationMs: 2_900,
-      timeToFirstTokenMs: 910,
-      inputTokens: 1_602,
-      cacheReadTokens: 20_690,
-      outputTokens: 140,
-      reasoningTokens: 188,
-      cost: 0.0102,
-      finishReason: "tool-calls",
-    },
-    {
-      type: "tool",
-      id: "t1",
-      name: "readAttachment",
-      status: "success",
-      offsetMs: 2_950,
-      durationMs: 640,
-      input: { file: "Q3 board report.pdf", pages: "1-12" },
-      output: { pages: 12, characters: 18_204 },
-    },
-    {
-      type: "model",
-      id: "m2",
-      model: "Claude Sonnet 4.5",
-      status: "success",
-      offsetMs: 3_640,
-      durationMs: 4_780,
-      timeToFirstTokenMs: 520,
-      inputTokens: 1_602,
-      cacheReadTokens: 20_690,
-      outputTokens: 272,
-      cost: 0.0139,
-      finishReason: "stop",
-    },
-  ],
-};
 
 function AssistantTurn() {
   const [version, setVersion] = useState(0);
@@ -221,12 +166,6 @@ function AssistantTurn() {
             <ChatMessageAction aria-label="Regenerate">
               <RefreshCwIcon />
             </ChatMessageAction>
-            <RunInspector>
-              <RunInspectorTrigger />
-              <RunInspectorContent>
-                <RunInspectorSteps run={RUN} />
-              </RunInspectorContent>
-            </RunInspector>
             <MessageUsage usage={usage}>
               <MessageUsageTrigger />
               <MessageUsageContent />
@@ -323,7 +262,7 @@ function TurnStory() {
 
 export const stories: StoryFile = {
   description:
-    "A whole exchange assembled from the kit: attachments on the user turn; reasoning, a tool call, markdown, the branch navigator, usage and run details on the assistant turn; a notice between turns; a failed turn with its error; and the composer with the connection pill and context meter.",
+    "A whole exchange assembled from the kit: attachments on the user turn; reasoning, a tool call, markdown, the branch navigator, and usage on the assistant turn; a notice between turns; a failed turn with its error; and the composer with the connection pill and context meter.",
   layout: "padded",
   stories: [
     {

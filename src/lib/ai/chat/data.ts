@@ -7,20 +7,12 @@ import {
   eq,
   getTableColumns,
   gte,
-  inArray,
   isNotNull,
   isNull,
   lt,
   sql,
 } from "drizzle-orm";
 import { deleteRuns, resumeHook } from "workflow/api";
-import type {
-  RunData,
-  RunModelStep,
-  RunStep,
-  RunStepStatus,
-  RunToolStep,
-} from "@/components/ui/run-inspector";
 import { db } from "@/db/client";
 import {
   charge,
@@ -28,17 +20,13 @@ import {
   message,
   modelCall,
   run,
-  toolCall,
   toolCharge,
 } from "@/db/schema/chat";
 import { chatShare } from "@/db/schema/share";
-import type { Locale } from "@/i18n/config";
-import { getServerTranslator } from "@/i18n/server";
 import { utcDayStart } from "@/lib/ai/limits";
 import { type Effort, type ModelId, storedModelId } from "@/lib/ai/models";
 import { deleteChatAttachments } from "@/lib/attachments/model";
 import type { BranchedFrom } from "@/lib/chat-ui/chat-snapshot";
-import { chatErrorText } from "@/lib/chat-ui/errors";
 import {
   findOwnedChat,
   type MessageRow,
@@ -48,7 +36,6 @@ import {
 import { type ChatControl, chatHookToken } from "./control";
 import { settleUnanswered } from "./history";
 import type {
-  ChatErrorInfo,
   ChatMessageMetadata,
   ChatMessageStatus,
   ChatUIMessage,
@@ -554,262 +541,6 @@ async function deleteWorkflowData(runIds: string[]) {
       log.error("[chat] could not delete workflow data", error);
     }
   }
-}
-
-// --- Run inspector -----------------------------------------------------------------
-
-type RunRow = typeof run.$inferSelect;
-type ModelCallRow = typeof modelCall.$inferSelect;
-type ToolCallRow = typeof toolCall.$inferSelect;
-
-function usd(nano: number | null): number | null {
-  return nano === null ? null : nano / NANO_USD_PER_USD;
-}
-
-function modelStepStatus(call: ModelCallRow): RunStepStatus {
-  if (call.status === "started") {
-    return "running";
-  }
-  if (call.status === "interrupted") {
-    return "interrupted";
-  }
-  if (!call.kept && call.purpose === "chat") {
-    return "retried";
-  }
-  return call.finishReason === "error" ? "error" : "success";
-}
-
-function modelStep(call: ModelCallRow, origin: number): RunModelStep {
-  const status = modelStepStatus(call);
-  const step: RunModelStep = {
-    type: "model",
-    id: call.id,
-    model:
-      call.purpose === "chat"
-        ? call.servedModelId
-        : `${call.servedModelId} (${call.purpose})`,
-    status,
-    attempt: call.attempt,
-    offsetMs: Math.max(0, call.startedAt.getTime() - origin),
-    durationMs: call.latencyMs ?? undefined,
-    inputTokens: call.inputNoCacheTokens,
-    cacheReadTokens: call.cacheReadTokens,
-    cacheWriteTokens: call.cacheWriteTokens,
-    outputTokens: call.outputTokens,
-    cost: usd(call.costNanoUsd),
-  };
-  if (call.status === "interrupted") {
-    // Input counts arrive when the response starts; output never did.
-    step.usage = call.totalTokens > 0 ? "partial" : "unknown";
-  }
-  if (call.timeToFirstTokenMs !== null) {
-    step.timeToFirstTokenMs = call.timeToFirstTokenMs;
-  }
-  if (call.reasoningTokens !== null) {
-    step.reasoningTokens = call.reasoningTokens;
-  }
-  if (call.finishReason) {
-    step.finishReason = call.finishReason;
-  }
-  const requestId = call.providerRequestId ?? call.providerResponseId;
-  if (requestId) {
-    step.requestId = requestId;
-  }
-  return step;
-}
-
-const TOOL_STATUS: Record<ToolCallRow["status"], RunStepStatus> = {
-  succeeded: "success",
-  failed: "error",
-  running: "running",
-  "awaiting-approval": "running",
-  "awaiting-input": "running",
-  "input-available": "error",
-  denied: "error",
-  unanswered: "error",
-};
-
-type ChatTranslator = ReturnType<typeof getServerTranslator<"chat">>;
-
-function toolStep(
-  call: ToolCallRow,
-  origin: number,
-  t: ChatTranslator,
-): RunToolStep {
-  const step: RunToolStep = {
-    type: "tool",
-    id: call.id,
-    name: call.toolName,
-    status: TOOL_STATUS[call.status],
-    attempt: Math.max(1, call.attempts),
-    input: call.input,
-  };
-  const started = call.startedAt ?? call.createdAt;
-  step.offsetMs = Math.max(0, started.getTime() - origin);
-  if (call.durationMs !== null) {
-    step.durationMs = call.durationMs;
-  }
-  if (call.output !== null) {
-    step.output = call.output;
-  }
-  if (call.error) {
-    step.error = call.error;
-  } else if (call.status === "denied") {
-    step.error = t("trace.denied");
-  } else if (call.status === "awaiting-approval") {
-    step.error = t("trace.awaitingApproval");
-  } else if (call.status === "awaiting-input") {
-    step.error = t("trace.awaitingInput");
-  } else if (call.status === "unanswered") {
-    step.error = t("trace.unanswered");
-  } else if (call.status === "input-available") {
-    step.error = t("trace.notRun");
-  }
-  return step;
-}
-
-function errorStep(
-  row: RunRow,
-  origin: number,
-  t: ChatTranslator,
-): RunModelStep | null {
-  const error = row.error as (ChatErrorInfo & { detail?: string }) | null;
-  if (!error || row.status === "refused") {
-    return null;
-  }
-  return {
-    type: "model",
-    id: `${row.id}:error`,
-    model: row.requestedModelId,
-    status: "error",
-    offsetMs: Math.max(0, (row.finishedAt ?? row.startedAt).getTime() - origin),
-    // The kind's sentence in the viewer's language (the stored `message`
-    // is the English one).
-    error: error.kind ? chatErrorText(t, error) : error.message,
-  };
-}
-
-async function traceOf(
-  runs: RunRow[],
-  locale: Locale,
-): Promise<RunData | null> {
-  const first = runs[0];
-  if (!first) {
-    return null;
-  }
-  const ids = runs.map((row) => row.id);
-  const [calls, tools] = await Promise.all([
-    db
-      .select()
-      .from(modelCall)
-      .where(inArray(modelCall.runId, ids))
-      .orderBy(asc(modelCall.startedAt)),
-    db
-      .select()
-      .from(toolCall)
-      .where(and(inArray(toolCall.runId, ids), sql`${toolCall.attempts} > 0`))
-      .orderBy(asc(toolCall.createdAt)),
-  ]);
-  const origin = first.startedAt.getTime();
-  const t = getServerTranslator(locale, "chat");
-  const steps: RunStep[] = [
-    ...calls.map((call) => modelStep(call, origin)),
-    ...tools.map((call) => toolStep(call, origin, t)),
-    ...runs
-      .map((row) => errorStep(row, origin, t))
-      .filter((step): step is RunModelStep => step !== null),
-  ].sort((a, b) => (a.offsetMs ?? 0) - (b.offsetMs ?? 0));
-  const lastChat = calls.filter((call) => call.purpose === "chat").at(-1);
-  const unpriced = runs.some((row) => row.unpricedCalls > 0);
-  const data: RunData = {
-    requestedModel: runs.at(-1)?.requestedModelId,
-    durationMs: runs.reduce((sum, row) => sum + (row.durationMs ?? 0), 0),
-    totalTokens: runs.reduce((sum, row) => sum + row.totalTokens, 0),
-    cost: unpriced
-      ? null
-      : usd(runs.reduce((sum, row) => sum + row.costNanoUsd, 0)),
-    currency: "USD",
-    steps,
-  };
-  const interrupted = calls.filter(
-    (call) => call.status === "interrupted",
-  ).length;
-  if (interrupted > 0) {
-    data.interruptedCalls = interrupted;
-  }
-  if (lastChat) {
-    data.model = lastChat.servedModelId;
-    if (lastChat.servedModelId === data.requestedModel) {
-      data.requestedModel = undefined;
-    }
-  }
-  return data;
-}
-
-/** One run's trace, shaped as the run inspector's `RunData`. */
-export async function getRunTrace(
-  userId: string,
-  runId: string,
-  locale: Locale,
-): Promise<RunData | null> {
-  const rows = await db
-    .select()
-    .from(run)
-    .where(and(eq(run.id, runId), eq(run.userId, userId)));
-  return traceOf(rows, locale);
-}
-
-/**
- * The trace of everything that wrote an assistant message (a run, plus the
- * run that continued it after a tool approval), as one `RunData`.
- */
-export async function getMessageTrace(
-  userId: string,
-  messageId: string,
-  locale: Locale,
-): Promise<RunData | null> {
-  if (!isUuid(messageId)) {
-    return null;
-  }
-  const rows = await db
-    .select()
-    .from(run)
-    .where(
-      and(
-        eq(run.assistantMessageId, messageId.toLowerCase()),
-        eq(run.userId, userId),
-      ),
-    )
-    .orderBy(asc(run.startedAt));
-  return traceOf(rows, locale);
-}
-
-/**
- * `getMessageTrace` for a message of one chat of `userId`. The trace holds
- * tool inputs and outputs (conversation content): only
- * `src/lib/admin/chats.ts` calls this, after recording the access.
- */
-export async function getChatMessageTrace(
-  userId: string,
-  chatId: string,
-  messageId: string,
-  locale: Locale,
-): Promise<RunData | null> {
-  if (!(isUuid(chatId) && isUuid(messageId))) {
-    return null;
-  }
-  const rows = await db
-    .select()
-    .from(run)
-    .where(
-      and(
-        eq(run.assistantMessageId, messageId.toLowerCase()),
-        eq(run.chatId, chatId.toLowerCase()),
-        eq(run.userId, userId),
-      ),
-    )
-    .orderBy(asc(run.startedAt));
-  return traceOf(rows, locale);
 }
 
 // --- Usage ----------------------------------------------------------------------------

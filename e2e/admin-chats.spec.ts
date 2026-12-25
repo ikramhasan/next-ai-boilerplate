@@ -272,19 +272,39 @@ test("a deep link shows the branch through a message and marks it", async ({
   await context.close();
 });
 
-test("the run details of another user's answer load from the admin route", async ({
+test("a chat's run details open from the user's list and from the chat, and are recorded", async ({
   browser,
 }) => {
+  await db.query(
+    "delete from admin_event where actor_user_id = $1 and target_user_id = $2",
+    [admin.userId, owner.userId],
+  );
   const context = await browser.newContext();
   await addCookies(context, admin);
   const page = await context.newPage();
+  const problems = watchConsole(page);
+  await page.goto(`/admin/users/${owner.userId}/chats`, ADMIN_READY);
+  expect(await chatEvents("chat.view")).toEqual([]);
+  await page
+    .getByTestId("admin-chat-row")
+    .getByRole("button", { name: /^Run details of / })
+    .click();
+  const details = page.getByRole("dialog", { name: "Run details" });
+  // Two messages, and a second version of the last answer.
+  const turns = details.locator('[data-slot="run-inspector-turn"]');
+  await expect(turns).toHaveCount(3);
+  await expect(turns.first()).toContainText("Here is my plan");
+  await expect(turns.last()).toContainText("Regenerated");
+  // The list stayed; the read is in the audit log without opening the chat.
+  await expect(page).toHaveURL(/\/chats$/);
+  expect(await chatEvents("chat.view")).toEqual([
+    { details: { chatId: seeded.chatId } },
+  ]);
+
   await page.goto(chatPath(), ADMIN_READY);
-  const trace = page.waitForResponse((response) =>
-    response.url().includes(`${apiBase()}/messages/`),
-  );
-  await page.getByRole("button", { name: "Run details" }).first().click();
-  expect((await trace).status()).toBe(200);
-  await expect(page.getByRole("dialog")).toContainText("Run details");
+  await page.getByRole("button", { name: "Run details" }).click();
+  await expect(turns).toHaveCount(3);
+  expect(problems).toEqual([]);
   await context.close();
 });
 
@@ -325,7 +345,8 @@ test("everyone else gets the ordinary 404, pages and routes", async ({
     `${apiBase()}/attachments/${seeded.imageId}`,
     `${apiBase()}/attachments/${seeded.imageId}?variant=thumbnail`,
     `${apiBase()}/attachments/${seeded.documentId}`,
-    `${apiBase()}/messages/${seeded.secondAnswer}/trace`,
+    `${apiBase()}/runs`,
+    `${apiBase()}/runs/tools/${crypto.randomUUID()}`,
   ];
   // The owner is not an admin either: their own chat is not served here.
   for (const cookie of [undefined, outsider.cookie, owner.cookie]) {
@@ -344,12 +365,7 @@ test("everyone else gets the ordinary 404, pages and routes", async ({
     admin.cookie,
     "api",
   );
-  await expectNotFound(
-    base,
-    `${wrongUser}/messages/${seeded.secondAnswer}/trace`,
-    admin.cookie,
-    "api",
-  );
+  await expectNotFound(base, `${wrongUser}/runs`, admin.cookie, "api");
   await expectNotFound(
     base,
     `/api/admin/users/${owner.userId}/chats/${crypto.randomUUID()}/attachments/${seeded.imageId}`,

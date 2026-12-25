@@ -114,8 +114,6 @@
   "runInspector": {
     "title": "রানের বিস্তারিত",
     "totals": "মোট",
-    "answeredBy": "উত্তর দিয়েছে",
-    "model": "মডেল",
     "requested": "চাওয়া হয়েছিল {model}",
     "duration": "সময়কাল",
     "tokens": "টোকেন",
@@ -126,7 +124,6 @@
     "stepsTitleFailed": "{modelCalls, plural, one {#টি মডেল কল} other {#টি মডেল কল}}, {toolCalls, plural, one {#টি টুল কল} other {#টি টুল কল}}, {errors, number}টি ব্যর্থ",
     "failedCount": "{errors, number}টি ব্যর্থ",
     "interrupted": "{count, plural, one {ব্যবহার অজানা এমন #টি কল মাঝপথে থেমে গেছে। ইনপুট জানা থাকলে তা গোনা হয়েছে; আউটপুট গোনা হয়নি, তাই আসল খরচ কিছুটা বেশি।} other {ব্যবহার অজানা এমন #টি কল মাঝপথে থেমে গেছে। ইনপুট জানা থাকলে তা গোনা হয়েছে; আউটপুট গোনা হয়নি, তাই আসল খরচ কিছুটা বেশি।}}",
-    "timeline": "টাইমলাইন",
     "attempt": "চেষ্টা {attempt, number}",
     "failedRetried": "ব্যর্থ, আবার চেষ্টা হয়েছে",
     "interruptedFact": "মাঝপথে থেমেছে",
@@ -152,7 +149,26 @@
     "sizeMb": "{size} MB",
     "moreLines": "{count, plural, one {আরও {lines} লাইন} other {আরও {lines} লাইন}}",
     "showMore": "আরও দেখুন",
-    "showAll": "সব দেখুন"
+    "showAll": "সব দেখুন",
+    "loadFailed": "রানের বিস্তারিত লোড করা যায়নি।",
+    "payloadFailed": "ইনপুট ও আউটপুট লোড করা যায়নি।",
+    "empty": "এই চ্যাটে কিছু চালানো হয়নি।",
+    "turns": "পালা",
+    "noText": "কোনো লেখা নেই",
+    "regenerated": "আবার তৈরি",
+    "effort": "চিন্তার মাত্রা: {effort, select, low {কম} medium {মাঝারি} high {বেশি} xhigh {অনেক বেশি} max {সর্বোচ্চ} other {{effort}}}",
+    "bypass": "টুল অনুমতি ছাড়াই চলে",
+    "unpriced": "দাম জানা নেই এমন {count, plural, one {#টি কল} other {#টি কল}} বাদে।",
+    "purpose": {
+      "title": "চ্যাটের নাম দিয়েছে",
+      "compaction": "কথোপকথনের সারাংশ করেছে",
+      "transcription": "রেকর্ডিং থেকে লেখা তৈরি করেছে"
+    },
+    "memory": "সংরক্ষিত মেমরি যুক্ত হয়েছে",
+    "units": "{unit, select, page {{count, plural, one {#টি পৃষ্ঠা} other {#টি পৃষ্ঠা}}} call {{count, plural, one {#টি কল} other {#টি কল}}} token {{count, plural, one {#টি টোকেন} other {#টি টোকেন}}} other {{count, plural, one {#টি রিকোয়েস্ট} other {#টি রিকোয়েস্ট}}}}",
+    "waiting": "অপেক্ষায়",
+    "skipped": "চলেনি",
+    "approved": "ব্যবহারকারী অনুমোদন করেছেন"
   },
   "contextMeter": {
     "figures": "{limit} টোকেনের মধ্যে {used}",

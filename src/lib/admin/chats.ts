@@ -1,13 +1,20 @@
 import "server-only";
 import { and, count, desc, eq, gt, sql } from "drizzle-orm";
-import type { RunData } from "@/components/ui/run-inspector";
+import type {
+  ChatRunDetails,
+  RunToolPayload,
+} from "@/components/ui/run-inspector";
 import { db } from "@/db/client";
 import { adminEvent } from "@/db/schema/admin";
 import { user } from "@/db/schema/auth";
 import { chat } from "@/db/schema/chat";
 import type { Locale } from "@/i18n/config";
 import { findOwnedChat } from "@/lib/ai/chat/chat-store";
-import { getChatMessageTrace, readChatBranch } from "@/lib/ai/chat/data";
+import { readChatBranch } from "@/lib/ai/chat/data";
+import {
+  getChatRunDetails,
+  getChatToolPayload,
+} from "@/lib/ai/chat/run-details";
 import type { ChatUIMessage } from "@/lib/ai/chat/types";
 import {
   findServableAttachment,
@@ -31,7 +38,7 @@ import type { AdminChatListOptions, AdminChatViewOptions } from "./filters";
  *    null (the ordinary not-found), exactly like a missing one.
  * 2. Every read is recorded in `admin_event` before any content is
  *    returned: `chat.list` (the admin opened a user's list, which shows
- *    titles) and `chat.view` (a chat, its attachments or its run traces),
+ *    titles) and `chat.view` (a chat, its attachments or its run details),
  *    with the target user and, for a view, `details.chatId`. If the insert
  *    fails, it throws and nothing is returned. The same admin reading the
  *    same list or chat again within `ADMIN_CHAT_AUDIT_WINDOW_MS` adds no
@@ -301,22 +308,42 @@ export async function getAdminChatAttachment(
 }
 
 /**
- * The run inspector's trace of an answer in one chat of `userId`. A trace
- * holds tool inputs and outputs, so it is a `chat.view` like the chat.
+ * The run inspector's view of one chat of `userId`: every turn, model call
+ * and tool call. It quotes the user's messages and what tools were asked,
+ * so it is a `chat.view` like the chat, whether the chat was opened or not.
  */
-export async function getAdminMessageTrace(
+export async function getAdminChatRuns(
   admin: AdminContext,
-  target: { userId: string; chatId: string; messageId: string },
-  /** The language of the trace's labels (`getRequestLocale()`). */
+  target: { userId: string; chatId: string },
+  /** The language of the statuses in it (`getRequestLocale()`). */
   locale: Locale,
-): Promise<RunData | null> {
+): Promise<ChatRunDetails | null> {
   assertAdmin(admin);
-  const messageId = idOf(target.messageId);
   const found = await ownedChat(target.userId, target.chatId);
-  if (!(found && messageId)) {
+  if (!found) {
     return null;
   }
   const { owner, row } = found;
   await recordChatAccess(admin, "chat.view", owner, row.id);
-  return getChatMessageTrace(owner.id, row.id, messageId, locale);
+  return getChatRunDetails(owner.id, row.id, locale);
+}
+
+/** One tool call's input and output in one chat of `userId`. */
+export async function getAdminToolPayload(
+  admin: AdminContext,
+  target: { userId: string; chatId: string; callId: string },
+): Promise<RunToolPayload | null> {
+  assertAdmin(admin);
+  const callId = idOf(target.callId);
+  const found = await ownedChat(target.userId, target.chatId);
+  if (!(found && callId)) {
+    return null;
+  }
+  const { owner, row } = found;
+  const payload = await getChatToolPayload(owner.id, row.id, callId);
+  if (!payload) {
+    return null;
+  }
+  await recordChatAccess(admin, "chat.view", owner, row.id);
+  return payload;
 }

@@ -154,7 +154,8 @@ test("a normal user finds no admin area, no trace and no usage", async ({
   }
   for (const path of [
     "/api/admin/users",
-    `/api/chats/messages/${answer?.id}/trace`,
+    `/api/chats/${chatId}/runs`,
+    `/api/chats/${chatId}/runs/tools/${crypto.randomUUID()}`,
   ]) {
     const read = await rawGet(session, path);
     expect(read, path).toEqual({
@@ -172,7 +173,13 @@ test("a normal user finds no admin area, no trace and no usage", async ({
   await expect(page.locator('[data-slot="message-usage-trigger"]')).toHaveCount(
     0,
   );
-  await expect(page.locator('[data-slot="run-inspector-trigger"]')).toHaveCount(
+  await page.locator(`[data-chat-id="${chatId}"]`).hover();
+  await page
+    .locator(`[data-chat-id="${chatId}"]`)
+    .getByRole("button", { name: /^Options for / })
+    .click();
+  await expect(page.getByRole("menuitem", { name: "Export" })).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: "Run details" })).toHaveCount(
     0,
   );
   expect(await page.content()).not.toMatch(
@@ -192,6 +199,8 @@ test("an admin sees the admin area, usage and run details", async ({
   const turn = await chat.send(chatId, "Hello admin");
   expect(turn.finished).toBe(true);
   expect(JSON.stringify(turn.chunks)).toMatch(USAGE_KEY);
+  await waitForIdle(db, chatId);
+  await chat.send(chatId, "What time is it? mock:tool");
   await waitForIdle(db, chatId);
 
   // Someone with a profile photo: a photo is served only to its owner, so
@@ -249,18 +258,30 @@ test("an admin sees the admin area, usage and run details", async ({
   await expect(
     page
       .locator('[data-slot="message-usage-trigger"]')
-      .filter({ visible: true }),
+      .filter({ visible: true })
+      .last(),
   ).toHaveText(/^<?\$[\d.]+$/);
-  const runDetails = page
-    .locator('[data-slot="run-inspector-trigger"]')
-    .filter({ visible: true });
-  await expect(runDetails).toHaveCount(1);
-  const { rows } = await db.query<{ id: string }>(
-    "select id from message where chat_id = $1 and role = 'assistant'",
-    [chatId],
+  // Run details are the chat's, in its menu; a message has none.
+  await expect(page.getByRole("button", { name: "Run details" })).toHaveCount(
+    0,
   );
-  const trace = await rawGet(admin, `/api/chats/messages/${rows[0]?.id}/trace`);
-  expect(trace.status).toBe(200);
+  const row = page.locator(`[data-chat-id="${chatId}"]`);
+  await row.hover();
+  await row.getByRole("button", { name: /^Options for / }).click();
+  await page.getByRole("menuitem", { name: "Run details" }).click();
+  const details = page.getByRole("dialog", { name: "Run details" });
+  const turns = details.locator('[data-slot="run-inspector-turn"]');
+  await expect(turns).toHaveCount(2);
+  await expect(turns.first()).toContainText("Hello admin");
+  // The last turn is open: its tool call opens to what went in and out.
+  const call = turns
+    .last()
+    .getByRole("button", { name: /getCurrentTime/ })
+    .first();
+  await call.click();
+  await expect(
+    turns.last().locator('[data-slot="run-inspector-payload"]'),
+  ).toHaveCount(2);
   expect(problems).toEqual([]);
 });
 

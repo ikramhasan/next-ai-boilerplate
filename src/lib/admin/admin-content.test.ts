@@ -115,6 +115,7 @@ const ALLOWED_IMPORTS: {
     ]),
   },
   { source: /^@\/lib\/ai\/chat\/chat-store$/, allowed: new Set() },
+  { source: /^@\/lib\/ai\/chat\/run-details$/, allowed: new Set() },
   { source: /^@\/lib\/ai\/chat\/history$/, allowed: new Set() },
   { source: /^@\/lib\/ai\/chat\/questions$/, allowed: new Set() },
   { source: /^@\/lib\/attachments\/(store|model|serve)$/, allowed: new Set() },

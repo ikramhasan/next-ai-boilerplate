@@ -5,7 +5,6 @@ import { FeedbackDialog } from "@/components/chat/feedback-dialog";
 import { UserMessage } from "@/components/chat/message-body";
 import { ReasoningTimesProvider } from "@/components/chat/message-parts";
 import type { StoryFile } from "@/components/storyboard/types";
-import type { RunData } from "@/components/ui/run-inspector";
 import type { ChatUIMessage } from "@/lib/ai/chat/types";
 import {
   type MessageFeedbackRating,
@@ -38,30 +37,6 @@ import {
   WORST_CASE_SEARCH_THREAD,
 } from "@/stories/fixtures/chat-fixtures";
 import { StoryComposer, useStoryTray } from "@/stories/fixtures/tray-story";
-
-const RUN: RunData = {
-  model: "claude-opus-5-6",
-  durationMs: 6_400,
-  totalTokens: 20_116,
-  cost: 0.0187,
-  steps: [
-    {
-      type: "model",
-      id: "m1",
-      model: "claude-opus-5-6",
-      status: "success",
-      offsetMs: 0,
-      durationMs: 6_400,
-      timeToFirstTokenMs: 820,
-      inputTokens: 1_204,
-      cacheReadTokens: 18_400,
-      outputTokens: 512,
-      reasoningTokens: 140,
-      cost: 0.0187,
-      finishReason: "stop",
-    },
-  ],
-};
 
 const TIMES = { times: new Map(), measuring: () => false };
 
@@ -171,7 +146,6 @@ function Thread({
                 branch={branchInfo}
                 readOnly={readOnly}
                 onRegenerate={readOnly ? undefined : () => undefined}
-                loadTrace={() => Promise.resolve(RUN)}
                 feedback={feedbackFor(message.id)}
               />
             ),

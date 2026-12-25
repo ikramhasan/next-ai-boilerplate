@@ -3,9 +3,14 @@
 import type { Collapsible as CollapsiblePrimitive } from "@base-ui/react/collapsible";
 import { cn } from "cn";
 import {
+  BanIcon,
+  BookmarkIcon,
   BrainIcon,
   CircleCheckIcon,
   CircleXIcon,
+  HourglassIcon,
+  type LucideIcon,
+  PlugIcon,
   RotateCcwIcon,
   SparklesIcon,
   UnplugIcon,
@@ -17,6 +22,8 @@ import {
   createContext,
   type ReactNode,
   use,
+  useEffect,
+  useEffectEvent,
   useState,
 } from "react";
 import {
@@ -52,56 +59,110 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { useHighlightedCode } from "@/hooks/use-highlighted-code";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { intlLocale, type Locale } from "@/i18n/config";
 
-import {
-  type RunData,
-  RunInspectorContext,
-  RunInspectorError,
-  type RunModelStep,
-  type RunStep,
-  type RunStepStatus,
-  type RunToolStep,
+import type {
+  ChatRunDetails,
+  RunData,
+  RunEventStep,
+  RunInspectorProps,
+  RunModelStep,
+  RunStep,
+  RunStepStatus,
+  RunToolPayload,
+  RunToolStep,
+  RunTurn,
 } from "./run-inspector";
 
 // The run inspector's panel and what it shows, loaded when an admin first
 // opens it (`run-inspector.tsx` has the composition and the data types).
 
+type Loaded<Value> =
+  { state: "loading" } | { state: "error" } | { state: "ready"; value: Value };
+
+/** Reads JSON from `url` while `active`, again each time it turns active. */
+function useLoaded<Value>(
+  url: string | null,
+  active: boolean,
+  fetcher: RunInspectorProps["fetcher"],
+): Loaded<Value> {
+  const [loaded, setLoaded] = useState<Loaded<Value>>({ state: "loading" });
+  const read = useEffectEvent((address: string) => (fetcher ?? fetch)(address));
+  useEffect(() => {
+    if (!(url && active)) {
+      return;
+    }
+    let cancelled = false;
+    setLoaded({ state: "loading" });
+    (async (): Promise<Loaded<Value>> => {
+      const response = await read(url);
+      return response?.ok
+        ? { state: "ready", value: (await response.json()) as Value }
+        : { state: "error" };
+    })()
+      .catch((): Loaded<Value> => ({ state: "error" }))
+      .then((next) => {
+        if (!cancelled) {
+          setLoaded(next);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [url, active]);
+  return loaded;
+}
+
+/** Where a step reads its payload from. */
+const PayloadContext = createContext<
+  Pick<RunInspectorProps, "url" | "fetcher">
+>({ url: null });
+
 // The panel: a side sheet from `md`, a bottom drawer below.
 export function RunInspectorPanel({
-  title: titleProp,
+  open,
+  onOpenChange,
+  url,
   description,
-  className,
-  children,
-}: {
-  title?: ReactNode;
-  description?: ReactNode;
-  className?: string;
-  children: ReactNode;
-}) {
-  const { open, setOpen } = use(RunInspectorContext);
+  fetcher,
+}: RunInspectorProps) {
   const isMobile = useIsMobile();
   const t = useTranslations("usage.runInspector");
-  const title = titleProp ?? t("title");
+  const details = useLoaded<ChatRunDetails>(url, open, fetcher);
+  const title = t("title");
+  const content = (
+    <PayloadContext value={{ url, fetcher }}>
+      {details.state === "ready" ? (
+        <RunInspectorChat details={details.value} />
+      ) : details.state === "error" ? (
+        <RunInspectorError>{t("loadFailed")}</RunInspectorError>
+      ) : (
+        <RunInspectorSkeleton />
+      )}
+    </PayloadContext>
+  );
 
   if (isMobile) {
     return (
-      <Drawer open={open} onOpenChange={setOpen} showSwipeHandle>
+      <Drawer open={open} onOpenChange={onOpenChange} showSwipeHandle>
         <DrawerContent
           data-slot="run-inspector"
-          className={cn("[--drawer-height:85dvh]", className)}
+          className="[--drawer-height:85dvh]"
         >
           <DrawerHeader>
             <DrawerTitle className="text-base font-medium">{title}</DrawerTitle>
             {description ? (
-              <DrawerDescription>{description}</DrawerDescription>
+              <DrawerDescription className="line-clamp-2 wrap-anywhere">
+                {description}
+              </DrawerDescription>
             ) : null}
           </DrawerHeader>
           <DrawerBody className="flex flex-col gap-5 pb-6 select-text">
-            {children}
+            {content}
           </DrawerBody>
         </DrawerContent>
       </Drawer>
@@ -109,23 +170,176 @@ export function RunInspectorPanel({
   }
 
   return (
-    <Sheet open={open} onOpenChange={setOpen}>
+    <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent
         data-slot="run-inspector"
         side="right"
-        className={cn("w-lg gap-4 px-0 pb-0", className)}
+        className="w-lg gap-4 px-0 pb-0"
       >
         <SheetHeader className="px-6 pe-14">
           <SheetTitle>{title}</SheetTitle>
           {description ? (
-            <SheetDescription>{description}</SheetDescription>
+            <SheetDescription className="line-clamp-2 wrap-anywhere">
+              {description}
+            </SheetDescription>
           ) : null}
         </SheetHeader>
         <SheetBody className="mx-0 flex flex-col gap-5 px-6 pb-6 text-foreground">
-          {children}
+          {content}
         </SheetBody>
       </SheetContent>
     </Sheet>
+  );
+}
+
+function RunInspectorSkeleton() {
+  return (
+    <div className="flex flex-col gap-3" aria-busy="true">
+      <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+        <Skeleton className="h-15 rounded-xl" />
+        <Skeleton className="h-15 rounded-xl" />
+        <Skeleton className="h-15 rounded-xl" />
+        <Skeleton className="h-15 rounded-xl" />
+      </div>
+      <Skeleton className="h-12 rounded-xl" />
+      <Skeleton className="h-12 rounded-xl" />
+    </div>
+  );
+}
+
+function RunInspectorError({ className, ...props }: ComponentProps<"p">) {
+  return (
+    <p
+      data-slot="run-inspector-error"
+      className={cn(
+        "rounded-xl bg-danger-soft px-3 py-2 font-mono text-xs wrap-anywhere text-danger-soft-foreground",
+        className,
+      )}
+      {...props}
+    />
+  );
+}
+
+// ---------------------------------------------------------------- chat ----
+
+function sumOf(
+  turns: readonly RunTurn[],
+  value: (turn: RunTurn) => number | null | undefined,
+): number {
+  return turns.reduce((sum, turn) => sum + (value(turn) ?? 0), 0);
+}
+
+/** Every turn as one run, for the totals. */
+function totalsOf(turns: readonly RunTurn[]): RunData {
+  const cost = sumOf(turns, (turn) => turn.cost);
+  const unpricedCalls = sumOf(turns, (turn) => turn.unpricedCalls);
+  return {
+    durationMs: sumOf(turns, (turn) => turn.durationMs),
+    totalTokens: sumOf(turns, (turn) => turn.totalTokens),
+    cost: cost === 0 && unpricedCalls > 0 ? null : cost,
+    currency: turns[0]?.currency,
+    unpricedCalls,
+    interruptedCalls: sumOf(turns, (turn) => turn.interruptedCalls),
+    steps: turns.flatMap((turn) => turn.steps),
+  };
+}
+
+/** The whole chat: its totals, then a row per turn, the last one open. */
+export function RunInspectorChat({ details }: { details: ChatRunDetails }) {
+  const t = useTranslations("usage.runInspector");
+  const { turns } = details;
+  if (turns.length === 0) {
+    return <p className="text-sm text-muted-foreground">{t("empty")}</p>;
+  }
+  return (
+    <>
+      <RunInspectorSummary run={totalsOf(turns)} />
+      <ol aria-label={t("turns")} className="flex min-w-0 flex-col gap-1.5">
+        {turns.map((turn, index) => (
+          <RunInspectorTurn
+            key={turn.id}
+            turn={turn}
+            defaultOpen={index === turns.length - 1}
+          />
+        ))}
+      </ol>
+    </>
+  );
+}
+
+function RunInspectorTurn({
+  turn,
+  defaultOpen,
+}: {
+  turn: RunTurn;
+  defaultOpen: boolean;
+}) {
+  const t = useTranslations("usage.runInspector");
+  const format = useUsageFormat();
+  const locale = useLocale();
+  const errors = turn.steps.filter((step) => step.status === "error").length;
+  const facts = [
+    turn.trigger === "regenerate" ? t("regenerated") : null,
+    new Intl.DateTimeFormat(intlLocale(locale), {
+      dateStyle: "medium",
+      timeStyle: "short",
+    }).format(new Date(turn.startedAt)),
+    turn.durationMs === undefined
+      ? t("running")
+      : format.duration(turn.durationMs),
+    format.cost(turn.cost, turn.currency),
+  ].filter(Boolean);
+  return (
+    <li
+      data-slot="run-inspector-turn"
+      className="min-w-0 rounded-2xl border border-separator"
+    >
+      <Collapsible defaultOpen={defaultOpen}>
+        <CollapsibleTrigger className="flex w-full min-w-0 cursor-pointer items-center gap-3 rounded-2xl px-3.5 py-2.5 text-start [transition:background-color_150ms_var(--ease-out-quint)] hover:bg-default/60 motion-reduce:transition-none">
+          <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <span
+              data-slot="run-inspector-turn-title"
+              className="truncate text-sm leading-5 font-medium"
+            >
+              {turn.trigger === "compact"
+                ? t("purpose.compaction")
+                : (turn.prompt ?? t("noText"))}
+            </span>
+            <span className="truncate text-xs text-muted-foreground tabular-nums">
+              {errors ? (
+                <span className="text-danger">
+                  {t("failedCount", { errors })}
+                  {" · "}
+                </span>
+              ) : null}
+              {facts.join(" · ")}
+            </span>
+          </span>
+          <CollapsibleIndicator className="ms-0 size-3.5 text-muted-foreground" />
+        </CollapsibleTrigger>
+        <CollapsibleContent>
+          <div className="flex min-w-0 flex-col gap-2 px-1 pb-2">
+            <p className="px-2.5 text-xs wrap-anywhere text-muted-foreground">
+              {[
+                turn.model ?? turn.requestedModel,
+                turn.model && turn.requestedModel
+                  ? t("requested", { model: turn.requestedModel })
+                  : null,
+                t("effort", { effort: turn.effort }),
+                turn.bypass ? t("bypass") : null,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            </p>
+            <RunInspectorTimeline durationMs={turn.durationMs}>
+              {turn.steps.map((step) => (
+                <RunInspectorStep key={step.id} step={step} />
+              ))}
+            </RunInspectorTimeline>
+          </div>
+        </CollapsibleContent>
+      </Collapsible>
+    </li>
   );
 }
 
@@ -167,15 +381,11 @@ function RunInspectorSummary({
   className,
   ...props
 }: ComponentProps<"section"> & { run: RunData }) {
-  const fellBack =
-    run.requestedModel !== undefined &&
-    run.model !== undefined &&
-    run.requestedModel !== run.model;
   const t = useTranslations("usage.runInspector");
   const format = useUsageFormat();
   const cost = format.cost(run.cost, run.currency);
   const modelCalls = run.steps.filter((step) => step.type === "model").length;
-  const toolCalls = run.steps.length - modelCalls;
+  const toolCalls = run.steps.filter((step) => step.type === "tool").length;
   const errors = run.steps.filter((step) => step.status === "error").length;
 
   return (
@@ -185,19 +395,6 @@ function RunInspectorSummary({
       className={cn("flex flex-col gap-3", className)}
       {...props}
     >
-      {run.model ? (
-        <div className="flex min-w-0 flex-col gap-0.5">
-          <span className="text-[11px] font-medium text-muted-foreground">
-            {fellBack ? t("answeredBy") : t("model")}
-          </span>
-          <span className="text-sm font-medium wrap-anywhere">{run.model}</span>
-          {fellBack ? (
-            <span className="text-xs wrap-anywhere text-muted-foreground">
-              {t("requested", { model: run.requestedModel ?? "" })}
-            </span>
-          ) : null}
-        </div>
-      ) : null}
       <dl className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
         <RunInspectorStat
           label={t("duration")}
@@ -248,6 +445,11 @@ function RunInspectorSummary({
           {t("interrupted", { count: run.interruptedCalls })}
         </p>
       ) : null}
+      {run.unpricedCalls ? (
+        <p className="text-xs text-muted-foreground text-pretty">
+          {t("unpriced", { count: run.unpricedCalls })}
+        </p>
+      ) : null}
     </section>
   );
 }
@@ -266,38 +468,43 @@ function RunInspectorTimeline({
   const t = useTranslations("usage.runInspector");
   return (
     <RunContext value={{ durationMs }}>
-      <section
+      <ol
         data-slot="run-inspector-timeline"
         aria-label={t("steps")}
-        className="flex flex-col gap-2"
+        className={cn("flex min-w-0 flex-col", className)}
+        {...props}
       >
-        <h3 className="text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
-          {t("timeline")}
-        </h3>
-        <ol className={cn("flex min-w-0 flex-col", className)} {...props}>
-          {children}
-        </ol>
-      </section>
+        {children}
+      </ol>
     </RunContext>
   );
 }
 
-const stepIcons = {
-  model: SparklesIcon,
-  tool: WrenchIcon,
-} as const;
+const statusIcons: Partial<Record<RunStepStatus, LucideIcon>> = {
+  error: CircleXIcon,
+  retried: RotateCcwIcon,
+  interrupted: UnplugIcon,
+  waiting: HourglassIcon,
+  skipped: BanIcon,
+};
+
+function stepIcon(step: RunStep): LucideIcon {
+  const status = statusIcons[step.status];
+  if (status) {
+    return status;
+  }
+  switch (step.type) {
+    case "tool":
+      return WrenchIcon;
+    case "event":
+      return step.event === "memory" ? BookmarkIcon : PlugIcon;
+    default:
+      return step.reasoningTokens ? BrainIcon : SparklesIcon;
+  }
+}
 
 function StepMark({ step }: { step: RunStep }) {
-  const Icon =
-    step.status === "error"
-      ? CircleXIcon
-      : step.status === "retried"
-        ? RotateCcwIcon
-        : step.status === "interrupted"
-          ? UnplugIcon
-          : step.type === "model" && step.reasoningTokens
-            ? BrainIcon
-            : stepIcons[step.type];
+  const Icon = stepIcon(step);
   return (
     <span
       data-slot="run-inspector-step-mark"
@@ -317,88 +524,139 @@ function StepMark({ step }: { step: RunStep }) {
 
 // Waterfall bar color: model calls in primary, tools muted, failures danger.
 const barTone: Record<
-  "model" | "tool" | Exclude<RunStepStatus, "success">,
+  RunStep["type"] | Exclude<RunStepStatus, "success">,
   string
 > = {
   model: "bg-primary/50",
   tool: "bg-muted-foreground/45",
+  event: "bg-muted-foreground/45",
+  waiting: "bg-muted-foreground/30",
+  skipped: "bg-muted-foreground/30",
   running: "bg-primary/60",
   error: "bg-danger/60",
   retried: "bg-muted-foreground/30",
   interrupted: "bg-warning/60",
 };
 
-function stepTitle(step: RunStep) {
-  return step.type === "model" ? step.model : step.name;
-}
-
 type RunInspectorTranslator = ReturnType<
   typeof useTranslations<"usage.runInspector">
 >;
+
+function stepTitle(step: RunStep, t: RunInspectorTranslator) {
+  switch (step.type) {
+    case "model":
+      return step.model;
+    case "tool":
+      return step.name;
+    default:
+      return step.event === "memory" ? t("memory") : (step.name ?? "");
+  }
+}
+
+function modelFacts(
+  step: RunModelStep,
+  t: RunInspectorTranslator,
+  format: ReturnType<typeof useUsageFormat>,
+): string[] {
+  const facts: string[] = [];
+  if (step.purpose) facts.push(t(`purpose.${step.purpose}`));
+  if (step.status === "retried") facts.push(t("failedRetried"));
+  // Short: the facts line truncates on phones. The summary explains.
+  if (step.status === "interrupted") facts.push(t("interruptedFact"));
+  // An interrupted call cut off before its response started measured
+  // nothing: no token line.
+  const measured = step.status !== "interrupted" || step.usage === "partial";
+  if (
+    measured &&
+    (step.inputTokens !== undefined || step.outputTokens !== undefined)
+  ) {
+    const input = format.tokenCount(
+      (step.inputTokens ?? 0) +
+        (step.cacheReadTokens ?? 0) +
+        (step.cacheWriteTokens ?? 0),
+    );
+    facts.push(
+      step.status === "interrupted"
+        ? t("tokensIn", { input })
+        : t("tokensInOut", {
+            input,
+            output: format.tokenCount(step.outputTokens ?? 0),
+          }),
+    );
+  }
+  const cost = format.cost(step.cost);
+  if (cost) facts.push(cost);
+  if (step.finishReason) facts.push(step.finishReason);
+  return facts;
+}
+
+const TOOL_STATUS_KEYS = {
+  running: "running",
+  success: "succeeded",
+  error: "failed",
+  retried: "failedRetried",
+  interrupted: "interruptedFact",
+  waiting: "waiting",
+  skipped: "skipped",
+} as const satisfies Record<RunStepStatus, string>;
+
+function toolFacts(
+  step: RunToolStep,
+  t: RunInspectorTranslator,
+  format: ReturnType<typeof useUsageFormat>,
+): string[] {
+  return [
+    step.target,
+    step.note ?? t(TOOL_STATUS_KEYS[step.status]),
+    step.approved ? t("approved") : undefined,
+    format.cost(step.cost),
+  ].filter((fact): fact is string => Boolean(fact));
+}
+
+function eventFacts(
+  step: RunEventStep,
+  t: RunInspectorTranslator,
+  format: ReturnType<typeof useUsageFormat>,
+): string[] {
+  return [
+    step.units === undefined
+      ? undefined
+      : t("units", { count: step.units, unit: step.unit ?? "request" }),
+    format.cost(step.cost),
+  ].filter((fact): fact is string => Boolean(fact));
+}
 
 function stepFacts(
   step: RunStep,
   t: RunInspectorTranslator,
   format: ReturnType<typeof useUsageFormat>,
 ) {
-  const facts: string[] = [];
-  if (step.attempt && (step.attempt > 1 || step.status === "retried")) {
-    facts.push(t("attempt", { attempt: step.attempt }));
+  if (step.type === "event") {
+    return eventFacts(step, t, format).join(" · ");
   }
-  if (step.type === "model") {
-    if (step.status === "retried") facts.push(t("failedRetried"));
-    if (step.status === "interrupted") {
-      // Short: the facts line truncates on phones. The summary explains.
-      facts.push(t("interruptedFact"));
-    }
-    // An interrupted call cut off before its response started measured
-    // nothing: no token line.
-    const measured = step.status !== "interrupted" || step.usage === "partial";
-    if (
-      measured &&
-      (step.inputTokens !== undefined || step.outputTokens !== undefined)
-    ) {
-      const input =
-        (step.inputTokens ?? 0) +
-        (step.cacheReadTokens ?? 0) +
-        (step.cacheWriteTokens ?? 0);
-      facts.push(
-        step.status === "interrupted"
-          ? t("tokensIn", { input: format.tokenCount(input) })
-          : t("tokensInOut", {
-              input: format.tokenCount(input),
-              output: format.tokenCount(step.outputTokens ?? 0),
-            }),
-      );
-    }
-    const cost = format.cost(step.cost);
-    if (cost) facts.push(cost);
-    if (step.finishReason) facts.push(step.finishReason);
-  } else {
-    facts.push(
-      step.status === "running"
-        ? t("running")
-        : step.status === "error"
-          ? t("failed")
-          : step.status === "retried"
-            ? t("failedRetried")
-            : t("succeeded"),
-    );
+  if (step.status === "error" && step.error) {
+    return step.type === "tool" && step.target
+      ? `${step.target} · ${step.error}`
+      : step.error;
+  }
+  const facts =
+    step.type === "model"
+      ? modelFacts(step, t, format)
+      : toolFacts(step, t, format);
+  if (step.attempt && (step.attempt > 1 || step.status === "retried")) {
+    facts.unshift(t("attempt", { attempt: step.attempt }));
   }
   return facts.join(" · ");
 }
 
-// One step: a row button with the mark, title, duration and facts. Pass the
-// panel content as children (RunInspectorModelDetails / RunInspectorToolDetails);
-// without children the default details for the step render.
+// One step: a row button with the mark, title, duration and facts, which
+// opens to its details. An event has none: its line says it all.
 function RunInspectorStep({
   step,
   className,
-  children,
   ...props
 }: Omit<CollapsiblePrimitive.Root.Props, "children"> & {
   step: RunStep;
-  children?: ReactNode;
 }) {
   const { durationMs: runDuration } = use(RunContext);
   const t = useTranslations("usage.runInspector");
@@ -418,6 +676,70 @@ function RunInspectorStep({
       )
     : 0;
 
+  const row = (
+    <>
+      <span className="flex h-5 items-center">
+        <StepMark step={step} />
+      </span>
+      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span className="flex min-w-0 items-center gap-2">
+          <span
+            data-slot="run-inspector-step-title"
+            className={cn(
+              "min-w-0 truncate text-sm leading-5 text-foreground/86",
+              step.type === "tool" && "font-mono text-[13px]",
+              step.status === "running" &&
+                "font-medium text-foreground heroui-shimmer",
+              (step.status === "retried" || step.status === "skipped") &&
+                "text-muted-foreground",
+            )}
+          >
+            {stepTitle(step, t)}
+          </span>
+          {step.durationMs === undefined ? null : (
+            <span className="ms-auto shrink-0 text-xs text-muted-foreground tabular-nums">
+              {format.duration(step.durationMs)}
+            </span>
+          )}
+          {step.type === "event" ? null : (
+            <CollapsibleIndicator
+              className={cn(
+                "size-3.5 text-muted-foreground",
+                step.durationMs !== undefined && "ms-0",
+              )}
+            />
+          )}
+        </span>
+        <span
+          data-slot="run-inspector-step-facts"
+          className={cn(
+            "truncate text-xs text-muted-foreground tabular-nums empty:hidden",
+            step.status === "error" && "text-danger",
+          )}
+        >
+          {stepFacts(step, t, format)}
+        </span>
+        {showBar ? (
+          <span
+            aria-hidden="true"
+            className="relative mt-1.5 h-0.5 w-full overflow-hidden rounded-full bg-foreground/6"
+          >
+            <span
+              className={cn(
+                "absolute inset-y-0 rounded-full",
+                barTone[step.status === "success" ? step.type : step.status],
+              )}
+              style={{
+                insetInlineStart: `${barStart * 100}%`,
+                width: `${barWidth * 100}%`,
+              }}
+            />
+          </span>
+        ) : null}
+      </span>
+    </>
+  );
+
   return (
     <li
       data-slot="run-inspector-step"
@@ -430,80 +752,27 @@ function RunInspectorStep({
         className,
       )}
     >
-      <Collapsible {...props}>
-        <CollapsibleTrigger
-          data-slot="run-inspector-step-trigger"
-          className="group/run-step-trigger flex w-full min-w-0 cursor-pointer items-start gap-3 rounded-xl px-2.5 py-2 text-start [transition:background-color_150ms_var(--ease-out-quint)] hover:bg-default/60 focus-visible:focus-ring aria-expanded:bg-default/40 motion-reduce:transition-none"
-        >
-          <span className="flex h-5 items-center">
-            <StepMark step={step} />
-          </span>
-          <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <span className="flex min-w-0 items-center gap-2">
-              <span
-                data-slot="run-inspector-step-title"
-                className={cn(
-                  "min-w-0 truncate text-sm leading-5 text-foreground/86",
-                  step.type === "tool" && "font-mono text-[13px]",
-                  step.status === "running" &&
-                    "font-medium text-foreground heroui-shimmer",
-                  step.status === "retried" && "text-muted-foreground",
-                )}
-              >
-                {stepTitle(step)}
-              </span>
-              <span className="ms-auto shrink-0 text-xs text-muted-foreground tabular-nums">
-                {step.durationMs === undefined
-                  ? step.status === "running"
-                    ? ""
-                    : "—"
-                  : format.duration(step.durationMs)}
-              </span>
-              <CollapsibleIndicator className="ms-0 size-3.5 text-muted-foreground" />
-            </span>
-            <span
-              data-slot="run-inspector-step-facts"
-              className={cn(
-                "truncate text-xs text-muted-foreground tabular-nums",
-                step.status === "error" && "text-danger",
-              )}
-            >
-              {step.status === "error" && step.error
-                ? step.error
-                : stepFacts(step, t, format)}
-            </span>
-            {showBar ? (
-              <span
-                aria-hidden="true"
-                className="relative mt-1.5 h-0.5 w-full overflow-hidden rounded-full bg-foreground/6"
-              >
-                <span
-                  className={cn(
-                    "absolute inset-y-0 rounded-full",
-                    barTone[
-                      step.status === "success" ? step.type : step.status
-                    ],
-                  )}
-                  style={{
-                    insetInlineStart: `${barStart * 100}%`,
-                    width: `${barWidth * 100}%`,
-                  }}
-                />
-              </span>
-            ) : null}
-          </span>
-        </CollapsibleTrigger>
-        <CollapsibleContent data-slot="run-inspector-step-content">
-          <div className="flex min-w-0 flex-col gap-3 ps-10.5 pe-2.5 pt-1 pb-3">
-            {children ??
-              (step.type === "model" ? (
+      {step.type === "event" ? (
+        <div className="flex min-w-0 items-start gap-3 px-2.5 py-2">{row}</div>
+      ) : (
+        <Collapsible {...props}>
+          <CollapsibleTrigger
+            data-slot="run-inspector-step-trigger"
+            className="group/run-step-trigger flex w-full min-w-0 cursor-pointer items-start gap-3 rounded-xl px-2.5 py-2 text-start [transition:background-color_150ms_var(--ease-out-quint)] hover:bg-default/60 focus-visible:focus-ring aria-expanded:bg-default/40 motion-reduce:transition-none"
+          >
+            {row}
+          </CollapsibleTrigger>
+          <CollapsibleContent data-slot="run-inspector-step-content">
+            <div className="flex min-w-0 flex-col gap-3 ps-10.5 pe-2.5 pt-1 pb-3">
+              {step.type === "model" ? (
                 <RunInspectorModelDetails step={step} />
               ) : (
                 <RunInspectorToolDetails step={step} />
-              ))}
-          </div>
-        </CollapsibleContent>
-      </Collapsible>
+              )}
+            </div>
+          </CollapsibleContent>
+        </Collapsible>
+      )}
     </li>
   );
 }
@@ -553,7 +822,7 @@ function tokenDetail(
 }
 
 const detailListClassName =
-  "grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-1 rounded-xl bg-fill px-3 py-2.5 text-xs";
+  "grid empty:hidden grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-1 rounded-xl bg-fill px-3 py-2.5 text-xs";
 
 function RunInspectorModelDetails({ step }: { step: RunModelStep }) {
   const t = useTranslations("usage.runInspector");
@@ -561,7 +830,14 @@ function RunInspectorModelDetails({ step }: { step: RunModelStep }) {
   const cost = format.cost(step.cost);
   return (
     <>
-      {step.error ? <RunInspectorError>{step.error}</RunInspectorError> : null}
+      {step.error ? (
+        <RunInspectorError>
+          {step.error}
+          {step.errorDetail ? (
+            <span className="mt-1 block opacity-80">{step.errorDetail}</span>
+          ) : null}
+        </RunInspectorError>
+      ) : null}
       <dl className={detailListClassName} aria-label={t("tokens")}>
         {tokenDetail(t("input"), step.inputTokens, format)}
         {tokenDetail(t("cacheRead"), step.cacheReadTokens, format)}
@@ -609,17 +885,41 @@ function RunInspectorModelDetails({ step }: { step: RunModelStep }) {
 }
 
 function RunInspectorToolDetails({ step }: { step: RunToolStep }) {
+  const { url, fetcher } = use(PayloadContext);
   const t = useTranslations("usage.runInspector");
+  const lazy = step.payload === "lazy";
+  // Rows mount their details only while open: fetched when asked for.
+  const loaded = useLoaded<RunToolPayload>(
+    lazy && url ? `${url}/tools/${encodeURIComponent(step.id)}` : null,
+    lazy,
+    fetcher,
+  );
+  const error = step.error ? (
+    <RunInspectorError>{step.error}</RunInspectorError>
+  ) : null;
+  if (lazy && loaded.state !== "ready") {
+    return (
+      <>
+        {error}
+        {loaded.state === "error" ? (
+          <RunInspectorError>{t("payloadFailed")}</RunInspectorError>
+        ) : (
+          <Skeleton aria-busy="true" className="h-24 rounded-xl" />
+        )}
+      </>
+    );
+  }
+  const { input, output } = loaded.state === "ready" ? loaded.value : step;
   return (
     <>
-      {step.input !== undefined ? (
-        <RunInspectorPayload label={t("input")} value={step.input} />
+      {input !== undefined ? (
+        <RunInspectorPayload label={t("input")} value={input} />
       ) : null}
-      {step.error ? <RunInspectorError>{step.error}</RunInspectorError> : null}
-      {step.output !== undefined ? (
-        <RunInspectorPayload label={t("output")} value={step.output} />
+      {error}
+      {output !== undefined ? (
+        <RunInspectorPayload label={t("output")} value={output} />
       ) : null}
-      {step.input === undefined && step.output === undefined && !step.error ? (
+      {input === undefined && output === undefined && !step.error ? (
         <p className="text-xs text-muted-foreground">
           {step.status === "running" ? t("waitingForOutput") : t("noPayload")}
         </p>
@@ -781,28 +1081,3 @@ function PayloadButton(props: ComponentProps<"button">) {
     />
   );
 }
-
-// The summary and the whole timeline for a run.
-
-export function RunInspectorSteps({ run }: { run: RunData }) {
-  return (
-    <>
-      <RunInspectorSummary run={run} />
-      <RunInspectorTimeline durationMs={run.durationMs}>
-        {run.steps.map((step) => (
-          <RunInspectorStep key={step.id} step={step} />
-        ))}
-      </RunInspectorTimeline>
-    </>
-  );
-}
-
-export {
-  RunInspectorModelDetails,
-  RunInspectorPayload,
-  RunInspectorStat,
-  RunInspectorStep,
-  RunInspectorSummary,
-  RunInspectorTimeline,
-  RunInspectorToolDetails,
-};

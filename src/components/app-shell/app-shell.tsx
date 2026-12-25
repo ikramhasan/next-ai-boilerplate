@@ -9,9 +9,12 @@ import {
   useSyncExternalStore,
 } from "react";
 import { useChatApp } from "@/components/chat/chat-app-provider";
+import { WithAdminText } from "@/components/chat/with-admin-text";
+import { RunInspector } from "@/components/ui/run-inspector";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { EMPTY_LIST } from "@/lib/chat-ui/chat-list";
 import { FOCUS_MESSAGE_PARAM } from "@/lib/chat-ui/focus-message";
+import { FACTS_NOT_READY } from "@/lib/chat-ui/session-facts";
 import { AnnouncementSlot } from "./announcement-banner";
 import { AppSidebar } from "./app-sidebar";
 import { useConversationActions } from "./conversation-list-container";
@@ -81,30 +84,71 @@ function useMountedFrom(open: boolean, warm: boolean): boolean {
  * The signed-in app's frame, shared by chat, usage and settings: the
  * sidebar (its list and account menu stream in as slots), the page, and
  * the app-wide dialogs (search, archived chats, keyboard shortcuts, sharing
- * a chat) with their shortcuts, and the announcement slot each page's
+ * a chat, and for admins a chat's run details) with their shortcuts, and the announcement slot each page's
  * header shows. The sidebar's collapsed state is remembered
  * in a cookie
  * and applied before the first paint (see `sidebar-state.tsx`).
  */
+
+/** A dialog about one chat. The chat stays while it closes. */
+interface ChatDialog {
+  chatId: string | null;
+  open: boolean;
+}
+
+const NO_CHAT: ChatDialog = { chatId: null, open: false };
+
+/** What happened behind one of an admin's own chats. */
+function ShellRunDetails({
+  dialog: { chatId, open },
+  onChange,
+}: {
+  dialog: ChatDialog;
+  onChange: (dialog: ChatDialog) => void;
+}) {
+  const app = useChatApp();
+  const facts = useSyncExternalStore(
+    app.facts.subscribe,
+    app.facts.getSnapshot,
+    () => FACTS_NOT_READY,
+  );
+  if (!(facts.ready && facts.adminMessages && chatId)) {
+    return null;
+  }
+  return (
+    <WithAdminText messages={facts.adminMessages}>
+      <RunInspector
+        open={open}
+        onOpenChange={(next) => onChange({ chatId, open: next })}
+        url={`/api/chats/${encodeURIComponent(chatId)}/runs`}
+        description={app.findChat(chatId)?.title}
+      />
+    </WithAdminText>
+  );
+}
 
 function ShellDialogs({
   search,
   archived,
   shortcuts,
   share,
+  runDetails,
   setSearch,
   setArchived,
   setShortcuts,
   setShare,
+  setRunDetails,
 }: {
   search: boolean;
   archived: boolean;
   shortcuts: boolean;
-  share: { chatId: string | null; open: boolean };
+  share: ChatDialog;
+  runDetails: ChatDialog;
   setSearch: (open: boolean) => void;
   setArchived: (open: boolean) => void;
   setShortcuts: (open: boolean) => void;
-  setShare: (share: { chatId: string | null; open: boolean }) => void;
+  setShare: (share: ChatDialog) => void;
+  setRunDetails: (runDetails: ChatDialog) => void;
 }) {
   const app = useChatApp();
   const recent = useSyncExternalStore(
@@ -165,11 +209,11 @@ function ShellDialogs({
           <ShareDialog
             chatId={share.chatId}
             open={share.open}
-            // The chat stays while the dialog closes, so its content holds.
             onOpenChange={(open) => setShare({ chatId: share.chatId, open })}
           />
         ) : null}
       </Suspense>
+      <ShellRunDetails dialog={runDetails} onChange={setRunDetails} />
       <DeleteChatDialog
         open={actions.deleting !== null}
         title={deleting?.title ?? null}
@@ -205,10 +249,8 @@ export function AppShell({
   const [search, setSearch] = useState(false);
   const [archived, setArchived] = useState(false);
   const [shortcuts, setShortcuts] = useState(false);
-  const [share, setShare] = useState<{ chatId: string | null; open: boolean }>({
-    chatId: null,
-    open: false,
-  });
+  const [share, setShare] = useState<ChatDialog>(NO_CHAT);
+  const [runDetails, setRunDetails] = useState<ChatDialog>(NO_CHAT);
   // No width animation for the remembered state on load, only for toggles.
   const [settled, setSettled] = useState(false);
   useEffect(() => {
@@ -227,6 +269,7 @@ export function AppShell({
     openArchived: () => setArchived(true),
     openShortcuts: () => setShortcuts(true),
     openShare: (chatId) => setShare({ chatId, open: true }),
+    openRunDetails: (chatId) => setRunDetails({ chatId, open: true }),
   };
 
   return (
@@ -254,10 +297,12 @@ export function AppShell({
           archived={archived}
           shortcuts={shortcuts}
           share={share}
+          runDetails={runDetails}
           setSearch={setSearch}
           setArchived={setArchived}
           setShortcuts={setShortcuts}
           setShare={setShare}
+          setRunDetails={setRunDetails}
         />
       </SidebarProvider>
     </ShellContext>

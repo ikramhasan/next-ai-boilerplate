@@ -10,6 +10,7 @@ import {
   FileTextIcon,
   FileTypeIcon,
   GlobeIcon,
+  ListTreeIcon,
   PencilIcon,
   PinIcon,
   PinOffIcon,
@@ -52,7 +53,7 @@ import { groupChats } from "@/lib/chat-ui/group-chats";
  * shows a spinner while an answer is being written and a dot when one
  * finished unread, and a quiet icon when the chat is shared (anyone with the
  * link, or invited people); its menu renames inline, shares, pins, archives,
- * exports and deletes.
+ * exports and deletes, and for an admin opens its run details.
  * More rows show as the end scrolls into view. Presentational.
  */
 
@@ -64,6 +65,8 @@ export interface ConversationListActions {
   /** Opens the share dialog. */
   onShare: (id: string) => void;
   onExport: (id: string, format: ChatExportFormat) => void;
+  /** Opens the run details (offered with `runDetailsLabel` only). */
+  onRunDetails: (id: string) => void;
   /**
    * Opens the chat in place (a plain click; other clicks follow the link).
    * Without it the link navigates.
@@ -176,10 +179,12 @@ function RowMenu({
   item,
   onStartRename,
   actions,
+  runDetailsLabel,
 }: {
   item: ChatListItem;
   onStartRename: () => void;
   actions: ConversationListActions;
+  runDetailsLabel?: string;
 }) {
   const t = useTranslations("shell.list");
   const chatTitle = useChatTitle();
@@ -256,6 +261,12 @@ function RowMenu({
             </DropdownMenuItem>
           </DropdownMenuSubContent>
         </DropdownMenuSub>
+        {runDetailsLabel ? (
+          <DropdownMenuItem onClick={() => actions.onRunDetails(item.id)}>
+            <ListTreeIcon />
+            {runDetailsLabel}
+          </DropdownMenuItem>
+        ) : null}
         <DropdownMenuSeparator />
         <DropdownMenuItem
           variant="destructive"
@@ -279,10 +290,12 @@ const ConversationRow = memo(function ConversationRow({
   item,
   active,
   actions,
+  runDetailsLabel,
 }: {
   item: ChatListItem;
   active: boolean;
   actions: ConversationListActions;
+  runDetailsLabel?: string;
 }) {
   const [renaming, setRenaming] = useState(false);
   const title = useChatTitle()(item.title);
@@ -341,6 +354,7 @@ const ConversationRow = memo(function ConversationRow({
       <RowMenu
         item={item}
         actions={actions}
+        runDetailsLabel={runDetailsLabel}
         onStartRename={() => setRenaming(true)}
       />
     </SidebarMenuItem>
@@ -405,6 +419,7 @@ export function ConversationList({
   loadingMore = false,
   onLoadMore,
   actions,
+  runDetailsLabel,
   empty,
 }: {
   items: readonly ChatListItem[];
@@ -415,6 +430,11 @@ export function ConversationList({
   loadingMore?: boolean;
   onLoadMore?: () => void;
   actions: ConversationListActions;
+  /**
+   * The menu's "Run details": admin text the server sends to admins only.
+   * Without it the menu has no such entry.
+   */
+  runDetailsLabel?: string;
   empty?: ReactNode;
 }) {
   const t = useTranslations("shell.list");
@@ -437,6 +457,7 @@ export function ConversationList({
                   item={item}
                   active={item.id === activeId}
                   actions={actions}
+                  runDetailsLabel={runDetailsLabel}
                 />
               ))}
             </SidebarMenu>

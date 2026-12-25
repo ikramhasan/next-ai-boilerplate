@@ -139,11 +139,18 @@ function useListActions(initial: readonly ChatListItem[]) {
     onShare: () => undefined,
     // The storyboard has no chats to download.
     onExport: () => undefined,
+    onRunDetails: () => undefined,
   };
   return { items, actions };
 }
 
-function ListStory({ initial }: { initial: readonly ChatListItem[] }) {
+function ListStory({
+  initial,
+  runDetailsLabel,
+}: {
+  initial: readonly ChatListItem[];
+  runDetailsLabel?: string;
+}) {
   const { items, actions } = useListActions(initial);
   return (
     <SidebarProvider className="min-h-0">
@@ -155,6 +162,7 @@ function ListStory({ initial }: { initial: readonly ChatListItem[] }) {
           timeZone={FIXTURE_ZONE}
           hasMore={false}
           actions={actions}
+          runDetailsLabel={runDetailsLabel}
           empty={
             <p className="px-2 py-6 text-center text-xs text-muted-foreground">
               Your conversations will show up here.
@@ -186,6 +194,13 @@ export const stories: StoryFile = {
     {
       name: "Shared worst case",
       render: () => <ListStory initial={withSharing(WORST_CASE_ITEMS)} />,
+    },
+    {
+      name: "Admin",
+      description: "An admin's menu also opens the chat's run details.",
+      render: () => (
+        <ListStory initial={LIST_ITEMS} runDetailsLabel="Run details" />
+      ),
     },
     { name: "Empty", render: () => <ListStory initial={[]} /> },
     {

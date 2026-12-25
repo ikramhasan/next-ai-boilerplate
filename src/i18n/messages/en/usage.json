@@ -114,8 +114,6 @@
   "runInspector": {
     "title": "Run details",
     "totals": "Totals",
-    "answeredBy": "Answered by",
-    "model": "Model",
     "requested": "Requested {model}",
     "duration": "Duration",
     "tokens": "Tokens",
@@ -126,7 +124,6 @@
     "stepsTitleFailed": "{modelCalls, plural, one {# model call} other {# model calls}}, {toolCalls, plural, one {# tool call} other {# tool calls}}, {errors, number} failed",
     "failedCount": "{errors, number} failed",
     "interrupted": "{count, plural, one {# interrupted call with unknown usage. Its input is counted when it was known; its output is not, so the real cost is a little higher.} other {# interrupted calls with unknown usage. Their input is counted when it was known; their output is not, so the real cost is a little higher.}}",
-    "timeline": "Timeline",
     "attempt": "Attempt {attempt, number}",
     "failedRetried": "Failed, retried",
     "interruptedFact": "Interrupted",
@@ -152,7 +149,26 @@
     "sizeMb": "{size} MB",
     "moreLines": "{count, plural, one {{lines} more line} other {{lines} more lines}}",
     "showMore": "Show more",
-    "showAll": "Show all"
+    "showAll": "Show all",
+    "loadFailed": "The run details couldn't be loaded.",
+    "payloadFailed": "The input and output couldn't be loaded.",
+    "empty": "Nothing has run in this chat.",
+    "turns": "Turns",
+    "noText": "No text",
+    "regenerated": "Regenerated",
+    "effort": "{effort, select, low {Low} medium {Medium} high {High} xhigh {Extra high} max {Max} other {{effort}}} effort",
+    "bypass": "Tools run without asking",
+    "unpriced": "Excludes {count, plural, one {# call} other {# calls}} with no known price.",
+    "purpose": {
+      "title": "Named the chat",
+      "compaction": "Summarized the conversation",
+      "transcription": "Transcribed a recording"
+    },
+    "memory": "Saved memories included",
+    "units": "{unit, select, page {{count, plural, one {# page} other {# pages}}} call {{count, plural, one {# call} other {# calls}}} token {{count, plural, one {# token} other {# tokens}}} other {{count, plural, one {# request} other {# requests}}}}",
+    "waiting": "Waiting",
+    "skipped": "Didn't run",
+    "approved": "Approved by the user"
   },
   "contextMeter": {
     "figures": "{used} of {limit} tokens",

@@ -52,7 +52,6 @@
       "length": "This answer reached its length limit."
     },
     "continue": "Continue",
-    "traceFailed": "The details of this run couldn't be loaded.",
     "regenerate": "Regenerate",
     "edit": "Edit",
     "editLabel": "Edit message",
@@ -442,7 +441,9 @@
     "awaitingApproval": "Waiting for approval.",
     "awaitingInput": "Waiting for the user's answers.",
     "unanswered": "Not answered: the user moved on.",
-    "notRun": "Not run."
+    "notRun": "Not run.",
+    "transcriptionFailed": "The transcription failed ({reason}).",
+    "outcome": "{outcome, select, failed {The server reported a failure.} unknown {Interrupted: it is not known whether it ran.} stopped {Stopped by the user.} other {Sign-in at the server is needed.}}"
   },
   "feedback": {
     "good": "Good response",

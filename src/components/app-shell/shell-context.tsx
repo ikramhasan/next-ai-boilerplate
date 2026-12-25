@@ -13,6 +13,8 @@ export interface ShellActions {
   openShortcuts: () => void;
   /** The share dialog for one of the user's chats. */
   openShare: (chatId: string) => void;
+  /** What happened behind one of the user's chats (admins). */
+  openRunDetails: (chatId: string) => void;
 }
 
 export const ShellContext = createContext<ShellActions>({
@@ -20,6 +22,7 @@ export const ShellContext = createContext<ShellActions>({
   openArchived: () => undefined,
   openShortcuts: () => undefined,
   openShare: () => undefined,
+  openRunDetails: () => undefined,
 });
 
 export function useShell(): ShellActions {

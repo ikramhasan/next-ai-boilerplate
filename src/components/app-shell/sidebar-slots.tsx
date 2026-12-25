@@ -38,13 +38,16 @@ import { UserMenuContainer } from "./user-menu-container";
  * The conversation list's first page, rendered here so it is in the HTML
  * before any script runs, grouped by day in the user's time zone (the
  * `tz` cookie) as the browser will. The rows carry their versions and
- * seed this tab's replica, which renders the list from then on.
+ * seed this tab's replica, which renders the list from then on. An admin's
+ * rows also offer the chat's run details, worded here: nobody else's page
+ * holds the entry's text.
  */
 export async function SidebarConversations() {
   const user = await requireUser();
-  const [chats, jar] = await Promise.all([
+  const [chats, jar, t] = await Promise.all([
     listSeedChats(user.id, LIST_PAGE_SIZE),
     cookies(),
+    getTranslations("usage.runInspector"),
   ]);
   const zone = decodeURIComponent(jar.get(TIME_ZONE_COOKIE)?.value ?? "");
   return (
@@ -52,6 +55,7 @@ export async function SidebarConversations() {
       initial={chats}
       timeZone={isTimeZone(zone) ? zone : "UTC"}
       serverNow={Date.now()}
+      runDetailsLabel={user.isAdmin ? t("title") : undefined}
     />
   );
 }

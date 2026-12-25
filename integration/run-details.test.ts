@@ -1,0 +1,478 @@
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { closeDb, db } from "@/db/client";
+import { attachment } from "@/db/schema/attachment";
+import { user } from "@/db/schema/auth";
+import {
+  chat,
+  message,
+  modelCall,
+  run,
+  toolCall,
+  toolCharge,
+} from "@/db/schema/chat";
+import { transcription } from "@/db/schema/transcription";
+import {
+  getChatRunDetails,
+  getChatToolPayload,
+} from "@/lib/ai/chat/run-details";
+import { deleteUsersAndCalls, uniqueEmail } from "./auth-harness";
+
+/*
+ * What the run inspector shows of a whole chat (`run-details.ts`), against
+ * the real database: every turn and version, calls that never ran included,
+ * and nothing of anyone else's. Rows are seeded directly.
+ */
+
+const id = () => crypto.randomUUID();
+const START = Date.UTC(2026, 11, 20, 9);
+/** `seconds` into the chat. */
+const at = (seconds: number) => new Date(START + seconds * 1000);
+
+const ids = {
+  chat: id(),
+  user1: id(),
+  answer1: id(),
+  answer1b: id(),
+  user2: id(),
+  answer2: id(),
+  runs: {
+    first: `wrun_test_${id()}`,
+    again: `wrun_test_${id()}`,
+    asked: `wrun_test_${id()}`,
+    approved: `wrun_test_${id()}`,
+    compact: `wrun_test_${id()}`,
+  },
+};
+let alice = "";
+let bob = "";
+
+async function createUser(label: string): Promise<string> {
+  const [row] = await db
+    .insert(user)
+    .values({ name: label, email: uniqueEmail(label), emailVerified: true })
+    .returning({ id: user.id });
+  return row?.id ?? "";
+}
+
+async function seedMessages() {
+  await db.insert(chat).values({
+    id: ids.chat,
+    userId: alice,
+    title: "Tickets",
+    modelId: "claude-opus-5-6",
+    effort: "medium",
+  });
+  const base = { chatId: ids.chat, status: "completed" as const };
+  const words = (text: string) => ({ type: "text", text });
+  await db.insert(message).values([
+    {
+      ...base,
+      id: ids.user1,
+      role: "user",
+      parts: [
+        { type: "data-memory", data: { text: "- [abc123] Secret fact" } },
+        words("Look this up"),
+      ],
+    },
+    {
+      ...base,
+      id: ids.answer1,
+      parentId: ids.user1,
+      role: "assistant",
+      parts: [
+        {
+          type: "tool-askUser",
+          toolCallId: "toolu_ask",
+          state: "input-available",
+          input: { questions: ["Which one?"] },
+        },
+      ],
+    },
+    {
+      ...base,
+      id: ids.answer1b,
+      parentId: ids.user1,
+      role: "assistant",
+      parts: [words("Another version")],
+    },
+    {
+      ...base,
+      id: ids.user2,
+      parentId: ids.answer1b,
+      role: "user",
+      parts: [words("File a ticket")],
+    },
+    {
+      ...base,
+      id: ids.answer2,
+      parentId: ids.user2,
+      role: "assistant",
+      parts: [words("Filed")],
+    },
+  ]);
+}
+
+async function seedRuns() {
+  const base = {
+    chatId: ids.chat,
+    userId: alice,
+    requestedModelId: "claude-opus-5-6",
+    effort: "high",
+    status: "completed" as const,
+  };
+  await db.insert(run).values([
+    {
+      ...base,
+      id: ids.runs.first,
+      assistantMessageId: ids.answer1,
+      userMessageId: ids.user1,
+      trigger: "submit",
+      startedAt: at(0),
+      durationMs: 10_000,
+    },
+    {
+      ...base,
+      id: ids.runs.again,
+      assistantMessageId: ids.answer1b,
+      userMessageId: ids.user1,
+      trigger: "regenerate",
+      status: "failed",
+      error: {
+        kind: "overloaded",
+        message: "Overloaded.",
+        detail: "HTTP 529 overloaded_error",
+      },
+      startedAt: at(100),
+      durationMs: 1000,
+    },
+    {
+      ...base,
+      id: ids.runs.asked,
+      assistantMessageId: ids.answer2,
+      userMessageId: ids.user2,
+      trigger: "submit",
+      status: "awaiting-approval",
+      startedAt: at(200),
+      durationMs: 4000,
+    },
+    {
+      // Approved an hour later: the wait is not the turn's time.
+      ...base,
+      id: ids.runs.approved,
+      assistantMessageId: ids.answer2,
+      trigger: "approval",
+      permissionMode: "bypass",
+      startedAt: at(3800),
+      durationMs: 6000,
+    },
+    {
+      ...base,
+      id: ids.runs.compact,
+      assistantMessageId: ids.answer2,
+      trigger: "compact",
+      startedAt: at(4000),
+      durationMs: 2000,
+    },
+  ]);
+}
+
+async function seedCalls() {
+  const model = (
+    runId: string | null,
+    seconds: number,
+    patch: Partial<typeof modelCall.$inferInsert> = {},
+  ): typeof modelCall.$inferInsert => ({
+    runId,
+    userId: alice,
+    callKey: id(),
+    stepId: "step",
+    attempt: 1,
+    kept: true,
+    requestedModelId: "claude-opus-5-6",
+    servedModelId: "claude-opus-5-6",
+    totalTokens: 100,
+    costNanoUsd: 1_000_000,
+    startedAt: at(seconds),
+    finishedAt: at(seconds + 1),
+    ...patch,
+  });
+  const recording = id();
+  const [job] = await db
+    .insert(attachment)
+    .values({
+      id: recording,
+      userId: alice,
+      storageKey: id(),
+      filename: "call.mp3",
+      mediaType: "text/plain",
+      byteSize: 1,
+      contentHash: "x",
+      status: "ready",
+      chatId: ids.chat,
+      messageId: ids.user1,
+    })
+    .returning()
+    .then(() =>
+      db
+        .insert(transcription)
+        .values({
+          attachmentId: recording,
+          userId: alice,
+          status: "completed",
+          format: "mp3",
+        })
+        .returning({ id: transcription.id }),
+    );
+  await db.insert(modelCall).values([
+    model(ids.runs.first, 1),
+    model(ids.runs.first, 9, {
+      purpose: "title",
+      servedModelId: "claude-haiku-5-5",
+      costNanoUsd: null,
+      unpricedReason: "unknown-model",
+    }),
+    // Lost to a crash and run again; the second paused for the approval,
+    // so it was never flagged as kept.
+    model(ids.runs.asked, 200, { kept: false }),
+    model(ids.runs.asked, 201, { kept: false, attempt: 2 }),
+    model(ids.runs.approved, 3801),
+    model(ids.runs.compact, 4000, { purpose: "compaction" }),
+    model(null, -60, {
+      callKey: `transcription:${job?.id}`,
+      purpose: "transcription",
+      servedModelId: "soniox/stt-async-v5",
+      totalTokens: 0,
+      costNanoUsd: 4_000_000,
+    }),
+  ]);
+}
+
+async function seedTools() {
+  const tool = (
+    runId: string,
+    messageId: string,
+    patch: Partial<typeof toolCall.$inferInsert> & {
+      toolCallId: string;
+      toolName: string;
+    },
+  ): typeof toolCall.$inferInsert => ({
+    runId,
+    messageId,
+    userId: alice,
+    status: "succeeded",
+    attempts: 1,
+    ...patch,
+  });
+  const ticket = {
+    toolCallId: "toolu_ticket",
+    toolName: "callServerTool",
+    input: { server: "Linear", tool: "create_issue", arguments: { a: 1 } },
+  };
+  await db.insert(toolCall).values([
+    tool(ids.runs.first, ids.answer1, {
+      toolCallId: "toolu_search",
+      toolName: "searchWeb",
+      input: { query: "opening hours" },
+      output: { results: [] },
+      durationMs: 50,
+      startedAt: at(2),
+    }),
+    tool(ids.runs.first, ids.answer1, {
+      toolCallId: "toolu_apps",
+      toolName: "COMPOSIO_MULTI_EXECUTE_TOOL",
+      input: {
+        tools: [
+          { tool_slug: "GMAIL_SEND_EMAIL", arguments: {} },
+          { tool_slug: "SLACK_SEND_MESSAGE", arguments: {} },
+        ],
+      },
+      // Asked, and passed over by the next message.
+      status: "awaiting-approval",
+      approval: "requested",
+      attempts: 0,
+      createdAt: at(8),
+    }),
+    tool(ids.runs.first, ids.answer1, {
+      toolCallId: "toolu_ask",
+      toolName: "askUser",
+      status: "unanswered",
+      attempts: 0,
+      createdAt: at(9),
+    }),
+    tool(ids.runs.asked, ids.answer2, {
+      ...ticket,
+      status: "awaiting-approval",
+      approval: "requested",
+      attempts: 0,
+      createdAt: at(203),
+    }),
+    tool(ids.runs.approved, ids.answer2, {
+      ...ticket,
+      approval: "approved",
+      output: { outcome: "failed", text: "No such project" },
+      startedAt: at(3800),
+    }),
+  ]);
+  const charge = (
+    runId: string,
+    chargeKey: string,
+    operation: string,
+    costNanoUsd: number,
+  ) => ({
+    runId,
+    userId: alice,
+    chargeKey,
+    toolName: "x",
+    operation,
+    units: 1,
+    pricePerThousandNanoUsd: 0,
+    costNanoUsd,
+    creditMarkupBps: 0,
+    creditMicros: 0,
+    createdAt: at(5),
+  });
+  const { first } = ids.runs;
+  await db
+    .insert(toolCharge)
+    .values([
+      charge(
+        first,
+        `${first}:toolu_search:1:tinyfish.search`,
+        "tinyfish.search",
+        7_000_000,
+      ),
+      charge(first, `composio:s:${id()}`, "composio.app-popular", 2_000_000),
+      charge(first, `composio:s:${id()}`, "composio.app-popular", 2_000_000),
+    ]);
+}
+
+beforeAll(async () => {
+  alice = await createUser("runs-alice");
+  bob = await createUser("runs-bob");
+  await seedMessages();
+  await seedRuns();
+  await seedCalls();
+  await seedTools();
+});
+
+afterAll(async () => {
+  await deleteUsersAndCalls([alice, bob]);
+  await closeDb();
+});
+
+async function turns() {
+  const details = await getChatRunDetails(alice, ids.chat, "en");
+  if (!details) {
+    throw new Error("no details");
+  }
+  return details.turns;
+}
+
+describe("getChatRunDetails", () => {
+  it("lists every turn of every version, oldest first", async () => {
+    expect(
+      (await turns()).map((turn) => [turn.trigger, turn.prompt, turn.bypass]),
+    ).toEqual([
+      ["submit", "Look this up", false],
+      ["regenerate", "Look this up", false],
+      // The approval's run belongs to the turn that asked.
+      ["submit", "File a ticket", true],
+      ["compact", undefined, false],
+    ]);
+  });
+
+  it("shows what never ran, what was charged and what came along", async () => {
+    const [first] = await turns();
+    expect(first?.steps).toMatchObject([
+      { type: "model", purpose: "transcription", cost: 0.004 },
+      { type: "event", event: "memory" },
+      { type: "model", model: "claude-opus-5-6" },
+      {
+        name: "searchWeb",
+        target: "opening hours",
+        status: "success",
+        cost: 0.007,
+      },
+      { type: "event", event: "requests", units: 2, cost: 0.004 },
+      {
+        name: "COMPOSIO_MULTI_EXECUTE_TOOL",
+        target: "GMAIL_SEND_EMAIL, SLACK_SEND_MESSAGE",
+        status: "skipped",
+        note: "Denied by the user.",
+      },
+      // Both nine seconds in.
+      { type: "model", purpose: "title" },
+      { name: "askUser", status: "skipped" },
+    ]);
+    // Everything with a price, and a word about what has none.
+    expect(first?.cost).toBeCloseTo(0.001 + 0.004 + 0.007 + 0.004);
+    expect(first?.unpricedCalls).toBe(1);
+    // That memories were there, never what they say.
+    expect(JSON.stringify(first)).not.toContain("Secret fact");
+  });
+
+  it("does not repeat what came with the message for another version", async () => {
+    const again = (await turns())[1];
+    expect(again?.steps).toMatchObject([
+      { status: "error", errorDetail: "HTTP 529 overloaded_error" },
+    ]);
+    expect(again?.steps).toHaveLength(1);
+  });
+
+  it("shows a call once, as it ended, without the wait for the user", async () => {
+    const ticket = (await turns())[2];
+    expect(ticket?.durationMs).toBe(10_000);
+    const calls = ticket?.steps.filter((step) => step.type === "tool");
+    expect(calls).toMatchObject([
+      {
+        target: "Linear · create_issue",
+        // The step went through; the server said the call failed.
+        status: "error",
+        approved: true,
+        offsetMs: 4000,
+      },
+    ]);
+    expect(ticket?.steps.map((step) => step.offsetMs)).toEqual([
+      0, 1000, 4000, 5000,
+    ]);
+    expect(
+      ticket?.steps
+        .filter((step) => step.type === "model")
+        .map((step) => step.status),
+    ).toEqual(["retried", "success", "success"]);
+  });
+
+  it("is null for another user's chat, a missing one and garbage", async () => {
+    expect(await getChatRunDetails(bob, ids.chat, "en")).toBeNull();
+    expect(await getChatRunDetails(alice, id(), "en")).toBeNull();
+    expect(await getChatRunDetails(alice, "x", "en")).toBeNull();
+  });
+});
+
+describe("getChatToolPayload", () => {
+  async function callId(name: string): Promise<string> {
+    const step = (await turns())
+      .flatMap((turn) => turn.steps)
+      .find((entry) => entry.type === "tool" && entry.name === name);
+    return step?.id ?? "";
+  }
+
+  it("loads one call's input and output", async () => {
+    expect(
+      await getChatToolPayload(alice, ids.chat, await callId("searchWeb")),
+    ).toEqual({ input: { query: "opening hours" }, output: { results: [] } });
+  });
+
+  it("reads questions from the message, the only place they are kept", async () => {
+    expect(
+      await getChatToolPayload(alice, ids.chat, await callId("askUser")),
+    ).toEqual({ input: { questions: ["Which one?"] }, output: undefined });
+  });
+
+  it("is null for another user, another chat and garbage", async () => {
+    const call = await callId("searchWeb");
+    expect(await getChatToolPayload(bob, ids.chat, call)).toBeNull();
+    expect(await getChatToolPayload(alice, id(), call)).toBeNull();
+    expect(await getChatToolPayload(alice, ids.chat, "x")).toBeNull();
+  });
+});

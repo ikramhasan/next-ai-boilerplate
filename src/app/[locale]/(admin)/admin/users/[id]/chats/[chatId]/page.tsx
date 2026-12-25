@@ -7,6 +7,7 @@ import {
   AdminChatTranscriptContainer,
 } from "@/components/admin/admin-chat-view";
 import { AdminPage } from "@/components/admin/admin-page";
+import { AdminRunDetailsButton } from "@/components/admin/admin-run-details";
 import { AdminChatSkeleton } from "@/components/admin/admin-skeletons";
 import { useAdminFormat } from "@/components/admin/use-admin-format";
 import { type AdminChatView, getAdminChat } from "@/lib/admin/chats";
@@ -51,6 +52,12 @@ async function AdminUserChatPageContent({
     <AdminPage
       title={chat.title ?? t("userChats.untitled")}
       description={<ChatFacts chat={chat} now={Date.now()} />}
+      actions={
+        <AdminRunDetailsButton
+          userId={owner.id}
+          chat={{ id: chat.id, title: chat.title }}
+        />
+      }
       crumbs={[
         { label: t("pages.user.crumb"), href: "/admin/users" },
         { label: ownerLabel, href: `/admin/users/${owner.id}` },

@@ -443,22 +443,22 @@ What admins change reaches the chat like this:
   fallback notice).
 
 **Reading a user's chats.** An admin can read a user's conversations as the
-user sees them (titles, messages, reasoning, tool cards and run traces,
+user sees them (titles, messages, reasoning, tool cards and run details,
 question answers, attachments), read-only, starting from that user's page
 (which shows a count of chats only; there is no list of everyone's chats).
 The rules, which AGENTS.md ("Admin") repeats:
 
 1. **One module.** Content reaches an admin only through
    `src/lib/admin/chats.ts` (`listAdminUserChats`, `getAdminChat`,
-   `getAdminChatAttachment`, `getAdminMessageTrace`) and its pages
+   `getAdminChatAttachment`, `getAdminChatRuns`, `getAdminToolPayload`) and its pages
    (`/admin/users/<id>/chats`, `/admin/users/<id>/chats/<chatId>`) and
    routes (`/api/admin/users/<id>/chats/<chatId>/attachments/<attachmentId>`,
-   `.../messages/<messageId>/trace`). The rest of `src/lib/admin/` is
+   `.../runs`, `.../runs/tools/<callId>`). The rest of `src/lib/admin/` is
    checked by `admin-content.test.ts`: no imports of the tables and loaders
    that hold content, no `chat.title`, no content columns in raw SQL.
 2. **Recorded first.** Each read writes its audit row before returning
    anything: `chat.list` for a list (titles are content), `chat.view` for a
-   chat, one of its files or one of its traces, with the user as target and
+   chat, one of its files or its run details, with the user as target and
    `details.chatId`. The insert runs in its own transaction under an
    advisory lock on (admin, action, user, chat), which skips the insert if
    the same admin made the same read in the last
@@ -492,9 +492,38 @@ The view is in the admin's language, the conversation as stored. Its own
 text (the read-only note, the list, the audit sentences) is in `admin`;
 the shared message components' `readOnly` wording is in `chat`, which
 ships with those components to everyone and names no admin route. The
-trace route labels a run's steps in the requester's language
-(`getRequestLocale`), like the owner's own trace route. Titles, message
+run details route words statuses and errors in the requester's language
+(`getRequestLocale`), like the route for an admin's own chats. Titles, message
 text, notes, emails and model ids are stored data and never translated.
+
+**Run details.** What happened behind a whole chat, for debugging
+(`src/lib/ai/chat/run-details.ts`, drawn by `run-inspector.tsx`). An admin
+opens them from the menu of a chat in their own sidebar, from the button at
+the end of a row in a user's chat list, and from the read-only view. The
+totals of the chat come first, then a row per turn, oldest first: every
+version of an answer is a turn, the runs that continued an answer after an
+approval or a question belong to its turn, and "Compact now" is its own.
+A turn holds, in order:
+
+- every model call, with its tokens, cost, latency and request id, naming the
+  chat and summarizing included, and the transcription of a recording
+  attached to its message (`model_call`, found through `transcription`);
+- every tool call, once, as it ended: the web, memory, the user's own MCP
+  servers (named by server and tool) and connected apps (named by action).
+  Calls that were declined, left unanswered or never ran are there too, and
+  a call to a user's server that the server says failed counts as failed;
+- paid requests to connected apps, by kind, from `tool_charge`. The provider's
+  log is not kept, so which action sandbox code called is only in its code;
+- that saved memories went along with the message, never what they say;
+- the error that ended a run, with the provider's detail.
+
+The wait for the user between two runs is left out of a turn's time. The
+list carries what each call was about, not its input and output, which can
+be hundreds of kilobytes: a row fetches its own when it opens
+(`.../runs/tools/<callId>`). Questions and answers are read from the
+message, the only place they are kept. The sidebar entry's label comes from
+the server for admins only (`SidebarConversations`), and the panel's code
+loads on the first opening.
 
 **Feedback.** `/admin/feedback` (`src/lib/admin/feedback.ts`) lists every
 rating, newest first: the thumb, the note, the user, the model that
