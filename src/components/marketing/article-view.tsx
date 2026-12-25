@@ -10,6 +10,13 @@ import { PostList } from "./post-list";
 /** Two entries are not worth a list. */
 const MIN_CONTENTS = 3;
 
+/**
+ * Marks the section being read, where the browser can. Inline because the
+ * build's CSS parser does not know `:target-current` yet and warns about it.
+ */
+const CURRENT_SECTION =
+  ".article-contents{scroll-target-group:auto}.article-contents a:target-current{color:var(--foreground)}";
+
 function Contents({ headings }: { headings: readonly Heading[] }) {
   const t = useTranslations("marketing.blog");
   return (
@@ -17,6 +24,7 @@ function Contents({ headings }: { headings: readonly Heading[] }) {
       aria-labelledby="contents"
       className="article-contents sticky top-24 max-h-[calc(100dvh-8rem)] self-start overflow-y-auto text-sm max-xl:hidden"
     >
+      <style>{CURRENT_SECTION}</style>
       <div>
         <p id="contents" className="mb-2 font-medium">
           {t("contents")}

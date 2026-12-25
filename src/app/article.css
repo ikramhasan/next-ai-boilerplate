@@ -358,12 +358,3 @@
     outline-color: rgb(255 255 255 / 0.1);
   }
 }
-
-/* The contents list marks the section being read, where the browser can. */
-.article-contents {
-  scroll-target-group: auto;
-
-  a:target-current {
-    color: var(--foreground);
-  }
-}
