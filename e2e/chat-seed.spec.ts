@@ -365,6 +365,74 @@ test("a message sent before the rest arrived is answered and kept in order", asy
   expect(problems).toEqual([]);
 });
 
+test("editing the first message here before the rest arrived keeps the chat whole", async ({
+  page,
+  baseURL,
+}) => {
+  const problems = watchConsole(page);
+  const session = await signIn(db, baseURL ?? "", "seed-edit");
+  await addSessionCookies(page.context(), session);
+  const thread = await seedThread(session.userId, "Seeded edit", 150);
+
+  const body = await holdBody(page, thread.chatId);
+  await page.goto(`/chat/${thread.chatId}`);
+  const [head = ""] = await mountedIds(page);
+  const at = thread.ids.indexOf(head);
+  expect(at).toBeGreaterThan(0);
+  const question = page
+    .locator(`[data-message-id="${head}"]`)
+    .filter({ visible: true });
+  const field = page.getByRole("textbox", { name: "Edit message" });
+  await expect
+    .poll(async () => {
+      // Again until the page has hydrated.
+      if ((await field.count()) === 0) {
+        await question
+          .getByRole("button", { name: "Edit", exact: true })
+          .click();
+      }
+      return field.count();
+    })
+    .toBe(1);
+  await field.fill("Edited before the rest");
+  await field.press("Enter");
+  const answers = page
+    .locator('[data-role="assistant"]')
+    .filter({ visible: true });
+  await expect(answers).toHaveCount(1);
+  await expect(answers).toHaveAttribute("data-status", "completed", {
+    timeout: 60_000,
+  });
+  // The end of the conversation was never kept as all of it.
+  expect(await storedBody(page, session.userId, thread.chatId)).toBeUndefined();
+
+  await body.release();
+  await scrollToFirst(page, thread);
+  const ids = await mountedIds(page);
+  expect(ids.slice(0, at)).toEqual(thread.ids.slice(0, at));
+  expect(ids).toHaveLength(at + 2);
+  expect(ids).not.toContain(head);
+
+  // Editing the page's own first message once the rest is in: the view
+  // goes to the new version, never to a question that joined above.
+  const last = page.locator('[data-role="user"]').filter({ visible: true });
+  await last.last().getByRole("button", { name: "Edit", exact: true }).click();
+  await field.fill("Edited again");
+  await field.press("Enter");
+  await expect(last.last()).toContainText("Edited again");
+  await expect(answers.last()).toHaveAttribute("data-status", "completed", {
+    timeout: 60_000,
+  });
+  await expect(last.last()).toBeInViewport();
+  await expect
+    .poll(
+      async () =>
+        (await storedBody(page, session.userId, thread.chatId))?.ids.length,
+    )
+    .toBe(at + 2);
+  expect(problems).toEqual([]);
+});
+
 test("with the rest failing, the chat works and recovers", async ({
   page,
   baseURL,

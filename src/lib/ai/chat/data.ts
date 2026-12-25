@@ -46,7 +46,13 @@ import {
   toUIMessage,
 } from "./chat-store";
 import { type ChatControl, chatHookToken } from "./control";
-import type { ChatErrorInfo, ChatMessageStatus, ChatUIMessage } from "./types";
+import { settleUnanswered } from "./history";
+import type {
+  ChatErrorInfo,
+  ChatMessageMetadata,
+  ChatMessageStatus,
+  ChatUIMessage,
+} from "./types";
 import { redactMessage, type UsageViewer } from "./usage-visibility";
 
 /*
@@ -313,9 +319,22 @@ async function branchedFromOf(row: ChatRow): Promise<BranchedFrom | null> {
     : null;
 }
 
+/**
+ * The user sent a new message instead of answering what this one asked
+ * (`recordTurn`): its column says it is over, its metadata still "waiting".
+ */
+function movedOnFrom(stored: MessageRow): boolean {
+  const { status } = (stored.metadata ?? {}) as ChatMessageMetadata;
+  return (
+    stored.status === "completed" &&
+    (status === "awaiting-approval" || status === "awaiting-input")
+  );
+}
+
 /** A stored message with its time (`ChatMessageMetadata.sentAt`). */
 function withSentAt(stored: MessageRow): ChatUIMessage {
-  const loaded = toUIMessage(stored);
+  const message = toUIMessage(stored);
+  const loaded = movedOnFrom(stored) ? settleUnanswered(message) : message;
   return {
     ...loaded,
     metadata: { sentAt: stored.createdAt.getTime(), ...loaded.metadata },

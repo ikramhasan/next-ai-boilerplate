@@ -115,6 +115,7 @@ export const storyManifest = [
   { slug: "message-time", title: "Message Time", group: "AI" },
   { slug: "run-inspector", title: "Run Inspector", group: "AI" },
   { slug: "chat-message", title: "Chat Message", group: "AI" },
+  { slug: "user-turn", title: "User Message", group: "AI" },
   { slug: "feedback-dialog", title: "Feedback Dialog", group: "AI" },
   {
     slug: "email-change-dialog",
