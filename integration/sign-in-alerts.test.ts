@@ -360,8 +360,13 @@ describe("the email cannot be stopped", () => {
     try {
       await signIn(account);
       await expect.poll(tries).toBe(1);
-      await signIn(account);
-      await signIn(account);
+      // Two more, as rows: a sign-in's own try runs in the background, and
+      // one still under way below would find the mail server back.
+      await db.insert(signInDevice).values([
+        { userId: account.id, browser: "Firefox", os: "Linux" },
+        { userId: account.id, browser: "Edge", os: "Windows" },
+      ]);
+      await alertUser(account.id);
       expect(tries()).toBe(1);
     } finally {
       send.mockRestore();
@@ -436,7 +441,8 @@ describe("the email cannot be stopped", () => {
       .mockRejectedValue(new Error("451 try later"));
     try {
       await Promise.all([signIn(account), signIn(account), signIn(account)]);
-      await Promise.all([1, 2, 3].map(() => alertUser(account.id)));
+      // Whichever of them claims it meets the refusing mail server.
+      await Promise.allSettled([1, 2, 3].map(() => alertUser(account.id)));
       expect((await alerts()).size).toBe(1);
     } finally {
       send.mockRestore();
