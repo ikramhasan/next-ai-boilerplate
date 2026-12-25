@@ -17,11 +17,7 @@ import {
   resumePlan,
   startCheckout,
 } from "@/lib/billing/manage";
-import {
-  mockCalls,
-  mockFailNext,
-  resetBillingMock,
-} from "@/lib/billing/mock-backend";
+import { mockCalls, resetBillingMock } from "@/lib/billing/mock-backend";
 import {
   payMockCheckout,
   stepMockSubscription,
@@ -143,15 +139,16 @@ describe("the answer to why a plan was cancelled", () => {
 
   it("is not kept when the provider refused the cancellation", async () => {
     const who = await subscriber("refused");
-    mockFailNext(
-      new BillingUpstreamError("Creem (mock) said no.", { retryable: false }),
-    );
-    const loud = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    // Only the cancellation: what the provider says afterwards is heard.
+    const refused = vi
+      .spyOn(getBackend(), "cancel")
+      .mockRejectedValueOnce(
+        new BillingUpstreamError("Creem (mock) said no.", { retryable: false }),
+      );
     await expect(cancelPlan(who, DEAR)).rejects.toBeInstanceOf(
       BillingUpstreamError,
     );
-    loud.mockRestore();
-    mockFailNext(null);
+    refused.mockRestore();
     expect(await state(who)).toBe("active");
     expect(await answers(who)).toEqual([]);
   });

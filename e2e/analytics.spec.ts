@@ -286,6 +286,16 @@ test("why a plan was cancelled is an event, its words are nowhere", async ({
   await page.getByRole("button", { name: "More" }).click();
   await page.getByRole("menuitem", { name: "Cancel plan" }).click();
   const dialog = page.getByRole("alertdialog");
+  const recording = async () =>
+    JSON.stringify(
+      (await eventsOf(session.userId)).filter(
+        ({ event }) => event === "$snapshot",
+      ),
+    );
+  // The checkout loaded the page anew: this one is recorded before typing.
+  await expect
+    .poll(recording, { timeout: 30_000 })
+    .toContain("Why are you cancelling?");
   const words = `leaving${Date.now()}`;
   await dialog.getByRole("button", { name: "Too expensive" }).click();
   await dialog.getByRole("textbox").fill(words);
@@ -301,18 +311,10 @@ test("why a plan was cancelled is an event, its words are nowhere", async ({
       { timeout: 30_000 },
     )
     .toMatchObject({ product: "plus", reasons: ["price"], commented: true });
-  // The recording has reached what came after the typing, without the words.
+  // The typing was recorded, as stars.
   await expect
-    .poll(
-      async () =>
-        JSON.stringify(
-          (await eventsOf(session.userId)).filter(
-            ({ event }) => event === "$snapshot",
-          ),
-        ),
-      { timeout: 30_000 },
-    )
-    .toContain('"Ends ');
+    .poll(recording, { timeout: 30_000 })
+    .toContain("*".repeat(words.length));
   expect((await seen(words)).samples).toEqual([]);
 });
 
