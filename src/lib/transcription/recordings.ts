@@ -89,7 +89,7 @@ export class RecordingRefused extends Error {
 }
 
 /** Whether recordings are taken: dictation's provider, key and mock. */
-export const recordingsEnabled = isDictationEnabled;
+const recordingsEnabled = isDictationEnabled;
 
 /**
  * Refuse before anything is stored or sent: transcription off, paused by
