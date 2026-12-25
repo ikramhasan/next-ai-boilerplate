@@ -46,26 +46,30 @@ async function hydrated(page: Page) {
 const LONGEST_FADE_MS = 2000;
 
 /**
- * Colours halfway through a fade have the contrast of no design. Animations
- * that repeat, wait or follow the scroll position never finish.
+ * Colours halfway through a fade have the contrast of no design. Transitions
+ * are switched off, so that one starting during the check (some stories play
+ * by themselves) goes straight to its end; entrances get to finish. Animations
+ * that repeat, wait or follow the scroll position never do.
  */
 async function settled(page: Page) {
   for (const frame of page.frames()) {
-    await frame.evaluate(
-      (longest) =>
-        Promise.all(
-          document
-            .getAnimations()
-            .filter(
-              ({ effect, playState, timeline }) =>
-                playState === "running" &&
-                timeline === document.timeline &&
-                Number(effect?.getComputedTiming().endTime) <= longest,
-            )
-            .map((animation) => animation.finished.catch(() => undefined)),
-        ),
-      LONGEST_FADE_MS,
-    );
+    await frame.addStyleTag({
+      content: "*, ::before, ::after { transition: none !important }",
+    });
+    await frame.evaluate(async (longest) => {
+      const fades = document
+        .getAnimations()
+        .filter(
+          ({ effect, timeline }) =>
+            timeline === document.timeline &&
+            Number(effect?.getComputedTiming().endTime) <= longest,
+        );
+      // Not their `finished` promises: while Playwright records a trace,
+      // Chromium leaves some of those pending for good.
+      while (fades.some(({ playState }) => playState === "running")) {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+    }, LONGEST_FADE_MS);
   }
 }
 
