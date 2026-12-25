@@ -1,4 +1,9 @@
-import { type ChildProcess, execFileSync, spawn } from "node:child_process";
+import {
+  type ChildProcess,
+  execFileSync,
+  spawn,
+  spawnSync,
+} from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { cpus, totalmem } from "node:os";
 import type { Client } from "pg";
@@ -128,6 +133,13 @@ async function startServer(
       },
     },
   );
+  // `finally` does not run on a signal, and the server would stay.
+  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
+    process.once(signal, () => {
+      server.kill("SIGKILL");
+      process.exit(1);
+    });
+  }
   for (let attempt = 0; attempt < 240; attempt++) {
     if (server.exitCode !== null) {
       throw new Error("The server did not start (its error is above).");
@@ -265,9 +277,15 @@ function checkLocalServices(urls: Record<string, string>) {
   }
 }
 
+/** Whether the browser bundle holds `value` (public settings are baked in). */
+function builtWith(value: string): boolean {
+  return spawnSync("grep", ["-rqF", "--", value, ".next/static"]).status === 0;
+}
+
 /** Builds (unless told not to) and starts the server to be loaded. */
 async function ownServer(
   db: Client,
+  analyticsKey: string | undefined,
   { baseURL, concurrency, poolSize }: Options,
 ): Promise<ChildProcess> {
   if (!flag("no-build")) {
@@ -277,6 +295,10 @@ async function ownServer(
     });
   } else if (!existsSync(".next/BUILD_ID")) {
     throw new Error("No production build: leave out --no-build.");
+  } else if (analyticsKey && builtWith(analyticsKey)) {
+    throw new Error(
+      "This build sends analytics: leave out --no-build to make one that does not.",
+    );
   }
   await checkConnections(db, poolSize);
   return startServer(baseURL, concurrency, poolSize);
@@ -346,14 +368,7 @@ async function main() {
   let monitor: Monitor | undefined;
   try {
     if (!options.target) {
-      server = await ownServer(db, options);
-      // `finally` does not run on a signal, and the server would stay.
-      for (const signal of ["SIGINT", "SIGTERM"] as const) {
-        process.once(signal, () => {
-          server?.kill("SIGKILL");
-          process.exit(1);
-        });
-      }
+      server = await ownServer(db, env.NEXT_PUBLIC_POSTHOG_KEY, options);
     }
     const expected = scriptFor({
       scenario: "realistic",

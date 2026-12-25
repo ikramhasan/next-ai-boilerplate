@@ -4,6 +4,10 @@ import { expectAccessible } from "./accessibility.mts";
 
 // Requires a build with ENABLE_STORYBOARD=true (see playwright.config.ts and CI).
 
+// The largest pages hold a dozen full screens in iframes, each checked: 40
+// seconds on a busy machine, where most take two.
+test.setTimeout(120_000);
+
 function collectProblems(page: Page) {
   const problems: string[] = [];
   page.on("console", (message) => {
@@ -39,32 +43,27 @@ const LOOKS = [
   { locale: "bn", colorScheme: "dark", suffix: ", in Bengali and dark" },
 ] as const;
 
-test.describe("stories", () => {
-  // The largest pages hold a dozen full screens in iframes, each checked.
-  test.setTimeout(60_000);
+for (const { locale, colorScheme, suffix } of LOOKS) {
+  for (const { slug, title } of storyManifest) {
+    test(`${title} stories render without console errors${suffix}`, async ({
+      page,
+      context,
+      baseURL,
+    }) => {
+      const problems = collectProblems(page);
+      await context.addCookies([
+        { name: "app_locale", value: locale, url: baseURL ?? "" },
+      ]);
+      await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
 
-  for (const { locale, colorScheme, suffix } of LOOKS) {
-    for (const { slug, title } of storyManifest) {
-      test(`${title} stories render without console errors${suffix}`, async ({
-        page,
-        context,
-        baseURL,
-      }) => {
-        const problems = collectProblems(page);
-        await context.addCookies([
-          { name: "app_locale", value: locale, url: baseURL ?? "" },
-        ]);
-        await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+      await openStories(page, slug, title);
 
-        await openStories(page, slug, title);
-
-        await expect(page.locator("html")).toHaveAttribute("lang", locale);
-        await expectAccessible(page, "aside");
-        expect(problems).toEqual([]);
-      });
-    }
+      await expect(page.locator("html")).toHaveAttribute("lang", locale);
+      await expectAccessible(page, "aside");
+      expect(problems).toEqual([]);
+    });
   }
-});
+}
 
 test("a story renders alone", async ({ page }) => {
   const problems = collectProblems(page);

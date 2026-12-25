@@ -17,7 +17,7 @@ export const ELEMENT_EXCEPTIONS: readonly ElementException[] = [
     rule: "color-contrast",
     target: "[data-sd-animate]",
     reason:
-      "A word of an answer that is still streaming, caught in the quarter second it takes to fade in.",
+      "A word of an answer that is still streaming, which fades in as it arrives. The finished answer is plain text and is checked.",
   },
   {
     rule: "aria-required-children",

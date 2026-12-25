@@ -102,16 +102,35 @@ async function isKnownElement(
   if (selectors.length === 0) {
     return false;
   }
+  const target = selectors.join(", ");
+  // What axe saw first: a streaming answer has moved on by now. Its copy
+  // shortens long attributes, so an element still there is asked itself.
+  const seen = await page.evaluate(
+    ([html, selector]) => {
+      const template = document.createElement("template");
+      template.innerHTML = html;
+      return template.content.firstElementChild?.matches(selector) ?? false;
+    },
+    [node.html, target] as const,
+  );
+  if (seen) {
+    return true;
+  }
   // One selector per frame on the way to the element.
   const path = node.target.flat();
   let scope: Page | FrameLocator = page;
   for (const frame of path.slice(0, -1)) {
     scope = scope.frameLocator(frame);
   }
-  return scope
-    .locator(path.at(-1) ?? "")
-    .first()
-    .evaluate((element, all) => element.matches(all), selectors.join(", "));
+  const element = scope.locator(path.at(-1) ?? "").first();
+  return (
+    (await element.count()) > 0 &&
+    element
+      .evaluate((found, selector) => found.matches(selector), target, {
+        timeout: 1000,
+      })
+      .catch(() => false)
+  );
 }
 
 function describe({ id, help }: Violation, node: ViolationNode): string {
