@@ -162,6 +162,10 @@
     "cancel": "Cancel {name}",
     "remove": "Remove {name}",
     "pastedFile": "Pasted file",
+    "pastedText": "{count, plural, =1 {Pasted text} other {Pasted text {count, number}}}",
+    "attached": "{name} attached",
+    "toText": "Show {name} in the text field",
+    "toTextTooltip": "Show in text field",
     "types": {
       "image": "Image",
       "pdf": "PDF",
@@ -171,7 +175,11 @@
       "csv": "CSV",
       "tsv": "TSV",
       "txt": "Text",
-      "md": "Markdown"
+      "md": "Markdown",
+      "json": "JSON",
+      "html": "HTML",
+      "xml": "XML",
+      "yaml": "YAML"
     }
   },
   "uploadErrors": {

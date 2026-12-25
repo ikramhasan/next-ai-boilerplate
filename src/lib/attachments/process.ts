@@ -55,7 +55,7 @@ import { inspectImage, untrustedImageOptions } from "@/lib/images/inspect";
  *   converter (more markup than it has memory for, or entries that hold more
  *   than they declare) is refused before it is sent.
  * - Excel workbooks are read into text (`spreadsheet.ts`).
- * - CSV, TSV, text and Markdown are decoded to UTF-8 and cut to size.
+ * - Text formats (CSV, Markdown, JSON, code…) are decoded to UTF-8 and cut to size.
  */
 
 export type AttachmentRejection =

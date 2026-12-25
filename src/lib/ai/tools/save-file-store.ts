@@ -46,7 +46,7 @@ const SANDBOX_TOOLS = [
 ];
 
 const TYPES =
-  "images (PNG, JPEG, GIF, WebP), PDF, Word, PowerPoint, Excel, CSV, TSV, text and Markdown";
+  "images (PNG, JPEG, GIF, WebP), PDF, Word, PowerPoint, Excel, CSV, TSV, Markdown, JSON, HTML, XML, YAML, text and code";
 
 /** What the model reads; refusals without an entry get the last sentence. */
 const REFUSALS: Partial<Record<AttachmentRejection, string>> = {

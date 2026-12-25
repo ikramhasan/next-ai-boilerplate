@@ -86,11 +86,11 @@ does not appear anywhere.
 
 ### Attachments
 
-Images, PDFs, Word, PowerPoint, Excel, CSV and text files. Each file is
-identified from its bytes, not its name, and is converted once at upload
-into what the model reads: WebP, PDF or text. Word and PowerPoint files are
-converted in an isolated document converter. Files are stored privately in
-S3 or R2 and cleaned up hourly.
+Images, PDFs, Word, PowerPoint, Excel, CSV, and text files (JSON, HTML,
+code and the like). Each file is identified from its bytes, not its name,
+and is converted once at upload into what the model reads: WebP, PDF or
+text. Word and PowerPoint files are converted in an isolated document
+converter. Files are stored privately in S3 or R2 and cleaned up hourly.
 
 ### Voice dictation
 

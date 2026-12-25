@@ -1400,7 +1400,7 @@ result is stored and its SHA-256 is checked each time it is loaded
 | PDF                              | `%PDF-` and structural checks; pages counted by the converter      | The PDF as uploaded                                                 | The same object                                                |
 | Word (.docx), PowerPoint (.pptx) | ZIP holding the format's main part (`sniff.ts`, `zip.ts`)          | A PDF made by the document converter                                | The upload                                                     |
 | Excel (.xlsx)                    | ZIP holding a workbook                                             | Text: one CSV block per sheet (`spreadsheet.ts`)                    | The upload                                                     |
-| CSV, TSV, text, Markdown         | The name's extension, and content that decodes as text (`text.ts`) | UTF-8 text, cut at a line to `MAX_TEXT_BYTES` with a line saying so | The upload when the text differs from it, else the same object |
+| Text (CSV, JSON, HTML, code…)    | The name's extension, and content that decodes as text (`text.ts`) | UTF-8 text, cut at a line to `MAX_TEXT_BYTES` with a line saying so | The upload when the text differs from it, else the same object |
 
 - **Detection** is from the bytes (`detectFileType`). The client's media
   type is never read, and the filename only chooses among the text formats,
@@ -1408,6 +1408,12 @@ result is stored and its SHA-256 is checked each time it is loaded
   Old Office files (.doc, .xls, .ppt) and password-protected Office files
   (an OLE container; the password-protected kind holds an
   `EncryptedPackage`) are refused here, with their own sentences.
+- **Text formats.** CSV, TSV, Markdown, JSON, HTML, XML, YAML and plain text
+  have a type and a label of their own (`DOCUMENT_TYPES`). Logs, settings and
+  code are taken by extension (`PLAIN_TEXT_EXTENSIONS`) and are plain text
+  from then on: `main.py` is stored as `main.py.txt`. HTML and XML are served
+  as `text/plain` on top of the download rules below, so a browser has no page
+  to run. SVG is refused.
 - **The converter** (Gotenberg 9.13.1, LibreOffice behind HTTP;
   `converter.ts`) converts Word and PowerPoint to PDF and counts the pages
   of every PDF the model will read, uploaded or converted. It does not
@@ -1439,6 +1445,31 @@ result is stored and its SHA-256 is checked each time it is loaded
 - **What the browser shows** comes from the upload: the message's file part
   carries the upload's media type and name, so a chip says "Word" while the
   model reads a PDF, and the model is sent the file under its original name.
+
+- **Long pastes** (`src/lib/chat-ui/pasted-text.ts`) are text files too: from
+  `PASTE_FILE_CHARS` (5,000) characters, text pasted into the composer is
+  attached as "Pasted text.txt" through the same upload, and the field stays as
+  it was. What is clearly JSON, a whole HTML page, XML or Markdown gets that
+  extension (`pastedFormat`); a wrong guess changes the label only. It goes
+  into the field as before when the file would hold less of it (over
+  `MAX_TEXT_BYTES` while a message still fits it, which Bengali reaches
+  first), when the server would refuse it (control characters, only spaces,
+  over 20 MB), and when the message has its 10 files. A screen reader hears the
+  file's name. The card holds the text and a button puts it where the caret is.
+  Until it is sent a paste is kept beside the draft: in the tab's memory, and
+  in localStorage for a reload, a key each (`chat-draft:<chat>:paste:<id>`)
+  with its finished upload, so coming back uploads nothing again. An upload
+  belongs to the tab that made it (another tab uploads its own while it has the
+  text), so using a paste in one tab never takes the file from the other.
+  Storage takes two million characters over all chats; a paste beyond that
+  comes back after a reload as its uploaded file, without the button (one
+  reloaded before its upload finished, or 20 hours after it, is gone). An
+  upload close to the day unsent files are kept is made again when the message
+  is sent (`refresh`: the first press uploads, the next sends), and a message
+  refused because its file is gone comes back with its pastes uploaded again.
+  While a paste's upload has failed the message is not sent without it
+  (`holdsSend`). A message that comes back to be edited (from the queue, or
+  refused because an answer was running) brings its files along (`putBack`).
 
 **Limits** (`src/lib/attachments/limits.ts`) and why each exists:
 
