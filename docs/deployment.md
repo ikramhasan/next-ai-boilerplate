@@ -196,6 +196,11 @@ and loses its per-IP limit; the server then logs
 (at most every ten minutes). Behind a different reverse proxy, per-IP
 limits are off until you teach `client-ip.ts` that proxy's header.
 
+**Caching.** Cloudflare does not cache HTML by default; leave it so. A
+"Cache Everything" rule would ignore `Vary` and serve one visitor's answer
+to all: the landing page to signed-in users, Bengali to English readers,
+Markdown to browsers.
+
 **Turnstile.** Turnstile > Add widget, hostname `app.example.com`, mode
 Managed. The site key is a build argument
 (`NEXT_PUBLIC_TURNSTILE_SITE_KEY`), the secret key is `TURNSTILE_SECRET_KEY`.
@@ -965,6 +970,9 @@ your own machine. That file is every user's chats: delete it afterwards.
 
 ## Go-live checklist
 
+- [ ] `siteConfig` (`src/config/site.ts`) has the real product name, company, email address and jurisdiction; a lawyer has read `/privacy` and `/terms`, and the list of providers in the privacy policy matches the keys this deployment has.
+- [ ] `https://app.example.com/` signed out is the landing page; [isitagentready.com](https://isitagentready.com) finds robots.txt, the sitemap, Link headers, Markdown, content signals, the skill and the API catalog. If it does not, check that Cloudflare's own bot settings (AI Crawl Control, Bot Fight Mode, managed robots.txt) are not answering in the app's place.
+- [ ] `sitemap.xml` submitted in Google Search Console and Bing Webmaster Tools.
 - [ ] DNS for `app.example.com` points at the tunnel; `https://app.example.com/api/health` answers `{"status":"ok"}`.
 - [ ] A POST to `https://app.example.com/.well-known/workflow/v1/flow` gets Cloudflare's block page (WAF rule, recommended) or a 404 (the request guard).
 - [ ] `TRUST_CLOUDFLARE_PROXY=true`, and the logs never show `TRUST_CLOUDFLARE_PROXY=false`; `BETTER_AUTH_URL` and `NEXT_PUBLIC_APP_URL` are the https origin.

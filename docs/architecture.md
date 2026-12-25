@@ -2196,8 +2196,8 @@ rewritten to one path, `/<locale>/_not-a-route`. The catch-all
 in the visitor's language. The request guard makes it a 404, never cached,
 without the rewrite headers or the requested URL, so the response is the
 same whatever URL was asked for (`e2e/admin-hidden.spec.ts`). The guard
-also adds `Vary: Cookie, Accept-Language` to every localized page, since
-the same URL answers in either language. Links go through `Link`,
+also adds `Vary: Cookie, Accept-Language, Accept` to every localized page, since
+the same URL answers in either language (and a public page in Markdown). Links go through `Link`,
 `useAppRouter` and `redirectTo` (`src/i18n/navigation.tsx`,
 `use-app-router.ts`), which type-check unprefixed URLs against the pages
 that exist.
@@ -2235,6 +2235,66 @@ from Noto Sans Bengali (`next/font`, loaded only when a page has some).
 descriptions and outputs: they are the cached prefix), stored data, brand
 names, and the storyboard's own chrome and demo data. The assistant
 answers in the language the user writes in.
+
+## The public site
+
+The landing page (`/`), the blog (`/blog`, `/blog/<slug>`), `/privacy` and
+`/terms`: static pages, fast on a slow phone, and readable by search engines
+and AI agents as well as people. Rules are in AGENTS.md ("Public site").
+
+**Its own document.** `src/app/(marketing)/[locale]/` has its own root layout
+beside the app's (`src/app/[locale]/`). It loads one small stylesheet
+(`marketing.css`: the shared tokens of `theme.css`, `article.css`, and the
+classes its own components use), one font, and no client providers or
+translations; the scripts are React, Next.js's router and two small buttons.
+Moving between the site and the app is a full page load, so its links into
+the app do not prefetch.
+
+**`/` is two pages.** The proxy sends a visitor without a session cookie to
+the landing page (`/welcome`, canonical `/`) and everyone else to the app. A
+stale cookie reaches the app, which sends it to sign-in as before.
+
+**Articles** are MDX in `src/content/`, compiled by `@next/mdx`.
+`posts.ts` is plain data, so the proxy, the sitemap and the tests read it
+without compiling anything. `rehype-article.mts` does the rest at build time:
+heading links, code highlighted into `tok-*` classes with titles and marked
+lines, tables that scroll by themselves. `mdx-components.tsx` holds what an
+article can use beyond Markdown.
+
+**Markdown.** `mdxToMarkdown` turns the same source into plain Markdown, and
+throws on a component it has no form for. Each public page answers with it at
+`<page>.md` (`/index.md` for the landing page) and at its own address for
+`Accept: text/markdown` (`accept.ts` weighs the qualities; browsers and
+search engines never send it). The proxy rewrites both to
+`/api/markdown/...`, which is prerendered; `Vary` names `Accept`, and the
+copy names the HTML page as canonical.
+
+**What finds what:**
+
+| Address                                                       | For                                                                                              |
+| ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `/robots.txt`                                                 | Crawl rules, AI crawlers by name, `Content-Signal` (search, AI answers and training all allowed) |
+| `/sitemap.xml`, `/sitemap.md`                                 | Every public page                                                                                |
+| `/feed.xml`                                                   | The blog as RSS                                                                                  |
+| `/og/<name>.png`                                              | Social images, drawn at build time                                                               |
+| `/llms.txt`, `/llms-full.txt`                                 | The site in brief, and all of its text                                                           |
+| `/.well-known/search?q=`                                      | Search for Agents: matching pages as Markdown                                                    |
+| `/.well-known/agent-skills/index.json`                        | A skill that says how to read this site                                                          |
+| `/.well-known/api-catalog`, `openapi.json`, `ai-catalog.json` | The search above, in the formats agents look for                                                 |
+
+The home page's `Link` header points to them. Pages carry canonical
+addresses, Open Graph and JSON-LD (`structured-data.ts`). The app's pages are
+`noindex`, sign-in and sign-up excepted.
+
+**Checked against** [isitagentready.com](https://isitagentready.com)'s
+published criteria. Left out on purpose, because nothing here is behind them:
+an MCP server card, an A2A card, OAuth or Auth.md for agents, Web Bot Auth
+(the site sends no bot traffic) and the commerce protocols.
+
+**One address per page, whatever the language**, so search engines index the
+English one: a crawler sends no language, and Bengali has no address of its
+own to list. Ranking in Bengali would take `/bn/...` addresses with
+`hreflang`.
 
 ## Dictation
 
