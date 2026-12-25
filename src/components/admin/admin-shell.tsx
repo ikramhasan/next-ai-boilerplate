@@ -284,19 +284,25 @@ function AdminAccountMenu({
             render={
               <SidebarMenuButton
                 size="lg"
-                tooltip={user.name}
-                aria-label={t("signedInAs", { name: user.name })}
+                // Not a plain text: that would be its name when collapsed.
+                tooltip={{ children: user.name }}
                 className="px-1.5 group-data-[collapsible=icon]:size-9!"
               />
             }
           >
-            <Avatar size="sm" className="shrink-0">
+            <span className="sr-only">
+              {t("signedInAs", { name: user.name })}
+            </span>
+            <Avatar size="sm" className="shrink-0" aria-hidden="true">
               {user.image ? <AvatarImage src={user.image} alt="" /> : null}
               <AvatarFallback>
                 {initialsOf(user.name, user.email)}
               </AvatarFallback>
             </Avatar>
-            <span className="grid min-w-0 flex-1 text-start leading-tight">
+            <span
+              aria-hidden="true"
+              className="grid min-w-0 flex-1 text-start leading-tight"
+            >
               <span className="truncate text-sm font-medium">{user.name}</span>
               <span className="truncate text-xs text-muted-foreground">
                 {user.email}

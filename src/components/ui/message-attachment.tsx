@@ -140,8 +140,11 @@ function imageLabel(
   if (more > 0) {
     return t("openWithMore", { name: image.alt, count: more });
   }
-  return image.status === "error"
-    ? t("imageErrorNamed", { name: image.alt })
+  if (image.status === "error") {
+    return t("imageErrorNamed", { name: image.alt });
+  }
+  return image.status === "expired"
+    ? t("expiredNamed", { name: image.alt })
     : t("open", { name: image.alt });
 }
 

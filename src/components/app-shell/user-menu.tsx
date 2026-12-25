@@ -130,7 +130,8 @@ export function UserMenu({
             render={
               <SidebarMenuButton
                 size="lg"
-                tooltip={user.name}
+                // Not a plain text: that would be its name when collapsed.
+                tooltip={{ children: user.name }}
                 className="px-1.5 group-data-[collapsible=icon]:size-9!"
               />
             }

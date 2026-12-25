@@ -35,6 +35,7 @@ async function hydrated(page: Page) {
     await frame.waitForFunction(() =>
       [...document.querySelectorAll("a, button, input, textarea")].every(
         (element) =>
+          !element.checkVisibility() ||
           Object.keys(element).some((key) => key.startsWith("__reactFiber$")),
       ),
     );
@@ -115,7 +116,11 @@ function describe({ id, help }: Violation, node: ViolationNode): string {
 export async function expectAccessible(page: Page, within?: string) {
   await hydrated(page);
   await settled(page);
-  const axe = new AxeBuilder({ page }).withTags(WCAG);
+  const axe = new AxeBuilder({ page }).options({
+    runOnly: { type: "tag", values: WCAG },
+    // Leaves out what passed, which nobody reads: a tenth of the time.
+    resultTypes: ["violations"],
+  });
   if (within) {
     axe.include(within);
   }

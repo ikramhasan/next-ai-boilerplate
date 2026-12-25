@@ -144,7 +144,10 @@ function SearchInPopup() {
     <div className="flex w-64 flex-col gap-1">
       <Label>State to visit</Label>
       <Combobox items={STATES}>
-        <ComboboxTrigger className="relative flex min-h-9 w-full items-center justify-between rounded-field bg-field py-2 ps-3 pe-2 text-sm text-field-foreground shadow-field outline-none hover:bg-field-hover focus-visible:focus-ring data-placeholder:text-field-placeholder [&>svg]:text-field-placeholder">
+        <ComboboxTrigger
+          aria-label="State to visit"
+          className="relative flex min-h-9 w-full items-center justify-between rounded-field bg-field py-2 ps-3 pe-2 text-sm text-field-foreground shadow-field outline-none hover:bg-field-hover focus-visible:focus-ring data-placeholder:text-field-placeholder [&>svg]:text-field-placeholder"
+        >
           <ComboboxValue placeholder="Select a state" />
         </ComboboxTrigger>
         <ComboboxContent>

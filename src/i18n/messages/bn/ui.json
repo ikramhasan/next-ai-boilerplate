@@ -122,7 +122,8 @@
   },
   "combobox": {
     "open": "অপশনগুলো দেখান",
-    "clear": "মুছে দিন"
+    "clear": "মুছে দিন",
+    "removeChip": "সরিয়ে দিন"
   },
   "dropZone": {
     "fileType": "এই ধরনের ফাইল গ্রহণযোগ্য নয়",
@@ -149,6 +150,7 @@
     "fileError": "ফাইল লোড করা যায়নি",
     "uploading": "আপলোড হচ্ছে",
     "open": "{name} খুলুন",
+    "expiredNamed": "{name}: মেয়াদ শেষ",
     "imageErrorNamed": "{name}: ছবি লোড করা যায়নি",
     "openWithMore": "{name}, এবং আরও {count, plural, one {# টি ছবি} other {# টি ছবি}}",
     "moreCount": "+{count, number}",

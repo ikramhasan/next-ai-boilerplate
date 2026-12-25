@@ -289,6 +289,7 @@ function ComboboxChip({
 }: ComboboxPrimitive.Chip.Props & {
   showRemove?: boolean;
 }) {
+  const t = useTranslations("ui.combobox");
   return (
     <ComboboxPrimitive.Chip
       data-slot="combobox-chip"
@@ -301,6 +302,7 @@ function ComboboxChip({
       {children}
       {showRemove && (
         <ComboboxPrimitive.ChipRemove
+          aria-label={t("removeChip")}
           className="relative inline-flex size-3 shrink-0 items-center justify-center text-inherit outline-none touch-target focus-visible:focus-ring"
           data-slot="combobox-chip-remove"
         >
