@@ -1,6 +1,7 @@
-import { describe, expect, it } from "vitest";
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ChatUIMessage } from "@/lib/ai/chat/types";
-import { adoption, shouldAdopt } from "./chat-session";
+import { adoption, ChatSession, shouldAdopt } from "./chat-session";
 
 function message(
   id: string,
@@ -133,5 +134,124 @@ describe("adoption", () => {
   it("takes the whole copy when nothing is shown", () => {
     const whole = [...history, ...end];
     expect(adoption([], false, whole, true)?.messages).toEqual(whole);
+  });
+});
+
+describe("editing a sent message", () => {
+  const thread = [
+    message("u1"),
+    message("a1", "completed"),
+    message("u2"),
+    message("a2", "completed"),
+  ];
+  const session = (partial = false) =>
+    new ChatSession(
+      "chat",
+      {
+        messages: thread,
+        partial,
+        runId: null,
+        model: "claude-sonnet-5-5" as never,
+        effort: "medium" as never,
+      },
+      { onTurnEnd: () => undefined },
+    );
+  const ids = (chat: ChatSession) => chat.chat.messages.map(({ id }) => id);
+
+  /** The chat API: what was asked, and an answer held until `reply`. */
+  function api() {
+    const bodies: Record<string, unknown>[] = [];
+    let reply: (response: Response) => void = () => undefined;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((_input: unknown, init: RequestInit) => {
+        bodies.push(JSON.parse(String(init.body)));
+        return new Promise<Response>((resolve) => {
+          reply = resolve;
+        });
+      }),
+    );
+    return { bodies, reply: (response: Response) => reply(response) };
+  }
+  const refusal = () =>
+    new Response(
+      JSON.stringify({ error: { code: "rate-limited", reason: "x" } }),
+      { status: 429 },
+    );
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("sends the new version and drops what came after the old one", async () => {
+    const server = api();
+    const chat = session();
+    const sent = chat.edit("new", "u2", "Other words");
+    await vi.waitFor(() => expect(server.bodies).toHaveLength(1));
+    expect(ids(chat)).toEqual(["u1", "a1", "new"]);
+    expect(server.bodies[0]).toMatchObject({
+      editOf: "u2",
+      message: { id: "new", parts: [{ type: "text", text: "Other words" }] },
+    });
+    server.reply(refusal());
+    await sent;
+  });
+
+  it("gives everything back when the server refuses", async () => {
+    const server = api();
+    const chat = session();
+    const sent = chat.edit("new", "u1", "Other words");
+    await vi.waitFor(() => expect(server.bodies).toHaveLength(1));
+    server.reply(refusal());
+    await sent;
+    expect(ids(chat)).toEqual(["u1", "a1", "u2", "a2"]);
+    expect(chat.refusedEdit.get()).toEqual({
+      messageId: "u1",
+      text: "Other words",
+    });
+    expect(chat.chat.error).toBeDefined();
+    // They came back: history, not questions just asked.
+    expect(chat.switchedInWith(chat.chat.messages).has("u2")).toBe(true);
+  });
+
+  it("still holds the end only after an edit of its first message", async () => {
+    const server = api();
+    const chat = session(true);
+    const sent = chat.edit("new", "u1", "Other words");
+    await vi.waitFor(() => expect(server.bodies).toHaveLength(1));
+    expect(ids(chat)).toEqual(["new"]);
+    expect(chat.holdsAll(chat.chat.messages)).toBe(false);
+    server.reply(refusal());
+    await sent;
+    expect(chat.holdsAll(chat.chat.messages)).toBe(false);
+  });
+
+  it("never edits an answer", async () => {
+    const server = api();
+    const chat = session();
+    await chat.edit("new", "a1", "Other words");
+    expect(server.bodies).toHaveLength(0);
+    expect(ids(chat)).toEqual(["u1", "a1", "u2", "a2"]);
+  });
+});
+
+describe("switching versions", () => {
+  it("notes what another version brings, not what a turn adds", () => {
+    const shown = [message("u1"), message("a1", "completed")];
+    const chat = new ChatSession(
+      "chat",
+      {
+        messages: shown,
+        runId: null,
+        model: "claude-sonnet-5-5" as never,
+        effort: "medium" as never,
+      },
+      { onTurnEnd: () => undefined },
+    );
+    const came = () => [...chat.switchedInWith(chat.chat.messages)];
+    chat.adopt({ messages: [...shown, message("u2")], whole: true });
+    expect(came()).toEqual([]);
+    chat.adopt({ messages: [message("v1"), message("a9")], whole: true });
+    expect(came()).toEqual(["v1", "a9"]);
   });
 });

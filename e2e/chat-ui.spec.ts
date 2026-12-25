@@ -9,6 +9,7 @@ import {
 import type { Client } from "pg";
 import sharp from "sharp";
 import { MAX_STEPS_PER_RUN } from "../src/lib/ai/limits.ts";
+import { letTimePass } from "./admin-helpers.mts";
 import {
   database,
   type Session,
@@ -326,6 +327,180 @@ test("regenerate, then switch between the versions", async ({
   await versions.getByRole("button", { name: "Next version" }).click();
   await expect(versions).toContainText("2/2");
   await expect(assistant(page)).toHaveCount(1);
+});
+
+test("edit a sent message, then switch between its versions", async ({
+  page,
+  baseURL,
+}) => {
+  await signedIn(page, baseURL, "edit");
+  await startChat(page, "First question");
+  await answered(page);
+  await send(page, "Second question");
+  await expect(assistant(page)).toHaveCount(2);
+  await answered(page);
+
+  const second = user(page).last();
+  const field = await edit(page, second);
+  await expect(field).toHaveValue("Second question");
+  // Unchanged text is not sent; Escape leaves the message as it was.
+  await expect(
+    page.getByRole("button", { name: "Send", exact: true }),
+  ).toBeDisabled();
+  await field.press("Escape");
+  await expect(field).toHaveCount(0);
+  await expect(words(second)).toHaveText("Second question");
+
+  await edit(page, second);
+  await field.fill("Second question, edited mock:markdown");
+  await field.press("Enter");
+  await answered(page);
+  const versions = page.getByRole("group", { name: "Message version" });
+  await expect(versions).toContainText("2/2", { timeout: 15_000 });
+  await expect(user(page).last()).toContainText("edited");
+  await expect(
+    assistant(page)
+      .last()
+      .getByRole("heading", { name: "Comparing the options" }),
+  ).toBeVisible();
+
+  // The first version and its answer are still there.
+  await versions.getByRole("button", { name: "Previous version" }).click();
+  await expect(versions).toContainText("1/2");
+  await expect(words(user(page).last())).toHaveText("Second question");
+  await expect(assistant(page)).toHaveCount(2);
+  await expect(
+    assistant(page)
+      .last()
+      .getByRole("heading", { name: "Comparing the options" }),
+  ).toHaveCount(0);
+
+  // The choice is kept on the server.
+  await page.reload();
+  await expect(
+    page.getByRole("group", { name: "Message version" }),
+  ).toContainText("1/2");
+});
+
+/** Where a message sits in the conversation's viewport, in whole pixels. */
+function topOf(message: Locator) {
+  return message.evaluate((row) => {
+    const viewport = row.closest('[data-slot="message-scroller-viewport"]');
+    return Math.round(
+      row.getBoundingClientRect().top -
+        (viewport?.getBoundingClientRect().top ?? Number.NaN),
+    );
+  });
+}
+
+/** Open a sent message's editor. */
+async function edit(page: Page, message: Locator) {
+  await message.getByRole("button", { name: "Edit", exact: true }).click();
+  return page.getByRole("textbox", { name: "Edit message" });
+}
+
+test("switching versions keeps the message where it was", async ({
+  page,
+  baseURL,
+}) => {
+  await signedIn(page, baseURL, "edit-scroll");
+  await startChat(page, "First question mock:long");
+  await answered(page);
+  await send(page, "Second question mock:long");
+  await expect(assistant(page)).toHaveCount(2);
+  await answered(page);
+  const field = await edit(page, user(page).last());
+  // A shorter answer: the new version leaves less below the message.
+  await field.fill("Second question, edited mock:markdown");
+  await field.press("Enter");
+  await expect(words(user(page).last())).toContainText("edited");
+  await answered(page);
+  const versions = page.getByRole("group", { name: "Message version" });
+  await expect(versions).toContainText("2/2", { timeout: 15_000 });
+
+  for (const offset of [80, 280]) {
+    await user(page)
+      .last()
+      .evaluate((row, wanted) => {
+        const viewport = row.closest('[data-slot="message-scroller-viewport"]');
+        if (viewport) {
+          viewport.scrollTop +=
+            row.getBoundingClientRect().top -
+            viewport.getBoundingClientRect().top -
+            wanted;
+        }
+      }, offset);
+    const before = await topOf(user(page).last());
+    for (const [button, position] of [
+      ["Previous version", "1/2"],
+      ["Next version", "2/2"],
+    ] as const) {
+      await versions.getByRole("button", { name: button }).click();
+      await expect(versions).toContainText(position);
+      await expect.poll(() => topOf(user(page).last())).toBe(before);
+      // And it stays there: nothing moves it a moment later.
+      await letTimePass(page, 300);
+      expect(await topOf(user(page).last())).toBe(before);
+    }
+  }
+
+  // The questions that came with a version are history: the next one asked
+  // is what the view goes to, and stays at, as its (short) answer arrives.
+  await send(page, "Third question");
+  await expect(assistant(page)).toHaveCount(3);
+  await answered(page);
+  await expect(user(page).last()).toBeInViewport();
+});
+
+test("a refused edit comes back with its text and the reason", async ({
+  page,
+  baseURL,
+}) => {
+  await signedIn(page, baseURL, "edit-refused");
+  await startChat(page, "First question");
+  await answered(page);
+  await send(page, "Second question");
+  await expect(assistant(page)).toHaveCount(2);
+  await answered(page);
+
+  await page.route("**/api/chat", (route) =>
+    route.fulfill({
+      status: 429,
+      json: {
+        error: { code: "rate-limited", kind: "rate-limited", reason: "x" },
+      },
+    }),
+  );
+  let field = await edit(page, user(page).first());
+  await field.fill("First question, edited");
+  await field.press("Enter");
+  // The whole conversation is still there, and so is what was typed.
+  await expect(page.locator('[data-kind="rate-limited"]')).toBeVisible();
+  await expect(field).toHaveValue("First question, edited");
+  await expect(assistant(page)).toHaveCount(2);
+  await expect(words(user(page).last())).toHaveText("Second question");
+
+  // Closed, nothing is left of it, and the pencil has focus again.
+  await field.press("Escape");
+  await expect(field).toHaveCount(0);
+  await expect(page.locator('[data-kind="rate-limited"]')).toHaveCount(0);
+  await expect(words(user(page).first())).toHaveText("First question");
+  await expect(
+    user(page).first().getByRole("button", { name: "Edit", exact: true }),
+  ).toBeFocused();
+
+  // Sent again from the editor it goes through.
+  field = await edit(page, user(page).first());
+  await field.fill("First question, edited");
+  await field.press("Enter");
+  await expect(page.locator('[data-kind="rate-limited"]')).toBeVisible();
+  await page.unroute("**/api/chat");
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(words(user(page))).toHaveText(["First question, edited"]);
+  await answered(page);
+  await expect(
+    page.getByRole("group", { name: "Message version" }),
+  ).toContainText("2/2", { timeout: 15_000 });
 });
 
 test("a tool that needs approval: approve, and decline", async ({

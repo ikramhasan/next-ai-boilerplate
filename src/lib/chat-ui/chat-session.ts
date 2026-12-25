@@ -23,9 +23,11 @@ export type ConnectionState =
   | { status: "resumed" }
   | { status: "completed-away" };
 
-class ConnectionStore {
-  private state: ConnectionState = { status: "connected" };
-  private listeners = new Set<() => void>();
+/** One value the screen subscribes to. */
+class ValueStore<T> {
+  private readonly listeners = new Set<() => void>();
+
+  constructor(private state: T) {}
 
   subscribe = (listener: () => void) => {
     this.listeners.add(listener);
@@ -34,14 +36,32 @@ class ConnectionStore {
     };
   };
 
-  get = (): ConnectionState => this.state;
+  get = (): T => this.state;
 
-  set(state: ConnectionState) {
+  set(state: T) {
     this.state = state;
     for (const listener of this.listeners) {
       listener();
     }
   }
+}
+
+/** An edit the server refused: the message it was for, and its text. */
+export interface RefusedEdit {
+  messageId: string;
+  text: string;
+}
+
+/** An edit on its way, until the server starts its turn. */
+interface SentEdit {
+  /** The new message's id. */
+  id: string;
+  /** The stored user message it replaces. */
+  editOf: string;
+  text: string;
+  /** What the session showed, for when the server refuses. */
+  before: ChatUIMessage[];
+  partialHead: string | null;
 }
 
 export interface ChatSessionEvents {
@@ -64,7 +84,11 @@ export interface ChatSessionInit {
 export class ChatSession {
   readonly id: string;
   readonly chat: Chat<ChatUIMessage>;
-  readonly connection = new ConnectionStore();
+  readonly connection = new ValueStore<ConnectionState>({
+    status: "connected",
+  });
+  /** The last edit, if the server refused it (its editor opens again). */
+  readonly refusedEdit = new ValueStore<RefusedEdit | null>(null);
   runId: string | null;
   model: ModelId;
   effort: Effort;
@@ -87,6 +111,13 @@ export class ChatSession {
   };
   /** When this tab last saw a turn end (ms), to tell its own run from others'. */
   endedAt = 0;
+  private sentEdit: SentEdit | null = null;
+  /**
+   * Messages that came with another version of the conversation (a switch,
+   * a refused edit taken back): history, never a scroll anchor. Replaced,
+   * never changed.
+   */
+  private switchedIn: ReadonlySet<string> = new Set();
 
   /**
    * While the session holds only the conversation's end: the id of the
@@ -104,9 +135,13 @@ export class ChatSession {
     const transport = createChatTransport({
       selection: () => ({ model: this.model, effort: this.effort }),
       runId: () => this.runId,
+      editOf: (messageId) =>
+        this.sentEdit?.id === messageId ? this.sentEdit.editOf : undefined,
       setRunId: (runId) => {
         this.runId = runId;
         this.resumedRunId = runId;
+        // The server took the message: an edit is a message like any other.
+        this.sentEdit = null;
       },
       connection: {
         retrying: (attempt, offline) =>
@@ -125,7 +160,8 @@ export class ChatSession {
       generateId: () => crypto.randomUUID(),
       sendAutomaticallyWhen: readyToContinue,
       experimental_queue: true,
-      onFinish: ({ message }) => {
+      onFinish: ({ message, isError }) => {
+        this.settleEdit(isError);
         this.stopping = false;
         this.endedAt = Date.now();
         if (this.connection.get().status !== "connected") {
@@ -139,6 +175,7 @@ export class ChatSession {
   /** A turn starts from this tab: watch it live. */
   markLive() {
     this.live = true;
+    this.refusedEdit.set(null);
   }
 
   /** The model and effort the next turn uses. */
@@ -152,8 +189,84 @@ export class ChatSession {
     this.chat.messages = messages;
   }
 
+  /**
+   * Send new text for one of the chat's user messages: a new version of it
+   * with the same files (the server keeps the old one as a sibling), then
+   * an answer to it. Everything after the message leaves the list. If the
+   * server refuses, the conversation comes back as it was and
+   * `refusedEdit` holds the text.
+   */
+  async edit(id: string, editOf: string, text: string): Promise<void> {
+    const before = this.chat.messages;
+    const original = before.find((message) => message.id === editOf);
+    if (original?.role !== "user") {
+      return;
+    }
+    if (this.busy) {
+      // An answer started since (another tab's): the text is not lost.
+      this.refusedEdit.set({ messageId: editOf, text });
+      return;
+    }
+    const files = original.parts.filter((part) => part.type === "file");
+    this.chat.clearError();
+    this.refusedEdit.set(null);
+    this.sentEdit = {
+      id,
+      editOf,
+      text,
+      before,
+      partialHead: this.partialHead,
+    };
+    if (this.partialHead === editOf) {
+      // Still the end only: the new version is its first message now.
+      this.partialHead = id;
+    }
+    await this.chat.sendMessage({
+      messageId: editOf,
+      id,
+      role: "user",
+      parts: text ? [...files, { type: "text", text }] : files,
+      metadata: { sentAt: Date.now() },
+    });
+  }
+
+  /** The request ended: take back an edit the server never started. */
+  private settleEdit(failed: boolean) {
+    const edit = this.sentEdit;
+    this.sentEdit = null;
+    if (!(edit && failed)) {
+      return;
+    }
+    this.partialHead = edit.partialHead;
+    this.noteSwitch(edit.before);
+    this.chat.messages = edit.before;
+    this.refusedEdit.set({ messageId: edit.editOf, text: edit.text });
+  }
+
+  /** `next` replaces what is shown: note what another version brings. */
+  private noteSwitch(next: readonly ChatUIMessage[]) {
+    const shown = new Set(this.chat.messages.map((message) => message.id));
+    const ids = new Set(next.map((message) => message.id));
+    if ([...shown].every((id) => ids.has(id))) {
+      return;
+    }
+    this.switchedIn = new Set([
+      ...this.switchedIn,
+      ...[...ids].filter((id) => !shown.has(id)),
+    ]);
+  }
+
+  /**
+   * The messages that came by switching versions. Like `holdsAll`, pure in
+   * `messages` for a render: they change whenever this does.
+   */
+  switchedInWith(_messages: readonly ChatUIMessage[]): ReadonlySet<string> {
+    return this.switchedIn;
+  }
+
   /** Show what `adoption` decided (it says whether that is everything). */
   adopt(next: Adoption) {
+    this.noteSwitch(next.messages);
     this.partialHead = next.whole ? null : (next.messages[0]?.id ?? null);
     this.chat.messages = next.messages;
   }

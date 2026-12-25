@@ -125,6 +125,7 @@ import { stories as tooltipStories } from "@/stories/components/tooltip.stories"
 import { stories as traceStories } from "@/stories/components/trace.stories";
 import { stories as usageDashboardStories } from "@/stories/components/usage-dashboard.stories";
 import { stories as userMenuStories } from "@/stories/components/user-menu.stories";
+import { stories as userTurnStories } from "@/stories/components/user-turn.stories";
 import { stories as voiceVisualizerStories } from "@/stories/components/voice-visualizer.stories";
 import { stories as waveformStories } from "@/stories/components/waveform.stories";
 import { stories as widgetStories } from "@/stories/components/widget.stories";
@@ -269,6 +270,7 @@ export const storyFiles: Record<StorySlug, StoryFile> = {
   "message-usage": messageUsageStories,
   "run-inspector": runInspectorStories,
   "chat-message": chatMessageStories,
+  "user-turn": userTurnStories,
   "email-change-dialog": emailChangeDialogStories,
   "feedback-dialog": feedbackDialogStories,
   "chat-composer": chatComposerStories,

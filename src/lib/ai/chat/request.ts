@@ -124,6 +124,12 @@ export const chatRequestSchema = z.object({
    * (`approvalMessageSchema`). Parsed by role in the route, for clear errors.
    */
   message: z.looseObject({ role: z.enum(["user", "assistant"]) }).optional(),
+  /**
+   * For `submit-message` with a user message: the stored user message it
+   * replaces. The new message becomes that message's sibling (a new
+   * branch); the old one and its answers stay.
+   */
+  editOf: uuid.optional(),
   /** Defaults to the chat's last model (or the app default). */
   model: z.string().max(100).optional(),
   effort: z.string().max(20).optional(),

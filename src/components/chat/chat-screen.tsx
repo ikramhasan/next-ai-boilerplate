@@ -496,16 +496,18 @@ function useBranches(
       { index: info.index, count: info.count, pending: pending === id },
     ]),
   );
-  function changeBranch(messageId: string, index: number) {
+  /** Asks for the version; it shows once its messages are here. */
+  function changeBranch(messageId: string, index: number): string | null {
     const target = source[messageId]?.siblingIds[index];
     if (!(chatId && target)) {
-      return;
+      return null;
     }
     setPending(messageId);
     app.sync.mutate({
       name: "chat.branch",
       args: { chatId, messageId: target },
     });
+    return target;
   }
   return { branches, changeBranch };
 }
@@ -565,6 +567,56 @@ function retryUnsent(session: ChatSession | null) {
   } else if (unsent) {
     session.chat.regenerate({ messageId: unsent.id }).catch(() => undefined);
   }
+}
+
+/** What came by switching versions (nothing before the first message). */
+function switchedInOf(
+  session: ChatSession | null,
+  messages: readonly ChatUIMessage[],
+) {
+  return session?.switchedInWith(messages);
+}
+
+/** Sending new text for a user message, as a new version of it. */
+function useEditing(
+  session: ChatSession | null,
+  {
+    waiting,
+    afterModeSaved,
+    onSent,
+  }: {
+    /** Something else comes first: nothing can be edited now. */
+    waiting: boolean;
+    afterModeSaved: (request: () => void) => void;
+    onSent: (session: ChatSession) => void;
+  },
+) {
+  const refused = useSyncExternalStore(
+    session?.refusedEdit.subscribe ?? noSubscribe,
+    () => session?.refusedEdit.get() ?? null,
+    () => null,
+  );
+  /** Returns the new message's id. */
+  function edit(messageId: string, text: string): string | null {
+    if (!session || waiting) {
+      return null;
+    }
+    const id = crypto.randomUUID();
+    session.markLive();
+    afterModeSaved(() => {
+      session.edit(id, messageId, text).catch(() => undefined);
+    });
+    onSent(session);
+    return id;
+  }
+  /** The editor of a refused edit was closed: its error goes too. */
+  function cancel() {
+    if (session && refused) {
+      session.refusedEdit.set(null);
+      session.chat.clearError();
+    }
+  }
+  return { blocked: waiting, refused, edit, cancel };
 }
 
 /** The server has the chat once its answer streams (or has streamed). */
@@ -837,6 +889,11 @@ export function ChatScreen(props: ChatScreenProps) {
         })
         .catch(() => undefined);
     });
+    noteSent(target);
+  }
+
+  /** What every sent message sets off besides the request itself. */
+  function noteSent(target: ChatSession) {
     rememberModelChoice(selection);
     // The spinner until the server's row says it runs.
     app.sync.overlay(
@@ -880,6 +937,16 @@ export function ChatScreen(props: ChatScreenProps) {
   function sendReplies() {
     deliver(formatReplies(replies.take()), []);
   }
+
+  const editing = useEditing(session, {
+    // An edit empties the queue (the SDK's rule), so it waits for it.
+    waiting: [busy, offline.sendBlocked, queued.length > 0].includes(true),
+    afterModeSaved,
+    onSent: (target) => {
+      noteSent(target);
+      focusComposer();
+    },
+  });
 
   function stop() {
     if (!session) {
@@ -972,6 +1039,10 @@ export function ChatScreen(props: ChatScreenProps) {
           });
         }
       }}
+      onEdit={editing.edit}
+      editBlocked={editing.blocked}
+      refusedEdit={editing.refused}
+      onEditCancel={editing.cancel}
       onBranchOff={branchOff}
       branchOrigin={branchOrigin}
       loadTrace={traceLoaderFor(props.showUsage)}
@@ -987,6 +1058,7 @@ export function ChatScreen(props: ChatScreenProps) {
         }
       }}
       openedWith={openedWith}
+      switchedIn={switchedInOf(session, messages)}
       openedFrom={openedFrom}
       partial={partial}
       onNeedEarlier={props.onNeedEarlier}
