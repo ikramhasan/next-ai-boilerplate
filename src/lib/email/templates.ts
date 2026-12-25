@@ -516,6 +516,36 @@ export function chatSharedTemplate(input: {
   };
 }
 
+/**
+ * An admin took down the link of the recipient's own chat
+ * (`src/lib/sharing/notices.ts`). It does not say that anyone reported it.
+ */
+export function shareRemovedTemplate(input: {
+  /** Null for an untitled chat. */
+  chatTitle: string | null;
+  locale: Locale;
+}): EmailContent {
+  const { locale } = input;
+  const t = getServerTranslator(locale, "email");
+  const removed = input.chatTitle
+    ? t("shareRemoved.titled", { title: displayTitle(input.chatTitle) })
+    : t("shareRemoved.untitled");
+  const kept = t("shareRemoved.kept");
+  const footnote = t("shareRemoved.footnote");
+  return {
+    subject: t("shareRemoved.subject"),
+    html: layout({
+      locale,
+      t,
+      preheader: removed,
+      heading: t("shareRemoved.heading"),
+      paragraphs: [escapeHtml(removed), escapeHtml(kept)],
+      footnote,
+    }),
+    text: [removed, "", kept, "", footnote].join("\n"),
+  };
+}
+
 /** Chat titles are user input too: one line, at most 80 characters. */
 function displayTitle(title: string): string {
   const clean = title.replace(/\s+/g, " ").trim();

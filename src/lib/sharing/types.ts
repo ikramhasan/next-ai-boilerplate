@@ -53,6 +53,31 @@ export interface ChatShareState {
   outdated: boolean;
   /** Oldest invitation first. */
   recipients: ShareRecipient[];
+  /** An admin took the link down: it opens for nobody and stays that way. */
+  removed: boolean;
+}
+
+/** What the share dialog loads for one chat (`GET /api/chats/<id>/share`). */
+export interface ChatShareSettings {
+  /** Null: not shared. */
+  share: ChatShareState | null;
+  /** "Anyone with the link" works in this app right now. */
+  publicLinks: boolean;
+}
+
+/** One chat the user shared ("Shared by me"). */
+export interface SharedByMeItem {
+  shareId: string;
+  chatId: string;
+  /** Null for an untitled chat (show "Untitled chat"). */
+  title: string | null;
+  url: string;
+  isPublic: boolean;
+  /** Invited addresses. */
+  people: number;
+  /** When it was shared (ISO). */
+  sharedAt: string;
+  removed: boolean;
 }
 
 /** One chat someone shared with the viewer ("Shared with me"). */
@@ -241,6 +266,8 @@ export interface SharedChat {
   chatId?: string;
   /** The owner's display name; null for a public (not invited, not owner) viewer. */
   sharedByName: string | null;
+  /** The viewer may report it (a public link, not their own). */
+  reportable: boolean;
   /** The snapshot's branch, root first. */
   messages: SharedChatMessage[];
 }

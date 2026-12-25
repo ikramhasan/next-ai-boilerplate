@@ -19,6 +19,9 @@ import { describe, expect, it } from "vitest";
  * running the app); it gets nothing more of the conversation than any
  * other module.
  *
+ * `share-reports.ts` alone may read shares, and only of reported chats: the
+ * link's state and what reporters wrote to the people running the app.
+ *
  * Saved memories (`memory`) are conversation content with no audited view:
  * no module in `src/lib/admin/`, `chats.ts` included, reads them.
  */
@@ -27,6 +30,9 @@ const DIR = import.meta.dirname;
 const AUDITED = "chats.ts";
 /** The one module (besides `chats.ts`) that reads `message_feedback`. */
 const FEEDBACK = "feedback.ts";
+
+/** The one module that reads shares and the reports about them. */
+const REPORTS = "share-reports.ts";
 
 const modules = readdirSync(DIR)
   .filter(
@@ -81,6 +87,19 @@ const ALLOWED_IMPORTS: {
     source: /(^@\/db\/schema\/feedback$)|(\/schema\/feedback$)/,
     allowed: new Set(["messageFeedback"]),
     only: FEEDBACK,
+  },
+  {
+    // Never who was invited (`chatShareRecipient`).
+    source: /(^@\/db\/schema\/share$)|(\/schema\/share$)/,
+    allowed: new Set(["chatShare", "shareReport"]),
+    only: REPORTS,
+  },
+  {
+    // Notices tell the owner and return nothing; the rest says who was
+    // invited or loads the conversation.
+    source: /^@\/lib\/sharing\/(?!limits$)/,
+    allowed: new Set(["sendShareRemovedNotice"]),
+    only: REPORTS,
   },
   { source: /^@\/lib\/feedback\/(store|actions)$/, allowed: new Set() },
   {
@@ -200,6 +219,22 @@ describe("conversation content in src/lib/admin/", () => {
     for (const query of sqlTexts(feedback?.text ?? "")) {
       expect(query).not.toMatch(
         /\b(from|join)\s+"?(message|chat|attachment|tool_call)\b/i,
+      );
+    }
+  });
+
+  it("lets share-reports.ts read reported links, and nothing more", () => {
+    const text = modules.find((entry) => entry.name === REPORTS)?.text ?? "";
+    // The scan sees its import (so the rules above apply to it).
+    expect(importsFrom(text, /^@\/db\/schema\/share$/)).toEqual([
+      "chatShare",
+      "shareReport",
+    ]);
+    // Every list and action starts from a report, never from the shares.
+    expect(text).not.toMatch(/\.from\(\s*chatShare\s*\)(?!\s*\.where)/);
+    for (const query of sqlTexts(text)) {
+      expect(query).not.toMatch(
+        /\b(from|join)\s+"?(message|chat|attachment|tool_call|chat_share_recipient)\b/i,
       );
     }
   });

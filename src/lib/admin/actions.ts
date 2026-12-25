@@ -29,6 +29,7 @@ import * as announcements from "./announcements";
 import * as emailDomains from "./email-domains";
 import * as mutations from "./mutations";
 import * as referrals from "./referrals";
+import * as shareReports from "./share-reports";
 
 /*
  * The admin's server actions. Every one is a public POST endpoint, so each
@@ -128,6 +129,62 @@ export async function setChatEnabled(
         name: "chatEnabled",
         enabled: data.enabled,
       }),
+    { sudo: true },
+  );
+}
+
+/** Open "anyone with the link" shares to anyone, or to nobody (sudo). */
+export async function setPublicLinksEnabled(
+  input: unknown,
+): Promise<ActionResult<{ enabled: boolean }>> {
+  return runAdminAction(
+    switchSchema,
+    input,
+    (data, admin) =>
+      mutations.setAppSwitch(admin, {
+        name: "publicLinksEnabled",
+        enabled: data.enabled,
+      }),
+    { sudo: true },
+  );
+}
+
+const reportedChatSchema = z.object({
+  chatId: z.uuid(messageKey("admin.errors.reportsSettled")),
+});
+
+/** Take a reported chat's link down (sudo). */
+export async function takeDownShare(
+  input: unknown,
+): Promise<ActionResult<{ removed: true }>> {
+  return runAdminAction(
+    reportedChatSchema,
+    input,
+    (data, admin) => shareReports.takeDownShare(admin, data),
+    { sudo: true },
+  );
+}
+
+/** Put a link back that was taken down (sudo). */
+export async function restoreShare(
+  input: unknown,
+): Promise<ActionResult<{ restored: true }>> {
+  return runAdminAction(
+    reportedChatSchema,
+    input,
+    (data, admin) => shareReports.restoreShare(admin, data),
+    { sudo: true },
+  );
+}
+
+/** Close a chat's open reports and leave its link alone (sudo). */
+export async function dismissShareReports(
+  input: unknown,
+): Promise<ActionResult<{ dismissed: number }>> {
+  return runAdminAction(
+    reportedChatSchema,
+    input,
+    (data, admin) => shareReports.dismissShareReports(admin, data),
     { sudo: true },
   );
 }

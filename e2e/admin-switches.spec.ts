@@ -3,9 +3,11 @@ import type { Client } from "pg";
 import { ADMIN_READY, addCookies, passSudo } from "./admin-helpers.mts";
 import {
   type AdminSession,
+  ChatClient,
   database,
   signIn,
   signInAdmin,
+  waitForIdle,
 } from "./chat-helpers.mts";
 
 /*
@@ -28,7 +30,7 @@ test.beforeAll(async ({ baseURL }) => {
 test.afterAll(async () => {
   // Whatever happened, the app is open again.
   await db.query(
-    "update app_setting set signups_enabled = true, chat_enabled = true, referrals_enabled = true",
+    "update app_setting set signups_enabled = true, chat_enabled = true, referrals_enabled = true, public_links_enabled = true",
   );
   await db.end();
 });
@@ -36,7 +38,7 @@ test.afterAll(async () => {
 /** Flip a switch on the settings page: confirm, password, toast. */
 async function flip(
   page: Page,
-  name: "Sign-ups" | "Chat" | "Referrals",
+  name: "Sign-ups" | "Chat" | "Public links" | "Referrals",
   confirm: string,
   done: string,
 ) {
@@ -187,5 +189,69 @@ test("referrals off hides the page and kills links, then come back", async ({
   await expect(page.getByLabel("Your link")).toBeVisible();
   await visitor.close();
   await context.close();
+  await adminContext.close();
+});
+
+test("public links off close them for anyone not invited, then the same links open again", async ({
+  browser,
+  baseURL,
+}) => {
+  const owner = await signIn(db, baseURL ?? "", "links-off");
+  const chatId = crypto.randomUUID();
+  const turn = await new ChatClient(owner).send(chatId, "Out in the open");
+  expect(turn.status).toBe(200);
+  await waitForIdle(db, chatId);
+  const { rows } = await db.query<{ id: string }>(
+    `insert into chat_share (chat_id, user_id, leaf_message_id, is_public)
+     select id, user_id, selected_leaf_id, true from chat where id = $1
+     returning id`,
+    [chatId],
+  );
+  const path = `/share/${rows[0]?.id}`;
+  const adminContext = await browser.newContext();
+  await addCookies(adminContext, admin);
+  const adminPage = await adminContext.newPage();
+  const ownerContext = await browser.newContext();
+  await addCookies(ownerContext, owner);
+  const page = await ownerContext.newPage();
+  const visitor = await browser.newPage();
+  const shown = visitor.getByRole("list", { name: "Conversation" });
+  await visitor.goto(path);
+  await expect(shown).toContainText("Out in the open");
+
+  await flip(adminPage, "Public links", "Turn off", "Public links are off");
+  try {
+    await visitor.goto(path);
+    await expect(visitor).toHaveURL(/\/sign-in\?next=/);
+    await page.goto("/shared/by-me");
+    await expect(
+      page.getByText("Anyone with the link (turned off)"),
+    ).toBeVisible();
+
+    // The share dialog says so, and offers only the way back to invited.
+    await page.goto(`/chat/${chatId}`, ADMIN_READY);
+    await page
+      .locator(`[data-chat-id="${chatId}"]`)
+      .getByRole("button", { name: /^Options for / })
+      .click();
+    await page.getByRole("menuitem", { name: /^Share/ }).click();
+    const access = page.getByRole("combobox", {
+      name: "Who can open the link",
+    });
+    await expect(access).toHaveText("Anyone with the link (turned off)");
+    await access.click();
+    await expect(
+      page.getByRole("option", { name: "Anyone with the link (turned off)" }),
+    ).toHaveAttribute("aria-disabled", "true");
+    await expect(
+      page.getByRole("option", { name: "Only invited people" }),
+    ).not.toHaveAttribute("aria-disabled", "true");
+  } finally {
+    await flip(adminPage, "Public links", "Turn on", "Public links are on");
+  }
+  await visitor.goto(path);
+  await expect(shown).toContainText("Out in the open");
+  await visitor.close();
+  await ownerContext.close();
   await adminContext.close();
 });

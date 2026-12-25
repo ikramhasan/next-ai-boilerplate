@@ -104,5 +104,13 @@
     "action": "Invite someone else",
     "footnote": "You are receiving this because you invited someone to {appName}.",
     "friend": "a friend"
+  },
+  "shareRemoved": {
+    "subject": "A link you shared was removed",
+    "heading": "Your shared link was removed",
+    "titled": "We reviewed the link to your chat “{title}” and removed it. It no longer opens for anyone, and the chat can't be shared again.",
+    "untitled": "We reviewed the link to one of your chats and removed it. It no longer opens for anyone, and the chat can't be shared again.",
+    "kept": "The chat itself is still in your account.",
+    "footnote": "If you think this is a mistake, contact support."
   }
 }

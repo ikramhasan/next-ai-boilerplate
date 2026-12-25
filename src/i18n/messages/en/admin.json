@@ -11,7 +11,8 @@
       "settings": "Settings",
       "feedback": "Feedback",
       "waitlist": "Waitlist",
-      "referrals": "Referrals"
+      "referrals": "Referrals",
+      "reports": "Reports"
     },
     "backToChat": "Back to chat",
     "signedInAs": "Signed in as {name}",
@@ -22,7 +23,8 @@
       "dark": "Dark",
       "system": "System"
     },
-    "signOut": "Sign out"
+    "signOut": "Sign out",
+    "reportsWaiting": "{count, plural, one {# waiting} other {# waiting}}"
   },
   "page": {
     "breadcrumb": "Breadcrumb",
@@ -138,6 +140,10 @@
     },
     "referrals": {
       "title": "Referrals"
+    },
+    "reports": {
+      "title": "Reports",
+      "description": "Public links that viewers reported. Opening a chat is recorded in the audit log."
     }
   },
   "overview": {
@@ -330,7 +336,7 @@
   "pagination": {
     "label": "Pages",
     "pageOf": "Page {page} of {pageCount}",
-    "range": "{first}–{last} of {noun, select, users {{total, plural, one {# user} other {# users}}} entries {{total, plural, one {# entry} other {# entries}}} runs {{total, plural, one {# run} other {# runs}}} events {{total, plural, one {# event} other {# events}}} chats {{total, plural, one {# chat} other {# chats}}} ratings {{total, plural, one {# rating} other {# ratings}}} other {{total, plural, one {# result} other {# results}}}}",
+    "range": "{first}–{last} of {noun, select, users {{total, plural, one {# user} other {# users}}} entries {{total, plural, one {# entry} other {# entries}}} reports {{total, plural, one {# chat} other {# chats}}} runs {{total, plural, one {# run} other {# runs}}} events {{total, plural, one {# event} other {# events}}} chats {{total, plural, one {# chat} other {# chats}}} ratings {{total, plural, one {# rating} other {# ratings}}} other {{total, plural, one {# result} other {# results}}}}",
     "rows": "Rows",
     "rowsPerPage": "Rows per page",
     "prev": "Prev",
@@ -363,7 +369,11 @@
       "settingsReferralsEnabled": "Referrals",
       "settingsReferralTerms": "Referral rewards",
       "referralApprove": "Referral approved",
-      "referralReject": "Referral rejected"
+      "referralReject": "Referral rejected",
+      "settingsPublicLinksEnabled": "Public links",
+      "shareTakeDown": "Link taken down",
+      "shareRestore": "Link restored",
+      "shareDismissReports": "Reports dismissed"
     },
     "sentences": {
       "ban": "<actor>{name}</actor> banned <target>{email}</target>",
@@ -400,7 +410,12 @@
       "referralsOn": "<actor>{name}</actor> turned on referrals",
       "referralTerms": "<actor>{name}</actor> changed the referral rewards",
       "referralApproved": "<actor>{name}</actor> approved {amount} referral credits for <target>{email}</target>",
-      "referralRejected": "<actor>{name}</actor> rejected a referral by <target>{email}</target>"
+      "referralRejected": "<actor>{name}</actor> rejected a referral by <target>{email}</target>",
+      "publicLinksOff": "<actor>{name}</actor> turned off public links",
+      "publicLinksOn": "<actor>{name}</actor> turned on public links",
+      "shareTakenDown": "<actor>{name}</actor> took down a link shared by <target>{email}</target>",
+      "shareRestored": "<actor>{name}</actor> restored a link shared by <target>{email}</target>",
+      "shareReportsDismissed": "<actor>{name}</actor> dismissed reports about a link shared by <target>{email}</target>"
     },
     "facts": {
       "change": "{before} → {after}",
@@ -428,7 +443,8 @@
       "invitedCredits": "Invited: {change}",
       "holdDays": "Hold days: {change}",
       "monthlyCap": "Monthly limit: {change}",
-      "invited": "Invited {email}"
+      "invited": "Invited {email}",
+      "reports": "{count, plural, one {# report} other {# reports}}"
     }
   },
   "audit": {
@@ -887,6 +903,25 @@
         "confirm": "Turn on",
         "done": "Referrals are on"
       }
+    },
+    "publicLinks": {
+      "title": "Public links",
+      "on": "On",
+      "off": "Off",
+      "effectOn": "People can share a chat with anyone who has the link.",
+      "effectOff": "Only invited people can open shared chats.",
+      "turnOff": {
+        "title": "Turn off public links?",
+        "body": "Every “Anyone with the link” chat stops opening for people who weren't invited. Turning this back on opens the same links again.",
+        "confirm": "Turn off",
+        "done": "Public links are off"
+      },
+      "turnOn": {
+        "title": "Turn on public links?",
+        "body": "Links that were public before open for anyone again, right away. Links you took down stay down.",
+        "confirm": "Turn on",
+        "done": "Public links are on"
+      }
     }
   },
   "credits": {
@@ -957,7 +992,9 @@
     "domainInvalid": "Enter a domain, like example.com.",
     "domainMissing": "That domain is no longer listed.",
     "referralSettled": "That referral is already settled.",
-    "referralTerms": "Use a whole number within the limit."
+    "referralTerms": "Use a whole number within the limit.",
+    "reportsSettled": "These reports are already settled.",
+    "linkGone": "This link has already changed. Reload the page."
   },
   "accountMenu": {
     "link": "Admin"
@@ -1215,5 +1252,42 @@
     },
     "effect": "Applies to people who join from now on. The limit applies at once.",
     "done": "Referral rewards saved"
+  },
+  "reports": {
+    "statusLabel": "Status",
+    "statuses": {
+      "open": "Open",
+      "removed": "Taken down",
+      "dismissed": "Dismissed"
+    },
+    "empty": "No reports",
+    "links": {
+      "public": "Public",
+      "restricted": "Invited only",
+      "removed": "Taken down",
+      "none": "Not shared"
+    },
+    "openChat": "Open chat",
+    "takeDown": "Take down",
+    "dismiss": "Dismiss",
+    "restore": "Restore",
+    "showAll": "{count, plural, one {Show # more} other {Show # more}}",
+    "confirmTakeDown": {
+      "title": "Take down this link?",
+      "body": "It stops opening for everyone, invited people included, and the chat can't be shared again. {name} gets an email."
+    },
+    "confirmDismiss": {
+      "title": "Dismiss these reports?",
+      "body": "The link stays as it is. New reports open the case again."
+    },
+    "confirmRestore": {
+      "title": "Restore this link?",
+      "body": "It opens again for the same people as before."
+    },
+    "done": {
+      "removed": "Link taken down",
+      "dismissed": "Reports dismissed",
+      "restored": "Link restored"
+    }
   }
 }

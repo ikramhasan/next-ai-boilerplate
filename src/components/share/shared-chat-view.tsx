@@ -4,6 +4,7 @@ import { Link } from "@/i18n/navigation";
 import { SIGN_IN_PATH } from "@/lib/auth/config";
 import { withReturnPath } from "@/lib/auth/return-path";
 import type { SharedChat } from "@/lib/sharing/types";
+import { ReportShare } from "./report-share";
 import { SharedChatConversation } from "./shared-chat-conversation";
 import { SharedChatByline } from "./shared-chat-date";
 import { SharedChatFrame } from "./shared-chat-frame";
@@ -66,9 +67,12 @@ function SharedChatIntro({ chat }: { chat: SharedChat }) {
       <h1 className="text-2xl font-semibold tracking-tight text-balance wrap-anywhere text-foreground sm:text-3xl">
         {chat.title ?? t("untitled")}
       </h1>
-      <p className="text-sm text-pretty text-muted-foreground">
-        <SharedChatByline chat={chat} />
-      </p>
+      <div className="flex min-h-8 items-center justify-between gap-3">
+        <p className="min-w-0 text-sm text-pretty text-muted-foreground">
+          <SharedChatByline chat={chat} />
+        </p>
+        {chat.reportable ? <ReportShare shareId={chat.shareId} /> : null}
+      </div>
     </div>
   );
 }
