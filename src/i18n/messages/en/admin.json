@@ -746,7 +746,8 @@
       "submit": "Submit",
       "regenerate": "Regenerate",
       "approval": "Approval",
-      "answer": "Answer"
+      "answer": "Answer",
+      "compact": "Compact now"
     },
     "efforts": {
       "low": "low effort",

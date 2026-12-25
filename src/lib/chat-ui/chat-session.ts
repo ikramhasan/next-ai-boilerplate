@@ -1,9 +1,14 @@
 import { Chat } from "@ai-sdk/react";
 import { isToolUIPart } from "ai";
+import {
+  isCompactionRow,
+  withoutCompactionRow,
+} from "@/lib/ai/chat/compaction";
 import type { ChatUIMessage } from "@/lib/ai/chat/types";
 import type { Effort, ModelId } from "@/lib/ai/models";
 import { ASK_USER_TOOL } from "@/lib/ai/tools/schemas";
 import { readyToContinue } from "./auto-send";
+import { parseRefusal, type RequestErrorInfo } from "./errors";
 import { createChatTransport } from "./transport";
 
 /*
@@ -116,6 +121,15 @@ export class ChatSession {
   };
   /** When this tab last saw a turn end (ms), to tell its own run from others'. */
   endedAt = 0;
+  /** What ended then was a summary ("Compact now"), not an answer. */
+  endedSummary = false;
+  /** While "Compact now" is asked for and its run is not attached yet. */
+  private compactStarting: Promise<unknown> | null = null;
+  /** The summary this tab asked for (`compact`), by its run. */
+  private summaryRunId: string | null = null;
+  /** The connection was lost while a summary was followed: the queue waits. */
+  private connectionLost = false;
+  private compactedListeners = new Set<(outcome: "done" | "failed") => void>();
   private sentEdit: SentEdit | null = null;
   /** The user message sent last, until the server starts its turn. */
   private unsentId: string | null = null;
@@ -177,9 +191,18 @@ export class ChatSession {
       generateId: () => crypto.randomUUID(),
       sendAutomaticallyWhen: readyToContinue,
       experimental_queue: true,
-      onFinish: ({ message }) => {
+      onFinish: ({ message, isError }) => {
         this.takeBackEdit();
         this.stopping = false;
+        // Lost before its first chunk, a summary has no row yet.
+        this.endedSummary =
+          isCompactionRow(message) ||
+          (isError &&
+            this.summaryRunId !== null &&
+            this.summaryRunId === this.runId);
+        if (this.endedSummary) {
+          this.compactionEnded(message, isError);
+        }
         this.endedAt = Date.now();
         if (this.connection.get().status !== "connected") {
           this.connection.set({ status: "connected" });
@@ -193,6 +216,14 @@ export class ChatSession {
   markLive() {
     this.live = true;
     this.refusedEdit.set(null);
+  }
+
+  /** Answer again; not while busy (that would drop the queue). */
+  regenerate(messageId: string) {
+    if (!this.busy) {
+      this.markLive();
+      this.chat.regenerate({ messageId }).catch(() => undefined);
+    }
   }
 
   /** The model and effort the next turn uses. */
@@ -355,12 +386,121 @@ export class ChatSession {
   }
 
   /**
+   * "Compact now", through the answer this tab shows last: start the run and
+   * follow it like an answer. Resolves with why it was refused, or null.
+   */
+  compact(messageId: string): Promise<RequestErrorInfo | null> {
+    const started = this.startCompaction(messageId);
+    this.compactStarting = started;
+    return started.finally(() => {
+      this.compactStarting = null;
+    });
+  }
+
+  /**
+   * Run `send` once a summary just asked for has started, if any: the chat
+   * is busy then, so the message waits in the queue instead of racing it.
+   */
+  afterCompactStart(send: () => void) {
+    if (this.compactStarting) {
+      this.compactStarting.then(send, send);
+    } else {
+      send();
+    }
+  }
+
+  private async startCompaction(
+    messageId: string,
+  ): Promise<RequestErrorInfo | null> {
+    let response: Response;
+    try {
+      response = await fetch(
+        `/api/chat/${encodeURIComponent(this.id)}/compact`,
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ messageId }),
+        },
+      );
+    } catch {
+      return { kind: "network", reason: "connectionLost" };
+    }
+    const body = await response.text().catch(() => "");
+    if (!response.ok) {
+      return parseRefusal(response.status, body);
+    }
+    try {
+      const { runId } = JSON.parse(body) as { runId: string };
+      this.summaryRunId = runId;
+      this.connectionLost = false;
+      this.resume(runId);
+    } catch {
+      // Cut off after it started: loading the chat again finds the run.
+      return { kind: "network", reason: "connectionLost" };
+    }
+    // The chat says it is busy a few microtasks after it resumes.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    return null;
+  }
+
+  /** Called when a summary this tab followed ends (not when it is stopped). */
+  onCompacted(listener: (outcome: "done" | "failed") => void) {
+    this.compactedListeners.add(listener);
+    return () => {
+      this.compactedListeners.delete(listener);
+    };
+  }
+
+  /**
+   * The queue pauses when the connection is lost. Once the summary followed
+   * then has ended (seen here, or the server's copy says no run is active),
+   * send what waits in it.
+   */
+  sendAfterLoss() {
+    if (!this.connectionLost) {
+      return;
+    }
+    this.connectionLost = false;
+    setTimeout(() => {
+      const [waiting] = this.chat.experimental_queuedMessages;
+      if (waiting && !this.busy) {
+        this.live = true;
+        this.chat
+          .experimental_sendQueuedMessageNow(waiting.id)
+          .catch(() => undefined);
+      }
+    }, 0);
+  }
+
+  /** Take the run's row away and keep what it left on the answer above. */
+  private compactionEnded(row: ChatUIMessage, lost: boolean) {
+    this.chat.messages = withoutCompactionRow(this.chat.messages, row.metadata);
+    if (lost) {
+      // Only the connection ended. Nothing to retry (a retry would answer
+      // again): the next copy of the chat attaches to the run once more.
+      this.resumedRunId = null;
+      this.connectionLost = true;
+      this.chat.clearError();
+      return;
+    }
+    this.sendAfterLoss();
+    const outcome =
+      row.metadata?.compaction === "done" ? "done" : row.metadata?.status;
+    if (outcome === "done" || outcome === "failed") {
+      for (const listener of this.compactedListeners) {
+        listener(outcome);
+      }
+    }
+  }
+
+  /**
    * Stop the answer: the server aborts the run and saves the partial
    * answer as stopped; this tab keeps reading until the run's stream ends,
    * so the final "stopped" state arrives the normal way.
    */
   async stop(): Promise<void> {
     this.stopping = true;
+    this.connectionLost = false;
     try {
       const response = await fetch(
         `/api/chat/${encodeURIComponent(this.id)}/stop`,
@@ -422,6 +562,8 @@ export function shouldAdopt(
     return (
       mine?.id !== message.id ||
       mine.metadata?.status !== message.metadata?.status ||
+      // Compacted elsewhere. Never undone, so a copy without it is older.
+      (message.metadata?.compactedAfter && !mine.metadata?.compactedAfter) ||
       mine.parts.length !== message.parts.length ||
       // The user moved on from it, on another device: it no longer asks,
       // and its status still says it waits (`settleUnanswered`).

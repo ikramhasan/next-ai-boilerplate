@@ -51,6 +51,32 @@ function contextWindowOf(...candidates: unknown[]): number | undefined {
   return id ? MODELS[id].contextWindow : undefined;
 }
 
+/**
+ * How full the context window is after an answer (a whole percentage, as
+ * its viewer sees it) and that window's size. Undefined when unknown.
+ */
+export function contextFillOf(
+  metadata: ChatMessageMetadata,
+): { percent: number; window: number } | undefined {
+  const { usage } = metadata;
+  const window = contextWindowOf(
+    usage?.model,
+    usage?.requestedModel,
+    metadata.requestedModel,
+  );
+  if (!usage || window === undefined) {
+    return undefined;
+  }
+  if (!isFullUsage(usage)) {
+    return usage.contextPercent === undefined
+      ? undefined
+      : { percent: usage.contextPercent, window };
+  }
+  return usage.contextTokens === undefined
+    ? undefined
+    : { percent: contextPercentOf(usage.contextTokens, window), window };
+}
+
 function visibleUsage(
   metadata: ChatMessageMetadata,
 ): ChatMessageVisibleUsage | undefined {
@@ -65,16 +91,9 @@ function visibleUsage(
   }
   // The composer's context meter: how full the context window is, as a
   // percentage only (no token counts leave for this viewer).
-  const contextTokens = isFullUsage(usage) ? usage.contextTokens : undefined;
-  if (typeof contextTokens === "number") {
-    const window = contextWindowOf(
-      usage.model,
-      usage.requestedModel,
-      metadata.requestedModel,
-    );
-    if (window !== undefined) {
-      visible.contextPercent = contextPercentOf(contextTokens, window);
-    }
+  const fill = contextFillOf(metadata);
+  if (fill) {
+    visible.contextPercent = fill.percent;
   }
   // The "answered by another model" notice.
   if (typeof usage.model === "string") {
@@ -132,6 +151,12 @@ export function redactMetadata(
     metadata.compaction === "skipped"
   ) {
     visible.compaction = metadata.compaction;
+  }
+  if (metadata.summaryOf !== undefined) {
+    visible.summaryOf = metadata.summaryOf;
+  }
+  if (metadata.compactedAfter === true) {
+    visible.compactedAfter = true;
   }
   if (metadata.branched === true) {
     visible.branched = true;

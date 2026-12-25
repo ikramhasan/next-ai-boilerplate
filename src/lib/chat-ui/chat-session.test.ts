@@ -54,6 +54,20 @@ describe("shouldAdopt", () => {
     expect(shouldAdopt(client, server)).toBe(true);
   });
 
+  it("adopts a summary made elsewhere, never an older copy without it", () => {
+    const plain = [message("u1"), message("a1", "completed")];
+    const compacted = plain.map((entry) =>
+      entry.id === "a1"
+        ? {
+            ...entry,
+            metadata: { ...entry.metadata, compactedAfter: true as const },
+          }
+        : entry,
+    );
+    expect(shouldAdopt(plain, compacted)).toBe(true);
+    expect(shouldAdopt(compacted, plain)).toBe(false);
+  });
+
   it("adopts an answer that no longer asks, never one that still does", () => {
     const asking = (state: string): ChatUIMessage[] => [
       message("u1"),
@@ -352,5 +366,55 @@ describe("switching versions", () => {
     expect(came()).toEqual(["u0", "a0"]);
     chat.adopt({ messages: [message("v1"), message("a9")], whole: true });
     expect(came()).toEqual(["u0", "a0", "v1", "a9"]);
+  });
+});
+
+describe("a summary whose connection is lost", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("lets the queued message go once no run is active, with no error", async () => {
+    const posted: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string, init?: RequestInit) => {
+        if (input.endsWith("/compact")) {
+          return Response.json({ runId: "wrun_1" }, { status: 202 });
+        }
+        if (init?.method === "POST") {
+          posted.push(String(init.body));
+        }
+        // The stream is gone for good, before its first chunk; not at once:
+        // the message is queued by then.
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        return new Response("gone", { status: 404 });
+      }),
+    );
+    const session = new ChatSession(
+      "c1",
+      {
+        messages: [message("u1"), message("a1", "completed")],
+        runId: null,
+        model: "claude-opus-5-6",
+        effort: "medium",
+      },
+      { onTurnEnd: () => undefined },
+    );
+    const starting = session.compact("a1");
+    session.afterCompactStart(() => {
+      session.chat.sendMessage({ text: "And Nara?" }).catch(() => undefined);
+    });
+    expect(await starting).toBeNull();
+    await vi.waitFor(() =>
+      expect(session.chat.experimental_queuedMessages).toHaveLength(1),
+    );
+    await vi.waitFor(() => expect(session.endedAt).toBeGreaterThan(0));
+    expect(session.endedSummary).toBe(true);
+    expect(session.chat.error).toBeUndefined();
+    expect(session.chat.messages).toHaveLength(2);
+    expect(posted).toHaveLength(0);
+
+    session.sendAfterLoss();
+    await vi.waitFor(() => expect(posted).toHaveLength(1));
+    expect(posted[0]).toContain("And Nara?");
   });
 });

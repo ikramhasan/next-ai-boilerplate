@@ -42,6 +42,7 @@ export interface ServerEvents {
     feature:
       | "attachment"
       | "branch"
+      | "compact"
       | "connection"
       | "dictation"
       | "export"

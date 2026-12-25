@@ -101,7 +101,8 @@ const OUTSIDE_TOOLS: ReadonlySet<string> = new Set([
 /**
  * Pure: whether the conversation holds content the user did not write: a
  * result of a web tool (`WEB_TOOLS`) or a connection tool
- * (`CONNECTION_TOOLS`), or a file in a user message (an attachment). Reads
+ * (`CONNECTION_TOOLS`), a file in a user message (an attachment), or a
+ * summary (`compaction.ts`), which may retell either. Reads
  * the agent's messages (model messages, or the provider prompt the agent
  * builds step by step: both shapes have these parts).
  */
@@ -113,6 +114,7 @@ export function hasOutsideContent(messages: readonly ModelMessage[]): boolean {
     const parts = message.content as readonly {
       type: string;
       toolName?: unknown;
+      providerOptions?: { anthropic?: { type?: unknown } };
     }[];
     if (message.role === "user") {
       return parts.some(
@@ -121,9 +123,10 @@ export function hasOutsideContent(messages: readonly ModelMessage[]): boolean {
     }
     return parts.some(
       (part) =>
-        part.type === "tool-result" &&
-        typeof part.toolName === "string" &&
-        OUTSIDE_TOOLS.has(part.toolName),
+        part.providerOptions?.anthropic?.type === "compaction" ||
+        (part.type === "tool-result" &&
+          typeof part.toolName === "string" &&
+          OUTSIDE_TOOLS.has(part.toolName)),
     );
   });
 }

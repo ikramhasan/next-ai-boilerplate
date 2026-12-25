@@ -23,6 +23,7 @@ import { MOCK_WEB_RESULTS } from "./web-fixtures";
  *                        answers citing it (the web tools answer from
  *                        fixtures under AI_MOCK)
  *   mock:slow            a slow stream (~20 s), for stop and reload tests
+ *                        (and a slow summary, ~20 s, for "Compact now")
  *   mock:endless         calls getCurrentTime on every step, never answers:
  *                        runs into MAX_STEPS_PER_RUN and is cut short
  *   mock:max-tokens      an answer cut off at max_tokens (finish "length")

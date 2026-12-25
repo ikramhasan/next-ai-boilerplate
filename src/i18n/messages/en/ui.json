@@ -118,7 +118,8 @@
     "heading": "{label} · {percent} used",
     "ariaLabel": "{label}: {percent} used, {figures}",
     "ariaLabelNoLimit": "{label}: {figures} used, limit unknown",
-    "ariaLabelPercent": "{label}: {percent} used"
+    "ariaLabelPercent": "{label}: {percent} used",
+    "compact": "Compact now"
   },
   "dropZone": {
     "fileType": "File type not accepted",
