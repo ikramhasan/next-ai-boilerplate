@@ -12,7 +12,8 @@
       "feedback": "মতামত",
       "waitlist": "ওয়েটলিস্ট",
       "referrals": "রেফারেল",
-      "gifts": "গিফট কোড"
+      "gifts": "গিফট কোড",
+      "reports": "রিপোর্ট"
     },
     "backToChat": "চ্যাটে ফিরে যান",
     "signedInAs": "{name} হিসেবে সাইন ইন করা আছে",
@@ -23,7 +24,8 @@
       "dark": "ডার্ক",
       "system": "সিস্টেম"
     },
-    "signOut": "সাইন আউট"
+    "signOut": "সাইন আউট",
+    "reportsWaiting": "{count, plural, other {#টি অপেক্ষায়}}"
   },
   "page": {
     "breadcrumb": "অবস্থান",
@@ -142,6 +144,10 @@
     },
     "gifts": {
       "title": "গিফট কোড"
+    },
+    "reports": {
+      "title": "রিপোর্ট",
+      "description": "যেসব পাবলিক লিংক দর্শকরা রিপোর্ট করেছেন। চ্যাট খুললে তা অডিট লগে লেখা থাকে।"
     }
   },
   "overview": {
@@ -347,7 +353,7 @@
   "pagination": {
     "label": "পেজ",
     "pageOf": "{pageCount}-এর মধ্যে পেজ {page}",
-    "range": "{noun, select, users {{total, plural, other {# জন ব্যবহারকারীর}}} entries {{total, plural, other {#টি এন্ট্রির}}} runs {{total, plural, other {#টি রানের}}} events {{total, plural, other {#টি ঘটনার}}} chats {{total, plural, other {#টি চ্যাটের}}} ratings {{total, plural, other {#টি রেটিংয়ের}}} other {{total, plural, other {#টি ফলাফলের}}}} মধ্যে {first}–{last}",
+    "range": "{noun, select, users {{total, plural, other {# জন ব্যবহারকারীর}}} entries {{total, plural, other {#টি এন্ট্রির}}} reports {{total, plural, other {#টি চ্যাটের}}} runs {{total, plural, other {#টি রানের}}} events {{total, plural, other {#টি ঘটনার}}} chats {{total, plural, other {#টি চ্যাটের}}} ratings {{total, plural, other {#টি রেটিংয়ের}}} other {{total, plural, other {#টি ফলাফলের}}}} মধ্যে {first}–{last}",
     "rows": "সারি",
     "rowsPerPage": "প্রতি পেজে সারি",
     "prev": "আগের",
@@ -382,7 +388,11 @@
       "referralApprove": "রেফারেল অনুমোদিত",
       "referralReject": "রেফারেল প্রত্যাখ্যাত",
       "giftCreate": "গিফট কোড তৈরি",
-      "giftEnd": "গিফট কোড বন্ধ"
+      "giftEnd": "গিফট কোড বন্ধ",
+      "settingsPublicLinksEnabled": "পাবলিক লিংক",
+      "shareTakeDown": "লিংক সরানো",
+      "shareRestore": "লিংক ফেরানো",
+      "shareDismissReports": "রিপোর্ট খারিজ"
     },
     "sentences": {
       "ban": "<actor>{name}</actor> <target>{email}</target>-কে নিষিদ্ধ করেছেন",
@@ -421,7 +431,12 @@
       "referralApproved": "<actor>{name}</actor> <target>{email}</target>-এর জন্য {amount} রেফারেল ক্রেডিট অনুমোদন করেছেন",
       "referralRejected": "<actor>{name}</actor> <target>{email}</target>-এর একটি রেফারেল প্রত্যাখ্যান করেছেন",
       "giftCreated": "<actor>{name}</actor> {gift} গিফট কোড তৈরি করেছেন",
-      "giftEnded": "<actor>{name}</actor> {gift} গিফট কোড বন্ধ করেছেন"
+      "giftEnded": "<actor>{name}</actor> {gift} গিফট কোড বন্ধ করেছেন",
+      "publicLinksOff": "<actor>{name}</actor> পাবলিক লিংক বন্ধ করেছেন",
+      "publicLinksOn": "<actor>{name}</actor> পাবলিক লিংক চালু করেছেন",
+      "shareTakenDown": "<actor>{name}</actor> <target>{email}</target>-এর শেয়ার করা একটি লিংক সরিয়ে দিয়েছেন",
+      "shareRestored": "<actor>{name}</actor> <target>{email}</target>-এর শেয়ার করা একটি লিংক ফিরিয়ে এনেছেন",
+      "shareReportsDismissed": "<actor>{name}</actor> <target>{email}</target>-এর শেয়ার করা একটি লিংকের রিপোর্ট খারিজ করেছেন"
     },
     "facts": {
       "change": "{before} → {after}",
@@ -452,7 +467,9 @@
       "invited": "আমন্ত্রিত {email}",
       "giftCodes": "{count, plural, other {#টি কোড}}",
       "giftPeople": "{count, plural, other {#জন}}",
-      "giftUsed": "{total}-এর মধ্যে {used} ব্যবহৃত"
+      "giftUsed": "{total}-এর মধ্যে {used} ব্যবহৃত",
+      "reports": "{count, plural, other {#টি রিপোর্ট}}",
+      "links": "{count, plural, other {#টি লিংক}}"
     }
   },
   "audit": {
@@ -913,6 +930,25 @@
         "confirm": "চালু করুন",
         "done": "রেফারেল চালু"
       }
+    },
+    "publicLinks": {
+      "title": "পাবলিক লিংক",
+      "on": "চালু",
+      "off": "বন্ধ",
+      "effectOn": "লিংক থাকা যে কারও সঙ্গে চ্যাট শেয়ার করা যায়।",
+      "effectOff": "শেয়ার করা চ্যাট শুধু আমন্ত্রিতরা খুলতে পারেন।",
+      "turnOff": {
+        "title": "পাবলিক লিংক বন্ধ করবেন?",
+        "body": "“লিংক থাকা যে কেউ” হিসেবে শেয়ার করা চ্যাটগুলো আমন্ত্রিত নন এমন কারও জন্য আর খুলবে না। আবার চালু করলে একই লিংকগুলো আবার খুলবে।",
+        "confirm": "বন্ধ করুন",
+        "done": "পাবলিক লিংক বন্ধ"
+      },
+      "turnOn": {
+        "title": "পাবলিক লিংক চালু করবেন?",
+        "body": "আগে পাবলিক থাকা লিংকগুলো এখনই আবার সবার জন্য খুলবে। আপনার সরিয়ে দেওয়া লিংকগুলো বন্ধই থাকবে।",
+        "confirm": "চালু করুন",
+        "done": "পাবলিক লিংক চালু"
+      }
     }
   },
   "credits": {
@@ -989,7 +1025,9 @@
     "giftPeople": "এত জন বা এত কোড দেওয়া যায় না।",
     "giftTotal": "একটি উপহারে সব মিলিয়ে সর্বোচ্চ {max, number} ক্রেডিট দেওয়া যায়।",
     "giftExpiry": "সামনের কোনো দিন বেছে নিন।",
-    "giftMissing": "এই গিফট কোডটি আর নেই।"
+    "giftMissing": "এই গিফট কোডটি আর নেই।",
+    "reportsSettled": "এই রিপোর্টগুলোর নিষ্পত্তি হয়ে গেছে।",
+    "linkGone": "লিংকটি এর মধ্যে বদলে গেছে। পেজটি আবার লোড করুন।"
   },
   "accountMenu": {
     "link": "অ্যাডমিন"
@@ -1305,6 +1343,43 @@
       "copyLink": "লিংক কপি করুন",
       "copyCode": "কোড কপি করুন",
       "download": "CSV ডাউনলোড করুন"
+    }
+  },
+  "reports": {
+    "statusLabel": "অবস্থা",
+    "statuses": {
+      "open": "খোলা",
+      "removed": "সরানো",
+      "dismissed": "খারিজ"
+    },
+    "empty": "কোনো রিপোর্ট নেই",
+    "links": {
+      "public": "পাবলিক",
+      "restricted": "শুধু আমন্ত্রিতরা",
+      "removed": "সরানো",
+      "none": "শেয়ার করা নেই"
+    },
+    "openChat": "চ্যাট খুলুন",
+    "takeDown": "সরিয়ে দিন",
+    "dismiss": "খারিজ করুন",
+    "restore": "ফিরিয়ে আনুন",
+    "showAll": "{count, plural, other {আরও #টি দেখান}}",
+    "confirmTakeDown": {
+      "title": "এই লিংকটি সরিয়ে দেবেন?",
+      "body": "এটি আমন্ত্রিতদেরসহ কারও জন্যই আর খুলবে না, এটি থেকে শাখা করা চ্যাটগুলোর লিংকও না। চ্যাটটি আবার শেয়ার করা যাবে না। {name} একটি ইমেইল পাবেন।"
+    },
+    "confirmDismiss": {
+      "title": "এই রিপোর্টগুলো খারিজ করবেন?",
+      "body": "লিংকটি যেমন আছে তেমনই থাকবে। নতুন রিপোর্ট এলে বিষয়টি আবার খুলবে।"
+    },
+    "confirmRestore": {
+      "title": "এই লিংকটি ফিরিয়ে আনবেন?",
+      "body": "আগে যারা খুলতে পারতেন, তাদের জন্য এটি আবার খুলবে, এর সঙ্গে সরানো বাকি লিংকগুলোও।"
+    },
+    "done": {
+      "removed": "লিংক সরিয়ে দেওয়া হয়েছে",
+      "dismissed": "রিপোর্ট খারিজ করা হয়েছে",
+      "restored": "লিংক ফিরিয়ে আনা হয়েছে"
     }
   }
 }

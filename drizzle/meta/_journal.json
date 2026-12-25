@@ -271,8 +271,29 @@
     {
       "idx": 38,
       "version": "7",
-      "when": 1798210431295,
-      "tag": "0038_gift-codes",
+      "when": 1798207957443,
+      "tag": "0038_sign-in-devices",
+      "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1798218277932,
+      "tag": "0039_public-link-controls",
+      "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1798219274032,
+      "tag": "0040_custom-mcp-servers",
+      "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1798221427893,
+      "tag": "0041_gift-codes",
       "breakpoints": true
     }
   ]

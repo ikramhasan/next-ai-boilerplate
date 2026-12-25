@@ -102,6 +102,7 @@ function chat(
     snapshotAt: SNAPSHOT_AT,
     access: "invited",
     sharedByName: "Ada Lovelace",
+    reportable: false,
     messages: shared(messages),
     ...extra,
   };

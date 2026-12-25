@@ -56,6 +56,7 @@ export interface ServerEvents {
       | "dictation"
       | "export"
       | "gift_code"
+      | "mcp_server"
       | "memory"
       | "referral_invite"
       | "search"

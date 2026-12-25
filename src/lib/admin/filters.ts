@@ -431,6 +431,43 @@ export function adminGiftFiltersToParams(
   return params;
 }
 
+/**
+ * Reported links (`/admin/reports`): `?status=removed|dismissed&page=
+ * &pageSize=`. No `status` is the reports waiting for an admin.
+ */
+export const REPORT_STATUSES = ["open", "removed", "dismissed"] as const;
+
+export const adminReportFiltersSchema = z.object({
+  status: z.enum(REPORT_STATUSES).catch("open"),
+  page,
+  pageSize,
+});
+
+export type AdminReportFilters = z.infer<typeof adminReportFiltersSchema>;
+
+export function parseAdminReportFilters(
+  input: SearchParamsInput,
+): AdminReportFilters {
+  return adminReportFiltersSchema.parse(toRecord(input));
+}
+
+/** The reports' URL query: the inverse of `parseAdminReportFilters`. */
+export function adminReportFiltersToParams(
+  filters: AdminReportFilters,
+): URLSearchParams {
+  const params = new URLSearchParams();
+  if (filters.status !== "open") {
+    params.set("status", filters.status);
+  }
+  if (filters.page !== 1) {
+    params.set("page", String(filters.page));
+  }
+  if (filters.pageSize !== DEFAULT_PAGE_SIZE) {
+    params.set("pageSize", String(filters.pageSize));
+  }
+  return params;
+}
+
 /** One user's page: `?range=` for usage, `?runs=` and `?events=` pages. */
 export interface AdminUserDetailOptions {
   range: UsageRange;

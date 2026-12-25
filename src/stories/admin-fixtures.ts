@@ -5,6 +5,7 @@ import type { AdminFeedbackListRow } from "@/components/admin/admin-feedback";
 import type { AdminGiftHandlers } from "@/components/admin/admin-gifts";
 import type { AdminReferralTermsHandlers } from "@/components/admin/admin-referral-terms";
 import type { AdminReferralHandlers } from "@/components/admin/admin-referrals";
+import type { AdminReportHandlers } from "@/components/admin/admin-reports";
 import type { AdminUserCreditsHandlers } from "@/components/admin/admin-user-credits";
 import type { AdminUserListData } from "@/components/admin/admin-users-table";
 import type {
@@ -851,6 +852,17 @@ export function fakeGiftHandlers(): AdminGiftHandlers {
       };
     }),
     endGift: sudo.action(() => ({ ended: true })),
+    confirmPassword: sudo.confirmPassword,
+  };
+}
+
+/** Decisions about reported links, faked (`fakeSudo`). */
+export function fakeReportHandlers(): AdminReportHandlers {
+  const sudo = fakeSudo();
+  return {
+    takeDownShare: sudo.action(() => ({ removed: true as const })),
+    restoreShare: sudo.action(() => ({ restored: true as const })),
+    dismissShareReports: sudo.action(() => ({ dismissed: 1 })),
     confirmPassword: sudo.confirmPassword,
   };
 }

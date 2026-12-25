@@ -6,26 +6,27 @@ crashes, and where each piece lives. Rules for changing it are in AGENTS.md
 
 ## Moving parts
 
-| Piece            | File                                                                                     | Role                                                                                                                                                                               |
-| ---------------- | ---------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `POST /api/chat` | `src/lib/ai/chat/start-turn.ts`                                                          | Validates, enforces limits, works out the turn from the database (never from client-sent history), starts the run, saves the user message, streams the run back.                   |
-| The turn         | `src/workflows/chat-turn.ts`                                                             | One `"use workflow"` run per assistant turn: a `WorkflowAgent` (AI SDK) streaming into the run's durable stream, a stop hook, a title step, a final save.                          |
-| Model            | `src/lib/ai/chat/model.ts`, `meter.ts`                                                   | Wraps Anthropic (or the mock) inside each model step: loads attachment bytes, meters the call into `model_call`, times reasoning.                                                  |
-| Steps            | `src/lib/ai/chat/turn-steps.ts`, `src/lib/ai/tools/`                                     | The turn's own steps (save, title, mark the kept call) and the tools.                                                                                                              |
-| Stream pipeline  | `src/lib/ai/chat/stream.ts`                                                              | Raw durable stream to UI chunks, with usage as message metadata. The POST, every reconnect and the final save run the same deterministic pipeline, so chunk indexes agree.         |
-| Reconnect        | `/api/chat/[chatId]/stream`, `/api/chat/[chatId]/runs/[runId]/stream`                    | Replay a run's stream from a chunk index.                                                                                                                                          |
-| Stop             | `/api/chat/[chatId]/stop`                                                                | Resumes the run's hook with `stop`.                                                                                                                                                |
-| Client           | `src/lib/chat-ui/transport.ts`, `chat-session.ts`, `src/components/chat/chat-screen.tsx` | `useChat` with a transport that reconnects (retrying through outages) and a per-tab session registry.                                                                              |
-| Worker           | `src/server-startup.ts`                                                                  | The Postgres World's queue worker, in the server process; delivers jobs to `/.well-known/workflow/v1/flow` over loopback.                                                          |
-| Request guard    | `src/request-guard/`                                                                     | Loaded by Node before the server: only the worker's own deliveries (loopback plus a per-process credential) reach the workflow routes; records each request's peer IP.             |
-| Usage visibility | `src/lib/ai/chat/usage-visibility.ts`                                                    | Strips usage from message metadata on its way to a viewer who is not an admin (page, chat JSON, every stream), one chunk out per chunk in. Storage is untouched.                   |
-| Admin            | `src/lib/admin/`, `src/app/[locale]/(admin)/admin/`, `scripts/admin.mts`                 | Bans, per-user caps, app switches, read-only views of accounts and usage, and (audited) of a user's chats. See "Admin" below and AGENTS.md.                                        |
-| Credits          | `src/lib/credits/`, `usage-store.ts`                                                     | Each `model_call` is charged in credits (cost plus markup); a user's balance is grants minus charges, recomputed per read. See "Credits" below.                                    |
-| Attachments      | `src/lib/attachments/`, `/api/attachments`                                               | Uploads checked and turned, once, into what the model reads (WebP, PDF or text); the document converter makes PDFs of Word and PowerPoint. See "Attachments" below.                |
-| Connections      | `src/lib/connections/`, `src/lib/ai/tools/composio-*.ts`, `/connections`                 | Outside apps through Composio: four static tools that forward to its meta tools for the run's owner, a synced catalogue, per-user connect and disconnect. See "Connections" below. |
-| Sharing          | `src/lib/sharing/`, `src/app/[locale]/share/[id]/`, `/api/share`                         | A read-only snapshot of a chat for invited email addresses or anyone with the link; one access predicate, one sanitiser. See "Sharing" below.                                      |
-| Memory           | `src/lib/memory/`, `src/lib/ai/tools/memory.ts`, `/settings/memory`                      | A user's saved facts: a snapshot stored in a new user message, two tools that save and delete under caps, a settings page. See "Memory" below.                                     |
-| Local replica    | `src/lib/sync/`, `/api/sync`                                                             | The browser's copy of the user's chats: versions stamped at commit, a pull, a hint stream, queued edits. See "Local replica" below.                                                |
+| Piece              | File                                                                                     | Role                                                                                                                                                                               |
+| ------------------ | ---------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /api/chat`   | `src/lib/ai/chat/start-turn.ts`                                                          | Validates, enforces limits, works out the turn from the database (never from client-sent history), starts the run, saves the user message, streams the run back.                   |
+| The turn           | `src/workflows/chat-turn.ts`                                                             | One `"use workflow"` run per assistant turn: a `WorkflowAgent` (AI SDK) streaming into the run's durable stream, a stop hook, a title step, a final save.                          |
+| Model              | `src/lib/ai/chat/model.ts`, `meter.ts`                                                   | Wraps Anthropic (or the mock) inside each model step: loads attachment bytes, meters the call into `model_call`, times reasoning.                                                  |
+| Steps              | `src/lib/ai/chat/turn-steps.ts`, `src/lib/ai/tools/`                                     | The turn's own steps (save, title, mark the kept call) and the tools.                                                                                                              |
+| Stream pipeline    | `src/lib/ai/chat/stream.ts`                                                              | Raw durable stream to UI chunks, with usage as message metadata. The POST, every reconnect and the final save run the same deterministic pipeline, so chunk indexes agree.         |
+| Reconnect          | `/api/chat/[chatId]/stream`, `/api/chat/[chatId]/runs/[runId]/stream`                    | Replay a run's stream from a chunk index.                                                                                                                                          |
+| Stop               | `/api/chat/[chatId]/stop`                                                                | Resumes the run's hook with `stop`.                                                                                                                                                |
+| Client             | `src/lib/chat-ui/transport.ts`, `chat-session.ts`, `src/components/chat/chat-screen.tsx` | `useChat` with a transport that reconnects (retrying through outages) and a per-tab session registry.                                                                              |
+| Worker             | `src/server-startup.ts`                                                                  | The Postgres World's queue worker, in the server process; delivers jobs to `/.well-known/workflow/v1/flow` over loopback.                                                          |
+| Request guard      | `src/request-guard/`                                                                     | Loaded by Node before the server: only the worker's own deliveries (loopback plus a per-process credential) reach the workflow routes; records each request's peer IP.             |
+| Usage visibility   | `src/lib/ai/chat/usage-visibility.ts`                                                    | Strips usage from message metadata on its way to a viewer who is not an admin (page, chat JSON, every stream), one chunk out per chunk in. Storage is untouched.                   |
+| Admin              | `src/lib/admin/`, `src/app/[locale]/(admin)/admin/`, `scripts/admin.mts`                 | Bans, per-user caps, app switches, read-only views of accounts and usage, and (audited) of a user's chats. See "Admin" below and AGENTS.md.                                        |
+| Credits            | `src/lib/credits/`, `usage-store.ts`                                                     | Each `model_call` is charged in credits (cost plus markup); a user's balance is grants minus charges, recomputed per read. See "Credits" below.                                    |
+| Attachments        | `src/lib/attachments/`, `/api/attachments`                                               | Uploads checked and turned, once, into what the model reads (WebP, PDF or text); the document converter makes PDFs of Word and PowerPoint. See "Attachments" below.                |
+| Connections        | `src/lib/connections/`, `src/lib/ai/tools/composio-*.ts`, `/connections`                 | Outside apps through Composio: four static tools that forward to its meta tools for the run's owner, a synced catalogue, per-user connect and disconnect. See "Connections" below. |
+| Custom MCP servers | `src/lib/mcp/`, `src/lib/ai/tools/mcp-*.ts`, `/connections/servers/[id]`                 | Servers users add by address: three static tools that search and call them, a guarded network path, sealed secrets, OAuth. See "Custom MCP servers" below.                         |
+| Sharing            | `src/lib/sharing/`, `src/app/[locale]/share/[id]/`, `/api/share`                         | A read-only snapshot of a chat for invited email addresses or anyone with the link; one access predicate, one sanitiser. See "Sharing" below.                                      |
+| Memory             | `src/lib/memory/`, `src/lib/ai/tools/memory.ts`, `/settings/memory`                      | A user's saved facts: a snapshot stored in a new user message, two tools that save and delete under caps, a settings page. See "Memory" below.                                     |
+| Local replica      | `src/lib/sync/`, `/api/sync`                                                             | The browser's copy of the user's chats: versions stamped at commit, a pull, a hint stream, queued edits. See "Local replica" below.                                                |
 
 ## Data model
 
@@ -34,6 +35,8 @@ user ─┬─ chat ─┬─ message (a tree: parent_id; branches are siblings)
       │        ├─ chat_share (at most one: the link's id, the snapshot's last
       │        │    │         message, public or invited only)
       │        │    └─ chat_share_recipient (an invited email address)
+      │        ├─ share_report (what viewers of its public link reported;
+      │        │                nothing about who; settled by an admin)
       │        ├─ message_feedback (the owner's thumbs up/down on an answer,
       │        │                    optional note; one per message)
       │        └─ run (one workflow run = one assistant turn, or the continuation after an approval or answers)
@@ -53,6 +56,11 @@ user ─┬─ chat ─┬─ message (a tree: parent_id; branches are siblings)
       ├─ user_setting (tool permission mode: ask | bypass; memory on/off)
       ├─ memory      (saved memories: one row per entry, `ref` the short id;
       │               source_chat_id set null when that chat goes)
+      ├─ mcp_server  (a server the user added: address, sealed secrets, its
+      │    │          lists as last read)
+      │    ├─ mcp_tool_rule (a tool that runs without asking, by fingerprint)
+      │    ├─ mcp_sign_in   (an OAuth sign-in on its way; one use)
+      │    └─ mcp_call      (a call in progress: progress, what the server asks)
       └─ connection_session (the Composio session of a chat, or of the
                       user for the connections page)
 
@@ -60,7 +68,8 @@ admin_event  (audit log of admin changes, CLI grants and admins' reads of
               users' chats; append-only)
 signup_credit_claim (HMAC of each email that had sign-up credits; outlives
               the account; no reference to user)
-app_setting  (one row: signups_enabled, chat_enabled, credit markup, sign-up
+app_setting  (one row: signups_enabled, chat_enabled, public_links_enabled,
+              referrals_enabled, credit markup, sign-up
               credits; missing = on, defaults from limits.ts)
 referral_code (a user's invite code)
 referral     (who invited whom, on what terms, and what became of it; either
@@ -406,7 +415,7 @@ What admins change reaches the chat like this:
   (`refuseBannedSession` in `security-plugin.ts`; `get-session` answers as
   signed out), and lifting the ban deletes the user's sessions too
   (`integration/admin-security.test.ts` races sign-ins against bans).
-- **Switches.** `startChatTurn` refuses with `chat-paused` (kind `paused`,
+- **Switches** (public links: "Sharing"). `startChatTurn` refuses with `chat-paused` (kind `paused`,
   503) for everyone, admins included; sign-up is refused in `/api/sign-up`,
   in the security plugin (`/sign-up/email`, before the email is looked at)
   and in `databaseHooks.user.create.before` (any other way of creating a
@@ -505,6 +514,21 @@ owner's components with `readOnly`: "The user stopped this response", and
 the latest turn's pending approval or questions say they wait for the user,
 with no controls (an older unanswered one keeps "Declined" / "Not
 answered", which is what the model was told).
+
+**Reports.** `/admin/reports` (`src/lib/admin/share-reports.ts`) lists the
+chats whose public link somebody reported ("Sharing"), one entry per chat
+and decision: the owner, each report's reason and note, and whether the
+link is public, invited only, taken down or gone. It is the only place an
+admin learns anything about a share, and only of a reported chat; there is
+no list of shares and nobody's recipients. Reading it writes no audit row
+(reports are addressed to the people running the app); "Open chat" is the
+audited chat view at the message the reporter saw. Taking down, restoring
+and dismissing are sudo, each in one transaction with its `admin_event`
+(`share.take_down`, `share.restore`, `share.dismiss_reports`: chat and share
+ids and counts, no title and no note). A takedown follows the rule for
+mutations (never one's own link nor another admin's); a dismissal changes
+nothing about the account, so only one's own live link is refused. The
+navigation shows how many chats wait.
 
 **Revenue.** `/admin/revenue` (`src/lib/admin/revenue.ts`, the arithmetic
 in `revenue-math.ts`) shows the business: MRR and ARR, subscribers and
@@ -1182,6 +1206,124 @@ page (`/connections/mock-authorize`, a 404 otherwise). Its rows carry
 `source = 'mock'`, so tests on a developer's database leave the real
 catalogue alone.
 
+## Custom MCP servers
+
+Users add any remote MCP server by its address and the assistant uses its
+tools (`src/lib/mcp/`). It needs nothing from the operator and does not
+depend on connections. Rules for changing it are in AGENTS.md ("Custom MCP
+servers").
+
+**The protocol.** The official client (`@modelcontextprotocol/client`)
+speaks both generations. The current one (2026-07-28) has no handshake or
+session: every request stands on its own, and a server that needs something
+from the user ends the request with `input_required` and is called again with
+the answer. Most servers still speak an older one (2025-11-25 and before:
+`initialize`, a session, requests from the server on the open stream), and a
+few the first transport (HTTP+SSE). `connection.ts` tries them in that order
+and remembers what answered (`mcp_server.transport`, `protocol`). A
+connection lives for one piece of work; nothing is kept open between.
+
+**How the model finds and calls tools.** A user's servers cannot be in the
+tool list: it is the cached prefix, thinking blocks are bound to it, and runs
+replay against it, while a server changes its tools whenever it likes. So
+there are three static tools, offered while the user has a server switched
+on (`ChatTurnInput.servers`):
+
+1. `findServerTools` searches the lists we keep (`mcp_server.catalogue`) and
+   returns the best few tools with their schemas. The lists are read
+   again when they are older than the server's `ttlMs` (between a minute and
+   a day; ten minutes when it does not say), when a tool is missing, and
+   after a call the server refused as malformed.
+2. `callServerTool` calls one, and `readServerResource` reads a resource.
+
+What a server returns is ordinary tool output in the message, so later turns
+send the same bytes. Images and files become attachments of the answer.
+
+**A call, step by step** (`mcp-call.ts`, `calls.ts`). The tool is workflow
+code around steps, because a call can outlive any request:
+
+- `startCall` finds the tool, checks the permission again, connects, claims
+  the call (`tool_effect`) and sends it. How it ends is told apart with
+  care, because "failed" invites the model to try again: only a refusal by
+  the server, or a request that never got a connection, is `failed`
+  (`McpError.notRun`). A 5xx (a gateway's timeout included), a cut
+  connection, a deadline and an answer too large to read are `unknown`.
+- The server asks the user something: its questions go into `mcp_call`, the
+  run sleeps on a hook, the browser (which reads `/api/mcp/calls` while a call
+  runs) shows them in the composer's tray, `answerRequest` checks and seals
+  the answer and wakes the run, and `resumeCall` calls again with it. Ten
+  minutes without an answer count as "cancel". An older server asks on the
+  open connection instead: the step itself waits, five minutes at most and
+  for two questions of a user at a time, because it holds a worker. Or it
+  refuses until the user has opened a page (error -32042), which becomes
+  the same question. `patience.ts` is the clock of a request: news extends
+  it, up to a total, and it stands still while a question waits.
+- A user has at most six calls going, waiting ones included.
+- The server turns the call into a task (the tasks extension): the run
+  sleeps between `tasks/get` calls, for up to 15 minutes and ten questions. What
+  the user answers a task goes with the next look at it, again if it was
+  lost. A task is `failed` only when the server says so: one that cannot be
+  reached, or took too long, is `unknown`.
+- Stop closes the request (which cancels it), or cancels the task.
+
+**Approval.** A server's hint that a tool only reads is a claim by whoever
+runs it. In `ask` every call asks, until the user switches a tool to run
+without asking, in the request or on the server's page. That rule holds the
+fingerprint of the tool as it was on the screen: a server that later changes
+the tool's description, schemas or claims is asked about again. "Always
+allow all" on that page writes the same rule for each tool shown, so a tool
+the server adds later asks. The request
+shows every value the call sends, nested ones too, uncut and unmasked, with
+invisible characters spelled out (`server-arguments.tsx`): what it left out
+is what a planted instruction would hide. A resource runs unasked
+only when the server listed exactly that uri: any other is text the model
+wrote, and could carry the conversation out.
+
+**The network.** `guarded-fetch.ts` is the one way out. It accepts https
+only, and gives the socket a `lookup` that refuses a name unless all its
+addresses are public and then connects to those very addresses, so there is
+no moment between the check and the connection in which DNS can change.
+Redirects are not followed there; the SDK follows one only within the same
+origin, through the same function. OAuth discovery, registration and tokens
+take the same path with smaller limits. Every request has a deadline and a
+size limit counted after decompression, and reading a server's lists has one
+deadline and one budget for all of its pages.
+
+**What a server speaks** is remembered (`mcp_server.protocol`), so a call to a
+server of the current protocol is one request. Reading its lists always asks
+again, and an answer that is not the protocol forgets it.
+
+**Signing in** (`oauth.ts`, `sign-in.ts`). When a server answers 401, the
+page offers to sign in. The SDK does discovery (protected resource metadata,
+then OAuth or OpenID metadata), PKCE, resource indicators and the issuer
+checks. Our client is, in order: the id the user registered there; our
+metadata document's address (`/api/mcp/client-metadata`, where the
+authorization server reads clients from their address and we are on https);
+dynamic registration. If none works the page asks for a client id. A client id
+and secret can also sign in alone (client credentials). DPoP is used where
+the authorization server offers it. A server that later asks for more
+permissions (`insufficient_scope`) sends the user back with the old and new
+ones together, and stays "sign in" until they do. A refresh token works once,
+so one process at a time refreshes a server's (`refreshing_until`, a lease),
+and what it got is stored only over the version it started from: a sign-out
+in between stands. Signing out and removing a server revoke the token where
+the authorization server takes that; deleting the account only deletes it.
+
+**Secrets at rest** are AES-256-GCM under a key derived from
+`BETTER_AUTH_SECRET`, bound to their row and field. Rotating that secret
+means users sign in at their servers, and type their headers, again.
+
+**What is left out**, and why: stdio servers (they would run a user's
+command on our machine); sampling, roots and logging (deprecated by the
+specification, and sampling would let a server spend the user's credits);
+`subscriptions/listen` (a stream held open per user and server; the lists'
+age and errors do its work); MCP Apps (a server's own HTML needs an origin of
+its own); skills (still in beta, and instructions to follow need an approval
+of their own); events (nothing runs here while the user is away); a server's
+icons (third-party images in the page). The model is told about an image but
+does not see it. A server that asks the user something in the middle of
+reading a resource or filling in a prompt gets an error: only calls wait.
+
 ## Memory
 
 A user's saved memories (`src/lib/memory/`, `memory` table): short, lasting
@@ -1263,7 +1405,7 @@ result is stored and its SHA-256 is checked each time it is loaded
 | PDF                              | `%PDF-` and structural checks; pages counted by the converter      | The PDF as uploaded                                                 | The same object                                                |
 | Word (.docx), PowerPoint (.pptx) | ZIP holding the format's main part (`sniff.ts`, `zip.ts`)          | A PDF made by the document converter                                | The upload                                                     |
 | Excel (.xlsx)                    | ZIP holding a workbook                                             | Text: one CSV block per sheet (`spreadsheet.ts`)                    | The upload                                                     |
-| CSV, TSV, text, Markdown         | The name's extension, and content that decodes as text (`text.ts`) | UTF-8 text, cut at a line to `MAX_TEXT_BYTES` with a line saying so | The upload when the text differs from it, else the same object |
+| Text (CSV, JSON, HTML, code…)    | The name's extension, and content that decodes as text (`text.ts`) | UTF-8 text, cut at a line to `MAX_TEXT_BYTES` with a line saying so | The upload when the text differs from it, else the same object |
 
 - **Detection** is from the bytes (`detectFileType`). The client's media
   type is never read, and the filename only chooses among the text formats,
@@ -1271,6 +1413,12 @@ result is stored and its SHA-256 is checked each time it is loaded
   Old Office files (.doc, .xls, .ppt) and password-protected Office files
   (an OLE container; the password-protected kind holds an
   `EncryptedPackage`) are refused here, with their own sentences.
+- **Text formats.** CSV, TSV, Markdown, JSON, HTML, XML, YAML and plain text
+  have a type and a label of their own (`DOCUMENT_TYPES`). Logs, settings and
+  code are taken by extension (`PLAIN_TEXT_EXTENSIONS`) and are plain text
+  from then on: `main.py` is stored as `main.py.txt`. HTML and XML are served
+  as `text/plain` on top of the download rules below, so a browser has no page
+  to run. SVG is refused.
 - **The converter** (Gotenberg 9.13.1, LibreOffice behind HTTP;
   `converter.ts`) converts Word and PowerPoint to PDF and counts the pages
   of every PDF the model will read, uploaded or converted. It does not
@@ -1302,6 +1450,31 @@ result is stored and its SHA-256 is checked each time it is loaded
 - **What the browser shows** comes from the upload: the message's file part
   carries the upload's media type and name, so a chip says "Word" while the
   model reads a PDF, and the model is sent the file under its original name.
+
+- **Long pastes** (`src/lib/chat-ui/pasted-text.ts`) are text files too: from
+  `PASTE_FILE_CHARS` (5,000) characters, text pasted into the composer is
+  attached as "Pasted text.txt" through the same upload, and the field stays as
+  it was. What is clearly JSON, a whole HTML page, XML or Markdown gets that
+  extension (`pastedFormat`); a wrong guess changes the label only. It goes
+  into the field as before when the file would hold less of it (over
+  `MAX_TEXT_BYTES` while a message still fits it, which Bengali reaches
+  first), when the server would refuse it (control characters, only spaces,
+  over 20 MB), and when the message has its 10 files. A screen reader hears the
+  file's name. The card holds the text and a button puts it where the caret is.
+  Until it is sent a paste is kept beside the draft: in the tab's memory, and
+  in localStorage for a reload, a key each (`chat-draft:<chat>:paste:<id>`)
+  with its finished upload, so coming back uploads nothing again. An upload
+  belongs to the tab that made it (another tab uploads its own while it has the
+  text), so using a paste in one tab never takes the file from the other.
+  Storage takes two million characters over all chats; a paste beyond that
+  comes back after a reload as its uploaded file, without the button (one
+  reloaded before its upload finished, or 20 hours after it, is gone). An
+  upload close to the day unsent files are kept is made again when the message
+  is sent (`refresh`: the first press uploads, the next sends), and a message
+  refused because its file is gone comes back with its pastes uploaded again.
+  While a paste's upload has failed the message is not sent without it
+  (`holdsSend`). A message that comes back to be edited (from the queue, or
+  refused because an answer was running) brings its files along (`putBack`).
 
 **Limits** (`src/lib/attachments/limits.ts`) and why each exists:
 
@@ -1364,8 +1537,9 @@ read it, nothing more. Rules for changing it are in AGENTS.md ("Sharing").
   working the moment that address signs up. Public (`is_public`): anyone
   with the link, signed out included.
 - **One predicate.** `resolveShareAccess` (`access.ts`) answers owner,
-  invited or public in one query that also joins the owner's ban; a banned
-  owner's shares do not exist. The page, the image route and "Shared with
+  invited or public in one query that also reads the owner's ban, an admin's
+  takedown and the app-wide switch; a banned owner's shares and a link that
+  was taken down do not exist, for the owner either. The page, the image route and "Shared with
   me" all go through it (the lists through the same SQL fragments).
 - **A snapshot, not a copy.** The share stores `leaf_message_id`, the last
   message of the owner's selected branch when it was shared, and viewers get
@@ -1431,10 +1605,51 @@ read it, nothing more. Rules for changing it are in AGENTS.md ("Sharing").
   never says whether an address has one. The owner is not told who opened the chat; `viewed_at`
   only clears the recipient's own "new" dot and the badge on their
   account menu.
-- **Shared with me** is a page, `/shared` (signed-in, in the app shell),
-  linked from the account menu: the chats shared with the user's verified
-  address (`listSharedWithMe`), newest first, read per request. Public
-  shares the user merely opened are not listed.
+- **Shared chats** is a page in the app shell, linked from the account menu,
+  with two tabs that are pages of their own, both read per request, newest
+  first. `/shared`, "Shared with me": the chats shared with the user's
+  verified address (`listSharedWithMe`); public shares the user merely
+  opened are not listed. `/shared/by-me`, "Shared by me": every link the
+  user has (`listSharedByMe`, 50 at a time, `?show=`), public ones and ones
+  for invited people told apart, to open, copy and stop. It counts who was
+  invited and never says whether anyone looked.
+- **Reports.** The page of a public link has "Report" for everyone who can
+  open it but the owner, signed out included
+  (`POST /api/share/<id>/report`): same origin, a bounded body, a limit on
+  attempts, Turnstile, then limits per client and overall (`limits.ts`), and
+  one 404 whatever makes a share unreportable. A `share_report` row holds
+  the chat, the last message the viewer saw, a reason and an optional note.
+  Nothing about the reporter is stored, signed in or not; the limits count
+  a keyed hash of the client's address, apart from the report. Past 20 open
+  reports a chat takes no more (the answer is the same). A report belongs
+  to the chat, so it outlives the link and goes with the chat.
+- **Takedown.** An admin settles a reported chat's open reports together on
+  `/admin/reports` ("Admin"): dismiss the ones on
+  screen (one that arrived meanwhile stays open), or take the link down, which
+  sets `chat_share.taken_down_at`. From the next request the page, its
+  images and "Shared with me" treat it as missing (a shared chat has no
+  export of its own; one would have to pass `resolveShareAccess`). The row
+  stays, and that is what stops the owner: while it is there, `owner.ts`
+  refuses to publish, invite, update or stop (`refuseRemoved`), in a chat
+  branched off it too. Links that branches already have go down with it (the
+  same `taken_down_at`, by which a restore brings back exactly those, even
+  when a chat in between was deleted). A branch reported itself can be taken
+  down again for itself, and then stays down when its source comes back. If
+  the owner deletes the chat that was taken down, its reports go too and
+  its branches' links stay down for good. This
+  follows `branched_from_chat_id` downwards only, so it is a hurdle and not
+  a wall: the chat a removed branch came from can still be shared (what was
+  wrong may have come after they parted), deleting the original frees its
+  unshared branches, and nothing stops someone pasting the text into a new
+  chat; a ban is the answer to that. The owner is told by email (`notices.ts`), in "Shared by me" and in
+  the share dialog, never that anyone reported it. An admin can restore the
+  link: the same address opens for the same people.
+- **The switch** (`app_setting.public_links_enabled`, Admin → Settings)
+  turns "Anyone with the link" off for the whole app. Invited people keep
+  their access: the owner named each of them. The shares keep `is_public`,
+  so turning it back on opens the same links (not the ones taken down).
+  Meanwhile the owner sees "Anyone with the link (turned off)", cannot
+  choose it, and can make a chat invited-only so that it stays closed.
 - **Coming back after sign-up.** The invited address may have no account.
   `next` is carried from sign-in to sign-up, into `POST /api/sign-up`, into
   the verification link (`callbackURL=/verify-email?status=ok&next=…`,
@@ -1572,6 +1787,77 @@ closed across client navigations, whose layout is not refetched) and saves
 an `announcement_dismissal` row through `dismissAnnouncementAction`, so it
 stays closed on every device. A new announcement shows to everyone again.
 A change reaches open tabs on their next full load; nothing polls.
+
+## Sign-in alerts
+
+When an account is opened on a new device, its owner gets an email with a link
+that signs that device out. The code is `src/lib/auth/sign-in-devices.ts`, the
+table `sign_in_device`.
+
+**What "new" means.** A device is a browser that holds our cookie: 256 random
+bits, `HttpOnly`, 400 days (the longest browsers allow), renewed at each
+sign-in, and named `__Host-…` over https so no other subdomain can plant one.
+The table keeps a hash of it together with the user's id, so two people
+sharing a browser each have their own row and the rows do not show it. User
+agents and addresses decide nothing: they change by themselves, and a thief
+with a password can send any user agent. The price is that a private window or
+cleared cookies look new, because nothing tells them from a stranger; the
+email says so. A row goes 400 days after the last sign-in, when its cookie is
+gone as well.
+
+**Who gets none.** An account's first sign-in is noted quietly
+(`user.devices_known_since`). That covers signing up, and the first sign-in of
+every account that existed before this. It happens once: the mark stays when
+all devices are gone, so an account left alone for years still sends an email.
+
+**Every way in.** `noteDevice` runs after Better Auth's own hooks for every
+request that ends with a new session, whichever endpoint made it: password,
+second factor, passkey, Google. (Confirming an email address does not sign
+anyone in here; were `autoSignInAfterVerification` turned on, it would be
+covered.) A password sign-in waiting for its second factor has no session yet
+and sends nothing. A password change and turning two-factor on or off replace
+the session of the request; that is not a sign-in, and the new session keeps
+the device of the old one.
+
+**Sending.** The device row is written in the request, the email is not
+waited for, and none of it can fail the sign-in. It runs only after a complete
+sign-in, so it tells nobody whether an account exists. A device is recognized
+only when its email was accepted by the mail server: until then the row is
+unsettled, and the scheduler (`sign-in-alerts`, every minute) sends it if the
+process died, and retries a refusal after 15 minutes, then ever less often (at
+least every six hours), for 30 days; a new sign-in retries it as well. An account gets at most three emails an hour, and none while an earlier
+one is unsent (a mail outage would otherwise end in dozens); devices past that wait, and the next email
+names all of them, with one link for all. The email leaves out the account's
+name and uses the language it had before the sign-in, since whoever got in can
+change both.
+
+**The link.** `<alert id>.<HMAC>` under `BETTER_AUTH_SECRET`, so nothing in the
+database opens it and an email sent twice carries the same one. It works signed
+out, because the owner may read it on any device, and for 30 days. The page
+only shows the devices; the button posts the token and ends every session
+started on them, replacements included (`session.device_id`), and the devices
+are new again. A session that replaces one in that very moment is ended by
+`carryDevice`. The page then points to what the link cannot do: whoever has
+the password can sign in again, so it leads to the password reset, which signs
+out everywhere (accounts without a password go to Settings → Security), and when
+the account has passkeys it says they outlive a reset, since one may be the
+intruder's. Someone else holding the
+email can only sign that one device out.
+
+**Forgetting.** Signing a device out in Settings makes it new again. Signing out
+all the others (the user, an email change, an admin's sign-out or ban) does so for every device but
+the browser it was done from. A password change or reset does it only for devices
+first seen in the last 30 days: people reset passwords because they forget them,
+and an email for each device they have had for years would teach them to ignore
+these.
+
+**What it does not cover.** Someone who copies a browser's cookies (malware on
+the device) has its session, and with the password as well can sign in later as
+that device without an email, until it is forgotten. Rotating the cookie would
+expose that only when both sides sign in again, and would cost false alerts
+whenever a response is lost. Someone who controls the mailbox reads the
+email. The first sign-in after this shipped is quiet even if it was not the
+owner's.
 
 ## Who may have an account
 

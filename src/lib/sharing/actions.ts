@@ -136,7 +136,7 @@ export async function stopSharingAction(
     z.object({ chatId }),
     input,
     async (data, user) => {
-      if (!(await stopSharing(user.id, data.chatId))) {
+      if (!(await refusals(() => stopSharing(user.id, data.chatId)))) {
         throw new ActionError(400, "sharing.errors.notFound");
       }
       return null;

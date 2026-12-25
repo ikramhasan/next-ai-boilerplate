@@ -7,14 +7,17 @@
     "tooManyRecipients": "A chat can be shared with up to {max, number} people.",
     "rateLimited": "You've sent too many invitations today. Try again tomorrow.",
     "noEmails": "Add at least one email address.",
-    "tooManyInvites": "You can invite up to {max, number} people at a time."
+    "tooManyInvites": "You can invite up to {max, number} people at a time.",
+    "removed": "This chat's link was removed, so the chat can't be shared.",
+    "publicOff": "Public links are turned off right now."
   },
   "untitled": "Untitled chat",
   "dialog": {
     "title": "Share “<name>{title}</name>”",
     "loading": "Loading sharing settings",
     "loadFailed": "Couldn't load the sharing settings.",
-    "retry": "Try again"
+    "retry": "Try again",
+    "removed": "Our team removed this link, so this chat can't be shared. Contact support if you think that's a mistake."
   },
   "invite": {
     "inputLabel": "Email addresses to invite",
@@ -36,7 +39,8 @@
   "access": {
     "label": "Who can open the link",
     "restricted": "Only invited people",
-    "public": "Anyone with the link"
+    "public": "Anyone with the link",
+    "publicOff": "Anyone with the link (turned off)"
   },
   "link": {
     "label": "Share link",
@@ -69,7 +73,6 @@
     "stopFailed": "Couldn't stop sharing."
   },
   "withMe": {
-    "title": "Shared with me",
     "empty": "Nothing shared with you yet.",
     "new": "New"
   },
@@ -97,5 +100,41 @@
     "description": "You're signed in as <address>{email}</address>.",
     "unverified": "Verify your email address to open chats shared with it.",
     "action": "Go to your chats"
+  },
+  "lists": {
+    "title": "Shared chats",
+    "withMe": "Shared with me",
+    "byMe": "Shared by me"
+  },
+  "byMe": {
+    "empty": "You haven't shared any chats yet.",
+    "people": "{count, plural, =0 {Only you} one {# person} other {# people}}",
+    "removed": "Removed by our team",
+    "copy": "Copy link to {title}",
+    "stop": "Stop sharing {title}",
+    "more": "Show more"
+  },
+  "report": {
+    "open": "Report",
+    "title": "Report this chat",
+    "reason": "What's wrong with it?",
+    "reasons": {
+      "harmful": "Dangerous or illegal",
+      "harassment": "Harassment or hate",
+      "sexual": "Sexual content",
+      "private": "Someone's private information",
+      "scam": "Scam or malware",
+      "other": "Something else"
+    },
+    "note": "Details (optional)",
+    "submit": "Send report",
+    "errors": {
+      "reason": "Choose a reason.",
+      "rateLimited": "Too many reports. Try again later.",
+      "gone": "This chat isn't available anymore."
+    },
+    "doneTitle": "Report sent",
+    "doneBody": "Our team will review it.",
+    "close": "Close"
   }
 }

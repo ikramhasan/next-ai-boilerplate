@@ -10,6 +10,7 @@ import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db/client";
 import { user as userTable } from "@/db/schema/auth";
+import { env } from "@/env";
 import {
   DEFAULT_LOCALE,
   isLocale,
@@ -23,12 +24,26 @@ import { translateKey } from "@/i18n/server";
 import { isUserBanned, SIGNUPS_CLOSED_MESSAGE } from "@/lib/admin/enforcement";
 import { passkeyChangeRuleFor } from "@/lib/auth/admin-verification";
 import { type AuthEventType, recordAuthEvent } from "@/lib/auth/audit";
+import {
+  DEVICE_MAX_AGE_SECONDS,
+  deviceCookieName,
+  newDeviceToken,
+} from "@/lib/auth/device-token";
 import { isEmailDomainRefused } from "@/lib/auth/email-domains";
 import { mailboxOf } from "@/lib/auth/mailbox";
 import { notifyPasswordChanged } from "@/lib/auth/notices";
 import { consumeRateLimit, emailKey } from "@/lib/auth/rate-limit";
+import {
+  carryDevice,
+  deviceTokenOf,
+  findLiveSession,
+  forgetDevices,
+  type LiveSession,
+  noteSignIn,
+} from "@/lib/auth/sign-in-devices";
 import { isSessionFresh } from "@/lib/auth/sudo";
 import { GIFT_COOKIE } from "@/lib/gifts/code";
+import { log } from "@/lib/log";
 import { REFERRAL_COOKIE, referralCodeOfCookies } from "@/lib/referrals/code";
 import { mayCreateAccount } from "@/lib/waitlist/store";
 
@@ -414,6 +429,7 @@ async function auditOutcome(outcome: Outcome, lookup: SessionLookup) {
   await recordAuthEvent({ type: event, userId: user?.id ?? null, headers });
   if (path === "/change-password" && user) {
     notifyPasswordChanged(user, "changed", headers);
+    await forgetDevices(user.id, "recent", headers);
   }
 }
 
@@ -535,6 +551,81 @@ function forgetInvite(ctx: HookContext) {
 }
 
 /**
+ * Where a new session replaces the one the request came with, for the same
+ * user. Everywhere else a new session is a sign-in: a path missing here sends
+ * an email too many, never one too few.
+ */
+const REPLACES_SESSION = /^\/(?:change-password$|two-factor\/)/;
+
+/** The session a request came with, for `noteDevice` (the after hook). */
+const cameWith = new WeakMap<object, LiveSession>();
+
+/** `/get-session` never starts a session, and runs on every request. */
+async function rememberSession(ctx: HookContext) {
+  if (ctx.path === "/get-session") {
+    return;
+  }
+  const token = await ctx.getSignedCookie(
+    ctx.context.authCookies.sessionToken.name,
+    ctx.context.secret,
+  );
+  const live = token ? await findLiveSession(token) : null;
+  if (live) {
+    cameWith.set(ctx.context, live);
+  }
+}
+
+/**
+ * A session began in this request: remember its device, and email the user
+ * when it is a new one (`sign-in-devices.ts`). Here rather than by listing
+ * the ways to sign in, so one added later is covered: only a session that
+ * replaces the one the request came with (a password change, two-factor
+ * turned on or off) is not a sign-in. A password sign-in that still needs
+ * its second factor has no new session here. A failure is logged: it must
+ * not turn a good sign-in into an error.
+ */
+async function noteDevice(ctx: HookContext) {
+  const begun = ctx.context.newSession;
+  if (!begun || ctx.path === "/get-session") {
+    return;
+  }
+  const before = cameWith.get(ctx.context);
+  if (before?.id === begun.session.id) {
+    return;
+  }
+  const headers = requestHeaders(ctx);
+  try {
+    if (before?.userId === begun.user.id && REPLACES_SESSION.test(ctx.path)) {
+      if (before.deviceId) {
+        await carryDevice(before.deviceId, begun.session.id);
+      }
+      return;
+    }
+    // Kept when there is one: other accounts used in this browser know it.
+    const token = deviceTokenOf(headers) ?? newDeviceToken();
+    const secure = env.BETTER_AUTH_URL.startsWith("https:");
+    ctx.setCookie(deviceCookieName(secure), token, {
+      path: "/",
+      maxAge: DEVICE_MAX_AGE_SECONDS,
+      sameSite: "lax",
+      httpOnly: true,
+      secure,
+    });
+    const signIn = {
+      user: begun.user,
+      sessionId: begun.session.id,
+      token,
+      userAgent: headers?.get("user-agent") ?? null,
+    };
+    // Once more after a failure (a dropped connection): nothing else would
+    // ever tell the user about this session.
+    await noteSignIn(signIn).catch(() => noteSignIn(signIn));
+  } catch (error) {
+    log.error("[auth] failed to note a sign-in's device", error);
+  }
+}
+
+/**
  * Users mid-enrollment have a session; users signing in with a second
  * factor do not. Remembered per request between the before and after hooks.
  */
@@ -554,6 +645,7 @@ export const appSecurity = () =>
             }
             await refuseBannedSession(ctx);
             refuseServerOnly(ctx.path, Boolean(ctx.request));
+            await rememberSession(ctx);
             const body = bodyOf(ctx);
             const headers = requestHeaders(ctx);
             checkInput(
@@ -583,6 +675,8 @@ export const appSecurity = () =>
           handler: createAuthMiddleware(async (ctx) => {
             await padToFloor(ctx.path, ctx.context);
             const returned = ctx.context.returned;
+            // Before the language: the email uses the one the account had.
+            await noteDevice(ctx);
             await settleLocale(ctx);
             forgetInvite(ctx);
             await auditOutcome(

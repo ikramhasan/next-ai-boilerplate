@@ -1,7 +1,7 @@
 import { MAX_TEXT_BYTES } from "@/lib/attachments/limits";
 
 /*
- * Text uploads (CSV, TSV, plain text, Markdown) and the text the spreadsheet
+ * Text uploads (CSV, plain text, JSON, code…) and the text the spreadsheet
  * reader writes. Pure and deterministic: the same bytes always give the same
  * string, because the stored result is what the model reads on every turn.
  */
@@ -17,6 +17,11 @@ const UTF8_BOM = [0xef, 0xbb, 0xbf] as const;
 // still refused.
 // biome-ignore lint/suspicious/noControlCharactersInRegex: the point of it.
 const BINARY_CONTROLS = /[\u0000-\u0008\u000b\u000e-\u001f]/;
+
+/** Text no upload may hold (`not_text`). */
+export function hasBinaryControls(text: string): boolean {
+  return BINARY_CONTROLS.test(text);
+}
 
 function hasPrefix(bytes: Uint8Array, prefix: readonly number[]) {
   return prefix.every((byte, index) => bytes[index] === byte);
@@ -59,7 +64,7 @@ function decodeAny(bytes: Uint8Array): string | null {
  */
 export function decodeText(bytes: Uint8Array): DecodedText {
   const text = decodeAny(bytes);
-  if (text === null || BINARY_CONTROLS.test(text)) {
+  if (text === null || hasBinaryControls(text)) {
     return { ok: false, code: "not_text" };
   }
   if (text.trim() === "") {

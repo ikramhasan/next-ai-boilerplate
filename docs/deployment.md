@@ -344,6 +344,11 @@ on every change.
 - **Gift codes** (`gift`, `gift_code`, `gift_claim`) are kept forever, as
   hashes: neither a code nor an address can be read from them. The same
   rotation forgets who had which gift; the codes keep working.
+- **Known devices** (`sign_in_device`: a hash of the browser's cookie and a
+  name like "Chrome on Windows") are deleted 400 days after the last sign-in
+  from that browser, by the daily `sign-in-devices-prune` task, or with the
+  account. Rotating `BETTER_AUTH_SECRET` breaks the links in new sign-in
+  emails already sent.
 - **Admin audit rows** (`admin_event`) are kept forever; the target's email
   is copied into the row, so it outlives a deleted account.
 
@@ -540,8 +545,13 @@ users see "Dictation isn't available right now."
 
 ## 15. Connections (Composio)
 
-Optional. Without `COMPOSIO_API_KEY` the app has no connections page and
-the model has no connection tools.
+Optional. Without `COMPOSIO_API_KEY` the connections page lists no apps and
+the model has no connection tools. (Users can still add MCP servers of their
+own there. `MCP_SERVERS_ENABLED=false` turns that off, and with both off the
+page is gone. The app must be able to reach public https addresses for it, and
+never needs `MCP_TEST_ORIGINS`, which is for tests. What users saved for their
+servers is encrypted under `BETTER_AUTH_SECRET`: after a new secret they enter
+their headers and sign in again.)
 
 1. Create a project at platform.composio.dev and copy its API key into
    `COMPOSIO_API_KEY`. Use a project of its own for production: the key can

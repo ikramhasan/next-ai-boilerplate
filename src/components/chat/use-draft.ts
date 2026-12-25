@@ -35,6 +35,15 @@ export function clearDraft(key: string) {
   write(key, "");
 }
 
+/**
+ * Put text into a chat's composer from another page (`new`: a new chat),
+ * under what may be waiting there.
+ */
+export function addToDraft(key: string, text: string) {
+  const waiting = read(key).trimEnd();
+  write(key, waiting ? `${waiting}\n\n${text}` : text);
+}
+
 export function useDraft(key: string) {
   const [value, setValue] = useState("");
   const [loadedKey, setLoadedKey] = useState<string | null>(null);

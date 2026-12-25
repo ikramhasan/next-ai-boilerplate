@@ -22,6 +22,10 @@ const ICONS: Record<DocumentFormat, unknown> = {
   tsv: FileSpreadsheetIcon,
   txt: FileTextIcon,
   md: FileTextIcon,
+  json: FileCodeIcon,
+  html: FileCodeIcon,
+  xml: FileCodeIcon,
+  yaml: FileCodeIcon,
 };
 
 const TONES: Record<DocumentFormat, string> = {
@@ -32,6 +36,10 @@ const TONES: Record<DocumentFormat, string> = {
   tsv: "success",
   txt: "primary",
   md: "primary",
+  json: "primary",
+  html: "primary",
+  xml: "primary",
+  yaml: "primary",
 };
 
 describe("fileKindOf", () => {
@@ -81,10 +89,7 @@ describe("fileKindOf", () => {
     expect(fileKindOf("application/zip", "assets.zip").icon).toBe(
       FileArchiveIcon,
     );
-    expect(fileKindOf("application/json", "schema.json").icon).toBe(
-      FileCodeIcon,
-    );
-    expect(fileKindOf("text/html", "page.html").label).toBe("Code");
+    expect(fileKindOf("text/css", "app.css").label).toBe("Code");
     expect(
       fileKindOf("application/vnd.oasis.opendocument.presentation", "a.odp")
         .label,
@@ -118,7 +123,7 @@ describe("fileKindOf", () => {
       ["application/vnd.oasis.opendocument.presentation", "a.odp"],
       ["application/vnd.oasis.opendocument.spreadsheet", "a.ods"],
       ["application/zip", "assets.zip"],
-      ["text/html", "page.html"],
+      ["text/css", "app.css"],
       ["audio/mpeg", "talk.mp3"],
       ["video/mp4", "clip.mp4"],
       ["text/plain", "notes.txt"],

@@ -46,7 +46,7 @@ const SANDBOX_TOOLS = [
 ];
 
 const TYPES =
-  "images (PNG, JPEG, GIF, WebP), PDF, Word, PowerPoint, Excel, CSV, TSV, text and Markdown";
+  "images (PNG, JPEG, GIF, WebP), PDF, Word, PowerPoint, Excel, CSV, TSV, Markdown, JSON, HTML, XML, YAML, text and code";
 
 /** What the model reads; refusals without an entry get the last sentence. */
 const REFUSALS: Partial<Record<AttachmentRejection, string>> = {
@@ -66,7 +66,7 @@ const TEMPORARY: ReadonlySet<AttachmentRejection> = new Set([
 ]);
 
 /** `[`, `]` and `\\` would end the Markdown label early. */
-function savedFileOutput(file: {
+export function savedFileOutput(file: {
   id: string;
   filename: string;
   image: boolean;
@@ -123,7 +123,7 @@ const SLOT_POLL_MS = 250;
 const SLOT_WAIT_MS = 60_000;
 
 /** Wait for one of the user's upload slots: calls of one step run at once. */
-async function withSaveSlot<T>(
+export async function withSaveSlot<T>(
   userId: string,
   work: () => Promise<T>,
 ): Promise<T> {

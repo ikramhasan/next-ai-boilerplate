@@ -54,9 +54,16 @@ type Served = {
   etag: string;
 };
 
-/** The upload's media type, from the stored name's (server-chosen) extension. */
+/**
+ * The upload's media type, from the stored name's (server-chosen) extension.
+ * What a browser would run as a page is named plain text: one more reason,
+ * besides the download and the sandbox, why it never does.
+ */
 function documentType(filename: string): string | null {
   const format = documentFormatOfName(filename);
+  if (format === "html" || format === "xml") {
+    return "text/plain";
+  }
   return format ? DOCUMENT_TYPES[format].mediaType : null;
 }
 

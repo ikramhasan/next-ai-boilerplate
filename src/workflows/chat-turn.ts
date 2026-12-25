@@ -79,6 +79,12 @@ export interface ChatTurnInput {
    */
   memory?: boolean;
   /**
+   * The user's own MCP servers (the server tools and their prompt
+   * paragraph) are on for this turn: they had one switched on when it
+   * started. Absent in runs started before these existed: off.
+   */
+  servers?: boolean;
+  /**
    * The owner's tool permission mode when the turn started (also on the
    * run row): `ask` or `bypass` (`approval.ts`). Absent in older runs:
    * `ask`.
@@ -112,6 +118,7 @@ export async function chatTurn(input: ChatTurnInput) {
   const features: ChatToolFeatures = {
     connections: input.connections === true,
     memory: input.memory === true,
+    servers: input.servers === true,
   };
   const agent = new WorkflowAgent({
     model: chatModel(input.model),

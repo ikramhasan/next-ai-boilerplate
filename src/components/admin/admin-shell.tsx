@@ -5,6 +5,7 @@ import {
   BanknoteIcon,
   ChartColumnIcon,
   ChevronsUpDownIcon,
+  FlagIcon,
   GiftIcon,
   HandshakeIcon,
   LayoutDashboardIcon,
@@ -46,6 +47,7 @@ import {
   SidebarHeader,
   SidebarInset,
   SidebarMenu,
+  SidebarMenuBadge,
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarProvider,
@@ -63,10 +65,11 @@ import { wipeDevice } from "@/lib/sync/client/wipe";
 import { isTheme } from "@/lib/theme";
 import { AdminShellMarker } from "./admin-fallback";
 import { initialsOf } from "./admin-format";
+import { useAdminFormat } from "./use-admin-format";
 
 /*
  * The admin area's frame: its own sidebar (Overview, Users, Usage,
- * Revenue and Referrals when paid plans are on, Feedback, Waitlist, Audit log,
+ * Revenue and Referrals when paid plans are on, Feedback, Reports, Waitlist, Audit log,
  * Settings), a way back to the chat, and the
  * signed-in admin with the theme and sign-out. Same look as the app shell: an icon rail when
  * collapsed on desktop (the collapsed state shares the app's cookie), a
@@ -88,6 +91,7 @@ const NAV = [
   { href: "/admin/referrals", label: "referrals", icon: HandshakeIcon },
   { href: "/admin/gifts", label: "gifts", icon: GiftIcon },
   { href: "/admin/feedback", label: "feedback", icon: MessageSquareHeartIcon },
+  { href: "/admin/reports", label: "reports", icon: FlagIcon },
   { href: "/admin/waitlist", label: "waitlist", icon: UserRoundPlusIcon },
   { href: "/admin/audit", label: "audit", icon: ScrollTextIcon },
   { href: "/admin/settings", label: "settings", icon: SettingsIcon },
@@ -132,6 +136,7 @@ async function signOutEverywhere() {
 export function AdminShell({
   user,
   billing = false,
+  openReports = 0,
   defaultOpen = true,
   activeHref,
   onSignOut = signOutEverywhere,
@@ -141,6 +146,8 @@ export function AdminShell({
   user: AdminShellUser;
   /** Paid plans are on (`billingEnabled`): the Revenue and Referrals pages exist. */
   billing?: boolean;
+  /** Reported links waiting for a decision. */
+  openReports?: number;
   /** Stories pass a no-op. */
   onSignOut?: () => Promise<void>;
   /**
@@ -160,6 +167,7 @@ export function AdminShell({
         <AdminSidebar
           user={user}
           billing={billing}
+          openReports={openReports}
           activeHref={activeHref}
           onSignOut={onSignOut}
           prefetch={prefetch}
@@ -173,17 +181,20 @@ export function AdminShell({
 function AdminSidebar({
   user,
   billing,
+  openReports,
   activeHref,
   onSignOut,
   prefetch,
 }: {
   user: AdminShellUser;
   billing: boolean;
+  openReports: number;
   activeHref?: string;
   onSignOut: () => Promise<void>;
   prefetch?: boolean;
 }) {
   const t = useTranslations("admin.shell");
+  const format = useAdminFormat();
   const pathname = usePathname();
   const active = activeHref ?? activeAdminHref(pathname);
   const { isMobile, setOpenMobile } = useSidebar();
@@ -242,6 +253,16 @@ function AdminSidebar({
                       <Icon />
                       <span>{t(`nav.${label}`)}</span>
                     </SidebarMenuButton>
+                    {label === "reports" && openReports > 0 ? (
+                      <SidebarMenuBadge>
+                        <span aria-hidden="true">
+                          {format.count(openReports)}
+                        </span>
+                        <span className="sr-only">
+                          {t("reportsWaiting", { count: openReports })}
+                        </span>
+                      </SidebarMenuBadge>
+                    ) : null}
                   </SidebarMenuItem>
                 ))}
               </SidebarMenu>

@@ -19,6 +19,7 @@ import {
 } from "@/lib/gifts/code";
 import { previewGift } from "@/lib/gifts/store";
 import { log } from "@/lib/log";
+import { mcpServersEnabled } from "@/lib/mcp/config";
 import {
   REFERRAL_COOKIE,
   REFERRAL_COOKIE_MAX_AGE,
@@ -98,6 +99,7 @@ function isSignedInPath(pathname: string): boolean {
     pathname === "/settings" ||
     pathname.startsWith("/settings/") ||
     pathname === "/shared" ||
+    pathname.startsWith("/shared/") ||
     pathname === "/referrals" ||
     isConnectionsPath(pathname)
   );
@@ -129,6 +131,12 @@ function isSwitchedOff(pathname: string): boolean {
     pathname === "/admin/referrals"
   ) {
     return !billingEnabled();
+  }
+  if (pathname.startsWith("/connections/servers/")) {
+    return !mcpServersEnabled();
+  }
+  if (pathname === "/connections") {
+    return !(connectionsEnabled() || mcpServersEnabled());
   }
   return isConnectionsPath(pathname) && !connectionsEnabled();
 }

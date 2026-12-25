@@ -1,5 +1,5 @@
 {
-  "id": "03235b78-5bc7-4024-9132-34ecdad59ad5",
+  "id": "f9ffac8c-a7e9-4110-93b4-10c50d845fd5",
   "prevId": "b40d25b1-ce94-4193-b2d6-ff56754cec36",
   "version": "7",
   "dialect": "postgresql",
@@ -1737,6 +1737,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "device_id": {
+          "name": "device_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -1767,6 +1773,21 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "session_device_id_idx": {
+          "name": "session_device_id_idx",
+          "columns": [
+            {
+              "expression": "device_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
@@ -1782,6 +1803,19 @@
           ],
           "onDelete": "cascade",
           "onUpdate": "no action"
+        },
+        "session_device_id_sign_in_device_id_fk": {
+          "name": "session_device_id_sign_in_device_id_fk",
+          "tableFrom": "session",
+          "tableTo": "sign_in_device",
+          "columnsFrom": [
+            "device_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -1791,6 +1825,163 @@
           "nullsNotDistinct": false,
           "columns": [
             "token"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.sign_in_device": {
+      "name": "sign_in_device",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "uuidv7()"
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "token_hash": {
+          "name": "token_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "browser": {
+          "name": "browser",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "os": {
+          "name": "os",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "locale": {
+          "name": "locale",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "alert_id": {
+          "name": "alert_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "alert_tried_at": {
+          "name": "alert_tried_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "settled_at": {
+          "name": "settled_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "ended_at": {
+          "name": "ended_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "last_sign_in_at": {
+          "name": "last_sign_in_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "sign_in_device_user_id_idx": {
+          "name": "sign_in_device_user_id_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "sign_in_device_alert_id_idx": {
+          "name": "sign_in_device_alert_id_idx",
+          "columns": [
+            {
+              "expression": "alert_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "sign_in_device_unsettled_idx": {
+          "name": "sign_in_device_unsettled_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"sign_in_device\".\"settled_at\" is null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "sign_in_device_user_id_user_id_fk": {
+          "name": "sign_in_device_user_id_user_id_fk",
+          "tableFrom": "sign_in_device",
+          "tableTo": "user",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "sign_in_device_token_hash_key": {
+          "name": "sign_in_device_token_hash_key",
+          "nullsNotDistinct": false,
+          "columns": [
+            "token_hash"
           ]
         }
       },
@@ -1952,6 +2143,12 @@
         "locale": {
           "name": "locale",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "devices_known_since": {
+          "name": "devices_known_since",
+          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         },
@@ -5663,18 +5860,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "gift_id": {
-          "name": "gift_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "gift_code_id": {
-          "name": "gift_code_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -5841,44 +6026,6 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
-        },
-        "credit_grant_gift_key": {
-          "name": "credit_grant_gift_key",
-          "columns": [
-            {
-              "expression": "gift_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"credit_grant\".\"gift_id\" is not null",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "credit_grant_gift_code_id_idx": {
-          "name": "credit_grant_gift_code_id_idx",
-          "columns": [
-            {
-              "expression": "gift_code_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"credit_grant\".\"gift_code_id\" is not null",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
         }
       },
       "foreignKeys": {
@@ -5946,45 +6093,15 @@
           ],
           "onDelete": "cascade",
           "onUpdate": "no action"
-        },
-        "credit_grant_gift_id_gift_id_fk": {
-          "name": "credit_grant_gift_id_gift_id_fk",
-          "tableFrom": "credit_grant",
-          "tableTo": "gift",
-          "columnsFrom": [
-            "gift_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "credit_grant_gift_code_id_gift_code_id_fk": {
-          "name": "credit_grant_gift_code_id_gift_code_id_fk",
-          "tableFrom": "credit_grant",
-          "tableTo": "gift_code",
-          "columnsFrom": [
-            "gift_code_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {
-        "credit_grant_gift_check": {
-          "name": "credit_grant_gift_check",
-          "value": "(\"credit_grant\".\"kind\" = 'gift') = (\"credit_grant\".\"gift_id\" is not null) and (\"credit_grant\".\"kind\" = 'gift') = (\"credit_grant\".\"gift_code_id\" is not null) and (\"credit_grant\".\"kind\" <> 'gift' or \"credit_grant\".\"amount_micros\" > 0)"
-        },
         "credit_grant_kind_check": {
           "name": "credit_grant_kind_check",
-          "value": "\"credit_grant\".\"kind\" in ('signup', 'admin', 'subscription', 'subscription_topup', 'subscription_expiry', 'credit_pack', 'credit_pack_refund', 'referral', 'referral_refund', 'gift')"
+          "value": "\"credit_grant\".\"kind\" in ('signup', 'admin', 'subscription', 'subscription_topup', 'subscription_expiry', 'credit_pack', 'credit_pack_refund', 'referral', 'referral_refund')"
         },
         "credit_grant_referral_check": {
           "name": "credit_grant_referral_check",
@@ -6395,277 +6512,6 @@
         "message_feedback_comment_length_check": {
           "name": "message_feedback_comment_length_check",
           "value": "\"message_feedback\".\"comment\" is null or char_length(\"message_feedback\".\"comment\") between 1 and 2000"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.gift": {
-      "name": "gift",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "uuidv7()"
-        },
-        "name": {
-          "name": "name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "credit_micros": {
-          "name": "credit_micros",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "code_count": {
-          "name": "code_count",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "uses_per_code": {
-          "name": "uses_per_code",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "expires_at": {
-          "name": "expires_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_by": {
-          "name": "created_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "ended_at": {
-          "name": "ended_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {
-        "gift_created_at_idx": {
-          "name": "gift_created_at_idx",
-          "columns": [
-            {
-              "expression": "created_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "gift_created_by_idx": {
-          "name": "gift_created_by_idx",
-          "columns": [
-            {
-              "expression": "created_by",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "gift_created_by_user_id_fk": {
-          "name": "gift_created_by_user_id_fk",
-          "tableFrom": "gift",
-          "tableTo": "user",
-          "columnsFrom": [
-            "created_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "gift_credit_check": {
-          "name": "gift_credit_check",
-          "value": "\"gift\".\"credit_micros\" between 1 and 10000000000"
-        },
-        "gift_shape_check": {
-          "name": "gift_shape_check",
-          "value": "(\"gift\".\"code_count\" = 1 and \"gift\".\"uses_per_code\" between 1 and 100000) or (\"gift\".\"uses_per_code\" = 1 and \"gift\".\"code_count\" between 1 and 500)"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.gift_claim": {
-      "name": "gift_claim",
-      "schema": "",
-      "columns": {
-        "gift_id": {
-          "name": "gift_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "mailbox_hash": {
-          "name": "mailbox_hash",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "claimed_at": {
-          "name": "claimed_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "gift_claim_gift_id_gift_id_fk": {
-          "name": "gift_claim_gift_id_gift_id_fk",
-          "tableFrom": "gift_claim",
-          "tableTo": "gift",
-          "columnsFrom": [
-            "gift_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "gift_claim_pkey": {
-          "name": "gift_claim_pkey",
-          "columns": [
-            "gift_id",
-            "mailbox_hash"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.gift_code": {
-      "name": "gift_code",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "uuidv7()"
-        },
-        "gift_id": {
-          "name": "gift_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "code_hash": {
-          "name": "code_hash",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "hint": {
-          "name": "hint",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "max_uses": {
-          "name": "max_uses",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "uses": {
-          "name": "uses",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        }
-      },
-      "indexes": {
-        "gift_code_gift_id_idx": {
-          "name": "gift_code_gift_id_idx",
-          "columns": [
-            {
-              "expression": "gift_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "gift_code_gift_id_gift_id_fk": {
-          "name": "gift_code_gift_id_gift_id_fk",
-          "tableFrom": "gift_code",
-          "tableTo": "gift",
-          "columnsFrom": [
-            "gift_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "gift_code_code_hash_key": {
-          "name": "gift_code_code_hash_key",
-          "nullsNotDistinct": false,
-          "columns": [
-            "code_hash"
-          ]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {
-        "gift_code_uses_check": {
-          "name": "gift_code_uses_check",
-          "value": "\"gift_code\".\"uses\" between 0 and \"gift_code\".\"max_uses\""
         }
       },
       "isRLSEnabled": false

@@ -3,6 +3,8 @@ import {
   askUserInput,
   askUserOutput,
   type ChatToolName,
+  callServerToolInput,
+  callServerToolOutput,
   composioGetToolSchemasInput,
   composioManageConnectionsInput,
   composioManageConnectionsOutput,
@@ -13,6 +15,9 @@ import {
   currentTimeOutput,
   deleteMemoryInput,
   deleteMemoryOutput,
+  findServerToolsInput,
+  findServerToolsOutput,
+  readServerResourceInput,
   readWebPageInput,
   readWebPageOutput,
   requestApprovalInput,
@@ -31,6 +36,7 @@ import type {
   SharedChatMessagePart,
   SharedMultiExecuteOutput,
   SharedSandboxOutput,
+  SharedServerOutput,
   SharedToolSchemas,
 } from "./types";
 
@@ -56,7 +62,8 @@ import type {
  * sources); never snippets or a page's text. Memory: that an entry was
  * saved, updated or removed; never its text or id (facts about the owner). Connections: which apps and
  * which actions were involved and whether it worked; never arguments, what
- * an app returned, account or connection ids, sessions or links.
+ * an app returned, account or connection ids, sessions or links. The owner's
+ * own MCP servers: that one was used and whether it worked, not even which.
  */
 
 type SharedInput<Name extends ChatToolName> = SharedToolSchemas[Name]["input"];
@@ -161,6 +168,12 @@ function multiExecuteOutcome(output: unknown): SharedMultiExecuteOutput {
 
 /** Only the provider's logo host, as the app's CSP allows it. */
 const LOGO_PREFIX = "https://logos.composio.dev/";
+
+/** Only whether the owner's server did what it was asked. */
+function serverOutcome(output: unknown): SharedServerOutput | undefined {
+  const answer = parsed(callServerToolOutput, output);
+  return answer ? { worked: answer.outcome === "done" } : undefined;
+}
 
 const TOOL_PROJECTIONS: ToolProjections = {
   getCurrentTime: {
@@ -315,6 +328,22 @@ const TOOL_PROJECTIONS: ToolProjections = {
   deleteMemory: {
     input: (input) => (parsed(deleteMemoryInput, input) ? {} : undefined),
     output: (output) => (parsed(deleteMemoryOutput, output) ? {} : undefined),
+  },
+  // The owner's own servers may be private down to their names: a viewer
+  // learns that a connected tool was used, and whether it worked. What the
+  // assistant wrote from the results is the conversation, and is shown.
+  findServerTools: {
+    input: (input) => (parsed(findServerToolsInput, input) ? {} : undefined),
+    output: (output) =>
+      parsed(findServerToolsOutput, output) ? {} : undefined,
+  },
+  callServerTool: {
+    input: (input) => (parsed(callServerToolInput, input) ? {} : undefined),
+    output: serverOutcome,
+  },
+  readServerResource: {
+    input: (input) => (parsed(readServerResourceInput, input) ? {} : undefined),
+    output: serverOutcome,
   },
 };
 

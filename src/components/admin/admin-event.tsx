@@ -5,8 +5,12 @@ import {
   CircleCheckIcon,
   CoinsIcon,
   EyeIcon,
+  FlagOffIcon,
   GaugeIcon,
   GiftIcon,
+  GlobeIcon,
+  Link2OffIcon,
+  LinkIcon,
   LogOutIcon,
   MegaphoneIcon,
   MegaphoneOffIcon,
@@ -76,7 +80,11 @@ type ActionKey =
   | "referralApprove"
   | "referralReject"
   | "giftCreate"
-  | "giftEnd";
+  | "giftEnd"
+  | "settingsPublicLinksEnabled"
+  | "shareTakeDown"
+  | "shareRestore"
+  | "shareDismissReports";
 
 interface ActionInfo {
   /** `admin.events.actions.<key>`. */
@@ -183,6 +191,22 @@ const ADMIN_ACTIONS: Record<string, ActionInfo> = {
   },
   "gift.create": { key: "giftCreate", icon: GiftIcon, tone: "success" },
   "gift.end": { key: "giftEnd", icon: GiftIcon, tone: "default" },
+  "settings.public_links_enabled": {
+    key: "settingsPublicLinksEnabled",
+    icon: GlobeIcon,
+    tone: "accent",
+  },
+  "share.take_down": {
+    key: "shareTakeDown",
+    icon: Link2OffIcon,
+    tone: "danger",
+  },
+  "share.restore": { key: "shareRestore", icon: LinkIcon, tone: "success" },
+  "share.dismiss_reports": {
+    key: "shareDismissReports",
+    icon: FlagOffIcon,
+    tone: "default",
+  },
 };
 
 /**
@@ -422,6 +446,15 @@ const SENTENCES: Record<
     key: "sentences.giftEnded",
     values: { gift: text(details.name) ?? "" },
   }),
+  "settings.public_links_enabled": (details) => ({
+    key:
+      details.enabled === false
+        ? "sentences.publicLinksOff"
+        : "sentences.publicLinksOn",
+  }),
+  "share.take_down": () => ({ key: "sentences.shareTakenDown" }),
+  "share.restore": () => ({ key: "sentences.shareRestored" }),
+  "share.dismiss_reports": () => ({ key: "sentences.shareReportsDismissed" }),
   "email_domain.set": (details) => ({
     key:
       details.rule === "allow"
@@ -510,6 +543,16 @@ function switchFacts(details: Details, t: EventsT, on: string, off: string) {
 function invitedFact(details: Details, t: EventsT): string | null {
   const email = text(details.inviteeEmail);
   return email ? t("facts.invited", { email }) : null;
+}
+
+function reportsFact(details: Details, t: EventsT): string[] {
+  const reports = number(details.reports);
+  const links = textList(details.shareIds).length;
+  return present([
+    reports ? t("facts.reports", { count: reports }) : null,
+    // One is what the sentence says.
+    links > 1 ? t("facts.links", { count: links }) : null,
+  ]);
 }
 
 const FACTS: Record<string, FactsOf> = {
@@ -659,6 +702,11 @@ const FACTS: Record<string, FactsOf> = {
         total: format.count(number(details.total) ?? 0),
       }),
     ]),
+  "settings.public_links_enabled": (details, t) =>
+    switchFacts(details, t, t("facts.on"), t("facts.off")),
+  "share.take_down": (details, t) => reportsFact(details, t),
+  "share.restore": (details, t) => reportsFact(details, t),
+  "share.dismiss_reports": (details, t) => reportsFact(details, t),
   "waitlist.remove": (details, t) =>
     details.wasInvited === true ? [t("facts.wasInvited")] : [],
 };

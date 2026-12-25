@@ -11,6 +11,7 @@
  * the numbers are in the viewer's language (`chat.tools.arguments`).
  */
 
+import { markInvisible } from "@/lib/mcp/text";
 import { listFormat, numberFormat } from "./intl-formats";
 import type { ToolWords } from "./tool-presentation";
 
@@ -220,4 +221,53 @@ export function summarizeArguments(
     return { key, label, value: describeValue(value, maxValue, words) };
   });
   return { lines, more: Math.max(0, entries.length - maxLines) };
+}
+
+function exactValue(value: unknown, words: ToolWords): string {
+  if (typeof value === "number") {
+    // As it is sent: a format would round it.
+    return String(value);
+  }
+  return typeof value === "string" && value !== ""
+    ? markInvisible(value)
+    : describeValue(value, Number.POSITIVE_INFINITY, words);
+}
+
+/**
+ * Every value of a call, however deep, whole and as it is sent: for a call
+ * that leaves the app for a server the user added, where what the card does
+ * not show is what a planted instruction would hide. Nothing is cut or
+ * masked, and characters nobody sees are spelled out.
+ */
+export function everyArgument(
+  args: unknown,
+  words: ToolWords,
+): (ArgumentLine & { secret: boolean })[] {
+  const lines: (ArgumentLine & { secret: boolean })[] = [];
+  const walk = (value: unknown, path: string[], label: string[]) => {
+    const nested =
+      typeof value === "object" && value !== null ? Object.entries(value) : [];
+    if (nested.length === 0) {
+      lines.push({
+        key: JSON.stringify(path),
+        label: label.join(" › "),
+        value: exactValue(value, words),
+        secret: path.some(isSecretKey),
+      });
+      return;
+    }
+    for (const [key, entry] of nested) {
+      const name = Array.isArray(value)
+        ? numberFormat(words.locale).format(Number(key) + 1)
+        : markInvisible(humanizeKey(key)) || words.t("arguments.value");
+      walk(entry, [...path, key], [...label, name]);
+    }
+  };
+  if (typeof args === "object" && args !== null) {
+    for (const [key, value] of Object.entries(args)) {
+      const name = markInvisible(humanizeKey(key));
+      walk(value, [key], [name || words.t("arguments.value")]);
+    }
+  }
+  return lines;
 }

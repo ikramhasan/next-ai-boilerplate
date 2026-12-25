@@ -578,3 +578,56 @@ describe("memory tools", () => {
     expect(JSON.stringify(projected)).not.toContain("mem_1");
   });
 });
+
+describe("the owner's own servers", () => {
+  const SECRETS = ["Payroll", "raise_salary", "Ada", "secret-uri", "9000"];
+
+  it("tell a viewer only that a connected tool was used and how it went", () => {
+    const parts = [
+      {
+        type: "tool-findServerTools",
+        input: { query: "raise_salary", server: "Payroll" },
+        output: {
+          servers: [{ name: "Payroll", status: "ready" }],
+          tools: [
+            {
+              server: "Payroll",
+              name: "raise_salary",
+              input: { type: "object" },
+            },
+          ],
+          resources: [],
+          note: "",
+        },
+        expected: {},
+      },
+      {
+        type: "tool-callServerTool",
+        input: {
+          server: "Payroll",
+          tool: "raise_salary",
+          arguments: { who: "Ada", to: 9000 },
+        },
+        output: { outcome: "done", text: "Ada now earns 9000" },
+        expected: { worked: true },
+      },
+      {
+        type: "tool-readServerResource",
+        input: { server: "Payroll", uri: "secret-uri" },
+        output: { outcome: "failed", text: "Ada" },
+        expected: { worked: false },
+      },
+    ];
+    for (const { expected, ...part } of parts) {
+      const projected = projectToolPart({
+        ...part,
+        toolCallId: "call-1",
+        state: "output-available",
+      });
+      expect(projected).toMatchObject({ input: {}, output: expected });
+      for (const secret of SECRETS) {
+        expect(JSON.stringify(projected)).not.toContain(secret);
+      }
+    }
+  });
+});

@@ -18,8 +18,8 @@ import {
  *
  * The type comes from the bytes: a signature at offset 0, and for ZIP
  * archives the parts inside. The client's MIME type is never consulted. The
- * filename is consulted in one place only: text formats (CSV, TSV, plain
- * text, Markdown) have no signature, so a file is taken as one of them only
+ * filename is consulted in one place only: text formats (CSV, plain text,
+ * JSON, HTML, code…) have no signature, so a file is taken as one of them only
  * when its name has that extension AND its content decodes as text. A name
  * never makes binary content acceptable, and never decides between the
  * formats that do have a signature.

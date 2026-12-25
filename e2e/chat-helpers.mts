@@ -16,7 +16,7 @@ import { MAX_CONCURRENT_RUNS_PER_USER } from "../src/lib/ai/limits.ts";
  */
 
 const MAILPIT = "http://127.0.0.1:54333/api/v1";
-const CAPTCHA = "XXXX.DUMMY.TOKEN.XXXX";
+export const CAPTCHA = "XXXX.DUMMY.TOKEN.XXXX";
 
 /*
  * Cloudflare's Turnstile script checks on its widget every 900 ms until it

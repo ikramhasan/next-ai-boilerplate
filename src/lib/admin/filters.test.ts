@@ -6,6 +6,7 @@ import {
   adminFeedbackFiltersToParams,
   adminGiftFiltersToParams,
   adminReferralFiltersToParams,
+  adminReportFiltersToParams,
   adminUserFiltersToParams,
   adminWaitlistFiltersToParams,
   DEFAULT_PAGE_SIZE,
@@ -20,6 +21,7 @@ import {
   parseAdminGiftFilters,
   parseAdminRange,
   parseAdminReferralFilters,
+  parseAdminReportFilters,
   parseAdminUserDetail,
   parseAdminUserFilters,
   parseAdminUserTab,
@@ -400,6 +402,26 @@ describe("the feedback list", () => {
           parseAdminFeedbackFilters(params),
         ).toString(),
       ).toBe(params.toString());
+    }
+  });
+});
+
+describe("reported links", () => {
+  it("shows the open ones for an empty or unknown status", () => {
+    const open = { status: "open", page: 1, pageSize: DEFAULT_PAGE_SIZE };
+    expect(parseAdminReportFilters({})).toEqual(open);
+    expect(parseAdminReportFilters({ status: "x", page: "0" })).toEqual(open);
+    expect(
+      adminReportFiltersToParams(parseAdminReportFilters({})).toString(),
+    ).toBe("");
+  });
+
+  it("round-trips every filter", () => {
+    for (const status of ["open", "removed", "dismissed"] as const) {
+      const filters = { status, page: 3, pageSize: 50 };
+      expect(
+        parseAdminReportFilters(adminReportFiltersToParams(filters)),
+      ).toEqual(filters);
     }
   });
 });

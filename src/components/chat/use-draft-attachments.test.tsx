@@ -5,7 +5,9 @@ import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { MESSAGES } from "@/i18n/messages";
 import { MAX_CONCURRENT_UPLOADS } from "@/lib/attachments/limits";
-import type { UploadedAttachment } from "@/lib/chat-ui/uploads";
+import { forgetPastes } from "@/lib/chat-ui/pasted-text";
+import { MAX_FILES, type UploadedAttachment } from "@/lib/chat-ui/uploads";
+import type { DraftAttachment } from "./use-draft-attachments";
 
 type Options = { onSent?: () => void; signal?: AbortSignal };
 type Started = {
@@ -49,8 +51,8 @@ function screenElement() {
   return { current: element };
 }
 
-const renderDraft = (alive = screenElement()) =>
-  renderHook(() => useDraftAttachments(alive), { wrapper: Messages });
+const renderDraft = (alive = screenElement(), chatKey = "new") =>
+  renderHook(() => useDraftAttachments(alive, chatKey), { wrapper: Messages });
 
 const file = (name: string) =>
   new File(["x"], name, { type: "application/pdf" });
@@ -91,6 +93,9 @@ describe("useDraftAttachments", () => {
   beforeEach(() => {
     started.length = 0;
     deleted.length = 0;
+    localStorage.clear();
+    sessionStorage.clear();
+    forgetPastes();
   });
 
   it("sends no more files at once than the server takes, the rest in order", async () => {
@@ -105,7 +110,7 @@ describe("useDraftAttachments", () => {
     expect(
       result.current.items.every((item) => item.state === "uploading"),
     ).toBe(true);
-    expect(result.current.uploading).toBe(true);
+    expect(result.current.held).toBe(true);
 
     // One finishes: the next one in line starts.
     await settle(() => upload("0.pdf").resolve(uploaded("0.pdf")));
@@ -158,7 +163,7 @@ describe("useDraftAttachments", () => {
       const [slow, fast] = result.current.items;
       expect(slow?.state).toBe("processing");
       expect(fast?.state).toBe("done");
-      expect(result.current.uploading).toBe(true);
+      expect(result.current.held).toBe(true);
     } finally {
       vi.useRealTimers();
     }
@@ -190,5 +195,299 @@ describe("useDraftAttachments", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  const LONG = "A line of a long paste.\r\n".repeat(400);
+  const LONG_LF = LONG.replaceAll("\r\n", "\n");
+
+  function only(items: readonly DraftAttachment[]): DraftAttachment {
+    const [item, ...rest] = items;
+    if (!item || rest.length > 0) {
+      throw new Error(`expected one item, got ${items.length}`);
+    }
+    return item;
+  }
+
+  it("attaches a long paste, leaves a short one, and names each", () => {
+    const { result } = renderDraft();
+    act(() => expect(result.current.addPaste("Two words")).toBeNull());
+    expect(result.current.items).toEqual([]);
+    act(() => expect(result.current.addPaste(LONG)).not.toBeNull());
+    act(() => expect(result.current.addPaste(LONG)).not.toBeNull());
+    expect(names()).toEqual(["Pasted text.txt", "Pasted text 2.txt"]);
+    expect(result.current.items[0]?.paste?.text).toBe(LONG_LF);
+  });
+
+  it("names a paste after what it holds", () => {
+    const { result } = renderDraft();
+    const json = JSON.stringify(Array.from({ length: 3000 }, (_, i) => i));
+    act(() => expect(result.current.addPaste(json)).toBe("Pasted text.json"));
+    expect(result.current.items[0]?.mediaType).toBe("application/json");
+    // Windows line ends hide nothing.
+    const notes = `# Notes\r\n\r\n${"## Part\r\n\r\n".repeat(600)}`;
+    act(() => expect(result.current.addPaste(notes)).toBe("Pasted text.md"));
+  });
+
+  it("leaves a paste to the field when no more files fit", () => {
+    const { result } = renderDraft();
+    act(() =>
+      result.current.add(
+        Array.from({ length: MAX_FILES }, (_, index) => file(`${index}.pdf`)),
+      ),
+    );
+    act(() => expect(result.current.addPaste(LONG)).toBeNull());
+    expect(result.current.items).toHaveLength(MAX_FILES);
+  });
+
+  it("holds the message while a paste's upload has failed, not for another file", async () => {
+    const { result } = renderDraft();
+    act(() => result.current.add([file("a.pdf")]));
+    await settle(() => upload("a.pdf").reject(new Error("network")));
+    expect(result.current.held).toBe(false);
+    act(() => void result.current.addPaste(LONG));
+    await settle(() => upload("Pasted text.txt").reject(new Error("network")));
+    expect(result.current.held).toBe(true);
+    const paste = result.current.items[1];
+    act(() => result.current.retry(paste?.localId ?? ""));
+    await settle(() => started.at(-1)?.resolve(uploaded("Pasted text.txt")));
+    expect(result.current.held).toBe(false);
+  });
+
+  it("gives a paste's text back and deletes its upload", async () => {
+    const { result } = renderDraft();
+    act(() => void result.current.addPaste(LONG));
+    await settle(() =>
+      upload("Pasted text.txt").resolve(uploaded("Pasted text.txt")),
+    );
+    let text: string | undefined;
+    act(() => {
+      text = result.current.takeText(only(result.current.items).localId);
+    });
+    expect(text).toBe(LONG_LF);
+    expect(result.current.items).toEqual([]);
+    expect(deleted).toEqual(["id-Pasted text.txt"]);
+    expect(localStorage.length).toBe(0);
+  });
+
+  it("uploads a paste again after a reload, until it is sent", async () => {
+    const first = renderDraft(undefined, "chat-1");
+    act(() => void first.result.current.addPaste(LONG));
+    first.unmount();
+
+    const second = renderDraft(undefined, "chat-1");
+    expect(only(second.result.current.items).paste?.text).toBe(LONG_LF);
+    expect(names()).toEqual(["Pasted text.txt", "Pasted text.txt"]);
+    await settle(() => started.at(-1)?.resolve(uploaded("Pasted text.txt")));
+    act(() => expect(second.result.current.take()).toHaveLength(1));
+    second.unmount();
+
+    // Another chat never had it, and this one no longer does.
+    expect(renderDraft(undefined, "chat-2").result.current.items).toEqual([]);
+    expect(renderDraft(undefined, "chat-1").result.current.items).toEqual([]);
+  });
+
+  it("brings the files of a message back, a paste with its text", async () => {
+    const part = (id: string, filename: string) => ({
+      url: `/api/attachments/${id}`,
+      mediaType: "text/plain",
+      filename,
+    });
+    const pasteId = "00000000-0000-4000-8000-000000000001";
+    const otherId = "00000000-0000-4000-8000-000000000002";
+    const { result } = renderDraft();
+    act(() => void result.current.addPaste(LONG));
+    await settle(() =>
+      upload("Pasted text.txt").resolve({
+        ...uploaded("Pasted text.txt"),
+        url: `/api/attachments/${pasteId}`,
+      }),
+    );
+    act(() => void result.current.take());
+    act(() =>
+      result.current.putBack([
+        part(pasteId, "Pasted text.txt"),
+        part(otherId, "notes.txt"),
+      ]),
+    );
+    expect(
+      result.current.items.map((item) => [item.name, item.paste?.text]),
+    ).toEqual([
+      ["Pasted text.txt", LONG_LF],
+      ["notes.txt", undefined],
+    ]);
+    expect(result.current.ready).toBe(2);
+    act(() => expect(result.current.take()).toHaveLength(2));
+  });
+
+  /** A reload: this tab's memory is gone, storage stays. */
+  const reload = forgetPastes;
+
+  async function pasteDone(hook: ReturnType<typeof renderDraft>["result"]) {
+    act(() => void hook.current.addPaste(LONG));
+    await settle(() => started.at(-1)?.resolve(uploaded("Pasted text.txt")));
+  }
+
+  it("does not upload a paste again when its chat is left and opened", async () => {
+    const first = renderDraft();
+    await pasteDone(first.result);
+    first.unmount();
+    const second = renderDraft();
+    expect(only(second.result.current.items).state).toBe("done");
+    second.unmount();
+    reload();
+    const third = renderDraft();
+    expect(only(third.result.current.items).paste?.text).toBe(LONG_LF);
+    expect(started).toHaveLength(1);
+  });
+
+  it("keeps a paste too long to store: its text in the tab, its file after a reload", async () => {
+    const huge = LONG_LF.repeat(250);
+    const first = renderDraft();
+    act(() => void first.result.current.addPaste(huge));
+    await settle(() => started.at(-1)?.resolve(uploaded("Pasted text.txt")));
+    first.unmount();
+    const second = renderDraft();
+    expect(only(second.result.current.items).paste?.text).toBe(huge);
+    second.unmount();
+    reload();
+    const third = renderDraft();
+    const item = only(third.result.current.items);
+    expect([item.state, item.paste?.text]).toEqual(["done", undefined]);
+    third.unmount();
+    // The tab closed, too.
+    reload();
+    sessionStorage.clear();
+    const fourth = renderDraft();
+    expect(only(fourth.result.current.items).state).toBe("done");
+    act(() => expect(fourth.result.current.take()).toHaveLength(1));
+  });
+
+  it("leaves another tab's paste alone", async () => {
+    const a = renderDraft();
+    await pasteDone(a.result);
+    // The other tab has a memory of its own, and pasted before it saw this.
+    reload();
+    const b = renderDraft(undefined, "chat-b");
+    b.unmount();
+    const key = Object.keys(localStorage)[0] ?? "";
+    const other = key.replace(/[^:]+$/, "other");
+    localStorage.setItem(
+      other,
+      (localStorage.getItem(key) ?? "").replace(/"id":"[^"]+"/, '"id":"other"'),
+    );
+    act(() => void a.result.current.take());
+    expect(Object.keys(localStorage)).toEqual([other]);
+  });
+
+  it("never shares an upload with another tab", async () => {
+    const a = renderDraft();
+    await pasteDone(a.result);
+    // Another tab: its own memory and session, the same storage.
+    reload();
+    sessionStorage.clear();
+    const b = renderDraft();
+    const shown = only(b.result.current.items);
+    expect([shown.state, shown.paste?.text]).toEqual(["uploading", LONG_LF]);
+    await settle(() =>
+      started.at(-1)?.resolve({ ...uploaded("p"), id: "b-upload" }),
+    );
+    act(() => b.result.current.remove(shown.localId));
+    expect(deleted).toEqual(["b-upload"]);
+    act(() =>
+      expect(a.result.current.take()[0]?.id).toBe("id-Pasted text.txt"),
+    );
+  });
+
+  it("restores no more pastes than a message holds, and keeps the rest", () => {
+    for (let index = 0; index < MAX_FILES + 1; index++) {
+      const { result, unmount } = renderDraft(undefined, "other");
+      act(() => void result.current.addPaste(LONG));
+      unmount();
+      const [key = ""] = Object.keys(localStorage).filter((name) =>
+        name.includes(":other:"),
+      );
+      const id = `paste-${index}`;
+      localStorage.setItem(
+        `chat-draft:new:paste:${id}`,
+        (localStorage.getItem(key) ?? "").replace(
+          /"id":"[^"]+"/,
+          `"id":"${id}"`,
+        ),
+      );
+      localStorage.removeItem(key);
+      reload();
+    }
+    const { result } = renderDraft();
+    expect(result.current.items).toHaveLength(MAX_FILES);
+    expect(localStorage).toHaveLength(MAX_FILES + 1);
+  });
+
+  it("uploads the pastes of a message again when the server lost them", async () => {
+    const { result } = renderDraft();
+    act(() => void result.current.addPaste(LONG));
+    const url = "/api/attachments/00000000-0000-4000-8000-000000000004";
+    await settle(() =>
+      started.at(-1)?.resolve({ ...uploaded("Pasted text.txt"), url }),
+    );
+    act(() => void result.current.take());
+    act(() =>
+      result.current.putBack(
+        [
+          { url, mediaType: "text/plain" },
+          {
+            url: "/api/attachments/00000000-0000-4000-8000-000000000005",
+            mediaType: "image/webp",
+            filename: "chart.png",
+          },
+        ],
+        true,
+      ),
+    );
+    // Any of the others may be the one that is gone: attached again by hand.
+    expect(result.current.items.map((item) => item.state)).toEqual([
+      "uploading",
+      "error",
+    ]);
+    expect(started).toHaveLength(2);
+  });
+
+  it("uploads a paste again before sending when its upload may be gone", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const { result } = renderDraft();
+      await pasteDone(result);
+      expect(result.current.refresh()).toBe(false);
+      vi.setSystemTime(Date.now() + 23 * 60 * 60 * 1000);
+      act(() => expect(result.current.refresh()).toBe(true));
+      expect(result.current.held).toBe(true);
+      await settle(() =>
+        started.at(-1)?.resolve({ ...uploaded("p"), id: "again" }),
+      );
+      expect(result.current.refresh()).toBe(false);
+      act(() => expect(result.current.take()[0]?.id).toBe("again"));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("takes a file that came back to a full composer once there is room", () => {
+    const { result } = renderDraft();
+    act(() =>
+      result.current.add(
+        Array.from({ length: MAX_FILES }, (_, index) => file(`${index}.pdf`)),
+      ),
+    );
+    act(() =>
+      result.current.putBack([
+        {
+          url: "/api/attachments/00000000-0000-4000-8000-000000000003",
+          mediaType: "text/plain",
+          filename: "notes.txt",
+        },
+      ]),
+    );
+    expect(result.current.items.at(-1)?.state).toBe("error");
+    act(() => result.current.remove(result.current.items[0]?.localId ?? ""));
+    expect(result.current.items.at(-1)?.state).toBe("done");
   });
 });

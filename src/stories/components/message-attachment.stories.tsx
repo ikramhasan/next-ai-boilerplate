@@ -221,9 +221,33 @@ function DocumentsStory() {
             type="text/plain"
             href="#"
           />
+          <MessageAttachmentFile
+            name="orders.json"
+            type="application/json"
+            size={48_100}
+            href="#"
+          />
+          <MessageAttachmentFile
+            name="landing.html"
+            type="text/html"
+            size={22_700}
+            href="#"
+          />
+          <MessageAttachmentFile
+            name="feed.xml"
+            type="application/xml"
+            size={9_300}
+            href="#"
+          />
+          <MessageAttachmentFile
+            name="ci.yaml"
+            type="application/yaml"
+            size={2_150}
+            href="#"
+          />
         </>
       }
-      text="Word, PowerPoint, Excel, CSV, TSV, Markdown and text (a reloaded chat knows no size)."
+      text="Word, PowerPoint, Excel, CSV, TSV, Markdown, text, JSON, HTML, XML and YAML (a reloaded chat knows no size)."
     />
   );
 }
@@ -451,7 +475,7 @@ export const stories: StoryFile = {
     {
       name: "Documents",
       description:
-        "Word, PowerPoint, Excel, CSV, TSV, Markdown and plain text, each with its own tile and label.",
+        "Word, PowerPoint, Excel, CSV, TSV, Markdown, plain text, JSON, HTML, XML and YAML, each with its own tile and label.",
       render: DocumentsStory,
     },
     {

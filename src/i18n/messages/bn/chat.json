@@ -162,6 +162,10 @@
     "cancel": "{name} বাতিল করুন",
     "remove": "{name} সরিয়ে দিন",
     "pastedFile": "পেস্ট করা ফাইল",
+    "pastedText": "{count, plural, =1 {পেস্ট করা লেখা} other {পেস্ট করা লেখা {count, number}}}",
+    "attached": "{name} সংযুক্ত হয়েছে",
+    "toText": "{name} লেখার ঘরে দেখান",
+    "toTextTooltip": "লেখার ঘরে দেখান",
     "types": {
       "image": "ছবি",
       "pdf": "PDF",
@@ -171,7 +175,11 @@
       "csv": "CSV",
       "tsv": "TSV",
       "txt": "টেক্সট",
-      "md": "Markdown"
+      "md": "Markdown",
+      "json": "JSON",
+      "html": "HTML",
+      "xml": "XML",
+      "yaml": "YAML"
     }
   },
   "uploadErrors": {
@@ -293,6 +301,7 @@
     "saveFilesFailed": "{count, plural, one {ফাইলটি সংরক্ষণ করা যায়নি} other {ফাইলগুলো সংরক্ষণ করা যায়নি}}",
     "moreDetails": "{count, plural, one {আরও #টি তথ্য} other {আরও #টি তথ্য}}",
     "moreActions": "{count, plural, one {আরও #টি কাজ দেখুন} other {আরও #টি কাজ দেখুন}}",
+    "showEverything": "সবটুকু দেখান",
     "hidden": "লুকানো",
     "memorySave": "{state, select, error {মেমরিতে সংরক্ষণ করা যায়নি} done {মেমরিতে সংরক্ষিত} other {মেমরিতে সংরক্ষণ হচ্ছে}}",
     "memoryUpdate": "{state, select, error {মেমরি হালনাগাদ করা যায়নি} done {মেমরি হালনাগাদ হয়েছে} other {মেমরি হালনাগাদ হচ্ছে}}",
@@ -326,7 +335,23 @@
     "runDeclinedCount": "{count, plural, one {{apps}-এ #টি কাজ চালানো হয়নি} other {{apps}-এ #টি কাজ চালানো হয়নি}}",
     "runDeclinedAny": "কাজগুলো চালানো হয়নি",
     "memorySaveDeclined": "মেমরিতে সংরক্ষণ করা হয়নি",
-    "memoryRemoveDeclined": "মেমরি থেকে সরানো হয়নি"
+    "memoryRemoveDeclined": "মেমরি থেকে সরানো হয়নি",
+    "serverFind": "{state, select, error {আপনার সার্ভারগুলো দেখা যায়নি} done {আপনার সার্ভারে টুল খুঁজেছে} other {আপনার সার্ভারে টুল খুঁজছে}}",
+    "serverCall": "{state, select, error {{server}-এ “{tool}” চালানো যায়নি} done {{server}-এ “{tool}” চালিয়েছে} other {{server}-এ “{tool}” চালাচ্ছে}}",
+    "serverCallAny": "{state, select, error {আপনার সার্ভার ব্যবহার করা যায়নি} done {আপনার সার্ভার ব্যবহার করেছে} other {আপনার সার্ভার ব্যবহার করছে}}",
+    "serverUnknown": "{server}-এ “{tool}” চলেছে কি না নিশ্চিত হওয়া যায়নি",
+    "serverStopped": "{server}-এ “{tool}” থামানো হয়েছে",
+    "serverSignIn": "{server}-এ আপনার সাইন ইন প্রয়োজন",
+    "serverRequest": "{server}-এ “{tool}” চালাবেন?",
+    "serverDeclined": "{server}-এ “{tool}” চালানো হয়নি",
+    "serverRead": "{state, select, error {{server} থেকে পড়া যায়নি} done {{server} থেকে পড়েছে} other {{server} থেকে পড়ছে}}",
+    "serverReadRequest": "{server} থেকে পড়তে দেবেন?",
+    "serverReadDeclined": "{server} থেকে পড়া হয়নি",
+    "serverAddress": "ঠিকানা",
+    "sharedServerFind": "{state, select, error {টুল খোঁজা যায়নি} done {টুল খুঁজেছে} other {টুল খুঁজছে}}",
+    "sharedServerCall": "{state, select, error {একটি সংযুক্ত টুল ব্যবহার করা যায়নি} done {একটি সংযুক্ত টুল ব্যবহার করেছে} other {একটি সংযুক্ত টুল ব্যবহার করছে}}",
+    "sharedServerRequest": "একটি সংযুক্ত টুল ব্যবহার করতে দেবেন?",
+    "sharedServerDeclined": "টুলটি ব্যবহার করা হয়নি"
   },
   "sources": {
     "title": "উৎস",
@@ -535,5 +560,29 @@
   },
   "approvals": {
     "waiting": "আপনার অনুমোদনের অপেক্ষায়"
+  },
+  "servers": {
+    "asks": "{server} জানতে চায়",
+    "send": "পাঠান",
+    "decline": "প্রত্যাখ্যান করুন",
+    "open": "পেজ খুলুন",
+    "done": "সম্পন্ন",
+    "optional": "(ঐচ্ছিক)",
+    "choose": "বেছে নিন",
+    "unusualAddress": "এই ঠিকানায় অস্বাভাবিক অক্ষর আছে। সাইটটি আপনার চেনা কি না নিশ্চিত হোন।",
+    "alwaysAllow": "এই টুলটিকে সবসময় অনুমতি দিন",
+    "signIn": "সাইন ইন করুন",
+    "signInTo": "{server}-এ সাইন ইন করুন",
+    "signedIn": "{server} প্রস্তুত",
+    "continueMessage": "আমি {server}-এ সাইন ইন করেছি।",
+    "dismiss": "এখন না",
+    "failed": "কাজটি হয়নি। আবার চেষ্টা করুন।",
+    "invalid": {
+      "required": "একটি মান লিখুন।",
+      "text": "{min} থেকে {max} অক্ষরের মধ্যে লিখুন।",
+      "number": "অনুমোদিত সীমার মধ্যে একটি সংখ্যা লিখুন।",
+      "format": "এটি সঠিক বিন্যাসে নেই।",
+      "choices": "অন্য সংখ্যক বিকল্প বেছে নিন।"
+    }
   }
 }
