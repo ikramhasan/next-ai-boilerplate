@@ -967,6 +967,54 @@ async function paste(page: Page, text: string) {
 
 const LONG_PASTE = "A line of a long paste.\n".repeat(400);
 
+test("a long paste is named after what it holds, and code can be attached", async ({
+  page,
+  baseURL,
+}) => {
+  const problems = watchConsole(page);
+  await signedIn(page, baseURL, "paste-types");
+  await page.goto("/", HYDRATED);
+  const rows = Array.from({ length: 600 }, (_, id) => ({ id, ok: true }));
+  const pastes = [
+    ["Pasted text.json", "JSON", JSON.stringify(rows, null, 2)],
+    [
+      "Pasted text.html",
+      "HTML",
+      `<!doctype html><html><body>${"<p>Hi</p>".repeat(700)}</body></html>`,
+    ],
+    ["Pasted text.md", "Markdown", `# Notes\n\n${"- **one**\n".repeat(700)}`],
+    ["Pasted text.txt", "Text", LONG_PASTE],
+  ] as const;
+  for (const [name, label, text] of pastes) {
+    await paste(page, text);
+    await expect(page.locator(`[data-attachment="${name}"]`)).toContainText(
+      `${label} ·`,
+    );
+  }
+  await page
+    .locator('input[type="file"]')
+    .first()
+    .setInputFiles({
+      name: "main.ts",
+      mimeType: "video/mp2t",
+      buffer: Buffer.from("export const a = 1;\n"),
+    });
+  await expect(page.locator('[data-attachment="main.ts"]')).toContainText(
+    "Text ·",
+  );
+  await expect(composer(page)).toHaveValue("");
+
+  await send(page, "What are these?");
+  await answered(page);
+  const answer = assistant(page).last();
+  await expect(answer).toContainText("I received 5 attachments");
+  for (const name of [...pastes.map(([name]) => name), "main.ts.txt"]) {
+    await expect(answer).toContainText(`${name} (text/plain,`);
+    await expect(user(page).locator(`a[download="${name}"]`)).toBeVisible();
+  }
+  expect(problems).toEqual([]);
+});
+
 test("a long paste is attached, survives a reload, goes back into the field, and is sent as a file", async ({
   page,
   baseURL,

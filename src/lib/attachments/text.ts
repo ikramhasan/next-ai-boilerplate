@@ -1,7 +1,7 @@
 import { MAX_TEXT_BYTES } from "@/lib/attachments/limits";
 
 /*
- * Text uploads (CSV, TSV, plain text, Markdown) and the text the spreadsheet
+ * Text uploads (CSV, plain text, JSON, code…) and the text the spreadsheet
  * reader writes. Pure and deterministic: the same bytes always give the same
  * string, because the stored result is what the model reads on every turn.
  */

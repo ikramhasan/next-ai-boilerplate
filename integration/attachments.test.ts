@@ -419,7 +419,7 @@ describe("rejections", () => {
       latin1("<!doctype html><script>alert(document.cookie)</script>"),
       "cat.png",
     ],
-    ["text without a text extension", latin1("hello"), "notes.html"],
+    ["text without a text extension", latin1("hello"), "notes.xyz"],
     [
       "a TIFF",
       new Uint8Array([0x49, 0x49, 0x2a, 0x00, 8, 0, 0, 0, 0, 0]),
@@ -1171,6 +1171,29 @@ describe("documents", () => {
     const response = await get(alice.browser, created.id);
     expect(response.headers.get("content-type")).toBe("text/plain");
     expect(same(await bytesOf(response), original)).toBe(true);
+  });
+
+  it("takes JSON, HTML and code, and never serves HTML as a page", async () => {
+    const cases = [
+      ["data.json", "data.json", "application/json", "application/json"],
+      ["page.htm", "page.html", "text/html", "text/plain"],
+      ["feed.xml", "feed.xml", "application/xml", "text/plain"],
+      ["main.py", "main.py.txt", "text/plain", "text/plain"],
+    ] as const;
+    for (const [filename, stored, mediaType, served] of cases) {
+      const body = new TextEncoder().encode(`<script>1</script> ${filename}`);
+      const created = await uploadOk(alice.browser, body, { filename });
+      expect(created).toMatchObject({ mediaType, filename: stored });
+      expect((await rowOf(created.id)).mediaType).toBe("text/plain");
+      const response = await get(alice.browser, created.id);
+      expect(response.headers.get("content-type")).toBe(
+        `${served}; charset=utf-8`,
+      );
+      expect(response.headers.get("content-disposition")).toMatch(
+        /^attachment; /,
+      );
+      expect(same(await bytesOf(response), body)).toBe(true);
+    }
   });
 
   it("cuts a long text file and says so", async () => {

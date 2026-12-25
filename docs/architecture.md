@@ -1276,7 +1276,7 @@ result is stored and its SHA-256 is checked each time it is loaded
 | PDF                              | `%PDF-` and structural checks; pages counted by the converter      | The PDF as uploaded                                                 | The same object                                                |
 | Word (.docx), PowerPoint (.pptx) | ZIP holding the format's main part (`sniff.ts`, `zip.ts`)          | A PDF made by the document converter                                | The upload                                                     |
 | Excel (.xlsx)                    | ZIP holding a workbook                                             | Text: one CSV block per sheet (`spreadsheet.ts`)                    | The upload                                                     |
-| CSV, TSV, text, Markdown         | The name's extension, and content that decodes as text (`text.ts`) | UTF-8 text, cut at a line to `MAX_TEXT_BYTES` with a line saying so | The upload when the text differs from it, else the same object |
+| Text (CSV, JSON, HTML, code…)    | The name's extension, and content that decodes as text (`text.ts`) | UTF-8 text, cut at a line to `MAX_TEXT_BYTES` with a line saying so | The upload when the text differs from it, else the same object |
 
 - **Detection** is from the bytes (`detectFileType`). The client's media
   type is never read, and the filename only chooses among the text formats,
@@ -1284,6 +1284,12 @@ result is stored and its SHA-256 is checked each time it is loaded
   Old Office files (.doc, .xls, .ppt) and password-protected Office files
   (an OLE container; the password-protected kind holds an
   `EncryptedPackage`) are refused here, with their own sentences.
+- **Text formats.** CSV, TSV, Markdown, JSON, HTML, XML, YAML and plain text
+  have a type and a label of their own (`DOCUMENT_TYPES`). Logs, settings and
+  code are taken by extension (`PLAIN_TEXT_EXTENSIONS`) and are plain text
+  from then on: `main.py` is stored as `main.py.txt`. HTML and XML are served
+  as `text/plain` on top of the download rules below, so a browser has no page
+  to run. SVG is refused.
 - **The converter** (Gotenberg 9.13.1, LibreOffice behind HTTP;
   `converter.ts`) converts Word and PowerPoint to PDF and counts the pages
   of every PDF the model will read, uploaded or converted. It does not
@@ -1319,8 +1325,10 @@ result is stored and its SHA-256 is checked each time it is loaded
 - **Long pastes** (`src/lib/chat-ui/pasted-text.ts`) are text files too: from
   `PASTE_FILE_CHARS` (5,000) characters, text pasted into the composer is
   attached as "Pasted text.txt" through the same upload, and the field stays as
-  it was. It goes into the field as before when the file would hold less of it
-  (over `MAX_TEXT_BYTES` while a message still fits it, which Bengali reaches
+  it was. What is clearly JSON, a whole HTML page, XML or Markdown gets that
+  extension (`pastedFormat`); a wrong guess changes the label only. It goes
+  into the field as before when the file would hold less of it (over
+  `MAX_TEXT_BYTES` while a message still fits it, which Bengali reaches
   first), when the server would refuse it (control characters, only spaces,
   over 20 MB), and when the message has its 10 files. A screen reader hears the
   file's name. The card holds the text and a button puts it where the caret is.

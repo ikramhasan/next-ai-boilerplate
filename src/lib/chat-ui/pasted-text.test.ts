@@ -9,6 +9,7 @@ import {
   keepPaste,
   PASTE_FILE_CHARS,
   pasteBecomesFile,
+  pastedFormat,
   readPastes,
 } from "./pasted-text";
 
@@ -33,6 +34,70 @@ describe("pasteBecomesFile", () => {
     expect(pasteBecomesFile(`${fits}\u0995\u0995`)).toBe(false);
     // Too long for a message either way: the file holds the most.
     expect(pasteBecomesFile("\u0995".repeat(MAX_MESSAGE_CHARS + 1))).toBe(true);
+  });
+});
+
+describe("pastedFormat", () => {
+  it.each([
+    ["json", '{\n  "a": [1, 2]\n}\n'],
+    ["json", '  [{"a": 1}]'],
+    ["html", "<!DOCTYPE html>\n<html><body>Hi</body></html>"],
+    ["html", '<!-- saved --><!-- twice -->\n<html lang="en"></html>'],
+    ["html", '<?xml version="1.0"?>\n<!DOCTYPE html><html></html>'],
+    ["xml", '<?xml version="1.0"?>\n<feed><entry/></feed>'],
+    ["md", "# Title\n\nWords.\n\n## Part\n\n- one\n- two\n"],
+    ["md", "## Run\n\n```sh\n#!/bin/sh\nmake\n```\n"],
+    ["md", "Read [the docs](https://example.com), **now**."],
+    ["md", "| a | b |\n| --- | --- |\n\n```ts\nlet a;\n```\n"],
+  ])("knows %s", (format, text) => {
+    expect(pastedFormat(text)).toBe(format);
+  });
+
+  it.each([
+    ["prose", "Dear all,\n\nPlease read this.\n"],
+    ["a plain list", "Buy:\n- milk\n- eggs\n"],
+    ["broken JSON", '{"a": 1,'],
+    ["a log line that starts like JSON", "[info] started\n[info] ready\n"],
+    [
+      "Python",
+      "# Setup\nimport os\n\n## Run\ndef f(*a, **k):\n    return g(**a, **k)\n",
+    ],
+    ["a shell script", "#!/bin/sh\n# Build\nmake\n"],
+    ["YAML", "# CI\non: push\njobs:\n  - build\n  - test\n"],
+    [
+      "YAML with a comment of its own",
+      "# Deploy workflow\n\non: push\nbranches:\n- main\n",
+    ],
+    [
+      "Python with bullets",
+      '"""Does:\n- one\n- two\n"""\n\n# Constants\n\nA = 1\n',
+    ],
+    ["Python powers", "# Constants\n\nA = 2**3 + 4**2\nf(**a,**b)\n"],
+    ["a script with sections", "#!/bin/sh\n# Setup\n\n## Build\n\nmake\n"],
+    [
+      "a commit",
+      "commit 1a2b\n\n    Notes\n\ndiff --git a/x.md b/x.md\n- **a**\n+ **b**\n",
+    ],
+    [
+      "a diff of Markdown",
+      "diff --git a/x.md b/x.md\n--- a/x.md\n+++ b/x.md\n- **a**\n+ **b**\n",
+    ],
+    ["JSX", "export const A = () => <html className='x' />;\n"],
+  ])("leaves %s as text", (_label, text) => {
+    expect(pastedFormat(text)).toBe("txt");
+  });
+
+  it("does not parse very long JSON to name it", () => {
+    expect(pastedFormat(`[${"1,".repeat(900_000)}1]`)).toBe("json");
+    expect(pastedFormat(`[${"1,".repeat(1_000_000)}1]`)).toBe("txt");
+  });
+
+  it("stays quick on text built to be slow", () => {
+    const started = performance.now();
+    for (const part of ["<!--", "[", "**a", "# x\n", "<!-- -->", " ", "|"]) {
+      pastedFormat(part.repeat(200_000));
+    }
+    expect(performance.now() - started).toBeLessThan(2000);
   });
 });
 

@@ -1,4 +1,5 @@
 import { MAX_MESSAGE_CHARS } from "@/lib/ai/limits";
+import type { TextFormat } from "@/lib/attachments/file-types";
 import {
   MAX_TEXT_BYTES,
   MAX_UPLOAD_BYTES,
@@ -70,6 +71,89 @@ export function pasteBecomesFile(text: string): boolean {
     bytes <= MAX_UPLOAD_BYTES &&
     (bytes <= MAX_TEXT_BYTES || text.length > MAX_MESSAGE_CHARS)
   );
+}
+
+/** Longer JSON stays `.txt`: parsing it would hold up the page for a label. */
+const MAX_JSON_CHARS = 2_000_000;
+
+/** The other formats show in a text's start, whatever its length. */
+const HEAD_CHARS = 50_000;
+
+/**
+ * Marks of Markdown. The first two are also comments and lists in settings
+ * and code, so they count only next to one of the others.
+ */
+const WEAK_MARKDOWN = [
+  /^# \S.*\n[ \t]*\n/m,
+  /^ {0,3}(?:[-*+]|\d{1,3}[.)]) \S/m,
+];
+const STRONG_MARKDOWN = [
+  // A heading with an empty line after it; a comment has its code there.
+  /^#{2,6} \S.*\n[ \t]*\n/m,
+  /^ {0,3}```/m,
+  /\[[^\]\n]{1,200}\]\((?:https?:|mailto:|[/#.])[^)\s]{0,500}\)/,
+  // Not `x**2 + y**2`, nor `f(**a,**b)`.
+  /(?:^|[^\w)*])\*\*[^\s*](?:[^*\n]{0,200}[^\s*])?\*\*(?![\w*])/m,
+  /^ {0,3}\|?[ \t]*:?-{3,}:?[ \t]*\|/m,
+];
+
+function isJson(text: string): boolean {
+  if (text.length > MAX_JSON_CHARS || !/^\s*[[{]/.test(text)) {
+    return false;
+  }
+  try {
+    JSON.parse(text);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** The text from its first tag on: past leading comments and spaces. */
+function fromRoot(text: string): string {
+  let at = 0;
+  for (;;) {
+    while (/\s/.test(text.charAt(at))) {
+      at++;
+    }
+    const end = text.startsWith("<!--", at) ? text.indexOf("-->", at) : -1;
+    if (end < 0) {
+      return text.slice(at);
+    }
+    at = end + 3;
+  }
+}
+
+function isMarkdown(head: string): boolean {
+  // A script's comments look like headings, a diff's lines like lists.
+  if (head.startsWith("#!") || /^(?:diff --git |@@ -)/m.test(head)) {
+    return false;
+  }
+  const count = (marks: RegExp[]) =>
+    marks.filter((mark) => mark.test(head)).length;
+  const strong = count(STRONG_MARKDOWN);
+  return strong > 0 && strong + count(WEAK_MARKDOWN) > 1;
+}
+
+/**
+ * The format of a pasted text (line ends `\n`), for its file's name. Plain
+ * text unless it is clearly something else: the model reads the same words
+ * either way.
+ */
+export function pastedFormat(text: string): TextFormat {
+  if (isJson(text)) {
+    return "json";
+  }
+  const head = text.slice(0, HEAD_CHARS);
+  const declaration = /^\s*<\?xml\s[^>]*>/i.exec(head)?.[0];
+  const root = fromRoot(head.slice(declaration?.length ?? 0));
+  if (/^<(?:!doctype\s+html|html)[\s>]/i.test(root)) {
+    return "html";
+  }
+  if (declaration) {
+    return "xml";
+  }
+  return isMarkdown(head) ? "md" : "txt";
 }
 
 const DRAFT_PREFIX = "chat-draft:";

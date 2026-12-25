@@ -156,6 +156,12 @@ describe("detectFileType", () => {
       "text:md",
     );
     expect(summary(detectFileType(bytes("plain"), "x.txt"))).toBe("text:txt");
+    expect(summary(detectFileType(bytes("{}"), "x.json"))).toBe("text:json");
+    expect(summary(detectFileType(bytes("<p>"), "x.htm"))).toBe("text:html");
+    expect(summary(detectFileType(bytes("<a/>"), "x.xml"))).toBe("text:xml");
+    expect(summary(detectFileType(bytes("a: 1"), "x.yml"))).toBe("text:yaml");
+    // Code and logs are plain text.
+    expect(summary(detectFileType(bytes("x = 1"), "x.py"))).toBe("text:txt");
   });
 
   it("reads UTF-16 and Windows-1252 text", () => {
@@ -184,7 +190,8 @@ describe("detectFileType", () => {
     ["text with no known extension", bytes("hello"), "notes"],
     ["text named like an image", bytes("hello"), "cat.png"],
     ["SVG", bytes('<svg xmlns="http://www.w3.org/2000/svg"><script>'), "x.svg"],
-    ["HTML", bytes("<!doctype html><script>alert(1)</script>"), "x.html"],
+    ["HTML named like an image", bytes("<!doctype html><script>"), "x.png"],
+    ["a video named .ts", bytes([0x47, 0x40, 0, 0x10, 0, 0]), "x.ts"],
     ["RIFF that is not WebP", bytes("RIFF\0\0\0\0WAVEfmt "), "x.webp"],
     ["truncated PNG signature", bytes([0x89, 0x50, 0x4e, 0x47]), "x.png"],
     ["image signature not at offset 0", bytes(" ", [0xff, 0xd8, 0xff]), "x"],

@@ -244,9 +244,9 @@ Read "Attachments" in `docs/architecture.md` first.
 - Never send the converter a file that was not identified from its bytes and passed `checkConvertible`: it validates nothing and its memory grows with the markup. It gets no secrets, no volumes and no network beyond the app (`docker-compose.yml`, `deploy/docker-compose.production.yml`).
 - Limits are constants in `src/lib/attachments/limits.ts`. A turn whose history exceeds the conversation budget is refused in `startChatTurn` (`attachments-too-large`), admins included.
 - Documents keep the upload (`originalKey`) for the download; images never do (re-encoding strips their metadata).
-- The filename is consulted only to tell the text formats apart; it never makes content acceptable or picks a format that has a signature.
+- The filename is consulted only to tell the text formats apart; it never makes content acceptable or picks a format that has a signature. Code, logs and settings are plain text by extension (`PLAIN_TEXT_EXTENSIONS`, stored as `main.py.txt`); HTML and XML are never served as such (`documentType` in `serve.ts`).
 - Every stored type is served as a download (`Content-Disposition: attachment`) except our own WebP images.
-- A long paste into the composer is a text attachment (`pasteBecomesFile`, `src/lib/chat-ui/pasted-text.ts`), and its words are never lost: the card holds them, they are kept with the draft (`chat-draft:<chat>:paste:<id>`, and in the tab's memory), and a failed upload holds the message (`holdsSend`). A path that takes or returns the composer's content handles `attachments` along with `draft`.
+- A long paste into the composer is a text attachment named after its format (`pasteBecomesFile`, `pastedFormat`, `src/lib/chat-ui/pasted-text.ts`), and its words are never lost: the card holds them, they are kept with the draft (`chat-draft:<chat>:paste:<id>`, and in the tab's memory), and a failed upload holds the message (`holdsSend`). A path that takes or returns the composer's content handles `attachments` along with `draft`.
 
 ## Sharing
 

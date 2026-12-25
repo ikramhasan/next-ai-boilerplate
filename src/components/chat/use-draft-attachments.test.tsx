@@ -218,6 +218,16 @@ describe("useDraftAttachments", () => {
     expect(result.current.items[0]?.paste?.text).toBe(LONG_LF);
   });
 
+  it("names a paste after what it holds", () => {
+    const { result } = renderDraft();
+    const json = JSON.stringify(Array.from({ length: 3000 }, (_, i) => i));
+    act(() => expect(result.current.addPaste(json)).toBe("Pasted text.json"));
+    expect(result.current.items[0]?.mediaType).toBe("application/json");
+    // Windows line ends hide nothing.
+    const notes = `# Notes\r\n\r\n${"## Part\r\n\r\n".repeat(600)}`;
+    act(() => expect(result.current.addPaste(notes)).toBe("Pasted text.md"));
+  });
+
   it("leaves a paste to the field when no more files fit", () => {
     const { result } = renderDraft();
     act(() =>

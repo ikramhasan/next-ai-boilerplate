@@ -26,6 +26,11 @@ describe("sanitizeFilename", () => {
     expect(sanitizeFilename("export.txt", "csv")).toBe("export.csv");
     expect(sanitizeFilename("README.markdown", "md")).toBe("README.md");
     expect(sanitizeFilename("table.xlsx.csv", "csv")).toBe("table.xlsx.csv");
+    expect(sanitizeFilename("data.json", "json")).toBe("data.json");
+    expect(sanitizeFilename("page.htm", "html")).toBe("page.html");
+    expect(sanitizeFilename("ci.yml", "yaml")).toBe("ci.yaml");
+    // Code is stored as plain text and keeps saying what it was.
+    expect(sanitizeFilename("main.py", "txt")).toBe("main.py.txt");
   });
 
   it("keeps only the last path segment", () => {

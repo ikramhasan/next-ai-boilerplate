@@ -104,6 +104,10 @@ const DOCUMENTS: DraftAttachment[] = [
   draft("export.tsv", "tsv", 12_400),
   draft("README.md", "md", 3_204),
   draft("meeting notes.txt", "txt", 918),
+  draft("orders.json", "json", 48_100),
+  draft("landing.html", "html", 22_700),
+  draft("feed.xml", "xml", 9_300),
+  draft("ci.yaml", "yaml", 2_150),
   draft("Contract v3.pdf", "pdf", 412_000, { pages: 1 }),
 ];
 
@@ -147,6 +151,7 @@ const LONG_PASTED = {
 };
 
 const PASTED: DraftAttachment[] = [
+  draft("Pasted text.json", "json", LONG_PASTE.length, { paste: LONG_PASTED }),
   draft("Pasted text.txt", "txt", LONG_PASTE.length, { paste: LONG_PASTED }),
   draft("Pasted text 2.txt", "txt", LONG_PASTE.length, {
     localId: "pasted-uploading",
@@ -365,7 +370,7 @@ export const stories: StoryFile = {
     {
       name: "Documents",
       description:
-        "Word, PowerPoint, Excel, CSV, TSV, Markdown, text and PDF, uploaded: type, page count when there is one, and the size of the file picked.",
+        "Word, PowerPoint, Excel, CSV, TSV, Markdown, text, JSON, HTML, XML, YAML and PDF, uploaded: type, page count when there is one, and the size of the file picked.",
       render: () => <Story value="Summarise these." attachments={DOCUMENTS} />,
     },
     {
