@@ -104,6 +104,37 @@ test("a recording is transcribed, survives a reload, and is read by the model", 
   await expect(card(page, "standup.wav")).toHaveCount(0);
 });
 
+test("a recording and a long paste wait in one draft and are sent together", async ({
+  page,
+  baseURL,
+}) => {
+  await open(page, baseURL, "recording-paste");
+  await attach(page, recording("standup.wav"));
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.evaluate(
+    (text) => navigator.clipboard.writeText(text),
+    "A line of a long paste.\n".repeat(400),
+  );
+  await field(page).focus();
+  await page.keyboard.press("ControlOrMeta+v");
+  await expect(card(page, "standup.wav")).toContainText("Audio ·", TRANSCRIBED);
+  await expect(card(page, "Pasted text.txt")).toContainText("Text ·");
+
+  await page.reload({ waitUntil: "networkidle" });
+  await expect(card(page, "standup.wav")).toContainText("Audio ·");
+  await expect(card(page, "Pasted text.txt")).toContainText("Text ·");
+  await expect(page.locator("[data-attachment]")).toHaveCount(2);
+  await field(page).fill("Compare these");
+  await send(page).click();
+  await expect(page).toHaveURL(/\/chat\//);
+  await expect(
+    page.locator('[data-role="assistant"]').filter({ visible: true }).last(),
+  ).toContainText("2 attachments");
+  // Neither comes back into the next message.
+  await page.goto("/", { waitUntil: "networkidle" });
+  await expect(page.locator("[data-attachment]")).toHaveCount(0);
+});
+
 test("a failed recording says why, and costs nothing", async ({
   page,
   baseURL,
