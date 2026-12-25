@@ -167,7 +167,8 @@ function PaginationPrevious({
   const t = useTranslations("ui.pagination");
   return (
     <PaginationLink
-      aria-label={t("previousPage")}
+      // Words of the caller's own name it themselves.
+      aria-label={children ? undefined : t("previousPage")}
       size={size ?? SIZES[paginationSize].nav}
       className={cn(
         size ? undefined : SIZES[paginationSize].navClass,
@@ -200,7 +201,8 @@ function PaginationNext({
   const t = useTranslations("ui.pagination");
   return (
     <PaginationLink
-      aria-label={t("nextPage")}
+      // Words of the caller's own name it themselves.
+      aria-label={children ? undefined : t("nextPage")}
       size={size ?? SIZES[paginationSize].nav}
       className={cn(
         size ? undefined : SIZES[paginationSize].navClass,

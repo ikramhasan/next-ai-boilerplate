@@ -488,9 +488,9 @@
     "noSetup": "No setup needed",
     "notAvailable": "Not available",
     "retry": "Retry",
-    "retryLabel": "Check {app} again",
+    "retryLabel": "Retry {app}",
     "openSignIn": "Open sign-in",
-    "openSignInLabel": "Open the sign-in page for {app}",
+    "openSignInLabel": "Open sign-in for {app}",
     "status": {
       "connected": "Ready to use",
       "ready": "Works without signing in",

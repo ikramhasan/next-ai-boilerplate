@@ -469,7 +469,9 @@ function DropZoneInput({
     <input
       ref={inputRef}
       type="file"
+      // The trigger is the control people reach; this only opens the picker.
       tabIndex={-1}
+      aria-hidden
       data-slot="drop-zone-input"
       accept={accept}
       multiple={multiple}

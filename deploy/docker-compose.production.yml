@@ -29,9 +29,9 @@ services:
       POSTGRES_USER: app
       POSTGRES_DB: app
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in production.env}
-    # Room for two app instances (each about 35 connections, see the
+    # Room for three app instances (each about 55 connections, see the
     # deployment guide) plus psql and backups.
-    command: ["postgres", "-c", "max_connections=100"]
+    command: ["postgres", "-c", "max_connections=200"]
     volumes:
       - postgres-data:/var/lib/postgresql
     healthcheck:

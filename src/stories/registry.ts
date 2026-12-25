@@ -66,6 +66,7 @@ import { stories as emptyStories } from "@/stories/components/empty.stories";
 import { stories as feedbackDialogStories } from "@/stories/components/feedback-dialog.stories";
 import { stories as fieldStories } from "@/stories/components/field.stories";
 import { stories as floatingTocStories } from "@/stories/components/floating-toc.stories";
+import { stories as horizontalScrollStories } from "@/stories/components/horizontal-scroll.stories";
 import { stories as hoverCardStories } from "@/stories/components/hover-card.stories";
 import { stories as inputStories } from "@/stories/components/input.stories";
 import { stories as inputGroupStories } from "@/stories/components/input-group.stories";
@@ -237,6 +238,7 @@ export const storyFiles: Record<StorySlug, StoryFile> = {
   spinner: spinnerStories,
   separator: separatorStories,
   "scroll-area": scrollAreaStories,
+  "horizontal-scroll": horizontalScrollStories,
   resizable: resizableStories,
   attachment: attachmentStories,
   bubble: bubbleStories,

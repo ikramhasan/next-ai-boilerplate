@@ -121,7 +121,6 @@ function SimplePrevNext() {
         <PaginationItem>
           <PaginationPrevious
             href="#"
-            text="Prev"
             aria-disabled={page === 1 || undefined}
             tabIndex={page === 1 ? -1 : undefined}
             onClick={go(() => setPage((p) => p - 1))}

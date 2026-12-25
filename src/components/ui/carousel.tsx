@@ -374,7 +374,6 @@ function CarouselThumbnail({
       type="button"
       role="tab"
       aria-selected={selected}
-      aria-label={t("goTo", { slide: index + 1 })}
       data-slot="carousel-thumbnail"
       data-selected={selected ? "true" : undefined}
       className={cn(
@@ -384,6 +383,7 @@ function CarouselThumbnail({
       onClick={() => scrollTo(index)}
       {...props}
     >
+      <span className="sr-only">{t("goTo", { slide: index + 1 })}</span>
       {src ? (
         // biome-ignore lint/performance/noImgElement: thumbnails take any URL; next/image needs configured hosts.
         <img

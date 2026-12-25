@@ -626,7 +626,7 @@ function ReviewModelPicker() {
           />
         }
       >
-        <span className="truncate">{current.name}</span>
+        <span className="truncate">{current.name}</span>{" "}
         <span className="shrink-0 text-muted-foreground">{current.detail}</span>
         <ChevronDownIcon className="text-muted-foreground" />
       </DropdownMenuTrigger>

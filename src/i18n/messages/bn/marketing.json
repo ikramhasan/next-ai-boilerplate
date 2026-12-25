@@ -83,6 +83,8 @@
     "feedTitle": "{appName} ব্লগ"
   },
   "article": {
+    "taskDone": "হয়ে গেছে",
+    "taskOpen": "বাকি আছে",
     "copy": "কোড কপি করুন",
     "copied": "কপি হয়েছে",
     "note": "নোট",

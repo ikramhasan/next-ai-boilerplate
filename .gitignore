@@ -21,6 +21,7 @@
 /perf/results/*
 !/perf/results/baseline.*
 !/perf/results/noise.*
+!/perf/results/load-*.md
 !/perf/results/final-r4.*
 !/perf/results/w1-window.*
 !/perf/results/fo2-*

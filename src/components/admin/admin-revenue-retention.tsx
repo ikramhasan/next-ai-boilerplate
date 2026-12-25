@@ -3,6 +3,7 @@
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { Empty, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
+import { HorizontalScroll } from "@/components/ui/horizontal-scroll";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import {
   Widget,
@@ -83,7 +84,7 @@ export function AdminRevenueRetention({
             </EmptyHeader>
           </Empty>
         ) : (
-          <div className="overflow-x-auto">
+          <HorizontalScroll>
             <table className="w-full border-separate border-spacing-0.5 p-2 text-xs tabular-nums">
               <thead>
                 <tr className="text-muted-foreground">
@@ -158,7 +159,7 @@ export function AdminRevenueRetention({
                 ))}
               </tbody>
             </table>
-          </div>
+          </HorizontalScroll>
         )}
       </WidgetContent>
     </Widget>

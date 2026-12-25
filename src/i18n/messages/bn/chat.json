@@ -488,9 +488,9 @@
     "noSetup": "কোনো সেটআপ লাগবে না",
     "notAvailable": "পাওয়া যাচ্ছে না",
     "retry": "আবার চেষ্টা",
-    "retryLabel": "{app} আবার দেখুন",
+    "retryLabel": "{app}: আবার চেষ্টা করুন",
     "openSignIn": "সাইন ইন খুলুন",
-    "openSignInLabel": "{app}-এর সাইন ইন পেজ খুলুন",
+    "openSignInLabel": "{app}-এর সাইন ইন খুলুন",
     "status": {
       "connected": "ব্যবহারের জন্য প্রস্তুত",
       "ready": "সাইন ইন ছাড়াই কাজ করে",

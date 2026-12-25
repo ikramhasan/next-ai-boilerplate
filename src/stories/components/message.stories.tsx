@@ -202,7 +202,7 @@ export const stories: StoryFile = {
               <Spinner className="text-muted-foreground" />
             </MessageContent>
           </Message>
-          <Message aria-busy="true" aria-label="Loading reply">
+          <Message role="status" aria-busy="true" aria-label="Loading reply">
             <Skeleton className="size-8 rounded-full" />
             <MessageContent className="gap-2 pt-1">
               <Skeleton className="h-3 w-full rounded-full" />

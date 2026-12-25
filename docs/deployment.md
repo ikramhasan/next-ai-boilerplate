@@ -103,7 +103,7 @@ Generate every secret separately.
 | `WORKFLOW_TARGET_WORLD`                                                | `@workflow/world-postgres`                                                                                                                                                                                                                                                                                                                |
 | `WORKFLOW_POSTGRES_ENCRYPTION_KEYS`                                    | `[{"id":"k1","from":"<deploy time, UTC>","key":"<openssl rand -base64 32>"}]`. Required in production. Rotate by adding an entry with a later `from`; keep old entries while their runs may still be read (until metadata retention removed them). Losing a key makes its runs unreadable, not the chats: those live in the app's tables. |
 | `WORKFLOW_POSTGRES_JOB_PREFIX`                                         | e.g. `prod_` (section 9)                                                                                                                                                                                                                                                                                                                  |
-| `WORKFLOW_POSTGRES_WORKER_CONCURRENCY`, `..._MAX_POOL_SIZE`            | `20` and `22`                                                                                                                                                                                                                                                                                                                             |
+| `WORKFLOW_POSTGRES_WORKER_CONCURRENCY`, `..._MAX_POOL_SIZE`            | `40` and `42` (section 9)                                                                                                                                                                                                                                                                                                                 |
 | `WORKFLOW_POSTGRES_JOB_LOCK_STALE_SECONDS`                             | `30`                                                                                                                                                                                                                                                                                                                                      |
 | `WORKFLOW_POSTGRES_APPLICATION_MANAGED_SHUTDOWN`                       | `1`                                                                                                                                                                                                                                                                                                                                       |
 | `WORKFLOW_POSTGRES_DATA_RETENTION_DAYS`, `..._METADATA_RETENTION_DAYS` | `30` and `60` (section 8)                                                                                                                                                                                                                                                                                                                 |
@@ -276,11 +276,15 @@ containers during the deploy are recorded with `credit_micros = 0` (the old
 code does not charge), so they are not charged to anyone.
 
 **Connections.** Each app container holds up to: 10 (the app's pool) +
-`WORKFLOW_POSTGRES_MAX_POOL_SIZE` (22) + 1 to 2 dedicated LISTEN connections,
+`WORKFLOW_POSTGRES_MAX_POOL_SIZE` (42) + 1 to 2 dedicated LISTEN connections,
 and one more LISTEN for the local replica's hints (`user_sync`, opened with
-the first signed-in browser), so about 36. The migration job uses 2 briefly. Postgres' default
-`max_connections=100` fits two containers plus admin sessions; raise it
-before running a third (each connection costs Postgres a few MB). A pooler in
+the first signed-in browser), so about 55 (measured under load). The migration
+job uses 2 briefly. The compose file sets `max_connections=200`: three
+containers plus admin sessions. Postgres' own default of 100, which many hosted
+databases keep, fits one: raise it there before setting 40 and 42 on two, or
+stay at 20 and 22 (about 35 each). Raising it
+restarts Postgres: the first `compose up` with the new value does, and the app
+reconnects. A pooler in
 transaction mode cannot carry the World's LISTEN; connect directly or through
 a session-mode pool.
 
@@ -356,9 +360,55 @@ on every change.
 - **Admin audit rows** (`admin_event`) are kept forever; the target's email
   is copied into the row, so it outlives a deleted account.
 
-## 9. Running more than one instance
+## 9. How much one instance carries, and running more than one
 
-The app is ready for it; these must hold:
+**About 40 answers at the same time, with the settings here.** Measured with
+`pnpm perf:load` (`perf/load/README.md`) on 2026-12-25: the production build,
+Postgres and the simulated people together on one 6-core i5-8400 with 16 GB.
+Every person has a tab open and gets answers of 19 seconds, the first word of
+the text after 3.4. "Late" is against one person alone.
+
+| Worker slots / pool | People at once | First word, 95th percentile | Pauses over 1 s | App CPU | Postgres CPU | App memory | Connections |
+| ------------------- | -------------- | --------------------------- | --------------- | ------- | ------------ | ---------- | ----------- |
+| 20 / 22             | 10             | on time                     | none            | 0.3     | 0.3          | 495 MB     | 28          |
+| 20 / 22             | 20 (busy)      | 0.5 s late                  | none            | 0.6     | 0.6          | 616 MB     | 35          |
+| 20 / 22             | 25             | **8.4 s late**              | none            | 0.6     | 0.6          | 687 MB     | 35          |
+| 40 / 42             | 30             | on time                     | none            | 0.9     | 0.9          | 639 MB     | 55          |
+| 40 / 42             | 40             | 0.5 s late                  | none            | 1.0     | 1.1          | 925 MB     | 55          |
+| 40 / 42             | 50             | **8.3 s late**              | none            | 1.0     | 1.2          | 1130 MB    | 55          |
+| 80 / 82             | 60             | **2.1 s late**              | none            | 1.1     | 1.3          | 1165 MB    | 95          |
+| 80 / 82             | 80             | **14.7 s late**             | 32% of answers  | 1.1     | 1.0          | 1377 MB    | 95          |
+
+No answer failed or lost a word at any level: too many people means waiting,
+not errors. What gives way, in order:
+
+1. **Worker slots** (`WORKFLOW_POSTGRES_WORKER_CONCURRENCY`). An answer holds
+   one from the question to its last word. With all of them taken the next
+   person waits for somebody else's answer to end, while the CPU has room.
+2. **The app's one JavaScript thread**, somewhere between 40 and 60 answers.
+   Every stream slows down together. 40 slots is the highest setting that
+   held; with more, extra people get slower answers instead of a place in the
+   queue (60 people on 80 slots waited less than 50 did on 40), until about 80
+   break it for everyone. Past 40, add an instance.
+
+- **Memory, connections and Postgres** were never the limit. Memory was still
+  growing from level to level, and no level ran longer than two minutes: give
+  the app container 1.5 GB at least and watch it. Count one core for the app
+  and one for Postgres at 40.
+- **Keep the pool at the slots plus 2**, as Graphile Worker asks. One run with
+  60 slots on 22 connections froze answers for up to 6 seconds with the CPU
+  idle (on a busy machine, not repeated).
+- **Other work on the machine eats into it.** With 60 slots and 2.6 of the 6
+  cores taken by something else, 45 people were 4.5 s late. On a small or
+  shared virtual CPU expect less, and measure there.
+- **The pace is the mock's**, 68 tokens a second in 16 pieces: an assumption.
+  Tools, long conversations and attachments were not part of it.
+- **One run a row**, of about a minute, from three commits of the branch that
+  added the test (reports: `perf/results/load-*.md`). Only 20 / 22 ran twice:
+  the second time, with 3 cores busy elsewhere, 25 people were 12.4 s late and
+  6% of answers paused. "Busy": other work took 2 cores meanwhile.
+
+**More than one instance.** The app is ready for it; these must hold:
 
 - **Same settings everywhere:** `WORKFLOW_POSTGRES_JOB_LOCK_STALE_SECONDS`
   (30) and the retention days. A crashed instance's runs move to a live one

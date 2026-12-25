@@ -121,6 +121,11 @@
     "ariaLabelPercent": "{label}: {percent} ব্যবহৃত",
     "compact": "এখনই সংক্ষিপ্ত করুন"
   },
+  "combobox": {
+    "open": "অপশনগুলো দেখান",
+    "clear": "মুছে দিন",
+    "removeChip": "সরিয়ে দিন"
+  },
   "dropZone": {
     "fileType": "এই ধরনের ফাইল গ্রহণযোগ্য নয়",
     "fileSize": "{size}-এর চেয়ে বড়",
@@ -146,6 +151,8 @@
     "fileError": "ফাইল লোড করা যায়নি",
     "uploading": "আপলোড হচ্ছে",
     "open": "{name} খুলুন",
+    "expiredNamed": "{name}: মেয়াদ শেষ",
+    "imageErrorNamed": "{name}: ছবি লোড করা যায়নি",
     "openWithMore": "{name}, এবং আরও {count, plural, one {#টি ছবি} other {#টি ছবি}}",
     "moreCount": "+{count, number}",
     "position": "{count, number}টির মধ্যে {current, number}",

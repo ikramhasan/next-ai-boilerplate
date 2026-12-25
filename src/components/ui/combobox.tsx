@@ -3,6 +3,7 @@
 import { Combobox as ComboboxPrimitive } from "@base-ui/react";
 import { cn } from "cn";
 import { ChevronDownIcon, XIcon } from "lucide-react";
+import { useTranslations } from "next-intl";
 import * as React from "react";
 import {
   InputGroup,
@@ -43,8 +44,10 @@ function ComboboxTrigger({
 }
 
 function ComboboxClear({ className, ...props }: ComboboxPrimitive.Clear.Props) {
+  const t = useTranslations("ui.combobox");
   return (
     <ComboboxPrimitive.Clear
+      aria-label={t("clear")}
       data-slot="combobox-clear"
       render={<InputGroupButton variant="ghost" size="icon-xs" />}
       className={cn(
@@ -69,6 +72,7 @@ function ComboboxInput({
   showTrigger?: boolean;
   showClear?: boolean;
 }) {
+  const t = useTranslations("ui.combobox");
   return (
     // Base UI's InputGroup part makes the whole field the popup's anchor, so
     // the popup matches the field's width as HeroUI's does.
@@ -85,6 +89,7 @@ function ComboboxInput({
             size="icon-xs"
             variant="ghost"
             render={<ComboboxTrigger />}
+            aria-label={t("open")}
             data-slot="input-group-button"
             className="bg-transparent text-field-placeholder group-has-data-[slot=combobox-clear]/input-group:hidden hover:bg-transparent hover:text-field-foreground active:scale-100 active:bg-transparent aria-expanded:bg-transparent data-pressed:bg-transparent"
             disabled={disabled}
@@ -284,6 +289,8 @@ function ComboboxChip({
 }: ComboboxPrimitive.Chip.Props & {
   showRemove?: boolean;
 }) {
+  const t = useTranslations("ui.combobox");
+  const id = React.useId();
   return (
     <ComboboxPrimitive.Chip
       data-slot="combobox-chip"
@@ -293,9 +300,13 @@ function ComboboxChip({
       )}
       {...props}
     >
-      {children}
+      <span id={`${id}-value`}>{children}</span>
       {showRemove && (
         <ComboboxPrimitive.ChipRemove
+          // "Remove Cat": which one, among several.
+          id={`${id}-remove`}
+          aria-label={t("removeChip")}
+          aria-labelledby={`${id}-remove ${id}-value`}
           className="relative inline-flex size-3 shrink-0 items-center justify-center text-inherit outline-none touch-target focus-visible:focus-ring"
           data-slot="combobox-chip-remove"
         >

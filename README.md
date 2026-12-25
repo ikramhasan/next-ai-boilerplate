@@ -308,6 +308,7 @@ constants in [`src/lib/ai/limits.ts`](./src/lib/ai/limits.ts) and
 | `pnpm prices:sync`                           | Refresh the bundled models.dev price snapshot.                                                |
 | `pnpm chat:crash-test [n]`                   | Kill a production server mid-answer `n` times and check each answer recovers (after `build`). |
 | `pnpm perf` / `perf:compare <a> <b>`         | Benchmark the chat on a production build; compare two runs (`perf/README.md`).                |
+| `pnpm perf:load`                             | How many answers one server streams at once (`perf/load/README.md`).                          |
 | `pnpm usage:seed <email> [days \| --remove]` | Fill a user's usage with sample data.                                                         |
 | `pnpm admin:grant` / `revoke` / `list`       | Manage admins (docs/deployment.md, section 13).                                               |
 | `pnpm admin:seed [--users N \| --remove]`    | Seed the dev database with users, activity, bans and an admin.                                |
@@ -341,7 +342,7 @@ src/
 └─ proxy.ts             Locale rewrites, sign-in redirects, admin 404
 drizzle/                Generated migrations (committed)
 e2e/ · integration/     Playwright and integration suites
-perf/                   Benchmark harness for the chat UI (pnpm perf)
+perf/                   Benchmark harness for the chat UI (pnpm perf), load test (pnpm perf:load)
 patches/                Fixes applied to installed packages (pnpm patchedDependencies)
 deploy/ · docs/         Production Compose file and documentation
 ```

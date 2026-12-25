@@ -121,6 +121,11 @@
     "ariaLabelPercent": "{label}: {percent} used",
     "compact": "Compact now"
   },
+  "combobox": {
+    "open": "Show options",
+    "clear": "Clear",
+    "removeChip": "Remove"
+  },
   "dropZone": {
     "fileType": "File type not accepted",
     "fileSize": "Larger than {size}",
@@ -146,6 +151,8 @@
     "fileError": "Couldn't load file",
     "uploading": "Uploading",
     "open": "Open {name}",
+    "expiredNamed": "{name}: Expired",
+    "imageErrorNamed": "{name}: Couldn't load image",
     "openWithMore": "{name}, and {count, plural, one {# more image} other {# more images}}",
     "moreCount": "+{count, number}",
     "position": "{current, number} of {count, number}",

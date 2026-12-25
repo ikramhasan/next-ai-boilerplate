@@ -143,7 +143,13 @@ function PlanCard({
       <Button
         variant={isCurrent ? "tertiary" : "default"}
         disabled={isCurrent || disabled}
-        aria-label={isCurrent ? undefined : t("choose", { plan: plan.name })}
+        aria-label={
+          isCurrent
+            ? undefined
+            : t(action === "upgrade" ? "upgradeTo" : "switchTo", {
+                plan: plan.name,
+              })
+        }
         onClick={() => onChoose(choice)}
         className="w-full"
       >

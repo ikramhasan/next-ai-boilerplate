@@ -130,34 +130,41 @@ export function UserMenu({
             render={
               <SidebarMenuButton
                 size="lg"
-                tooltip={user.name}
-                aria-label={
-                  badge
-                    ? t("accountWithNew", {
-                        name: user.name,
-                        count: sharedWithMeNew,
-                      })
-                    : t("account", { name: user.name })
-                }
+                // Not a plain text: that would be its name when collapsed.
+                tooltip={{ children: user.name }}
                 className="px-1.5 group-data-[collapsible=icon]:size-9!"
               />
             }
           >
-            <Avatar size="sm" className="shrink-0">
-              {user.image ? <AvatarImage src={user.image} alt="" /> : null}
-              <AvatarFallback>{initialsOf(user.name)}</AvatarFallback>
-              {badge ? (
-                <AvatarBadge
-                  data-slot="shared-with-me-dot"
-                  aria-hidden="true"
-                  placement="top-right"
-                  size="sm"
-                  color="accent"
-                  className="min-h-2.5 min-w-2.5 translate-x-0 translate-y-0 border-2 border-sidebar"
-                />
-              ) : null}
-            </Avatar>
-            <span className="grid min-w-0 flex-1 text-start leading-tight">
+            {/* One slot: the collapsed rail shows only the first. */}
+            <span className="relative flex shrink-0">
+              <span className="sr-only">
+                {badge
+                  ? t("accountWithNew", {
+                      name: user.name,
+                      count: sharedWithMeNew,
+                    })
+                  : t("account", { name: user.name })}
+              </span>
+              <Avatar size="sm" className="shrink-0" aria-hidden="true">
+                {user.image ? <AvatarImage src={user.image} alt="" /> : null}
+                <AvatarFallback>{initialsOf(user.name)}</AvatarFallback>
+                {badge ? (
+                  <AvatarBadge
+                    data-slot="shared-with-me-dot"
+                    aria-hidden="true"
+                    placement="top-right"
+                    size="sm"
+                    color="accent"
+                    className="min-h-2.5 min-w-2.5 translate-x-0 translate-y-0 border-2 border-sidebar"
+                  />
+                ) : null}
+              </Avatar>
+            </span>
+            <span
+              aria-hidden="true"
+              className="grid min-w-0 flex-1 text-start leading-tight"
+            >
               <span className="truncate text-sm font-medium">{user.name}</span>
               <span className="truncate text-xs text-muted-foreground">
                 {user.email}

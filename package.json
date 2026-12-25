@@ -27,6 +27,7 @@
     "e2e:timings": "node scripts/e2e-timings.mts",
     "perf": "node perf/run.mts",
     "perf:compare": "node perf/compare.mts",
+    "perf:load": "node perf/load/run.mts",
     "knip": "SKIP_ENV_VALIDATION=true knip",
     "licenses:check": "node scripts/check-licenses.mts",
     "check": "pnpm lint && pnpm typecheck && pnpm knip && pnpm test",
@@ -118,6 +119,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
     "@biomejs/biome": "2.6.11",
     "@modelcontextprotocol/server": "2.6.0",
     "@playwright/test": "^1.66.0",

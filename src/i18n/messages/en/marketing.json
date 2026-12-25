@@ -83,6 +83,8 @@
     "feedTitle": "{appName} blog"
   },
   "article": {
+    "taskDone": "Done",
+    "taskOpen": "Not done",
     "copy": "Copy code",
     "copied": "Copied",
     "note": "Note",

@@ -181,6 +181,8 @@ function InPage({
     <div className="relative h-105 w-full max-w-160 overflow-hidden rounded-xl border bg-background">
       <div
         ref={scrollRef}
+        // biome-ignore lint/a11y/noNoninteractiveTabindex: the arrow keys scroll it.
+        tabIndex={0}
         className="h-full overflow-y-auto p-8 pe-16 scrollbar-thin"
       >
         {ARTICLE.map((section, index) => (

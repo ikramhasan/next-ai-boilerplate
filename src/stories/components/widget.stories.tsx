@@ -279,7 +279,7 @@ function WithKpisStory() {
         <WidgetDescription>Last 30 days</WidgetDescription>
       </WidgetHeader>
       <WidgetContent>
-        <dl className="flex flex-col md:flex-row">
+        <div className="flex flex-col md:flex-row">
           {KPIS.map((kpi, i) => (
             <Fragment key={kpi.title}>
               {i > 0 ? (
@@ -289,14 +289,14 @@ function WithKpisStory() {
                 />
               ) : null}
               <div className="flex min-w-0 flex-1 flex-col gap-3 p-4">
-                <dt className="text-sm font-medium text-muted-foreground">
+                <p className="text-sm font-medium text-muted-foreground">
                   {kpi.title}
-                </dt>
+                </p>
                 <div className="grid grid-cols-2 items-end gap-x-2">
                   <div className="flex min-w-0 flex-col gap-1">
-                    <dd className="text-3xl font-semibold tabular-nums">
+                    <p className="text-3xl font-semibold tabular-nums">
                       {kpi.value}
-                    </dd>
+                    </p>
                     <TrendChip
                       value={kpi.change}
                       trend={kpi.trend}
@@ -312,7 +312,7 @@ function WithKpisStory() {
               </div>
             </Fragment>
           ))}
-        </dl>
+        </div>
       </WidgetContent>
     </Widget>
   );

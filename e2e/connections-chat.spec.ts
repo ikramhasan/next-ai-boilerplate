@@ -290,7 +290,7 @@ test("a blocked tab gets a plain link instead", async ({ page, baseURL }) => {
   const card = connectCard(page);
   await card.getByRole("button", { name: "Connect Google Docs" }).click();
   const link = card.getByRole("link", {
-    name: "Open the sign-in page for Google Docs",
+    name: "Open sign-in for Google Docs",
   });
   await expect(link).toHaveAttribute(
     "href",
