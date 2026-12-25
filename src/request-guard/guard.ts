@@ -80,8 +80,12 @@ const REWRITTEN_HEADERS = new Set([
 const NOT_FOUND_CACHE_CONTROL =
   "private, no-cache, no-store, max-age=0, must-revalidate";
 
-/** The request headers the proxy picks the language from. */
-const LOCALE_VARY = ["Cookie", "Accept-Language"];
+/**
+ * The request headers the proxy picks a page's answer from: the language,
+ * and Markdown instead of HTML on the public site. Next.js replaces what the
+ * proxy itself sets with a prerendered page's own `Vary`.
+ */
+const LOCALE_VARY = ["Cookie", "Accept-Language", "Accept"];
 
 /** `vary` with the locale's request headers added (once). */
 function withLocaleVary(vary: unknown): string {
@@ -105,9 +109,9 @@ function withLocaleVary(vary: unknown): string {
  *   a page, and the admin area for anyone who may not see it) answers 404,
  *   never cached, without the headers that would show it was a rewrite or
  *   which URL asked for it: the same response for every such URL.
- * - A page rewritten to its locale varies by `Cookie` and
- *   `Accept-Language`, which choose the language at the same URL, so no
- *   cache serves one visitor's language to another.
+ * - A page rewritten to its locale varies by `Cookie`,
+ *   `Accept-Language` and `Accept`, which choose the answer at the same
+ *   URL, so no cache serves one visitor's to another.
  *
  * Every other response passes through untouched.
  */

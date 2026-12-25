@@ -13,7 +13,7 @@ allowed licenses in CI ([`scripts/check-licenses.mts`](./scripts/check-licenses.
 | Agent skills (22)                               | `.agents/skills/` (see `skills-lock.json`)    | [emilkowalski/skills](https://github.com/emilkowalski/skills)                                         | MIT        |
 | Agent skill `make-interfaces-feel-better`       | `.agents/skills/make-interfaces-feel-better/` | [jakubkrehel/make-interfaces-feel-better](https://github.com/jakubkrehel/make-interfaces-feel-better) | MIT        |
 | shadcn/ui components, restyled                  | `src/components/ui/`                          | [shadcn-ui/ui](https://github.com/shadcn-ui/ui)                                                       | MIT        |
-| HeroUI v3 theme values (colors, radii, easings) | `src/app/globals.css`                         | [heroui-inc/heroui](https://github.com/heroui-inc/heroui)                                             | Apache-2.0 |
+| HeroUI v3 theme values (colors, radii, easings) | `src/app/theme.css`                           | [heroui-inc/heroui](https://github.com/heroui-inc/heroui)                                             | Apache-2.0 |
 | Geist and Geist Mono fonts                      | `src/lib/chat-export/typst/fonts/`            | [vercel/geist-font](https://github.com/vercel/geist-font)                                             | OFL-1.1    |
 | Noto Sans Bengali font                          | `src/lib/chat-export/typst/fonts/`            | [notofonts/bengali](https://github.com/notofonts/bengali)                                             | OFL-1.1    |
 
@@ -112,7 +112,7 @@ SOFTWARE.
 
 ## HeroUI
 
-The design tokens in `src/app/globals.css` follow the HeroUI v3 default
+The design tokens in `src/app/theme.css` follow the HeroUI v3 default
 theme. The values were adapted (renamed onto shadcn/ui token names and
 extended); no HeroUI source code is included.
 
