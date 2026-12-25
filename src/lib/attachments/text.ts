@@ -18,6 +18,11 @@ const UTF8_BOM = [0xef, 0xbb, 0xbf] as const;
 // biome-ignore lint/suspicious/noControlCharactersInRegex: the point of it.
 const BINARY_CONTROLS = /[\u0000-\u0008\u000b\u000e-\u001f]/;
 
+/** Text no upload may hold (`not_text`). */
+export function hasBinaryControls(text: string): boolean {
+  return BINARY_CONTROLS.test(text);
+}
+
 function hasPrefix(bytes: Uint8Array, prefix: readonly number[]) {
   return prefix.every((byte, index) => bytes[index] === byte);
 }
@@ -59,7 +64,7 @@ function decodeAny(bytes: Uint8Array): string | null {
  */
 export function decodeText(bytes: Uint8Array): DecodedText {
   const text = decodeAny(bytes);
-  if (text === null || BINARY_CONTROLS.test(text)) {
+  if (text === null || hasBinaryControls(text)) {
     return { ok: false, code: "not_text" };
   }
   if (text.trim() === "") {

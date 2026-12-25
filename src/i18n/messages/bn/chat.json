@@ -162,6 +162,10 @@
     "cancel": "{name} বাতিল করুন",
     "remove": "{name} সরিয়ে দিন",
     "pastedFile": "পেস্ট করা ফাইল",
+    "pastedText": "{count, plural, =1 {পেস্ট করা লেখা} other {পেস্ট করা লেখা {count, number}}}",
+    "attached": "{name} সংযুক্ত হয়েছে",
+    "toText": "{name} লেখার ঘরে দেখান",
+    "toTextTooltip": "লেখার ঘরে দেখান",
     "types": {
       "image": "ছবি",
       "pdf": "PDF",
