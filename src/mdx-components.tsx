@@ -6,6 +6,7 @@ import {
   CopyCode,
   Details,
   Steps,
+  TaskBox,
 } from "@/components/marketing/article-parts";
 import { type AppHref, Link } from "@/i18n/navigation";
 import { isPublicPath } from "@/lib/site/paths";
@@ -61,6 +62,7 @@ const components = {
   CopyCode,
   Details,
   Figure,
+  input: TaskBox,
   Steps,
 } satisfies MDXComponents;
 

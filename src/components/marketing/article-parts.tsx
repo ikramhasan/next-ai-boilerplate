@@ -1,5 +1,5 @@
 import { useTranslations } from "next-intl";
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import { CopyButton } from "./copy-button";
 
 /*
@@ -26,6 +26,14 @@ export function Callout({
       </p>
       {children}
     </aside>
+  );
+}
+
+/** The box of a task list's item (`- [x]`), the only input Markdown makes. */
+export function TaskBox(props: ComponentProps<"input">) {
+  const t = useTranslations("marketing.article");
+  return (
+    <input {...props} aria-label={t(props.checked ? "taskDone" : "taskOpen")} />
   );
 }
 

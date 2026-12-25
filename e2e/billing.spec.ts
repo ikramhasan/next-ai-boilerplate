@@ -180,7 +180,7 @@ test("an upgrade happens now, a lower plan waits for the period's end", async ({
   await expect(dialog.locator('[data-plan="plus"]')).toContainText(
     "Current plan",
   );
-  await dialog.getByRole("button", { name: "Upgrade to Max" }).click();
+  await dialog.getByRole("button", { name: "Switch to Max" }).click();
   await expect(dialog.getByText("Upgrade to Max?")).toBeVisible();
   await expect(
     dialog.getByText(
@@ -189,7 +189,7 @@ test("an upgrade happens now, a lower plan waits for the period's end", async ({
   ).toBeVisible();
   // Back returns to the plans; nothing happened.
   await dialog.getByRole("button", { name: "Back" }).click();
-  await dialog.getByRole("button", { name: "Upgrade to Max" }).click();
+  await dialog.getByRole("button", { name: "Switch to Max" }).click();
   await dialog.getByRole("button", { name: "Upgrade" }).click();
   await expect(dialog).toBeHidden();
   await expect(currentPlan(page)).toHaveText("Max");

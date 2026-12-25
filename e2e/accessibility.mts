@@ -42,24 +42,29 @@ async function hydrated(page: Page) {
   }
 }
 
+/** The longest entrance or fade; anything longer is a clock or a loop. */
+const LONGEST_FADE_MS = 2000;
+
 /**
  * Colours halfway through a fade have the contrast of no design. Animations
  * that repeat, wait or follow the scroll position never finish.
  */
 async function settled(page: Page) {
   for (const frame of page.frames()) {
-    await frame.evaluate(() =>
-      Promise.all(
-        document
-          .getAnimations()
-          .filter(
-            ({ effect, playState, timeline }) =>
-              playState === "running" &&
-              timeline === document.timeline &&
-              effect?.getComputedTiming().endTime !== Number.POSITIVE_INFINITY,
-          )
-          .map((animation) => animation.finished.catch(() => undefined)),
-      ),
+    await frame.evaluate(
+      (longest) =>
+        Promise.all(
+          document
+            .getAnimations()
+            .filter(
+              ({ effect, playState, timeline }) =>
+                playState === "running" &&
+                timeline === document.timeline &&
+                Number(effect?.getComputedTiming().endTime) <= longest,
+            )
+            .map((animation) => animation.finished.catch(() => undefined)),
+        ),
+      LONGEST_FADE_MS,
     );
   }
 }
@@ -139,9 +144,8 @@ export async function expectAccessible(page: Page, without?: string) {
   for (const violation of violations) {
     for (const node of violation.nodes) {
       const known =
-        violation.id === "color-contrast"
-          ? isKnownContrast(node)
-          : await isKnownElement(page, violation.id, node);
+        (violation.id === "color-contrast" && isKnownContrast(node)) ||
+        (await isKnownElement(page, violation.id, node));
       if (!known) {
         problems.push(describe(violation, node));
       }

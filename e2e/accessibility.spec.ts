@@ -41,7 +41,8 @@ const LOOKS = [
   {
     locale: "en",
     colorScheme: "light",
-    share: "Share",
+    options: /^Options for /,
+    share: /^Share/,
     email: "Email",
     invite: "Email addresses to invite",
     name: "Name",
@@ -49,7 +50,8 @@ const LOOKS = [
   {
     locale: "bn",
     colorScheme: "dark",
-    share: "শেয়ার করুন",
+    options: /-এর অপশন$/,
+    share: /^শেয়ার করুন/,
     email: "ইমেইল",
     invite: "যাদের আমন্ত্রণ জানাবেন তাদের ইমেইল ঠিকানা",
     name: "নাম",
@@ -83,15 +85,22 @@ for (const look of LOOKS) {
       ).toBeVisible();
       await expectAccessible(page);
 
+      const options = page
+        .locator(`[data-chat-id="${chatId}"]`)
+        .filter({ visible: true })
+        .getByRole("button", { name: look.options });
+      const share = page.getByRole("menuitem", { name: look.share });
       // Until the page has hydrated a click does nothing.
-      const dialog = page.getByRole("dialog");
-      const invite = dialog.getByRole("textbox", { name: look.invite });
       await expect(async () => {
-        if (!(await dialog.isVisible())) {
-          await page.getByRole("button", { name: look.share }).first().click();
+        if (!(await share.isVisible())) {
+          await options.click();
         }
-        await expect(invite).toBeVisible({ timeout: 2000 });
+        await expect(share).toBeVisible({ timeout: 2000 });
       }).toPass();
+      await share.click();
+      await expect(
+        page.getByRole("dialog").getByRole("textbox", { name: look.invite }),
+      ).toBeVisible();
       await expectAccessible(page);
 
       await page.goto("/settings");
