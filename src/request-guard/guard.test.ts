@@ -150,21 +150,21 @@ describe("request guard", () => {
     });
   });
 
-  it("varies a localized page by the headers that chose its language", () => {
+  it("varies a localized page by the headers that chose its answer", () => {
     const page = response();
     page.setHeader("x-middleware-rewrite", "/bn/settings");
     page.setHeader("vary", "rsc, Accept-Encoding");
     page.writeHead(200);
     expect(page.statusCode).toBe(200);
     expect(page.getHeader("vary")).toBe(
-      "rsc, Accept-Encoding, Cookie, Accept-Language",
+      "rsc, Accept-Encoding, Cookie, Accept-Language, Accept",
     );
 
     const already = response();
     already.setHeader("x-middleware-rewrite", "/en");
     already.setHeader("vary", "cookie");
     already.writeHead(200);
-    expect(already.getHeader("vary")).toBe("cookie, Accept-Language");
+    expect(already.getHeader("vary")).toBe("cookie, Accept-Language, Accept");
   });
 
   it("leaves every other response alone", () => {

@@ -7,6 +7,7 @@ import bnConnections from "./messages/bn/connections.json";
 import bnEmail from "./messages/bn/email.json";
 import bnErrors from "./messages/bn/errors.json";
 import bnGifts from "./messages/bn/gifts.json";
+import bnMarketing from "./messages/bn/marketing.json";
 import bnMetadata from "./messages/bn/metadata.json";
 import bnReferrals from "./messages/bn/referrals.json";
 import bnSettings from "./messages/bn/settings.json";
@@ -22,6 +23,7 @@ import enConnections from "./messages/en/connections.json";
 import enEmail from "./messages/en/email.json";
 import enErrors from "./messages/en/errors.json";
 import enGifts from "./messages/en/gifts.json";
+import enMarketing from "./messages/en/marketing.json";
 import enMetadata from "./messages/en/metadata.json";
 import enReferrals from "./messages/en/referrals.json";
 import enSettings from "./messages/en/settings.json";
@@ -38,7 +40,8 @@ import enUsage from "./messages/en/usage.json";
  *
  * Server-only in full: the browser gets `clientMessages`, which leaves out
  * `admin` and `usage` (admin UI text reaches admins only, through the
- * admin layout: `adminClientMessages`) and `email`.
+ * admin layout: `adminClientMessages`), `email`, and `marketing` (the public
+ * site renders on the server alone).
  */
 
 const en = {
@@ -49,6 +52,7 @@ const en = {
   connections: enConnections,
   email: enEmail,
   errors: enErrors,
+  marketing: enMarketing,
   metadata: enMetadata,
   gifts: enGifts,
   referrals: enReferrals,
@@ -69,6 +73,7 @@ const bn: Messages = {
   connections: bnConnections,
   email: bnEmail,
   errors: bnErrors,
+  marketing: bnMarketing,
   metadata: bnMetadata,
   gifts: bnGifts,
   referrals: bnReferrals,
@@ -87,6 +92,7 @@ export function clientMessages(locale: Locale) {
     admin: _admin,
     usage: _usage,
     email: _email,
+    marketing: _marketing,
     ...rest
   } = MESSAGES[locale];
   return rest;

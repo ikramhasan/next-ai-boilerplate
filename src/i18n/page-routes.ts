@@ -1,3 +1,4 @@
+import { isPublicPath } from "@/lib/site/paths";
 import type { AppPagePattern } from "./navigation";
 
 /*
@@ -26,6 +27,8 @@ const LISTED = [
   "/admin/users/[id]/chats/[chatId]",
   "/admin/verify",
   "/admin/waitlist",
+  "/blog",
+  "/blog/[slug]",
   "/chat/[id]",
   "/check-email",
   "/connections",
@@ -34,6 +37,7 @@ const LISTED = [
   "/forgot-password",
   "/i/[code]",
   "/redeem/[code]",
+  "/privacy",
   "/referrals",
   "/reset-password",
   "/settings",
@@ -52,7 +56,9 @@ const LISTED = [
   "/storyboard",
   "/storyboard/[file]",
   "/storyboard/view/[file]",
+  "/terms",
   "/verify-email",
+  "/welcome",
 ] as const satisfies readonly AppPagePattern[];
 
 type Unlisted = Exclude<AppPagePattern, (typeof LISTED)[number]>;
@@ -75,7 +81,13 @@ function patternToRegExp(pattern: string): RegExp {
 
 const MATCHERS = PAGE_ROUTES.map(patternToRegExp);
 
-/** Whether `pathname` (no locale, no trailing slash) is one of the pages. */
+/**
+ * Whether `pathname` (no locale, no trailing slash) is one of the pages. A
+ * post is one only if it is published: the list is in the code.
+ */
 export function isPagePath(pathname: string): boolean {
+  if (pathname.startsWith("/blog/")) {
+    return isPublicPath(pathname);
+  }
   return MATCHERS.some((matcher) => matcher.test(pathname));
 }

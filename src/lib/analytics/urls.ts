@@ -59,7 +59,7 @@ export function safeUrl(value: string, ownOrigin: string): string {
  * unlisted page here: this ships to every browser.
  */
 const TRACKED_PAGES =
-  /^\/(?:|chat\/[^/]+|settings(?:\/[^/]+)?|shared|referrals|connections|sign-in(?:\/two-factor)?|sign-up|check-email|verify-email|forgot-password|reset-password)$/;
+  /^\/(?:|welcome|blog(?:\/[^/]+)?|privacy|terms|chat\/[^/]+|settings(?:\/[^/]+)?|shared|referrals|connections|sign-in(?:\/two-factor)?|sign-up|check-email|verify-email|forgot-password|reset-password)$/;
 
 export function isTrackedPage(pathname: string): boolean {
   return TRACKED_PAGES.test(pathname);

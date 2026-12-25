@@ -24,10 +24,18 @@ import {
   REFERRAL_COOKIE_MAX_AGE,
   referralCodeOfPath,
 } from "@/lib/referrals/code";
+import { prefersMarkdown } from "@/lib/site/accept";
+import {
+  HOME_LINKS,
+  isPublicPath,
+  LANDING_PATH,
+  markdownRoute,
+  pageOfMarkdownPath,
+} from "@/lib/site/paths";
 import { HIDDEN_NOT_FOUND_PATH } from "@/request-guard/guard";
 
 /*
- * Six jobs, none of them the security boundary:
+ * Seven jobs, none of them the security boundary:
  *
  * 1. Language: every page lives under `app/[locale]/`, while URLs never
  *    carry the language. Each page request is rewritten to its locale
@@ -62,13 +70,19 @@ import { HIDDEN_NOT_FOUND_PATH } from "@/request-guard/guard";
  *    sign-up, which may be days later (a page cannot set one). Whose code
  *    it is, if anyone's, is looked up when the account is created.
  *
- * 6. Gift links (`/redeem/<code>`): a signed-out visitor's code is
+ * 6. The public site (`src/lib/site/paths.ts`): `/` is the landing page for
+ *    a visitor without a session cookie and the app for everyone else, and
+ *    a public page answers in Markdown at its `.md` address or for
+ *    `Accept: text/markdown`.
+ *
+ * 7. Gift links (`/redeem/<code>`): a signed-out visitor's code is
  *    remembered the same way, and signing in or up without a destination
  *    of its own goes back to it.
  *
- * The matcher leaves out API routes, Next.js's assets and the durable
- * workflow routes under `/.well-known/` (consuming their request bodies
- * breaks them).
+ * The matcher leaves out API routes, Next.js's assets, the public site's
+ * files (robots.txt, sitemaps, llms.txt, the feed, social images) and the
+ * durable workflow routes under `/.well-known/` (consuming their request
+ * bodies breaks them).
  */
 
 const SESSION_COOKIE = { cookiePrefix: "app" } as const;
@@ -80,7 +94,6 @@ function isAdminPath(pathname: string): boolean {
 /** Pages that need a session (the admin area is handled on its own). */
 function isSignedInPath(pathname: string): boolean {
   return (
-    pathname === "/" ||
     pathname.startsWith("/chat/") ||
     pathname === "/settings" ||
     pathname.startsWith("/settings/") ||
@@ -203,6 +216,36 @@ async function towardsGift(request: NextRequest): Promise<URL | null> {
   return url;
 }
 
+/**
+ * The public site's answer, or null when the request is not for it. `Vary`
+ * is for the Markdown answers; the request guard sets the pages'.
+ */
+function publicSite(request: NextRequest, locale: string): NextResponse | null {
+  const { pathname } = request.nextUrl;
+  const markdownPage = pageOfMarkdownPath(pathname);
+  if (markdownPage) {
+    return NextResponse.rewrite(
+      new URL(markdownRoute(markdownPage), request.url),
+    );
+  }
+  // At `/` someone signed in finds the app.
+  const isHome = pathname === "/";
+  if (
+    !isPublicPath(pathname) ||
+    (isHome && getSessionCookie(request, SESSION_COOKIE))
+  ) {
+    return null;
+  }
+  const headers = new Headers({ Vary: isHome ? "Accept, Cookie" : "Accept" });
+  if (isHome) {
+    headers.set("Link", HOME_LINKS);
+  }
+  const target = prefersMarkdown(request.headers.get("accept"))
+    ? markdownRoute(pathname)
+    : `/${locale}${isHome ? LANDING_PATH : pathname}`;
+  return NextResponse.rewrite(new URL(target, request.url), { headers });
+}
+
 async function mayEnterAdminArea(request: NextRequest): Promise<boolean> {
   if (!getSessionCookie(request, SESSION_COOKIE)) {
     return false;
@@ -219,6 +262,10 @@ async function mayEnterAdminArea(request: NextRequest): Promise<boolean> {
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
   const locale = localeOfRequest(request.headers);
+  const site = publicSite(request, locale);
+  if (site) {
+    return site;
+  }
   if (!isPagePath(pathname) || isSwitchedOff(pathname)) {
     return notFound(request, locale);
   }
@@ -231,7 +278,7 @@ export async function proxy(request: NextRequest) {
     const url = request.nextUrl.clone();
     const next = `${url.pathname}${url.search}`;
     url.pathname = "/sign-in";
-    url.search = next === "/" ? "" : `?next=${encodeURIComponent(next)}`;
+    url.search = `?next=${encodeURIComponent(next)}`;
     return NextResponse.redirect(url);
   }
   const gift = await towardsGift(request);
@@ -244,8 +291,8 @@ export async function proxy(request: NextRequest) {
 export const config = {
   matcher: [
     // Everything but API routes, Next.js's own files, `/.well-known/`
-    // (the workflow routes), the favicon, and the install manifest with
-    // its icons (`src/app/manifest.ts`).
-    "/((?!api/|_next/|\\.well-known/|favicon\\.ico$|manifest\\.webmanifest$|(?:apple-)?icon\\d*\\.png$).*)",
+    // (the workflow routes), the favicon, the install manifest with its
+    // icons (`src/app/manifest.ts`), and the public site's files.
+    "/((?!api/|_next/|\\.well-known/|og/|favicon\\.ico$|manifest\\.webmanifest$|(?:apple-)?icon\\d*\\.png$|robots\\.txt$|sitemap\\.(?:xml|md)$|llms(?:-full)?\\.txt$|feed\\.xml$).*)",
   ],
 };
