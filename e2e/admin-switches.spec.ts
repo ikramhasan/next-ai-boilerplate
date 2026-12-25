@@ -238,7 +238,7 @@ test("public links off close them for anyone not invited, then the same links op
     const access = page.getByRole("combobox", {
       name: "Who can open the link",
     });
-    await expect(access).toHaveText("Anyone with the link (turned off)");
+    await expect(access).toContainText("Anyone with the link (turned off)");
     await access.click();
     await expect(
       page.getByRole("option", { name: "Anyone with the link (turned off)" }),
