@@ -290,15 +290,18 @@ function AdminAccountMenu({
               />
             }
           >
-            <span className="sr-only">
-              {t("signedInAs", { name: user.name })}
+            {/* One slot: the collapsed rail shows only the first. */}
+            <span className="relative flex shrink-0">
+              <span className="sr-only">
+                {t("signedInAs", { name: user.name })}
+              </span>
+              <Avatar size="sm" className="shrink-0" aria-hidden="true">
+                {user.image ? <AvatarImage src={user.image} alt="" /> : null}
+                <AvatarFallback>
+                  {initialsOf(user.name, user.email)}
+                </AvatarFallback>
+              </Avatar>
             </span>
-            <Avatar size="sm" className="shrink-0" aria-hidden="true">
-              {user.image ? <AvatarImage src={user.image} alt="" /> : null}
-              <AvatarFallback>
-                {initialsOf(user.name, user.email)}
-              </AvatarFallback>
-            </Avatar>
             <span
               aria-hidden="true"
               className="grid min-w-0 flex-1 text-start leading-tight"

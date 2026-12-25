@@ -136,28 +136,31 @@ export function UserMenu({
               />
             }
           >
-            <span className="sr-only">
-              {badge
-                ? t("accountWithNew", {
-                    name: user.name,
-                    count: sharedWithMeNew,
-                  })
-                : t("account", { name: user.name })}
+            {/* One slot: the collapsed rail shows only the first. */}
+            <span className="relative flex shrink-0">
+              <span className="sr-only">
+                {badge
+                  ? t("accountWithNew", {
+                      name: user.name,
+                      count: sharedWithMeNew,
+                    })
+                  : t("account", { name: user.name })}
+              </span>
+              <Avatar size="sm" className="shrink-0" aria-hidden="true">
+                {user.image ? <AvatarImage src={user.image} alt="" /> : null}
+                <AvatarFallback>{initialsOf(user.name)}</AvatarFallback>
+                {badge ? (
+                  <AvatarBadge
+                    data-slot="shared-with-me-dot"
+                    aria-hidden="true"
+                    placement="top-right"
+                    size="sm"
+                    color="accent"
+                    className="min-h-2.5 min-w-2.5 translate-x-0 translate-y-0 border-2 border-sidebar"
+                  />
+                ) : null}
+              </Avatar>
             </span>
-            <Avatar size="sm" className="shrink-0" aria-hidden="true">
-              {user.image ? <AvatarImage src={user.image} alt="" /> : null}
-              <AvatarFallback>{initialsOf(user.name)}</AvatarFallback>
-              {badge ? (
-                <AvatarBadge
-                  data-slot="shared-with-me-dot"
-                  aria-hidden="true"
-                  placement="top-right"
-                  size="sm"
-                  color="accent"
-                  className="min-h-2.5 min-w-2.5 translate-x-0 translate-y-0 border-2 border-sidebar"
-                />
-              ) : null}
-            </Avatar>
             <span
               aria-hidden="true"
               className="grid min-w-0 flex-1 text-start leading-tight"
