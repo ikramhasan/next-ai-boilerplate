@@ -80,6 +80,17 @@ async function seedMessages() {
       parentId: ids.user1,
       role: "assistant",
       parts: [
+        { type: "step-start" },
+        { type: "tool-readWebPage", toolCallId: "toolu_invalid" },
+        { type: "step-start" },
+        { type: "tool-searchWeb", toolCallId: "toolu_search" },
+        { type: "step-start" },
+        {
+          type: "tool-COMPOSIO_MULTI_EXECUTE_TOOL",
+          toolCallId: "toolu_apps",
+          state: "approval-requested",
+          approval: { id: "ap" },
+        },
         {
           type: "tool-askUser",
           toolCallId: "toolu_ask",
@@ -107,7 +118,19 @@ async function seedMessages() {
       id: ids.answer2,
       parentId: ids.user2,
       role: "assistant",
-      parts: [words("Filed")],
+      parts: [
+        { type: "step-start" },
+        { type: "tool-callServerTool", toolCallId: "toolu_ticket" },
+        {
+          type: "tool-sendNoteToSelf",
+          toolCallId: "toolu_declined",
+          approval: { id: "ap", approved: false },
+        },
+        // As a continuation is stored.
+        { type: "step-start" },
+        { type: "step-start" },
+        words("Filed"),
+      ],
     },
   ]);
 }
@@ -185,7 +208,7 @@ async function seedCalls() {
     runId,
     userId: alice,
     callKey: id(),
-    stepId: "step",
+    stepId: id(),
     attempt: 1,
     kept: true,
     requestedModelId: "claude-opus-5-6",
@@ -224,7 +247,10 @@ async function seedCalls() {
         .returning({ id: transcription.id }),
     );
   await db.insert(modelCall).values([
-    model(ids.runs.first, 1),
+    // Just before the run's own row.
+    model(ids.runs.first, -0.01, { latencyMs: 500 }),
+    model(ids.runs.first, 1, { latencyMs: 500 }),
+    model(ids.runs.first, 7, { latencyMs: 500 }),
     model(ids.runs.first, 9, {
       purpose: "title",
       servedModelId: "claude-haiku-5-5",
@@ -233,8 +259,13 @@ async function seedCalls() {
     }),
     // Lost to a crash and run again; the second paused for the approval,
     // so it was never flagged as kept.
-    model(ids.runs.asked, 200, { kept: false }),
-    model(ids.runs.asked, 201, { kept: false, attempt: 2 }),
+    model(ids.runs.asked, 200, { kept: false, stepId: "s" }),
+    model(ids.runs.asked, 201, {
+      kept: false,
+      stepId: "s",
+      attempt: 2,
+      latencyMs: 1000,
+    }),
     model(ids.runs.approved, 3801),
     model(ids.runs.compact, 4000, { purpose: "compaction" }),
     model(null, -60, {
@@ -268,6 +299,16 @@ async function seedTools() {
     toolName: "callServerTool",
     input: { server: "Linear", tool: "create_issue", arguments: { a: 1 } },
   };
+  const declined = {
+    toolCallId: "toolu_declined",
+    toolName: "sendNoteToSelf",
+    attempts: 0,
+  };
+  const app = (toolCallId: string) => ({
+    toolCallId,
+    toolName: "COMPOSIO_MULTI_EXECUTE_TOOL",
+    startedAt: at(4001),
+  });
   await db.insert(toolCall).values([
     tool(ids.runs.first, ids.answer1, {
       toolCallId: "toolu_search",
@@ -290,27 +331,63 @@ async function seedTools() {
       status: "awaiting-approval",
       approval: "requested",
       attempts: 0,
-      createdAt: at(8),
+      createdAt: at(11),
+    }),
+    // The model got the call wrong and made it again.
+    tool(ids.runs.first, ids.answer1, {
+      toolCallId: "toolu_invalid",
+      toolName: "readWebPage",
+      input: { url: "nope" },
+      error: "Invalid input",
+      status: "failed",
+      attempts: 0,
+      createdAt: at(11),
     }),
     tool(ids.runs.first, ids.answer1, {
       toolCallId: "toolu_ask",
       toolName: "askUser",
       status: "unanswered",
       attempts: 0,
-      createdAt: at(9),
+      createdAt: at(11),
     }),
     tool(ids.runs.asked, ids.answer2, {
       ...ticket,
       status: "awaiting-approval",
       approval: "requested",
       attempts: 0,
-      createdAt: at(203),
+      // Written when the run had ended.
+      createdAt: at(205),
+    }),
+    tool(ids.runs.asked, ids.answer2, {
+      ...declined,
+      status: "awaiting-approval",
+      createdAt: at(205),
+    }),
+    tool(ids.runs.approved, ids.answer2, {
+      ...declined,
+      status: "denied",
+      createdAt: at(3807),
+    }),
+    // The process died during the call, and Composio's own report of a batch.
+    tool(ids.runs.compact, ids.answer2, {
+      ...app("toolu_unknown"),
+      output: { outcome: "unknown" },
+    }),
+    tool(ids.runs.compact, ids.answer2, {
+      ...app("toolu_partly"),
+      output: { results: [{ error: "No such label" }, { error: null }] },
+    }),
+    tool(ids.runs.compact, ids.answer2, {
+      ...app("toolu_dead"),
+      status: "running",
     }),
     tool(ids.runs.approved, ids.answer2, {
       ...ticket,
       approval: "approved",
       output: { outcome: "failed", text: "No such project" },
-      startedAt: at(3800),
+      startedAt: at(3802),
+      finishedAt: at(3805),
+      durationMs: 20,
     }),
   ]);
   const charge = (
@@ -386,7 +463,10 @@ describe("getChatRunDetails", () => {
     expect(first?.steps).toMatchObject([
       { type: "model", purpose: "transcription", cost: 0.004 },
       { type: "event", event: "memory" },
-      { type: "model", model: "claude-opus-5-6" },
+      { type: "model", offsetMs: 0 },
+      // Where the model made it, not when its row was written.
+      { name: "readWebPage", status: "error", error: "Invalid input" },
+      { type: "model", offsetMs: 1000 },
       {
         name: "searchWeb",
         target: "opening hours",
@@ -394,18 +474,18 @@ describe("getChatRunDetails", () => {
         cost: 0.007,
       },
       { type: "event", event: "requests", units: 2, cost: 0.004 },
+      { type: "model", offsetMs: 7000 },
       {
         name: "COMPOSIO_MULTI_EXECUTE_TOOL",
         target: "GMAIL_SEND_EMAIL, SLACK_SEND_MESSAGE",
         status: "skipped",
-        note: "Denied by the user.",
+        note: "Not answered: the user moved on.",
       },
-      // Both nine seconds in.
-      { type: "model", purpose: "title" },
       { name: "askUser", status: "skipped" },
+      { type: "model", purpose: "title" },
     ]);
     // Everything with a price, and a word about what has none.
-    expect(first?.cost).toBeCloseTo(0.001 + 0.004 + 0.007 + 0.004);
+    expect(first?.cost).toBeCloseTo(0.003 + 0.004 + 0.007 + 0.004);
     expect(first?.unpricedCalls).toBe(1);
     // That memories were there, never what they say.
     expect(JSON.stringify(first)).not.toContain("Secret fact");
@@ -414,7 +494,7 @@ describe("getChatRunDetails", () => {
   it("does not repeat what came with the message for another version", async () => {
     const again = (await turns())[1];
     expect(again?.steps).toMatchObject([
-      { status: "error", errorDetail: "HTTP 529 overloaded_error" },
+      { type: "error", errorDetail: "HTTP 529 overloaded_error" },
     ]);
     expect(again?.steps).toHaveLength(1);
   });
@@ -422,24 +502,37 @@ describe("getChatRunDetails", () => {
   it("shows a call once, as it ended, without the wait for the user", async () => {
     const ticket = (await turns())[2];
     expect(ticket?.durationMs).toBe(10_000);
-    const calls = ticket?.steps.filter((step) => step.type === "tool");
-    expect(calls).toMatchObject([
+    expect(ticket?.steps).toMatchObject([
+      { type: "model", status: "retried", offsetMs: 0 },
+      { type: "model", status: "success", offsetMs: 1000 },
+      // Before the model answered to it, though its last row came after.
+      { status: "skipped", note: "Denied by the user.", offsetMs: 2000 },
+      // Four seconds of the first run, then the second one's own time.
+      { type: "model", offsetMs: 5000 },
       {
         target: "Linear · create_issue",
         // The step went through; the server said the call failed.
         status: "error",
         approved: true,
-        offsetMs: 4000,
+        offsetMs: 6000,
+        // All of its steps, not the last one's.
+        durationMs: 3000,
       },
     ]);
-    expect(ticket?.steps.map((step) => step.offsetMs)).toEqual([
-      0, 1000, 4000, 5000,
-    ]);
-    expect(
-      ticket?.steps
-        .filter((step) => step.type === "model")
-        .map((step) => step.status),
-    ).toEqual(["retried", "success", "success"]);
+    expect(ticket?.steps).toHaveLength(5);
+  });
+
+  it("does not call unknown, partly failed or dead calls succeeded", async () => {
+    const compact = (await turns())[3];
+    const calls = compact?.steps.filter((step) => step.type === "tool") ?? [];
+    expect(calls.map((call) => [call.status, call.error])).toEqual(
+      expect.arrayContaining([
+        ["error", "Interrupted: it is not known whether it ran."],
+        ["error", "1 action failed."],
+        ["interrupted", undefined],
+      ]),
+    );
+    expect(calls).toHaveLength(3);
   });
 
   it("is null for another user's chat, a missing one and garbage", async () => {

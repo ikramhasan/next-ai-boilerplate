@@ -168,7 +168,8 @@
     "units": "{unit, select, page {{count, plural, one {# page} other {# pages}}} call {{count, plural, one {# call} other {# calls}}} token {{count, plural, one {# token} other {# tokens}}} other {{count, plural, one {# request} other {# requests}}}}",
     "waiting": "Waiting",
     "skipped": "Didn't run",
-    "approved": "Approved by the user"
+    "approved": "Approved by the user",
+    "ended": "Run ended"
   },
   "contextMeter": {
     "figures": "{used} of {limit} tokens",

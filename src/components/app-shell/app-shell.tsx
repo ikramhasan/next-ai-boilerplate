@@ -112,7 +112,7 @@ function ShellRunDetails({
     app.facts.getSnapshot,
     () => FACTS_NOT_READY,
   );
-  if (!(facts.ready && facts.adminMessages && chatId)) {
+  if (!(facts.ready && facts.adminMessages)) {
     return null;
   }
   return (
@@ -120,8 +120,8 @@ function ShellRunDetails({
       <RunInspector
         open={open}
         onOpenChange={(next) => onChange({ chatId, open: next })}
-        url={`/api/chats/${encodeURIComponent(chatId)}/runs`}
-        description={app.findChat(chatId)?.title}
+        url={chatId ? `/api/chats/${encodeURIComponent(chatId)}/runs` : null}
+        description={chatId ? app.findChat(chatId)?.title : null}
       />
     </WithAdminText>
   );

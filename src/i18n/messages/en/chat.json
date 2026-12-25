@@ -443,7 +443,8 @@
     "unanswered": "Not answered: the user moved on.",
     "notRun": "Not run.",
     "transcriptionFailed": "The transcription failed ({reason}).",
-    "outcome": "{outcome, select, failed {The server reported a failure.} unknown {Interrupted: it is not known whether it ran.} stopped {Stopped by the user.} other {Sign-in at the server is needed.}}"
+    "outcome": "{outcome, select, failed {The server reported a failure.} unknown {Interrupted: it is not known whether it ran.} stopped {Stopped by the user.} other {Sign-in at the server is needed.}}",
+    "actionsFailed": "{count, plural, one {# action failed.} other {# actions failed.}}"
   },
   "feedback": {
     "good": "Good response",

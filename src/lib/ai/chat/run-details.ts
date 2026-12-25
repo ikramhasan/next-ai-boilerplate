@@ -2,6 +2,7 @@ import "server-only";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import type {
   ChatRunDetails,
+  RunErrorStep,
   RunEventStep,
   RunModelStep,
   RunStep,
@@ -73,14 +74,39 @@ const toolTarget = sql<string | null>`left(case
   when ${toolCall.toolName} = 'COMPOSIO_SEARCH_TOOLS'
     then (select string_agg(wanted #>> '{}', ', ')
       from jsonb_path_query(${toolCall.input}, '$.queries[*].use_case') as wanted)
+  when ${toolCall.toolName} = 'COMPOSIO_GET_TOOL_SCHEMAS'
+    then (select string_agg(slug #>> '{}', ', ')
+      from jsonb_path_query(${toolCall.input}, '$.tool_slugs[*]') as slug)
+  when ${toolCall.toolName} = 'COMPOSIO_MANAGE_CONNECTIONS'
+    then (select string_agg(app #>> '{}', ', ')
+      from jsonb_path_query(${toolCall.input}, '$.toolkits[*]') as app)
+  when ${toolCall.toolName} = 'COMPOSIO_REMOTE_WORKBENCH'
+    then ${toolCall.input} ->> 'code_to_execute'
+  when ${toolCall.toolName} = 'COMPOSIO_REMOTE_BASH_TOOL'
+    then ${toolCall.input} ->> 'command'
   when ${toolCall.toolName} = 'saveFile' then ${toolCall.input} ->> 'name'
   else coalesce(${toolCall.input} ->> 'query', ${toolCall.input} ->> 'url')
 end, ${sql.raw(String(TARGET_CHARS))})`;
 
-/** How a call to a user's own server ended (the step itself succeeded). */
-const serverOutcome = sql<string | null>`case
-  when ${toolCall.toolName} in ('callServerTool', 'readServerResource')
+/**
+ * How a call that reached outside ended, as its output says: the step itself
+ * succeeds when a user's server fails, or when nobody knows whether an app's
+ * action ran (`multi-execute-effect.ts`).
+ */
+const reportedOutcome = sql<string | null>`case
+  when ${toolCall.toolName} in ('callServerTool', 'readServerResource',
+    'COMPOSIO_MULTI_EXECUTE_TOOL', 'COMPOSIO_REMOTE_WORKBENCH',
+    'COMPOSIO_REMOTE_BASH_TOOL')
     then ${toolCall.output} ->> 'outcome'
+end`;
+
+/** Actions of a batch that failed (as `multiExecuteOutcome` reads it). */
+const failedActions = sql<string | null>`case
+  when ${toolCall.toolName} <> 'COMPOSIO_MULTI_EXECUTE_TOOL' then null
+  when jsonb_typeof(${toolCall.output} -> 'error_count') = 'number'
+    then ${toolCall.output} ->> 'error_count'
+  else (select count(*)::text from jsonb_path_query(${toolCall.output},
+    '$.results[*].error ? (@ != null && @ != "")'))
 end`;
 
 function loadToolCalls(runIds: string[]) {
@@ -88,6 +114,7 @@ function loadToolCalls(runIds: string[]) {
     .select({
       id: toolCall.id,
       runId: toolCall.runId,
+      messageId: toolCall.messageId,
       toolCallId: toolCall.toolCallId,
       toolName: toolCall.toolName,
       status: toolCall.status,
@@ -96,9 +123,11 @@ function loadToolCalls(runIds: string[]) {
       error: toolCall.error,
       durationMs: toolCall.durationMs,
       startedAt: toolCall.startedAt,
+      finishedAt: toolCall.finishedAt,
       createdAt: toolCall.createdAt,
       target: toolTarget,
-      outcome: serverOutcome,
+      outcome: reportedOutcome,
+      failedActions,
     })
     .from(toolCall)
     .where(inArray(toolCall.runId, runIds))
@@ -133,12 +162,42 @@ function loadMessages(chatId: string, ids: string[]) {
         where part ->> 'type' = 'text'
       ), ${sql.raw(String(PROMPT_CHARS))}) end`,
       // That it was there, never what it says: no admin surface shows it.
-      memory: sql<boolean>`${message.parts} @> ${JSON.stringify([
-        { type: MEMORY_PART_TYPE },
-      ])}::jsonb`,
+      memory: sql<boolean>`case when ${message.role} = 'user'
+        then ${message.parts} @> ${JSON.stringify([
+          { type: MEMORY_PART_TYPE },
+        ])}::jsonb else false end`,
     })
     .from(message)
     .where(and(eq(message.chatId, chatId), inArray(message.id, ids)));
+}
+
+interface PartOutline {
+  type: string | null;
+  id: string | null;
+  /** The user's answer to its approval request. */
+  approved: boolean | null;
+}
+
+/**
+ * The order of an answer's parts, without their content: where its calls
+ * that never ran belong, and what the user said to them.
+ */
+function loadOutlines(ids: string[]) {
+  return db
+    .select({
+      id: message.id,
+      parts: sql<PartOutline[] | null>`(
+        select jsonb_agg(jsonb_build_object(
+          'type', part ->> 'type',
+          'id', part ->> 'toolCallId',
+          'approved', part #> '{approval,approved}'
+        ) order by position)
+        from jsonb_array_elements(${message.parts})
+          with ordinality as listed(part, position)
+      )`,
+    })
+    .from(message)
+    .where(inArray(message.id, ids));
 }
 
 /** Recordings transcribed for the user's messages. They have no run. */
@@ -191,9 +250,18 @@ function repeatedCalls(calls: ModelCallRow[]): Set<string> {
   );
 }
 
-function modelStepStatus(call: ModelCallRow, repeated: boolean): RunStepStatus {
+/** The title may be written a little after the answer is done. */
+const LEFTOVER_MS = 2 * 60 * 1000;
+
+function modelStepStatus(
+  call: ModelCallRow,
+  { repeated, over }: { repeated: boolean; over: boolean },
+): RunStepStatus {
   if (call.status === "started") {
-    return "running";
+    // Its process died: nothing will ever finish it.
+    return over && Date.now() - call.startedAt.getTime() > LEFTOVER_MS
+      ? "interrupted"
+      : "running";
   }
   if (call.status === "interrupted") {
     return "interrupted";
@@ -207,13 +275,13 @@ function modelStepStatus(call: ModelCallRow, repeated: boolean): RunStepStatus {
 function modelStep(
   call: ModelCallRow,
   offsetMs?: number,
-  repeated = false,
+  state = { repeated: false, over: false },
 ): RunModelStep {
   const step: RunModelStep = {
     type: "model",
     id: call.id,
     model: call.servedModelId,
-    status: modelStepStatus(call, repeated),
+    status: modelStepStatus(call, state),
     attempt: call.attempt,
     offsetMs,
     durationMs: call.latencyMs ?? undefined,
@@ -231,7 +299,7 @@ function modelStep(
   step.cacheReadTokens = call.cacheReadTokens;
   step.cacheWriteTokens = call.cacheWriteTokens;
   step.outputTokens = call.outputTokens;
-  if (call.status === "interrupted") {
+  if (step.status === "interrupted") {
     // Input counts arrive when the response starts; output never did.
     step.usage = call.totalTokens > 0 ? "partial" : "unknown";
   }
@@ -266,34 +334,68 @@ function transcriptionStep(
   return step;
 }
 
-/**
- * How a tool call ended. `settled`: its message no longer waits, so a
- * request still open in the row was passed over (the row keeps the state of
- * the run that asked).
- */
-function toolState(
-  call: ToolRow,
-  settled: boolean,
-  t: ChatTranslator,
-): Pick<RunToolStep, "status" | "note" | "error"> {
+/** What is known of a call besides its row. */
+interface CallContext {
+  offsetMs: number;
+  /** Its answer no longer waits for the user. */
+  settled: boolean;
+  /** The run its row is from has ended. */
+  over: boolean;
+  /** Another run continued the answer after that one. */
+  continued: boolean;
+  /** The user's answer to its approval request, if they gave one. */
+  approved: boolean | null;
+  costNanoUsd: number;
+  t: ChatTranslator;
+}
+
+type ToolState = Pick<RunToolStep, "status" | "note" | "error">;
+
+/** A call whose step went through: what it says came of it. */
+function finishedState(call: ToolRow, t: ChatTranslator): ToolState {
+  if (call.outcome !== null && call.outcome !== "done") {
+    return {
+      status: "error",
+      error: t("trace.outcome", { outcome: call.outcome }),
+    };
+  }
+  const failed = Number(call.failedActions ?? 0);
+  return failed > 0
+    ? { status: "error", error: t("trace.actionsFailed", { count: failed }) }
+    : { status: "success" };
+}
+
+/** A request still open in its row (which keeps what the asking run knew). */
+function askedState(context: CallContext): ToolState {
+  const { t } = context;
+  if (!context.settled) {
+    return { status: "waiting", note: t("trace.awaitingApproval") };
+  }
+  if (context.approved === false) {
+    return { status: "skipped", note: t("trace.denied") };
+  }
+  return {
+    status: "skipped",
+    note:
+      context.approved || context.continued
+        ? t("trace.notRun")
+        : t("trace.unanswered"),
+  };
+}
+
+function toolState(call: ToolRow, context: CallContext): ToolState {
+  const { t } = context;
   switch (call.status) {
     case "running":
-      return { status: "running" };
+      return { status: context.over ? "interrupted" : "running" };
     case "failed":
       return { status: "error", error: call.error ?? undefined };
     case "succeeded":
-      return call.outcome === null || call.outcome === "done"
-        ? { status: "success" }
-        : {
-            status: "error",
-            error: t("trace.outcome", { outcome: call.outcome }),
-          };
+      return finishedState(call, t);
     case "awaiting-approval":
-      return settled
-        ? { status: "skipped", note: t("trace.denied") }
-        : { status: "waiting", note: t("trace.awaitingApproval") };
+      return askedState(context);
     case "awaiting-input":
-      return settled
+      return context.settled
         ? { status: "skipped", note: t("trace.unanswered") }
         : { status: "waiting", note: t("trace.awaitingInput") };
     case "denied":
@@ -305,25 +407,24 @@ function toolState(
   }
 }
 
-function toolStep(
-  call: ToolRow,
-  context: {
-    offsetMs: number;
-    settled: boolean;
-    costNanoUsd: number;
-    t: ChatTranslator;
-  },
-): RunToolStep {
+/** A call to a user's server takes several steps; its row times the last. */
+function toolDuration(call: ToolRow): number | undefined {
+  return call.toolName === "callServerTool" && call.startedAt && call.finishedAt
+    ? Math.max(0, call.finishedAt.getTime() - call.startedAt.getTime())
+    : (call.durationMs ?? undefined);
+}
+
+function toolStep(call: ToolRow, context: CallContext): RunToolStep {
   return {
     type: "tool",
     id: call.id,
     name: call.toolName,
-    ...toolState(call, context.settled, context.t),
-    target: call.target || undefined,
+    ...toolState(call, context),
+    target: call.target?.trim() || undefined,
     approved: call.approval === "approved" || undefined,
     attempt: Math.max(1, call.attempts),
     offsetMs: context.offsetMs,
-    durationMs: call.durationMs ?? undefined,
+    durationMs: toolDuration(call),
     cost: context.costNanoUsd > 0 ? usd(context.costNanoUsd) : undefined,
     payload: "lazy",
   };
@@ -333,13 +434,13 @@ function errorStep(
   row: RunRow,
   offsetMs: number,
   t: ChatTranslator,
-): RunModelStep | null {
+): RunErrorStep | null {
   const error = row.error as (ChatErrorInfo & { detail?: string }) | null;
   if (!error) {
     return null;
   }
   return {
-    type: "model",
+    type: "error",
     id: `${row.id}:error`,
     model: row.requestedModelId,
     status: "error",
@@ -382,21 +483,72 @@ function runLength(row: RunRow): number {
   );
 }
 
+/** Milliseconds into the turn, and which of its runs that is in. */
+interface Moment {
+  run: number;
+  offsetMs: number;
+}
+
 /**
- * Milliseconds into the turn's own working time: the wait for the user
- * between two of its runs is left out.
+ * Times on the turn's own clock: the wait for the user between two of its
+ * runs is left out. A time outside its run counts as the run's start or end:
+ * a call starts just before its run's row exists, and rows are written just
+ * after it ended (or, for connected apps' charges, whenever the provider's
+ * log is read).
  */
 function clockOf(runs: RunRow[]) {
-  const starts = new Map<string, { at: number; before: number }>();
+  const known = new Map<
+    string,
+    { index: number; row: RunRow; before: number }
+  >();
   let before = 0;
-  for (const row of runs) {
-    starts.set(row.id, { at: row.startedAt.getTime(), before });
+  for (const [index, row] of runs.entries()) {
+    known.set(row.id, { index, row, before });
     before += runLength(row);
   }
-  return (runId: string | null, at: Date): number => {
-    const start = runId === null ? undefined : starts.get(runId);
-    return start ? start.before + Math.max(0, at.getTime() - start.at) : 0;
+  return (runId: string | null, at: Date | number): Moment => {
+    const found = runId === null ? undefined : known.get(runId);
+    if (!found) {
+      return { run: 0, offsetMs: 0 };
+    }
+    const { row, index } = found;
+    const into = Number(at) - row.startedAt.getTime();
+    return {
+      run: index,
+      offsetMs: found.before + Math.min(Math.max(0, into), runLength(row)),
+    };
   };
+}
+
+type Clock = ReturnType<typeof clockOf>;
+
+/**
+ * The model call each tool call came from: an answer's parts are divided by
+ * the model's steps, one kept call each. (A step a continuation started with
+ * nothing in it is not one.)
+ */
+function producers(
+  parts: readonly PartOutline[],
+  calls: ModelCallRow[],
+): Map<string, ModelCallRow> {
+  const found = new Map<string, ModelCallRow>();
+  let step = -1;
+  let empty = true;
+  for (const part of parts) {
+    if (part.type === "step-start") {
+      empty = true;
+      continue;
+    }
+    if (empty) {
+      empty = false;
+      step++;
+    }
+    const call = calls[step];
+    if (part.id !== null && call) {
+      found.set(part.id, call);
+    }
+  }
+  return found;
 }
 
 /** The tool call a charge paid for; null for connected apps' calls. */
@@ -408,47 +560,127 @@ function chargedCall(charge: ChargeRow): string | null {
 }
 
 /** Connected apps' calls, charged from the provider's log: one per kind. */
-function requestSteps(
-  charges: ChargeRow[],
-  clock: ReturnType<typeof clockOf>,
-): RunEventStep[] {
-  const steps = new Map<string, RunEventStep & { nano: number }>();
+function requestSteps(charges: ChargeRow[], clock: Clock): Placed[] {
+  const steps = new Map<
+    string,
+    { step: RunEventStep; at: Moment; nano: number }
+  >();
   for (const charge of charges) {
-    const step = steps.get(charge.operation);
-    if (step) {
-      step.units = (step.units ?? 0) + charge.units;
-      step.nano += charge.costNanoUsd;
+    const known = steps.get(charge.operation);
+    if (known) {
+      known.step.units = (known.step.units ?? 0) + charge.units;
+      known.nano += charge.costNanoUsd;
       continue;
     }
     const { label, unit } = describeOperation(charge.operation);
+    const at = clock(charge.runId, charge.createdAt);
     steps.set(charge.operation, {
-      type: "event",
-      id: charge.id,
-      event: "requests",
-      status: "success",
-      name: label,
-      unit,
-      units: charge.units,
-      offsetMs: clock(charge.runId, charge.createdAt),
+      at,
       nano: charge.costNanoUsd,
+      step: {
+        type: "event",
+        id: charge.id,
+        event: "requests",
+        status: "success",
+        name: label,
+        unit,
+        units: charge.units,
+        offsetMs: at.offsetMs,
+      },
     });
   }
-  return [...steps.values()].map(({ nano, ...step }) => ({
-    ...step,
-    cost: usd(nano),
+  return [...steps.values()].map(({ step, at, nano }) => ({
+    at,
+    step: { ...step, cost: usd(nano) },
   }));
 }
 
-/** One step per tool call: the run that continued the answer has the last word. */
-function lastToolRows(rows: ToolRow[], runs: RunRow[]): ToolRow[] {
+/** A step and where it goes. */
+interface Placed {
+  at: Moment;
+  step: RunStep;
+}
+
+/** One tool call: every run that saw it has a row. */
+interface CallRows {
+  /** The run that asked for it. */
+  first: ToolRow;
+  /** The run that ended it. */
+  last: ToolRow;
+}
+
+/** Each tool call once: the run that continued the answer has the last word. */
+function toolCallsOf(rows: ToolRow[], runs: RunRow[]): CallRows[] {
   const order = new Map(runs.map((row, index) => [row.id, index]));
-  const last = new Map<string, ToolRow>();
+  const calls = new Map<string, CallRows>();
   for (const row of [...rows].sort(
     (a, b) => (order.get(a.runId) ?? 0) - (order.get(b.runId) ?? 0),
   )) {
-    last.set(row.toolCallId, row);
+    const known = calls.get(row.toolCallId);
+    calls.set(row.toolCallId, { first: known?.first ?? row, last: row });
   }
-  return [...last.values()];
+  return [...calls.values()];
+}
+
+/** When a call was made: as it started, or if it never did, once asked for. */
+function momentOf(
+  { first, last }: CallRows,
+  producer: ModelCallRow | undefined,
+  clock: Clock,
+): Moment {
+  if (last.startedAt) {
+    return clock(last.runId, last.startedAt);
+  }
+  return producer?.runId === first.runId
+    ? clock(
+        producer.runId,
+        producer.startedAt.getTime() + (producer.latencyMs ?? 0),
+      )
+    : clock(first.runId, first.createdAt);
+}
+
+function toolSteps(
+  runs: RunRow[],
+  rows: TurnRows,
+  clock: Clock,
+  repeated: ReadonlySet<string>,
+  t: ChatTranslator,
+): Placed[] {
+  const status = new Map(runs.map((row) => [row.id, row.status]));
+  const settled =
+    !runs.some((row) => row.status === "running") &&
+    rows.answer?.status !== "awaiting-approval" &&
+    rows.answer?.status !== "awaiting-input";
+  const costs = new Map<string, number>();
+  for (const charge of rows.charges) {
+    const id = chargedCall(charge);
+    if (id !== null) {
+      costs.set(id, (costs.get(id) ?? 0) + charge.costNanoUsd);
+    }
+  }
+  const producerOf = producers(
+    rows.outline,
+    rows.calls.filter(
+      (call) => call.purpose === "chat" && !repeated.has(call.id),
+    ),
+  );
+  const answers = new Map(rows.outline.map((part) => [part.id, part.approved]));
+  return toolCallsOf(rows.tools, runs).map((call) => {
+    const { last } = call;
+    const at = momentOf(call, producerOf.get(last.toolCallId), clock);
+    return {
+      at,
+      step: toolStep(last, {
+        offsetMs: at.offsetMs,
+        settled,
+        over: status.get(last.runId) !== "running",
+        continued: runs.at(-1)?.id !== last.runId,
+        approved: answers.get(last.toolCallId) ?? null,
+        costNanoUsd: costs.get(last.toolCallId) ?? 0,
+        t,
+      }),
+    };
+  });
 }
 
 interface TurnRows {
@@ -458,6 +690,8 @@ interface TurnRows {
   transcriptions: TranscriptionRow[];
   prompt: MessageFacts | undefined;
   answer: MessageFacts | undefined;
+  /** The answer's parts in order; empty when every call ran. */
+  outline: readonly PartOutline[];
   /** An earlier turn answered the same message (this is another version). */
   again: boolean;
 }
@@ -471,39 +705,34 @@ function turnOf(
   const last = runs.at(-1) ?? first;
   const clock = clockOf(runs);
   const running = runs.some((row) => row.status === "running");
-  const settled =
-    !running &&
-    rows.answer?.status !== "awaiting-approval" &&
-    rows.answer?.status !== "awaiting-input";
+  const status = new Map(runs.map((row) => [row.id, row.status]));
   const repeated = repeatedCalls(rows.calls);
-  const costs = new Map<string, number>();
-  for (const charge of rows.charges) {
-    const id = chargedCall(charge);
-    if (id !== null) {
-      costs.set(id, (costs.get(id) ?? 0) + charge.costNanoUsd);
-    }
-  }
-  const steps: RunStep[] = [
-    ...rows.calls.map((call) =>
-      modelStep(call, clock(call.runId, call.startedAt), repeated.has(call.id)),
-    ),
-    ...lastToolRows(rows.tools, runs).map((call) =>
-      toolStep(call, {
-        offsetMs: clock(call.runId, call.startedAt ?? call.createdAt),
-        settled,
-        costNanoUsd: costs.get(call.toolCallId) ?? 0,
-        t,
-      }),
-    ),
+  const placed: Placed[] = [
+    ...rows.calls.map((call) => {
+      const at = clock(call.runId, call.startedAt);
+      return {
+        at,
+        step: modelStep(call, at.offsetMs, {
+          repeated: repeated.has(call.id),
+          over: status.get(call.runId ?? "") !== "running",
+        }),
+      };
+    }),
+    ...toolSteps(runs, rows, clock, repeated, t),
     ...requestSteps(
       rows.charges.filter((charge) => chargedCall(charge) === null),
       clock,
     ),
-    ...runs.flatMap(
-      (row) =>
-        errorStep(row, clock(row.id, row.finishedAt ?? row.startedAt), t) ?? [],
-    ),
-  ].sort((a, b) => (a.offsetMs ?? 0) - (b.offsetMs ?? 0));
+    ...runs.flatMap((row) => {
+      const at = clock(row.id, row.finishedAt ?? row.startedAt);
+      const step = errorStep(row, at.offsetMs, t);
+      return step ? [{ at, step }] : [];
+    }),
+  ];
+  // By run first: one run's end and the next one's start are the same moment.
+  const steps = placed
+    .sort((a, b) => a.at.run - b.at.run || a.at.offsetMs - b.at.offsetMs)
+    .map(({ step }) => step);
   // What came with the message, before the first call.
   if (rows.prompt?.memory && !rows.again) {
     steps.unshift({
@@ -544,7 +773,9 @@ function turnOf(
     currency: "USD",
     unpricedCalls: unpriced || undefined,
     interruptedCalls:
-      calls.filter((call) => call.status === "interrupted").length || undefined,
+      steps.filter(
+        (step) => step.type === "model" && step.status === "interrupted",
+      ).length || undefined,
     steps,
   };
 }
@@ -595,6 +826,13 @@ export async function getChatRunDetails(
     ]),
     promptIds.length > 0 ? loadTranscriptions(userId, promptIds) : [],
   ]);
+  // Only calls that never ran need their answer read: the rest have times.
+  const passedOver = new Set(
+    tools.filter((row) => row.startedAt === null).map((row) => row.messageId),
+  );
+  const outlines =
+    passedOver.size > 0 ? await loadOutlines([...passedOver]) : [];
+  const outlineOf = new Map(outlines.map((row) => [row.id, row.parts ?? []]));
   const t = getServerTranslator(locale, "chat");
   const callsOf = byRun(calls);
   const toolsOf = byRun(tools);
@@ -619,6 +857,7 @@ export async function getChatRunDetails(
           : transcriptions.filter((row) => row.messageId === promptId),
         prompt: promptId === null ? undefined : messageOf.get(promptId),
         answer: messageOf.get(turn[0].assistantMessageId),
+        outline: outlineOf.get(turn[0].assistantMessageId) ?? [],
         again,
       },
       t,

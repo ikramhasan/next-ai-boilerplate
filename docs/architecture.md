@@ -511,7 +511,11 @@ A turn holds, in order:
 - every tool call, once, as it ended: the web, memory, the user's own MCP
   servers (named by server and tool) and connected apps (named by action).
   Calls that were declined, left unanswered or never ran are there too, and
-  a call to a user's server that the server says failed counts as failed;
+  a call counts as failed when its output says so: a user's server reported a
+  failure, an action of a batch failed, or nobody knows whether it ran. A call
+  that never ran has no time of its own (its row is written when the run
+  ends), so it stands after the model call it came from, found from the order
+  of the message's parts;
 - paid requests to connected apps, by kind, from `tool_charge`. The provider's
   log is not kept, so which action sandbox code called is only in its code;
 - that saved memories went along with the message, never what they say;

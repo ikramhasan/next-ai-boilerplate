@@ -196,7 +196,7 @@ const EVERYTHING: RunStep[] = [
     offsetMs: 2_600,
   },
   {
-    type: "model",
+    type: "error",
     id: "e7",
     model: "claude-opus-5-6",
     status: "error",

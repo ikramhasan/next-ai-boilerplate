@@ -302,7 +302,7 @@ export const run = pgTable(
      * reader of the stream computes the same totals.
      */
     messageUsageBase: jsonb().$type<Record<string, unknown>>(),
-    /** `{ kind, message, retryAfter?, detail? }`; `detail` is server-only. */
+    /** `{ kind, message, retryAfter?, detail? }`; `detail` is for admins only. */
     error: jsonb().$type<Record<string, unknown>>(),
     startedAt: timestamptz().notNull().defaultNow(),
     finishedAt: timestamptz(),

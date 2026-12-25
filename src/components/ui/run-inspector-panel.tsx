@@ -62,12 +62,12 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { useHighlightedCode } from "@/hooks/use-highlighted-code";
-import { useIsMobile } from "@/hooks/use-mobile";
 import { intlLocale, type Locale } from "@/i18n/config";
 
 import type {
   ChatRunDetails,
   RunData,
+  RunErrorStep,
   RunEventStep,
   RunInspectorProps,
   RunModelStep,
@@ -84,20 +84,25 @@ import type {
 type Loaded<Value> =
   { state: "loading" } | { state: "error" } | { state: "ready"; value: Value };
 
-/** Reads JSON from `url` while `active`, again each time it turns active. */
+/**
+ * Reads JSON from `url` while `active`, again each time it turns active
+ * (what was read before stays until then). Never another address's answer.
+ */
 function useLoaded<Value>(
   url: string | null,
   active: boolean,
   fetcher: RunInspectorProps["fetcher"],
 ): Loaded<Value> {
-  const [loaded, setLoaded] = useState<Loaded<Value>>({ state: "loading" });
+  const [last, setLast] = useState<{
+    url: string;
+    loaded: Loaded<Value>;
+  } | null>(null);
   const read = useEffectEvent((address: string) => (fetcher ?? fetch)(address));
   useEffect(() => {
     if (!(url && active)) {
       return;
     }
     let cancelled = false;
-    setLoaded({ state: "loading" });
     (async (): Promise<Loaded<Value>> => {
       const response = await read(url);
       return response?.ok
@@ -105,16 +110,16 @@ function useLoaded<Value>(
         : { state: "error" };
     })()
       .catch((): Loaded<Value> => ({ state: "error" }))
-      .then((next) => {
+      .then((loaded) => {
         if (!cancelled) {
-          setLoaded(next);
+          setLast({ url, loaded });
         }
       });
     return () => {
       cancelled = true;
     };
   }, [url, active]);
-  return loaded;
+  return last && last.url === url ? last.loaded : { state: "loading" };
 }
 
 /** Where a step reads its payload from. */
@@ -129,8 +134,8 @@ export function RunInspectorPanel({
   url,
   description,
   fetcher,
-}: RunInspectorProps) {
-  const isMobile = useIsMobile();
+  isMobile,
+}: RunInspectorProps & { isMobile: boolean }) {
   const t = useTranslations("usage.runInspector");
   const details = useLoaded<ChatRunDetails>(url, open, fetcher);
   const title = t("title");
@@ -498,6 +503,8 @@ function stepIcon(step: RunStep): LucideIcon {
       return WrenchIcon;
     case "event":
       return step.event === "memory" ? BookmarkIcon : PlugIcon;
+    case "error":
+      return CircleXIcon;
     default:
       return step.reasoningTokens ? BrainIcon : SparklesIcon;
   }
@@ -546,6 +553,8 @@ function stepTitle(step: RunStep, t: RunInspectorTranslator) {
   switch (step.type) {
     case "model":
       return step.model;
+    case "error":
+      return t("ended");
     case "tool":
       return step.name;
     default:
@@ -633,6 +642,9 @@ function stepFacts(
 ) {
   if (step.type === "event") {
     return eventFacts(step, t, format).join(" · ");
+  }
+  if (step.type === "error") {
+    return step.error;
   }
   if (step.status === "error" && step.error) {
     return step.type === "tool" && step.target
@@ -764,17 +776,35 @@ function RunInspectorStep({
           </CollapsibleTrigger>
           <CollapsibleContent data-slot="run-inspector-step-content">
             <div className="flex min-w-0 flex-col gap-3 ps-10.5 pe-2.5 pt-1 pb-3">
-              {step.type === "model" ? (
-                <RunInspectorModelDetails step={step} />
-              ) : (
-                <RunInspectorToolDetails step={step} />
-              )}
+              <RunInspectorDetails step={step} />
             </div>
           </CollapsibleContent>
         </Collapsible>
       )}
     </li>
   );
+}
+
+function RunInspectorDetails({
+  step,
+}: {
+  step: RunModelStep | RunToolStep | RunErrorStep;
+}) {
+  switch (step.type) {
+    case "model":
+      return <RunInspectorModelDetails step={step} />;
+    case "tool":
+      return <RunInspectorToolDetails step={step} />;
+    default:
+      return (
+        <RunInspectorError>
+          {step.error}
+          {step.errorDetail ? (
+            <span className="mt-1 block opacity-80">{step.errorDetail}</span>
+          ) : null}
+        </RunInspectorError>
+      );
+  }
 }
 
 function DetailRow({
@@ -830,14 +860,7 @@ function RunInspectorModelDetails({ step }: { step: RunModelStep }) {
   const cost = format.cost(step.cost);
   return (
     <>
-      {step.error ? (
-        <RunInspectorError>
-          {step.error}
-          {step.errorDetail ? (
-            <span className="mt-1 block opacity-80">{step.errorDetail}</span>
-          ) : null}
-        </RunInspectorError>
-      ) : null}
+      {step.error ? <RunInspectorError>{step.error}</RunInspectorError> : null}
       <dl className={detailListClassName} aria-label={t("tokens")}>
         {tokenDetail(t("input"), step.inputTokens, format)}
         {tokenDetail(t("cacheRead"), step.cacheReadTokens, format)}

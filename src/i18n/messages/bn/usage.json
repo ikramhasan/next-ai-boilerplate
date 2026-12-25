@@ -168,7 +168,8 @@
     "units": "{unit, select, page {{count, plural, one {#টি পৃষ্ঠা} other {#টি পৃষ্ঠা}}} call {{count, plural, one {#টি কল} other {#টি কল}}} token {{count, plural, one {#টি টোকেন} other {#টি টোকেন}}} other {{count, plural, one {#টি রিকোয়েস্ট} other {#টি রিকোয়েস্ট}}}}",
     "waiting": "অপেক্ষায়",
     "skipped": "চলেনি",
-    "approved": "ব্যবহারকারী অনুমোদন করেছেন"
+    "approved": "ব্যবহারকারী অনুমোদন করেছেন",
+    "ended": "রান থেমে গেছে"
   },
   "contextMeter": {
     "figures": "{limit} টোকেনের মধ্যে {used}",

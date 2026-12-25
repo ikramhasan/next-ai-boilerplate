@@ -2,10 +2,11 @@
 
 import dynamic from "next/dynamic";
 import { Suspense, useState } from "react";
+import { useIsMobile } from "@/hooks/use-mobile";
 
 // Run inspector: what happened behind a whole chat. On desktop it is a 512px
 // side sheet, on phones a bottom drawer (swipe down to close); the choice is
-// made when it opens, from `useIsMobile`.
+// from `useIsMobile`.
 //
 // - Summary: a 2×2 (4-up from `sm`) grid of stats on `fill` tiles, 12px
 //   radius: duration, tokens, cost, steps, over every turn. 11px muted
@@ -75,8 +76,6 @@ interface RunModelStep {
   /** The provider's request id. */
   requestId?: string;
   error?: string;
-  /** What the provider said about it. */
-  errorDetail?: string;
   /**
    * For an interrupted call: `partial` when its input counts are known
    * (the response had started), `unknown` when nothing is.
@@ -127,7 +126,21 @@ interface RunEventStep {
   cost?: number | null;
 }
 
-type RunStep = RunModelStep | RunToolStep | RunEventStep;
+/** What ended a run early (not a call of its own). */
+interface RunErrorStep {
+  type: "error";
+  id: string;
+  /** The model the run asked for. */
+  model: string;
+  status: "error";
+  offsetMs?: number;
+  durationMs?: undefined;
+  error: string;
+  /** What the provider said about it. */
+  errorDetail?: string;
+}
+
+type RunStep = RunModelStep | RunToolStep | RunEventStep | RunErrorStep;
 
 interface RunData {
   model?: string;
@@ -183,16 +196,17 @@ const RunInspectorPanel = dynamic(() =>
 
 /**
  * The panel, rendered (and its code fetched) from the first opening on, so
- * it can animate out.
+ * it can animate out. Sheet or drawer is known here, before it opens.
  */
 function RunInspector(props: RunInspectorProps) {
+  const isMobile = useIsMobile();
   const [opened, setOpened] = useState(props.open);
   if (props.open && !opened) {
     setOpened(true);
   }
   return opened || props.open ? (
     <Suspense fallback={null}>
-      <RunInspectorPanel {...props} />
+      <RunInspectorPanel {...props} isMobile={isMobile} />
     </Suspense>
   ) : null;
 }
@@ -200,6 +214,7 @@ function RunInspector(props: RunInspectorProps) {
 export {
   type ChatRunDetails,
   type RunData,
+  type RunErrorStep,
   type RunEventStep,
   RunInspector,
   type RunInspectorProps,

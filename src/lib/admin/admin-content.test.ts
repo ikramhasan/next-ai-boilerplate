@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 /*
  * Conversation content (chat titles, message parts, tool inputs and
- * outputs, attachments, run traces) reaches an admin only through
+ * outputs, attachments, run details) reaches an admin only through
  * `src/lib/admin/chats.ts`, which records every read in the audit log.
  * These read every other module in `src/lib/admin/` and fail when one
  * could read content: importing the tables or loaders that hold it, or
