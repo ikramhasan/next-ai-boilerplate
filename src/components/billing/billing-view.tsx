@@ -9,7 +9,7 @@ import {
   XIcon,
 } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { ReferralOffer } from "@/components/referrals/referral-offer";
 import { SettingsSection } from "@/components/settings/settings-section";
 import {
@@ -37,8 +37,15 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Spinner } from "@/components/ui/spinner";
+import { Textarea } from "@/components/ui/textarea";
 import { toast } from "@/components/ui/toast";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { Link } from "@/i18n/navigation";
+import {
+  CANCEL_REASONS,
+  type CancelReason,
+  MAX_CANCEL_COMMENT_CHARS,
+} from "@/lib/billing/cancel-answer";
 import { formatPrice } from "@/lib/billing/format";
 import type { PackId } from "@/lib/billing/packs";
 import { isUpgrade, PLANS, type PlanChoice } from "@/lib/billing/plans";
@@ -75,7 +82,11 @@ export interface BillingViewProps {
   onChangePlan: (choice: PlanChoice) => Promise<BillingResult>;
   /** Drop a change that was waiting for the period's end. */
   onKeepPlan: () => Promise<BillingResult>;
-  onCancel: () => Promise<BillingResult>;
+  /** End the plan; the answer to why may be empty. */
+  onCancel: (answer: {
+    reasons: CancelReason[];
+    comment: string;
+  }) => Promise<BillingResult>;
   onResume: () => Promise<BillingResult>;
   /** Open the provider's portal; on success the browser leaves for it. */
   onPortal: () => Promise<BillingResult>;
@@ -420,6 +431,11 @@ function PrimaryAction({
   return null;
 }
 
+/**
+ * "Cancel plan": when it ends, and why they are leaving if they care to
+ * say. The answer is kept here until a cancellation went through, so one
+ * that failed can be sent again as it was.
+ */
 function CancelDialog({
   open,
   onOpenChange,
@@ -436,6 +452,9 @@ function CancelDialog({
 }) {
   const t = useTranslations("settings.billing");
   const generic = useTranslations("errors")("generic");
+  const whyId = useId();
+  const [reasons, setReasons] = useState<CancelReason[]>([]);
+  const [comment, setComment] = useState("");
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
       <AlertDialogContent className="sm:max-w-100">
@@ -444,21 +463,62 @@ function CancelDialog({
             {t("cancelTitle", { plan: planName })}
           </AlertDialogTitle>
         </AlertDialogHeader>
-        <AlertDialogBody>
+        <AlertDialogBody className="flex flex-col gap-4">
           <p className="text-pretty">
             {date ? t("cancelBody", { date }) : t("cancelNowBody")}
           </p>
+          <div className="flex flex-col gap-2 text-foreground">
+            <p id={whyId} className="font-medium">
+              {t("cancelWhy.label")}
+            </p>
+            <ToggleGroup
+              multiple
+              size="sm"
+              spacing={1.5}
+              aria-labelledby={whyId}
+              value={reasons}
+              onValueChange={(values: unknown[]) =>
+                setReasons(
+                  CANCEL_REASONS.filter((reason) => values.includes(reason)),
+                )
+              }
+              className="flex-wrap justify-start"
+            >
+              {CANCEL_REASONS.map((reason) => (
+                <ToggleGroupItem key={reason} value={reason}>
+                  {t(`cancelWhy.reasons.${reason}`)}
+                </ToggleGroupItem>
+              ))}
+            </ToggleGroup>
+            <Textarea
+              rows={2}
+              variant="secondary"
+              // Their words stay out of session recordings too.
+              data-replay="hide"
+              aria-label={t("cancelWhy.comment")}
+              placeholder={t("cancelWhy.comment")}
+              maxLength={MAX_CANCEL_COMMENT_CHARS}
+              value={comment}
+              onChange={(event) => setComment(event.target.value)}
+              className="field-sizing-content max-h-32 min-h-16 resize-none [overflow-wrap:anywhere]"
+            />
+          </div>
         </AlertDialogBody>
         <AlertDialogFooter>
           <AlertDialogCancel>{t("keep")}</AlertDialogCancel>
           <AlertDialogCancel
             variant="destructive"
             onClick={() => {
-              void settled(onCancel, generic).then((result) => {
-                if (!result.ok) {
-                  toast.add({ title: result.error, type: "error" });
-                }
-              });
+              void settled(() => onCancel({ reasons, comment }), generic).then(
+                (result) => {
+                  if (result.ok) {
+                    setReasons([]);
+                    setComment("");
+                  } else {
+                    toast.add({ title: result.error, type: "error" });
+                  }
+                },
+              );
             }}
           >
             {t("cancel")}

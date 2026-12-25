@@ -240,7 +240,7 @@ function RatingBadge({ rating }: { rating: MessageFeedbackRating }) {
  * Whether it overflows is measured (a short note on a phone can wrap past
  * three lines); a long one starts clamped so the button is there at once.
  */
-function Note({ text }: { text: string }) {
+export function AdminNote({ text }: { text: string }) {
   const t = useTranslations("admin.feedback");
   const ref = useRef<HTMLParagraphElement>(null);
   const [open, setOpen] = useState(false);
@@ -334,7 +334,7 @@ function FeedbackRow({
           </time>
         </div>
         {row.comment ? (
-          <Note text={row.comment} />
+          <AdminNote text={row.comment} />
         ) : (
           <p className="text-muted-foreground/70 text-sm">{t("noNote")}</p>
         )}
