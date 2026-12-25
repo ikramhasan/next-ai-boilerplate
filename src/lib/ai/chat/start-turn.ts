@@ -137,13 +137,13 @@ interface TurnPlan {
 /** A plan before `withCompaction` has looked at the branch. */
 type PlannedTurn = Omit<TurnPlan, "compaction" | "compact">;
 
-class PlanError extends Error {
+export class PlanError extends Error {
   constructor(readonly response: Response) {
     super("plan refused");
   }
 }
 
-function refuse(...args: Parameters<typeof chatErrorResponse>): never {
+export function refuse(...args: Parameters<typeof chatErrorResponse>): never {
   throw new PlanError(chatErrorResponse(...args));
 }
 
@@ -360,7 +360,10 @@ async function mockCompactionRequested(
  * latest model call of its last answer started within
  * `PROMPT_CACHE_WARM_MS`.
  */
-async function cacheIsWarm(chatId: string, history: readonly ChatUIMessage[]) {
+export async function cacheIsWarm(
+  chatId: string,
+  history: readonly ChatUIMessage[],
+) {
   const answer = history.findLast((message) => message.role === "assistant");
   const startedAt = answer
     ? await lastAnswerCallAt(chatId, {
@@ -442,23 +445,26 @@ async function withMemorySnapshot(
   }
   const entries = await listMemories(user.id);
   const earlier = afterCompaction(turn.history, turn.compaction).slice(0, -1);
-  // A turn that compacts attaches the snapshot again: the summary replaces
-  // the earlier ones (an empty memory too, so `(none)` replaces facts the
+  // Right after a summary (this turn's own, or one the user asked for at the
+  // answer before) the snapshot is attached again: the summary replaces the
+  // earlier ones (an empty memory too, so `(none)` replaces facts the
   // summary may still carry). Otherwise it is due when it changed since the
   // last one the model still reads.
-  const part =
-    turn.compact?.mode === "new"
-      ? memoryPartToAttach({
-          previous:
-            entries.length > 0 || lastMemorySnapshot(turn.history) !== null
-              ? ""
-              : null,
-          entries,
-        })
-      : memoryPartToAttach({
-          previous: lastMemorySnapshot(earlier),
-          entries,
-        });
+  const followsSummary =
+    turn.compact?.mode === "new" ||
+    (turn.compaction !== null && earlier.length === 0);
+  const part = followsSummary
+    ? memoryPartToAttach({
+        previous:
+          entries.length > 0 || lastMemorySnapshot(turn.history) !== null
+            ? ""
+            : null,
+        entries,
+      })
+    : memoryPartToAttach({
+        previous: lastMemorySnapshot(earlier),
+        entries,
+      });
   if (!part) {
     return turn;
   }
@@ -482,7 +488,10 @@ async function withMemorySnapshot(
  * the model can hold, instead of letting the provider fail it. Admins too:
  * it is the provider's limit, not a quota.
  */
-async function checkAttachmentBudget(user: SessionUser, turn: TurnPlan) {
+export async function checkAttachmentBudget(
+  user: SessionUser,
+  turn: Pick<TurnPlan, "history" | "compaction">,
+) {
   const totals = await conversationAttachmentTotals({
     // Files before the branch's latest summary are no longer sent.
     attachmentIds: attachmentIdsInHistory(
@@ -498,7 +507,7 @@ async function checkAttachmentBudget(user: SessionUser, turn: TurnPlan) {
   }
 }
 
-async function checkLimits(user: SessionUser): Promise<Response | null> {
+export async function checkLimits(user: SessionUser): Promise<Response | null> {
   // The session check already signs a banned account out; this closes the
   // window between that check and a ban made a moment later.
   if (await isUserBanned(user.id)) {
@@ -521,7 +530,7 @@ async function checkLimits(user: SessionUser): Promise<Response | null> {
   return null;
 }
 
-function modelSpec(
+export function modelSpec(
   userId: string,
   modelId: ModelId,
   purpose: ChatModelSpec["purpose"],
@@ -535,6 +544,9 @@ function modelSpec(
 }
 
 type Started = Run<Awaited<ReturnType<typeof chatTurn>>>;
+
+/** `start`'s options for a run of `chatId`: the chat's hook token. */
+type ChatRunOptions = { hook: { token: string } };
 
 /** Whether the run ended within `timeoutMs`. */
 async function runEnded(runId: string, timeoutMs: number): Promise<boolean> {
@@ -565,7 +577,10 @@ const PREVIOUS_RUN_WAIT_MS = 10_000;
  * `activeRunId` in the same transaction), then read the chat again. A run
  * that is still going after the wait is a turn in progress: `run-active`.
  */
-async function afterPreviousRun(userId: string, existing: Chat): Promise<Chat> {
+export async function afterPreviousRun(
+  userId: string,
+  existing: Chat,
+): Promise<Chat> {
   if (!existing.activeRunId) {
     return existing;
   }
@@ -590,40 +605,53 @@ async function afterPreviousRun(userId: string, existing: Chat): Promise<Chat> {
   return fresh;
 }
 
+/** Another run of the chat ended since the request was planned. */
+class StalePlanError extends Error {}
+
+/**
+ * Plan and start a run, and once more from the start when another run held
+ * the chat meanwhile: what that one saved (an answer, a summary) belongs in
+ * the plan. A turn that answered from a history the stored summary does not
+ * know would leave thinking bound to messages no later turn sends.
+ */
+export async function withFreshPlan<T>(attempt: () => Promise<T>): Promise<T> {
+  for (let tries = 1; ; tries++) {
+    try {
+      return await attempt();
+    } catch (error) {
+      if (!(error instanceof StalePlanError)) {
+        throw error;
+      }
+      if (tries === 2) {
+        refuse("run-active", "runActive");
+      }
+    }
+  }
+}
+
 /**
  * Start the run with the chat's hook token. A previous run keeps the token
  * for a moment after its last chunk (its final step is still saving, and a
  * new chat's title may still be on its way), so on a conflict wait for that
- * run to end and try once more. Null: another run is active.
+ * run to end, then plan again (`withFreshPlan`). Refused while it goes on.
  */
-async function startRun(
+export async function startRun<T>(
   chatId: string,
-  input: Parameters<typeof chatTurn>[0],
-): Promise<Started | null> {
-  const attempt = () =>
-    start(chatTurn, [input], { hook: { token: chatHookToken(chatId) } });
+  launch: (options: ChatRunOptions) => Promise<Run<T>>,
+): Promise<Run<T>> {
   try {
-    return await attempt();
+    return await launch({ hook: { token: chatHookToken(chatId) } });
   } catch (error) {
     if (!HookConflictError.is(error)) {
       throw error;
     }
     if (
-      !(
-        error.conflictingRunId &&
-        (await runEnded(error.conflictingRunId, PREVIOUS_RUN_WAIT_MS))
-      )
+      error.conflictingRunId &&
+      (await runEnded(error.conflictingRunId, PREVIOUS_RUN_WAIT_MS))
     ) {
-      return null;
+      throw new StalePlanError();
     }
-  }
-  try {
-    return await attempt();
-  } catch (error) {
-    if (HookConflictError.is(error)) {
-      return null;
-    }
-    throw error;
+    refuse("run-active", "runActive");
   }
 }
 
@@ -793,7 +821,7 @@ async function recordTurn(input: {
   });
 }
 
-function stopQuietly(chatId: string, runId: string) {
+export function stopQuietly(chatId: string, runId: string) {
   resumeHook<ChatControl>(chatHookToken(chatId), { type: "stop", runId }).catch(
     (error: unknown) => log.error("[chat] could not stop run", runId, error),
   );
@@ -890,6 +918,16 @@ async function startChatTurnOrRefuse(
   if (early) {
     return early;
   }
+  return withFreshPlan(() => planAndStart(user, body, selection));
+}
+
+/** One attempt at the turn, from the chat as it is now. */
+async function planAndStart(
+  user: SessionUser,
+  body: ChatRequest,
+  selection: { modelId: ModelId; effort: Effort },
+): Promise<Response> {
+  const found = await findOwnedChat(user.id, body.id);
   const { turn, memory } = await planTurn(user, body, found, selection.modelId);
   const assistantMessageId = turn.continueFrom
     ? turn.continueFrom.id
@@ -909,10 +947,9 @@ async function startChatTurnOrRefuse(
   }
   let recorded = false;
   try {
-    const started = await startRun(body.id, input);
-    if (!started) {
-      refuse("run-active", "runActive");
-    }
+    const started = await startRun(body.id, (options) =>
+      start(chatTurn, [input], options),
+    );
     recorded = await recordOrStop({
       user,
       chatId: body.id,

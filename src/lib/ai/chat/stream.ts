@@ -4,6 +4,7 @@ import {
   normalizeUIMessageStreamParts,
 } from "@ai-sdk/workflow";
 import { readUIMessageStream, type UIMessageChunk } from "ai";
+import { compactionRowId } from "./compaction";
 import { mapChatError, publicError } from "./errors";
 import {
   addUsage,
@@ -52,6 +53,9 @@ export const RUN_END_KIND = "app.run-end";
 /** How the turn's compaction goes (`compactConversation`). */
 export const COMPACTION_KIND = "app.compaction";
 
+/** The end of a "Compact now" run: its row's last metadata (`compact-now.ts`). */
+export const COMPACTED_KIND = "app.compacted";
+
 export type CompactionState = NonNullable<ChatMessageMetadata["compaction"]>;
 
 const COMPACTION_STATES: ReadonlySet<string> = new Set<CompactionState>([
@@ -71,6 +75,11 @@ export interface StreamDecoration {
    * adds to the run that asked for approval).
    */
   base: UsageSums | null;
+  /**
+   * A "Compact now" run: it writes no message, and streams as a row of its
+   * own (`compactionRowId`).
+   */
+  compacting?: boolean;
 }
 
 type AppCustomChunk = {
@@ -157,6 +166,42 @@ function readErrorText(errorText: string): ChatErrorInfo {
   return publicError(mapChatError(errorText));
 }
 
+/** What the first chunk says of the message: its id and first metadata. */
+function startOf(decoration: StreamDecoration): {
+  messageId: string;
+  messageMetadata: ChatMessageMetadata;
+} {
+  const { runId } = decoration;
+  if (decoration.compacting) {
+    return {
+      messageId: compactionRowId(runId),
+      messageMetadata: {
+        runId,
+        status: "streaming",
+        compaction: "running",
+        summaryOf: decoration.messageId,
+      },
+    };
+  }
+  return {
+    messageId: decoration.messageId,
+    messageMetadata: {
+      runId,
+      requestedModel: decoration.requestedModel,
+      effort: decoration.effort as ChatMessageMetadata["effort"],
+      status: "streaming",
+    },
+  };
+}
+
+/** The metadata a compaction state adds to its answer. */
+function compactionMetadata(app: unknown): ChatMessageMetadata {
+  const state = (app as { state?: unknown } | undefined)?.state;
+  return typeof state === "string" && COMPACTION_STATES.has(state)
+    ? { compaction: state as CompactionState }
+    : {};
+}
+
 /** UI stage: stamps ids and turns our custom chunks into metadata. 1:1. */
 function decorate(
   decoration: StreamDecoration,
@@ -188,20 +233,9 @@ function decorate(
   return new TransformStream({
     transform(chunk, controller) {
       switch (chunk.type) {
-        case "start": {
-          const metadata: ChatMessageMetadata = {
-            runId: decoration.runId,
-            requestedModel: decoration.requestedModel,
-            effort: decoration.effort as ChatMessageMetadata["effort"],
-            status: "streaming",
-          };
-          controller.enqueue({
-            ...chunk,
-            messageId: decoration.messageId,
-            messageMetadata: metadata,
-          });
+        case "start":
+          controller.enqueue({ ...chunk, ...startOf(decoration) });
           return;
-        }
         case "finish-step":
           finished = addUsage(finished, current);
           lastFinishedCall = current ?? lastFinishedCall;
@@ -240,14 +274,16 @@ function decorate(
         return;
       }
       if (custom?.kind === COMPACTION_KIND) {
-        const state = (custom.providerMetadata?.app as { state?: unknown })
-          ?.state;
         controller.enqueue({
           type: "message-metadata",
-          messageMetadata: (typeof state === "string" &&
-          COMPACTION_STATES.has(state)
-            ? { compaction: state as CompactionState }
-            : {}) satisfies ChatMessageMetadata,
+          messageMetadata: compactionMetadata(custom.providerMetadata?.app),
+        });
+        return;
+      }
+      if (custom?.kind === COMPACTED_KIND) {
+        controller.enqueue({
+          type: "message-metadata",
+          messageMetadata: custom.providerMetadata?.app as ChatMessageMetadata,
         });
         return;
       }

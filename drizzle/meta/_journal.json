@@ -257,8 +257,15 @@
     {
       "idx": 36,
       "version": "7",
-      "when": 1798170526156,
-      "tag": "0036_plan-cancellation",
+      "when": 1798170660745,
+      "tag": "0036_compact-now",
+      "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1798207322857,
+      "tag": "0037_plan-cancellation",
       "breakpoints": true
     }
   ]
