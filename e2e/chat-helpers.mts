@@ -92,7 +92,7 @@ function cookieJar() {
   };
 }
 
-async function confirmationLink(email: string): Promise<string> {
+export async function confirmationLink(email: string): Promise<string> {
   for (let attempt = 0; attempt < 80; attempt++) {
     const search = await fetch(
       `${MAILPIT}/search?query=${encodeURIComponent(`to:"${email}"`)}`,

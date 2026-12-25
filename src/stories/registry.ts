@@ -3,6 +3,7 @@ import { stories as accordionStories } from "@/stories/components/accordion.stor
 import { stories as adminAuditLogStories } from "@/stories/components/admin-audit-log.stories";
 import { stories as adminChatViewStories } from "@/stories/components/admin-chat-view.stories";
 import { stories as adminFeedbackStories } from "@/stories/components/admin-feedback.stories";
+import { stories as adminGiftsStories } from "@/stories/components/admin-gifts.stories";
 import { stories as adminReferralsStories } from "@/stories/components/admin-referrals.stories";
 import { stories as adminReportsStories } from "@/stories/components/admin-reports.stories";
 import { stories as adminRevenueStories } from "@/stories/components/admin-revenue.stories";
@@ -140,6 +141,7 @@ import { stories as chatStories } from "@/stories/pages/chat.stories";
 import { stories as checkEmailStories } from "@/stories/pages/check-email.stories";
 import { stories as connectionsStories } from "@/stories/pages/connections.stories";
 import { stories as forgotPasswordStories } from "@/stories/pages/forgot-password.stories";
+import { stories as giftStories } from "@/stories/pages/gift.stories";
 import { stories as inviteStories } from "@/stories/pages/invite.stories";
 import { stories as landingStories } from "@/stories/pages/landing.stories";
 import { stories as resetPasswordStories } from "@/stories/pages/reset-password.stories";
@@ -178,6 +180,7 @@ export const storyFiles: Record<StorySlug, StoryFile> = {
   "admin-chat-view": adminChatViewStories,
   "admin-feedback": adminFeedbackStories,
   "admin-revenue": adminRevenueStories,
+  "admin-gifts": adminGiftsStories,
   "admin-referrals": adminReferralsStories,
   "admin-reports": adminReportsStories,
   "admin-waitlist": adminWaitlistStories,
@@ -315,6 +318,7 @@ export const storyFiles: Record<StorySlug, StoryFile> = {
   blog: blogStories,
   article: articleStories,
   "sign-up": signUpStories,
+  gift: giftStories,
   invite: inviteStories,
   "two-factor": twoFactorStories,
   "sign-in-alert": signInAlertStories,

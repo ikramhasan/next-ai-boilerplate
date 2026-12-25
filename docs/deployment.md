@@ -341,6 +341,9 @@ on every change.
   that had sign-up credits, never the address) are kept forever, so a
   deleted and re-created account gets no second grant. Rotating
   `BETTER_AUTH_SECRET` forgets them.
+- **Gift codes** (`gift`, `gift_code`, `gift_claim`) are kept forever, as
+  hashes: neither a code nor an address can be read from them. The same
+  rotation forgets who had which gift; the codes keep working.
 - **Known devices** (`sign_in_device`: a hash of the browser's cookie and a
   name like "Chrome on Windows") are deleted 400 days after the last sign-in
   from that browser, by the daily `sign-in-devices-prune` task, or with the

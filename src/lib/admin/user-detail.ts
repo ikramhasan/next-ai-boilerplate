@@ -88,7 +88,7 @@ export interface AdminCreditGrantRow {
   kind: CreditGrantKind;
   /** Signed micro-credits. */
   amountMicros: number;
-  /** The admin's reason; null for the sign-up grant. */
+  /** The admin's reason, or a gift's name; null for other kinds. */
   note: string | null;
   createdAt: Date;
   /** The admin's current email; null for the sign-up grant or a deleted admin. */

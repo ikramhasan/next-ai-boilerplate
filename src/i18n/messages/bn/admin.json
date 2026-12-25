@@ -12,6 +12,7 @@
       "feedback": "মতামত",
       "waitlist": "ওয়েটলিস্ট",
       "referrals": "রেফারেল",
+      "gifts": "গিফট কোড",
       "reports": "রিপোর্ট"
     },
     "backToChat": "চ্যাটে ফিরে যান",
@@ -140,6 +141,9 @@
     },
     "referrals": {
       "title": "রেফারেল"
+    },
+    "gifts": {
+      "title": "গিফট কোড"
     },
     "reports": {
       "title": "রিপোর্ট",
@@ -383,6 +387,8 @@
       "settingsReferralTerms": "রেফারেল পুরস্কার",
       "referralApprove": "রেফারেল অনুমোদিত",
       "referralReject": "রেফারেল প্রত্যাখ্যাত",
+      "giftCreate": "গিফট কোড তৈরি",
+      "giftEnd": "গিফট কোড বন্ধ",
       "settingsPublicLinksEnabled": "পাবলিক লিংক",
       "shareTakeDown": "লিংক সরানো",
       "shareRestore": "লিংক ফেরানো",
@@ -424,6 +430,8 @@
       "referralTerms": "<actor>{name}</actor> রেফারেল পুরস্কার বদলেছেন",
       "referralApproved": "<actor>{name}</actor> <target>{email}</target>-এর জন্য {amount} রেফারেল ক্রেডিট অনুমোদন করেছেন",
       "referralRejected": "<actor>{name}</actor> <target>{email}</target>-এর একটি রেফারেল প্রত্যাখ্যান করেছেন",
+      "giftCreated": "<actor>{name}</actor> {gift} গিফট কোড তৈরি করেছেন",
+      "giftEnded": "<actor>{name}</actor> {gift} গিফট কোড বন্ধ করেছেন",
       "publicLinksOff": "<actor>{name}</actor> পাবলিক লিংক বন্ধ করেছেন",
       "publicLinksOn": "<actor>{name}</actor> পাবলিক লিংক চালু করেছেন",
       "shareTakenDown": "<actor>{name}</actor> <target>{email}</target>-এর শেয়ার করা একটি লিংক সরিয়ে দিয়েছেন",
@@ -457,6 +465,9 @@
       "holdDays": "অপেক্ষার দিন: {change}",
       "monthlyCap": "মাসিক সীমা: {change}",
       "invited": "আমন্ত্রিত {email}",
+      "giftCodes": "{count, plural, other {#টি কোড}}",
+      "giftPeople": "{count, plural, other {#জন}}",
+      "giftUsed": "{total}-এর মধ্যে {used} ব্যবহৃত",
       "reports": "{count, plural, other {#টি রিপোর্ট}}",
       "links": "{count, plural, other {#টি লিংক}}"
     }
@@ -728,7 +739,8 @@
     "submitAddAny": "ক্রেডিট যোগ করুন",
     "submitRemoveAny": "ক্রেডিট বাদ দিন",
     "referralGrant": "রেফারেল পুরস্কার",
-    "referralRefund": "রেফারেল পুরস্কার ফিরিয়ে নেওয়া"
+    "referralRefund": "রেফারেল পুরস্কার ফিরিয়ে নেওয়া",
+    "giftGrant": "গিফট কোড"
   },
   "runs": {
     "emptyTitle": "এখনো কোনো রান নেই",
@@ -1008,6 +1020,12 @@
     "domainMissing": "ডোমেইনটি আর তালিকায় নেই।",
     "referralSettled": "এই রেফারেলের নিষ্পত্তি হয়ে গেছে।",
     "referralTerms": "সীমার মধ্যে একটি পূর্ণ সংখ্যা দিন।",
+    "giftName": "একটি নাম দিন।",
+    "giftCredits": "এত ক্রেডিট দেওয়া যায় না।",
+    "giftPeople": "এত জন বা এত কোড দেওয়া যায় না।",
+    "giftTotal": "একটি উপহারে সব মিলিয়ে সর্বোচ্চ {max, number} ক্রেডিট দেওয়া যায়।",
+    "giftExpiry": "সামনের কোনো দিন বেছে নিন।",
+    "giftMissing": "এই গিফট কোডটি আর নেই।",
     "reportsSettled": "এই রিপোর্টগুলোর নিষ্পত্তি হয়ে গেছে।",
     "linkGone": "লিংকটি এর মধ্যে বদলে গেছে। পেজটি আবার লোড করুন।"
   },
@@ -1267,6 +1285,65 @@
     },
     "effect": "এখন থেকে যারা যোগ দেবেন তাদের জন্য। সীমা সঙ্গে সঙ্গে কার্যকর হয়।",
     "done": "রেফারেল পুরস্কার সংরক্ষিত হয়েছে"
+  },
+  "gifts": {
+    "search": "নাম বা কোড দিয়ে খুঁজুন",
+    "new": "নতুন গিফট কোড",
+    "listLabel": "গিফট কোড",
+    "empty": "এখনো কোনো গিফট কোড নেই",
+    "noMatch": "কোনো গিফট কোড মেলেনি",
+    "credits": "{amount} ক্রেডিট",
+    "codes": "{count, plural, other {#টি কোড}}",
+    "until": "{date} পর্যন্ত",
+    "expiredOn": "মেয়াদ শেষ {date}",
+    "used": "{total}-এর মধ্যে {used} ব্যবহৃত",
+    "statuses": {
+      "active": "সক্রিয়",
+      "usedUp": "ব্যবহার শেষ",
+      "expired": "মেয়াদোত্তীর্ণ",
+      "ended": "বন্ধ"
+    },
+    "more": "{name}-এর জন্য আরও",
+    "end": "বন্ধ করুন",
+    "ended": "{name} বন্ধ করা হয়েছে",
+    "confirmEnd": {
+      "title": "{name} বন্ধ করবেন?",
+      "body": "{codes, plural, one {কোডটি} other {কোডগুলো}} আর কখনো কাজ করবে না। যোগ হওয়া ক্রেডিট থেকে যাবে।"
+    },
+    "match": {
+      "unused": "•••• {hint}-এর ব্যবহার এখনো বাকি আছে।",
+      "used": "•••• {hint}-এর ব্যবহার শেষ।",
+      "usedBy": "<person>{email}</person> {date} তারিখে •••• {hint} ব্যবহার করেছেন।"
+    },
+    "form": {
+      "name": "নাম",
+      "namePlaceholder": "বসন্তের লঞ্চ",
+      "kind": "কোডের ধরন",
+      "shared": "সবার একটি কোড",
+      "single": "একবারের কোড",
+      "credits": "প্রতিজনের ক্রেডিট",
+      "people": "কতজন",
+      "codes": "কতটি কোড",
+      "lastDay": "শেষ দিন (ঐচ্ছিক)",
+      "cost": "সব মিলিয়ে সর্বোচ্চ {credits} ক্রেডিট, মডেলের খরচ প্রায় {cost}।",
+      "create": "তৈরি করুন"
+    },
+    "invalid": {
+      "name": "একটি নাম দিন।",
+      "credits": "১ থেকে {max} ক্রেডিট লিখুন।",
+      "people": "১ থেকে {max} পর্যন্ত একটি সংখ্যা লিখুন।",
+      "total": "একটি উপহারে সব মিলিয়ে সর্বোচ্চ {max} ক্রেডিট দেওয়া যায়।"
+    },
+    "made": {
+      "title": "{count, plural, one {আপনার গিফট কোড} other {আপনার #টি গিফট কোড}}",
+      "once": "{count, plural, one {এখনই কপি করুন। এটি আর দেখানো হবে না।} other {এখনই সংরক্ষণ করুন। এগুলো আর দেখানো হবে না।}}",
+      "link": "লিংক",
+      "code": "কোড",
+      "codes": "কোডগুলো",
+      "copyLink": "লিংক কপি করুন",
+      "copyCode": "কোড কপি করুন",
+      "download": "CSV ডাউনলোড করুন"
+    }
   },
   "reports": {
     "statusLabel": "অবস্থা",

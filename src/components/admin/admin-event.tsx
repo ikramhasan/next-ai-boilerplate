@@ -79,6 +79,8 @@ type ActionKey =
   | "settingsReferralTerms"
   | "referralApprove"
   | "referralReject"
+  | "giftCreate"
+  | "giftEnd"
   | "settingsPublicLinksEnabled"
   | "shareTakeDown"
   | "shareRestore"
@@ -187,6 +189,8 @@ const ADMIN_ACTIONS: Record<string, ActionInfo> = {
     icon: GiftIcon,
     tone: "warning",
   },
+  "gift.create": { key: "giftCreate", icon: GiftIcon, tone: "success" },
+  "gift.end": { key: "giftEnd", icon: GiftIcon, tone: "default" },
   "settings.public_links_enabled": {
     key: "settingsPublicLinksEnabled",
     icon: GlobeIcon,
@@ -434,6 +438,14 @@ const SENTENCES: Record<
     values: { amount: format.credits(number(details.micros) ?? 0) },
   }),
   "referral.reject": () => ({ key: "sentences.referralRejected" }),
+  "gift.create": (details) => ({
+    key: "sentences.giftCreated",
+    values: { gift: text(details.name) ?? "" },
+  }),
+  "gift.end": (details) => ({
+    key: "sentences.giftEnded",
+    values: { gift: text(details.name) ?? "" },
+  }),
   "settings.public_links_enabled": (details) => ({
     key:
       details.enabled === false
@@ -667,6 +679,29 @@ const FACTS: Record<string, FactsOf> = {
   },
   "referral.approve": (details, t) => present([invitedFact(details, t)]),
   "referral.reject": (details, t) => present([invitedFact(details, t)]),
+  "gift.create": (details, t, format) => {
+    const codes = number(details.codes) ?? 1;
+    const people = codes * (number(details.usesPerCode) ?? 1);
+    const end = text(details.expiresAt);
+    return present([
+      t("facts.credits", {
+        amount: format.credits(number(details.creditMicros) ?? 0),
+      }),
+      codes > 1
+        ? t("facts.giftCodes", { count: codes })
+        : t("facts.giftPeople", { count: people }),
+      end
+        ? t("facts.until", { date: format.date(new Date(end).getTime() - 1) })
+        : null,
+    ]);
+  },
+  "gift.end": (details, t, format) =>
+    present([
+      t("facts.giftUsed", {
+        used: format.count(number(details.used) ?? 0),
+        total: format.count(number(details.total) ?? 0),
+      }),
+    ]),
   "settings.public_links_enabled": (details, t) =>
     switchFacts(details, t, t("facts.on"), t("facts.off")),
   "share.take_down": (details, t) => reportsFact(details, t),

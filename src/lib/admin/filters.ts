@@ -393,6 +393,44 @@ export function adminWaitlistFiltersToParams(
   return params;
 }
 
+/** Gift codes (`/admin/gifts`): `?q=&page=&pageSize=`; `q` is a name or a code. */
+export const adminGiftFiltersSchema = z.object({
+  q: optional(
+    z
+      .string()
+      .trim()
+      .min(1)
+      .transform((value) => value.slice(0, 200)),
+  ),
+  page,
+  pageSize,
+});
+
+export type AdminGiftFilters = z.infer<typeof adminGiftFiltersSchema>;
+
+export function parseAdminGiftFilters(
+  input: SearchParamsInput,
+): AdminGiftFilters {
+  return adminGiftFiltersSchema.parse(toRecord(input));
+}
+
+/** The gift list's URL query: the inverse of `parseAdminGiftFilters`. */
+export function adminGiftFiltersToParams(
+  filters: AdminGiftFilters,
+): URLSearchParams {
+  const params = new URLSearchParams();
+  if (filters.q !== undefined) {
+    params.set("q", filters.q);
+  }
+  if (filters.page !== 1) {
+    params.set("page", String(filters.page));
+  }
+  if (filters.pageSize !== DEFAULT_PAGE_SIZE) {
+    params.set("pageSize", String(filters.pageSize));
+  }
+  return params;
+}
+
 /**
  * Reported links (`/admin/reports`): `?status=removed|dismissed&page=
  * &pageSize=`. No `status` is the reports waiting for an admin.

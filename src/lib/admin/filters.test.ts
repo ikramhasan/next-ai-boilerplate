@@ -4,6 +4,7 @@ import {
   adminChatViewToParams,
   adminEventFiltersToParams,
   adminFeedbackFiltersToParams,
+  adminGiftFiltersToParams,
   adminReferralFiltersToParams,
   adminReportFiltersToParams,
   adminUserFiltersToParams,
@@ -17,6 +18,7 @@ import {
   parseAdminChatView,
   parseAdminEventFilters,
   parseAdminFeedbackFilters,
+  parseAdminGiftFilters,
   parseAdminRange,
   parseAdminReferralFilters,
   parseAdminReportFilters,
@@ -520,6 +522,24 @@ describe("referrals", () => {
     expect(parseAdminReferralFilters({ status: "nope", page: "-1" })).toEqual({
       page: 1,
       pageSize: 25,
+    });
+  });
+});
+
+describe("gift filters", () => {
+  it.each([
+    { page: 1, pageSize: DEFAULT_PAGE_SIZE },
+    { q: "Spring launch", page: 3, pageSize: 50 },
+  ])("round-trips %j", (filters) => {
+    expect(parseAdminGiftFilters(adminGiftFiltersToParams(filters))).toEqual(
+      filters,
+    );
+  });
+
+  it("drops what does not validate", () => {
+    expect(parseAdminGiftFilters({ q: "  ", page: "x" })).toEqual({
+      page: 1,
+      pageSize: DEFAULT_PAGE_SIZE,
     });
   });
 });

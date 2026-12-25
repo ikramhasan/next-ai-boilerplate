@@ -35,6 +35,8 @@ export type AdminAction =
   | "settings.referral_terms"
   | "referral.approve"
   | "referral.reject"
+  | "gift.create"
+  | "gift.end"
   | "share.take_down"
   | "share.restore"
   | "share.dismiss_reports";
