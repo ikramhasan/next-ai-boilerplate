@@ -15,7 +15,11 @@ import { WaitlistForm } from "./waitlist-form";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("metadata");
-  return { title: t("signUp") };
+  return {
+    title: t("signUp"),
+    robots: { index: true },
+    alternates: { canonical: "/sign-up" },
+  };
 }
 
 export default function SignUpPage({

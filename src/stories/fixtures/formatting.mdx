@@ -1,0 +1,80 @@
+import icon from "@/app/icon2.png";
+
+{/* Shown in the storyboard; its Markdown form is checked by a test. */}
+
+## Text
+
+A paragraph with **bold**, _italic_, ~~struck~~, `inline code`, a [link to a page](/blog), a [link elsewhere](https://example.com), a key <kbd>Ctrl</kbd>, and a footnote.[^1]
+
+> A quotation. It can run over more than one line, and it can hold **other formatting**.
+
+### Lists
+
+- One thing
+- Another, with things under it
+  - Nested
+  - Nested again
+- [x] Done
+- [ ] Not yet
+
+1. First
+2. Second
+
+---
+
+## Code
+
+```ts title="src/example.ts" {2-3}
+export function total(prices: number[]): number {
+  // Highlighted lines carry the point.
+  return prices.reduce((sum, price) => sum + price, 0);
+}
+```
+
+```diff
+- const retries = 3;
++ const retries = 0;
+```
+
+```bash
+pnpm dev
+```
+
+```text
+No language, and one line long enough that it has to scroll sideways inside its own box instead of making the page wider.
+```
+
+## Tables
+
+| Plan | Credits |  Price |
+| ---- | ------: | -----: |
+| Plus |   2,000 |  $20.00 |
+| Pro  |  10,000 | $100.00 |
+
+## Components
+
+<Callout>A note, for something worth knowing.</Callout>
+
+<Callout type="tip" title="A tip with its own title">
+  It can hold a [link](/blog) and `code`.
+</Callout>
+
+<Callout type="warning">A warning, for something that can go wrong.</Callout>
+
+<Steps>
+
+1. Write the file.
+2. Add it to `posts.ts`.
+3. Open a pull request.
+
+</Steps>
+
+<Details summary="Folded away until opened">
+
+Any **Markdown** goes in here.
+
+</Details>
+
+<Figure src={icon} alt="The app's icon" caption="An image with its caption." />
+
+[^1]: Which lands down here.
