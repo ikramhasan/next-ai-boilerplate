@@ -1,3 +1,5 @@
+import type { useTranslations } from "next-intl";
+
 /*
  * What to call a device, from its user agent, without a parsing library.
  * Pure and client-safe. Only names from these lists ever come out: a user
@@ -46,10 +48,7 @@ export function isHandheld({ os }: DeviceName): boolean {
 }
 
 /** The `settings.sessions` translator, a component's or an email's. */
-type DeviceTranslator = {
-  (key: "unknownDevice" | "browser"): string;
-  (key: "browserOn", values: { browser: string; os: string }): string;
-};
+type DeviceTranslator = ReturnType<typeof useTranslations<"settings.sessions">>;
 
 /** "Chrome on Windows", in the reader's language. */
 export function deviceLabel(
