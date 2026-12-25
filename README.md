@@ -47,8 +47,8 @@ Drizzle + Postgres 18 · Better Auth · AI SDK 7 · Workflow SDK · Biome · Vit
   offline are sent when the connection returns. A chat of a thousand
   messages opens as fast as a short one.
 - **Claude models** (Opus, Fable, Sonnet, Haiku) with a model and effort
-  picker, visible reasoning, branches, regenerate, generated titles and a
-  run inspector.
+  picker, visible reasoning, branches, regenerate, editing sent messages,
+  generated titles and a run inspector.
 - **Rich answers.** Markdown with highlighted code, tables, math (KaTeX:
   `$$…$$`, `\(…\)`, `\[…\]`) and Mermaid diagrams, rendered as they stream.
 - **Tools with approval.** Tools that change something ask the user first,
