@@ -1,0 +1,30 @@
+/*
+ * The public site's stylesheet (the landing page, the blog, the legal
+ * pages). Only the classes those files use, so it stays a few kilobytes:
+ * the app's `globals.css` never loads there. Add a folder here if a public
+ * page takes a component from somewhere else.
+ */
+@import "tailwindcss" source(none);
+@import "./theme.css";
+@import "./article.css";
+@source "./(marketing)";
+@source "../components/marketing";
+
+@theme inline {
+  --font-sans: var(--font-site-sans), var(--font-site-bengali);
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+/* The app's grey is 4.3:1 on the page itself; text here sits on the page. */
+:root:not(.dark) {
+  --muted-foreground: oklch(0.505 0.0138 285.94);
+}
+
+@layer base {
+  html {
+    scroll-padding-top: 5rem;
+    @media (prefers-reduced-motion: no-preference) {
+      scroll-behavior: smooth;
+    }
+  }
+}

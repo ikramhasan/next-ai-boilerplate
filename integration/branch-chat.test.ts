@@ -482,6 +482,41 @@ describe("files of a branch", () => {
   const servable = (fileId: string, chatId: string) =>
     findServableAttachment({ id: fileId, userId: alice, chatId });
 
+  it("come along with an edited version of the message they were sent with", async () => {
+    const source = await seedChat(alice);
+    const edited = id();
+    const answer = id();
+    // The file stays linked to the first version.
+    await db.insert(message).values([
+      {
+        id: edited,
+        chatId: source.chatId,
+        role: "user",
+        status: "completed",
+        parts: [
+          { type: "file", url: attachmentUrl(source.fileId), mediaType: "x/y" },
+          { type: "text", text: "Where to, by train?" },
+        ],
+      },
+      {
+        id: answer,
+        chatId: source.chatId,
+        parentId: edited,
+        role: "assistant",
+        status: "completed",
+        metadata: { status: "completed" },
+        parts: [{ type: "text", text: "Rome." }],
+      },
+    ]);
+    const branch = await branched(alice, source.chatId, answer);
+    expect(await servable(source.fileId, branch)).not.toBeNull();
+    await deleteChat(alice, source.chatId);
+    expect(await servable(source.fileId, branch)).not.toBeNull();
+    expect(await exists(source.key)).toBe(true);
+    await deleteChat(alice, branch);
+    expect(await exists(source.key)).toBe(false);
+  });
+
   it("are shared, and outlive the chat they came from", async () => {
     const source = await seedChat(alice);
     const first = await branched(alice, source.chatId, source.a1);

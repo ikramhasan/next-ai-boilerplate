@@ -10,6 +10,9 @@
     "src/lib/utils.ts",
     // Swapped in for the story registry by next.config.ts, not imported.
     "src/stories/registry-disabled.ts",
+    // Articles, imported by slug, and the plugin next.config.ts names by path.
+    "src/content/blog/*.mdx",
+    "src/content/rehype-article.mts",
     // Run by the Dockerfile's build stage, not imported.
     "scripts/bundle-migrate.mjs",
     // The performance harness (perf/README.md): its own Playwright config

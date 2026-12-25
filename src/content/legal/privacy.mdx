@@ -1,0 +1,99 @@
+import { siteConfig } from "@/config/site";
+
+{/*
+  Before going live: have a lawyer read this, fill in `siteConfig.company`
+  (src/config/site.ts), and make the list of providers match what this
+  deployment uses (.env). It describes what the code does as of the date in
+  src/content/legal/documents.ts; change both together.
+*/}
+
+This policy explains what {siteConfig.company.name} ("we") collects when you use {siteConfig.name}, and what we do with it. Questions go to {siteConfig.company.email}.
+
+## In short
+
+- We use your data to run the service. We don't sell it, and we don't show ads.
+- Your messages and files are sent to an AI provider, because that is how answers are made.
+- A few people here can open a user's chats to help or to investigate abuse, and each time is recorded.
+- You can delete a chat or your whole account yourself, at any time.
+
+## What we collect
+
+**Your account.** Your name, email address and, if you add one, a photo. Your password is stored only as a hash. If you sign in with Google, we receive your name, email address and photo from Google.
+
+**What you put in.** Your messages, the files you upload, the answers you get, and the notes and ratings you leave on them. If memory is on, also the facts saved for later chats, which you can see and delete in Settings.
+
+**Connected apps.** If you connect an app such as an email or document service, we store that the connection exists. What the assistant reads from it for you becomes part of the chat.
+
+**Sign-in and security.** The IP address and browser of each session, and a log of security events such as sign-ins and password changes.
+
+**Usage.** Which models and tools your chats used, when, and how many credits they cost.
+
+**Payments.** If you buy a plan or credits, our payment provider collects your payment details. We never see your card number. We keep which plan you have and what you bought.
+
+**Voice.** If you use dictation, your browser sends the audio straight to our speech provider. Neither the audio nor the transcript passes through our servers. The text reaches us only if you send it as a message.
+
+## How we use it
+
+- To provide the service: signing you in, answering, keeping your chats available on your devices.
+- To charge correctly for what you use.
+- To keep the service safe: preventing abuse, limiting requests, investigating problems.
+- To understand how the service is used and fix what breaks.
+- To email you about your account. We don't send marketing without asking.
+
+We do this because it is needed to give you the service you asked for, because we have a legitimate interest in keeping it secure and working, because the law requires it, or because you agreed.
+
+## Who can see your chats
+
+Your chats are private to your account unless you share one. A shared chat can be read by the people you invite, or by anyone with the link if you make it public, until you stop sharing it.
+
+A small number of our administrators can open a user's chats, read-only, when it is needed to give support or to look into abuse. The system records who opened which chat and when. If you rate an answer, we can read the rating and its note.
+
+Where analytics is on, we also record sessions to find and fix problems. **A recording shows the screen as you saw it, your conversations included.** Passwords, codes and keys are masked, and few people have access.
+
+## Who processes it for us
+
+These providers handle data on our behalf, only to provide their part of the service:
+
+| Provider   | What for                         | What they receive                              |
+| ---------- | -------------------------------- | ---------------------------------------------- |
+| Anthropic  | Writing answers                  | Messages, files, saved memories                |
+| TinyFish   | Web search and reading pages     | Search terms and page addresses                |
+| Composio   | Connected apps, if you use them  | The actions you ask for and their data         |
+| Soniox     | Dictation, if you use it         | The audio you dictate                          |
+| Creem      | Payments, if you buy something   | Your email address and payment details         |
+| Cloudflare | Network, file storage, bot check | All traffic, uploaded files, your IP address   |
+| Resend     | Sending email                    | Your email address and the message             |
+| PostHog    | Analytics, errors, recordings    | How you use the site, and the screen           |
+
+Some of them are in other countries, the United States included. Where the law requires it, we rely on safeguards such as standard contractual clauses.
+
+We also disclose data when the law obliges us to, or if the business is sold, in which case this policy keeps applying to it.
+
+## How long we keep it
+
+- **Chats, files and memories**: until you delete them, or your account. A chat that already used a memory keeps its copy of it.
+- **Your account**: until you delete it.
+- **Files you upload but never send**: about a day.
+- **Billing and usage records**: kept after deletion without your name or email address, so our books stay correct.
+- **Records of administrators' actions**: kept, including the email address of the account they concern.
+- **A coded fingerprint of your email address**: kept after deletion, so sign-up credits are given once. It cannot be turned back into the address.
+
+Backups may hold deleted data for a short time until they are replaced.
+
+## Cookies and storage
+
+We use cookies that the service needs: one keeps you signed in, one remembers your language, and one remembers an invitation until you sign up. Your browser also keeps a copy of your chats so they open quickly and offline. Signing out removes it.
+
+Where analytics is on, it stores an identifier in your browser to tell visits apart.
+
+## Your rights
+
+You can see and correct your details in Settings, export any chat, and delete your account there. Depending on where you live, you may also have the right to ask for a copy of your data, to object to or restrict its use, and to withdraw consent. Write to {siteConfig.company.email} and we will answer within a month. You can also complain to your local data protection authority.
+
+## Children
+
+The service is not for anyone under 16. If you believe a child has given us data, tell us and we will delete it.
+
+## Changes
+
+If we change this policy in a way that matters, we will tell you by email or in the app before it takes effect. The date at the top always shows the latest version.

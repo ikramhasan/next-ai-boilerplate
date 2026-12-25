@@ -17,7 +17,7 @@ test("home page renders without console errors", async ({ page }) => {
 
 test("theme choice applies and survives a reload", async ({ page }) => {
   await page.emulateMedia({ colorScheme: "light" });
-  await page.goto("/");
+  await page.goto("/sign-in");
   const html = page.locator("html");
   await expect(html).not.toHaveClass(/\bdark\b/);
 

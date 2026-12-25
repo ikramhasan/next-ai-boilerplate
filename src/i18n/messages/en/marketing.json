@@ -1,0 +1,93 @@
+{
+  "nav": {
+    "label": "Main",
+    "skip": "Skip to content",
+    "blog": "Blog",
+    "signIn": "Sign in",
+    "start": "Get started"
+  },
+  "footer": {
+    "label": "Footer",
+    "privacy": "Privacy",
+    "terms": "Terms",
+    "feed": "RSS",
+    "language": "Language"
+  },
+  "home": {
+    "metaTitle": "{appName}: the AI assistant that keeps working",
+    "description": "An AI assistant that searches the web, reads your files, and keeps working after you close the tab.",
+    "title": "Ask once. Come back to a finished answer.",
+    "demo": {
+      "label": "Example conversation",
+      "file": "supplier-quotes.pdf",
+      "question": "Which of these three quotes should we take? We need delivery before March.",
+      "activity": "Read supplier-quotes.pdf, searched the web",
+      "answer": "Take Northwind. It is the only one that delivers before March, and its price includes shipping.",
+      "supplier": "Supplier",
+      "price": "Price",
+      "delivery": "Delivery",
+      "rows": {
+        "first": {
+          "name": "Northwind",
+          "price": "$4,200",
+          "delivery": "Feb 18"
+        },
+        "second": {
+          "name": "Contoso",
+          "price": "$3,950",
+          "delivery": "Mar 9"
+        },
+        "third": {
+          "name": "Fabrikam",
+          "price": "$4,480",
+          "delivery": "Mar 2"
+        }
+      },
+      "sources": "3 sources"
+    },
+    "features": {
+      "title": "What it does",
+      "continues": {
+        "title": "Keeps going without you",
+        "text": "Close the tab or lose the connection. The answer is there when you come back."
+      },
+      "files": {
+        "title": "Reads your files",
+        "text": "PDFs, Word, PowerPoint, spreadsheets and images."
+      },
+      "sources": {
+        "title": "Shows its sources",
+        "text": "When it searches the web, every page it used is listed under the answer."
+      },
+      "asks": {
+        "title": "Asks before it acts",
+        "text": "Sending or changing something waits for your approval, unless you turn that off."
+      },
+      "memory": {
+        "title": "Remembers what matters",
+        "text": "It can save lasting facts for your next chat. You can edit or delete each one."
+      },
+      "offline": {
+        "title": "Opens instantly",
+        "text": "Your chats are kept on your device, so they open at once, even offline."
+      }
+    },
+    "blog": "From the blog"
+  },
+  "blog": {
+    "title": "Blog",
+    "description": "How {appName} works, and what we learn building it.",
+    "minutes": "{minutes, number} min read",
+    "contents": "On this page",
+    "more": "More posts",
+    "feedTitle": "{appName} blog"
+  },
+  "article": {
+    "copy": "Copy code",
+    "copied": "Copied",
+    "note": "Note",
+    "tip": "Tip",
+    "warning": "Warning",
+    "updated": "Updated {date}"
+  }
+}

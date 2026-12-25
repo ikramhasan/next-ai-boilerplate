@@ -126,16 +126,20 @@ import { stories as tooltipStories } from "@/stories/components/tooltip.stories"
 import { stories as traceStories } from "@/stories/components/trace.stories";
 import { stories as usageDashboardStories } from "@/stories/components/usage-dashboard.stories";
 import { stories as userMenuStories } from "@/stories/components/user-menu.stories";
+import { stories as userTurnStories } from "@/stories/components/user-turn.stories";
 import { stories as voiceVisualizerStories } from "@/stories/components/voice-visualizer.stories";
 import { stories as waveformStories } from "@/stories/components/waveform.stories";
 import { stories as widgetStories } from "@/stories/components/widget.stories";
 import type { StorySlug } from "@/stories/manifest";
 import { stories as adminStories } from "@/stories/pages/admin.stories";
+import { stories as articleStories } from "@/stories/pages/article.stories";
+import { stories as blogStories } from "@/stories/pages/blog.stories";
 import { stories as chatStories } from "@/stories/pages/chat.stories";
 import { stories as checkEmailStories } from "@/stories/pages/check-email.stories";
 import { stories as connectionsStories } from "@/stories/pages/connections.stories";
 import { stories as forgotPasswordStories } from "@/stories/pages/forgot-password.stories";
 import { stories as inviteStories } from "@/stories/pages/invite.stories";
+import { stories as landingStories } from "@/stories/pages/landing.stories";
 import { stories as resetPasswordStories } from "@/stories/pages/reset-password.stories";
 import { stories as settingsBillingStories } from "@/stories/pages/settings-billing.stories";
 import { stories as settingsDictationStories } from "@/stories/pages/settings-dictation.stories";
@@ -271,6 +275,7 @@ export const storyFiles: Record<StorySlug, StoryFile> = {
   "message-usage": messageUsageStories,
   "run-inspector": runInspectorStories,
   "chat-message": chatMessageStories,
+  "user-turn": userTurnStories,
   "email-change-dialog": emailChangeDialogStories,
   "feedback-dialog": feedbackDialogStories,
   "chat-composer": chatComposerStories,
@@ -301,6 +306,9 @@ export const storyFiles: Record<StorySlug, StoryFile> = {
   connections: connectionsStories,
   chat: chatStories,
   "shared-chat": sharedChatStories,
+  landing: landingStories,
+  blog: blogStories,
+  article: articleStories,
   "sign-up": signUpStories,
   invite: inviteStories,
   "two-factor": twoFactorStories,
