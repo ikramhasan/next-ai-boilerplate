@@ -104,6 +104,10 @@ const DOCUMENTS: DraftAttachment[] = [
   draft("export.tsv", "tsv", 12_400),
   draft("README.md", "md", 3_204),
   draft("meeting notes.txt", "txt", 918),
+  draft("orders.json", "json", 48_100),
+  draft("landing.html", "html", 22_700),
+  draft("feed.xml", "xml", 9_300),
+  draft("ci.yaml", "yaml", 2_150),
   draft("Contract v3.pdf", "pdf", 412_000, { pages: 1 }),
 ];
 
@@ -127,6 +131,59 @@ const WAITING: DraftAttachment[] = [
   }),
 ];
 
+const recording = (
+  name: string,
+  mediaType: string,
+  size: number,
+  patch: Partial<DraftAttachment> = {},
+): DraftAttachment => ({
+  ...draft(name, "pdf", size),
+  mediaType,
+  recordingId: name,
+  ...patch,
+});
+
+const RECORDINGS: DraftAttachment[] = [
+  recording("Interview with Nadia.m4a", "audio/mp4", 24_100_000, {
+    uploaded: {
+      ...(draft("x", "pdf", 1).uploaded as NonNullable<
+        DraftAttachment["uploaded"]
+      >),
+      mediaType: "audio/mp4",
+    },
+  }),
+  recording("Weekly sync.mp4", "video/mp4", 312_000_000, {
+    state: "processing",
+    uploaded: undefined,
+  }),
+  recording("Site visit.mov", "video/quicktime", 486_000_000, {
+    state: "uploading",
+    progress: 0.38,
+    recordingId: undefined,
+    uploaded: undefined,
+  }),
+  recording("rain.wav", "audio/wav", 3_900_000, {
+    uploaded: {
+      ...(draft("x", "pdf", 1).uploaded as NonNullable<
+        DraftAttachment["uploaded"]
+      >),
+      mediaType: "audio/wav",
+      silent: true,
+    },
+  }),
+  recording("Voice note.ogg", "audio/ogg", 410_000, {
+    state: "error",
+    error: "It couldn't be transcribed. Try again.",
+    uploaded: undefined,
+  }),
+  recording("screen capture.webm", "video/webm", 9_200_000, {
+    state: "error",
+    rejected: true,
+    error: "No sound could be read from this file.",
+    uploaded: undefined,
+  }),
+];
+
 const TRUNCATED: DraftAttachment[] = [
   draft("transactions-2019-2026.csv", "csv", 18_400_000, {
     truncated: true,
@@ -134,6 +191,36 @@ const TRUNCATED: DraftAttachment[] = [
   }),
   draft("Inventory.xlsx", "xlsx", 6_100_000, { truncated: true }),
   draft("server.log.txt", "txt", 9_900_000, { truncated: true }),
+];
+
+const LONG_PASTE = "A line of a long paste.\n".repeat(400);
+
+const LONG_PASTED = {
+  id: "pasted",
+  name: "Pasted text.txt",
+  at: 0,
+  size: LONG_PASTE.length,
+  text: LONG_PASTE,
+};
+
+const PASTED: DraftAttachment[] = [
+  draft("Pasted text.json", "json", LONG_PASTE.length, { paste: LONG_PASTED }),
+  draft("Pasted text.txt", "txt", LONG_PASTE.length, { paste: LONG_PASTED }),
+  draft("Pasted text 2.txt", "txt", LONG_PASTE.length, {
+    localId: "pasted-uploading",
+    state: "uploading",
+    progress: 0.4,
+    uploaded: undefined,
+    paste: LONG_PASTED,
+  }),
+  draft("Pasted text 3.txt", "txt", LONG_PASTE.length, {
+    localId: "pasted-failed",
+    state: "error",
+    progress: 0,
+    uploaded: undefined,
+    error: "The connection was lost. Try again.",
+    paste: LONG_PASTED,
+  }),
 ];
 
 // A failed card: no server answer, and the browser's type (none for an old
@@ -297,6 +384,12 @@ function Story({
           setItems((current) => current.filter((item) => item.localId !== id))
         }
         onRetryAttachment={() => undefined}
+        onAttachmentToText={(id) => {
+          const text =
+            items.find((item) => item.localId === id)?.paste?.text ?? "";
+          setItems((current) => current.filter((item) => item.localId !== id));
+          setValue((current) => current + text);
+        }}
         queue={queued}
         onRemoveQueued={(id) =>
           setQueued((current) => current.filter((item) => item.id !== id))
@@ -330,14 +423,28 @@ export const stories: StoryFile = {
     {
       name: "Documents",
       description:
-        "Word, PowerPoint, Excel, CSV, TSV, Markdown, text and PDF, uploaded: type, page count when there is one, and the size of the file picked.",
+        "Word, PowerPoint, Excel, CSV, TSV, Markdown, text, JSON, HTML, XML, YAML and PDF, uploaded: type, page count when there is one, and the size of the file picked.",
       render: () => <Story value="Summarise these." attachments={DOCUMENTS} />,
+    },
+    {
+      name: "Pasted text",
+      description:
+        "Long pastes, attached: each can go back into the field. One whose upload failed holds the message.",
+      render: () => <Story value="Summarise these." attachments={PASTED} />,
     },
     {
       name: "Converting",
       description:
         "Sent, and the server is still working: Word and PowerPoint say Converting…, the rest Processing…. Send waits; each card can be cancelled.",
       render: () => <Story value="Summarise these." attachments={WAITING} />,
+    },
+    {
+      name: "Recordings",
+      description:
+        "Audio and video: transcribed, being transcribed (Send waits), uploading, without speech, failed (retry) and without sound.",
+      render: () => (
+        <Story value="What was decided?" attachments={RECORDINGS} />
+      ),
     },
     {
       name: "Upload lifecycle",

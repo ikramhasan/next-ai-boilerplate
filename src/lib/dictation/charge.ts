@@ -29,14 +29,21 @@ export function dictationBilledSeconds(elapsedMs: number): number {
   return Math.min(seconds, DICTATION_MAX_SESSION_SECONDS);
 }
 
-/** List price of `seconds` of stream, in nano-USD, rounded up. */
-export function dictationCostNanoUsd(seconds: number): number {
+/** Price of `seconds` of audio at `nanoUsdPerHour`, rounded up. */
+export function audioCostNanoUsd(
+  seconds: number,
+  nanoUsdPerHour: number,
+): number {
   if (!Number.isSafeInteger(seconds) || seconds < 0) {
     throw new RangeError("Billed seconds must be a non-negative integer.");
   }
-  const numerator = BigInt(seconds) * BigInt(DICTATION_PRICE_NANO_USD_PER_HOUR);
+  const numerator = BigInt(seconds) * BigInt(nanoUsdPerHour);
   return Number((numerator + SECONDS_PER_HOUR - 1n) / SECONDS_PER_HOUR);
 }
+
+/** List price of `seconds` of stream, in nano-USD, rounded up. */
+export const dictationCostNanoUsd = (seconds: number): number =>
+  audioCostNanoUsd(seconds, DICTATION_PRICE_NANO_USD_PER_HOUR);
 
 /** How a dictation row's cost was computed (`model_call.price`). */
 export interface DictationAppliedPrice {

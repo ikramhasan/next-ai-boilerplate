@@ -1,11 +1,13 @@
 "use client";
 
-import { cn } from "cn";
 import { usePathname } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { createContext, type ReactNode, use, useEffect, useRef } from "react";
 import { AppHeader } from "@/components/app-shell/app-header";
-import { isLocale } from "@/i18n/config";
+import {
+  sectionTabClass,
+  withoutLocale,
+} from "@/components/app-shell/section-tabs";
 import type { AppHref } from "@/i18n/navigation";
 import { Link } from "@/i18n/navigation";
 
@@ -51,29 +53,12 @@ export function SettingsNavItem({
         ref={ref}
         href={href}
         aria-current={active ? "page" : undefined}
-        className={cn(
-          "flex h-9 items-center justify-center whitespace-nowrap rounded-xl px-2.5 font-medium text-sm outline-none sm:px-4 transition-[background-color,color,box-shadow] duration-150 focus-visible:focus-ring",
-          active
-            ? "bg-surface text-foreground shadow-surface"
-            : "text-muted-foreground hover:text-foreground",
-        )}
+        className={sectionTabClass(active)}
       >
         {label}
       </Link>
     </li>
   );
-}
-
-/**
- * The path as the browser has it. A settings page is prerendered at its
- * rewritten path (`/<locale>/settings/...`) and served at the URL without
- * the language, so the server and the browser must both drop the segment
- * or the current tab is marked in neither (the attribute would differ at
- * hydration, which React leaves as the server wrote it).
- */
-function withoutLocale(pathname: string): string {
-  const [, first, ...rest] = pathname.split("/");
-  return isLocale(first) ? `/${rest.join("/")}` : pathname;
 }
 
 /**

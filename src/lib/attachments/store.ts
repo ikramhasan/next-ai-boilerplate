@@ -13,7 +13,12 @@ import {
   newAttachmentKey,
   storedStorageKey,
 } from "@/lib/storage/keys";
-import { deleteObject, deletePrefix, putObject } from "@/lib/storage/s3";
+import {
+  abortMultipartUpload,
+  deleteObject,
+  deletePrefix,
+  putObject,
+} from "@/lib/storage/s3";
 
 /*
  * Attachment rows and objects. Every function is scoped to the user id the
@@ -46,16 +51,32 @@ export const storedKeyColumns = {
   storageKey: attachment.storageKey,
   thumbnailKey: attachment.thumbnailKey,
   originalKey: attachment.originalKey,
+  uploadId: attachment.uploadId,
 };
 
 type StoredKeys = {
   storageKey: string;
   thumbnailKey: string | null;
   originalKey: string | null;
+  uploadId?: string | null;
 };
 
-/** Delete the objects behind removed rows; failures are logged, not thrown. */
+/**
+ * Delete the objects behind removed rows, and the parts of a recording that
+ * was still going up; failures are logged, not thrown.
+ */
 export async function deleteStoredObjects(rows: readonly StoredKeys[]) {
+  await Promise.all(
+    rows.map(({ originalKey, uploadId }) =>
+      originalKey && uploadId
+        ? abortMultipartUpload(originalKey, uploadId).catch(
+            (error: unknown) => {
+              log.error("[attachments] failed to abort an upload", error);
+            },
+          )
+        : undefined,
+    ),
+  );
   const keys = rows.flatMap((row) =>
     [row.storageKey, row.thumbnailKey, row.originalKey].filter(
       (key): key is string => key !== null,
@@ -68,6 +89,27 @@ export async function deleteStoredObjects(rows: readonly StoredKeys[]) {
       }),
     ),
   );
+}
+
+type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+/**
+ * Whether `bytes` more fit the user's quota. Holds the user's quota lock
+ * until the transaction ends: insert the row that uses them in it.
+ */
+export async function fitsQuota(
+  tx: Transaction,
+  userId: string,
+  bytes: number,
+): Promise<boolean> {
+  await tx.execute(
+    sql`select pg_advisory_xact_lock(hashtextextended(${`attachment-quota:${userId}`}, 0))`,
+  );
+  const [usage] = await tx
+    .select({ used: bytesUsed })
+    .from(attachment)
+    .where(eq(attachment.userId, userId));
+  return Number(usage?.used ?? 0) + bytes <= ATTACHMENT_QUOTA_BYTES;
 }
 
 /**
@@ -100,9 +142,9 @@ export async function createAttachment({
   const contentHash = createHash("sha256").update(file.data).digest("hex");
 
   const reserved = await db.transaction(async (tx) => {
-    await tx.execute(
-      sql`select pg_advisory_xact_lock(hashtextextended(${`attachment-quota:${userId}`}, 0))`,
-    );
+    if (!(await fitsQuota(tx, userId, byteSize + (originalByteSize ?? 0)))) {
+      return null;
+    }
     if (link) {
       // Not while the chat is being deleted: its files would stay behind.
       const [owned] = await tx
@@ -113,16 +155,6 @@ export async function createAttachment({
       if (!owned) {
         throw new Error("The chat no longer exists.");
       }
-    }
-    const [usage] = await tx
-      .select({ used: bytesUsed })
-      .from(attachment)
-      .where(eq(attachment.userId, userId));
-    if (
-      Number(usage?.used ?? 0) + byteSize + (originalByteSize ?? 0) >
-      ATTACHMENT_QUOTA_BYTES
-    ) {
-      return null;
     }
     const [row] = await tx
       .insert(attachment)

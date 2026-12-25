@@ -45,7 +45,9 @@ export function generationProperties(row: CallRow, chatId: string | null) {
     $ai_trace_id: row.runId ?? row.callKey,
     $ai_session_id: chatId,
     $ai_span_name: row.purpose,
-    $ai_provider: row.purpose === "dictation" ? "soniox" : "anthropic",
+    $ai_provider: row.servedModelId.startsWith("soniox/")
+      ? "soniox"
+      : "anthropic",
     $ai_model: row.servedModelId,
     $ai_stream: true,
     $ai_input_tokens: row.inputNoCacheTokens,

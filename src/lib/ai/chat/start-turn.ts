@@ -42,6 +42,8 @@ import { connectionsEnabled } from "@/lib/connections/config";
 import { getToolPermissionMode } from "@/lib/connections/permission";
 import type { ToolPermissionMode } from "@/lib/connections/types";
 import { getCreditBalance } from "@/lib/credits/balance";
+import { mcpServersEnabled } from "@/lib/mcp/config";
+import { hasEnabledServer } from "@/lib/mcp/store";
 import {
   lastMemorySnapshot,
   type MemoryPart,
@@ -1046,6 +1048,7 @@ async function turnInput(
     // Decided here, per turn, on the server; never from the request.
     connections: connectionsEnabled(),
     memory,
+    servers: mcpServersEnabled() && (await hasEnabledServer(user.id)),
     permissionMode: await getToolPermissionMode(user.id),
     assistantMessageId,
     messages: await toModelHistory(turn.history, {

@@ -97,7 +97,15 @@ export type ChatSharing = "public" | "restricted" | null;
 
 type ChatRow = typeof chat.$inferSelect;
 
-/** The `sharing` of a chat from its share's `is_public` (null: none). */
+/**
+ * SQL: `is_public` of the chat's share, null without one or once an admin
+ * took it down (nobody can open it, so the lists do not call it shared).
+ */
+export const SHARE_PUBLIC = sql<
+  boolean | null
+>`case when ${chatShare.takenDownAt} is null then ${chatShare.isPublic} end`;
+
+/** The `sharing` of a chat from `SHARE_PUBLIC` (null: not shared). */
 export function sharingOf(isPublic: boolean | null): ChatSharing {
   if (isPublic === null) {
     return null;
@@ -190,7 +198,7 @@ export async function listChats(
     )`);
   }
   const rows = await db
-    .select({ ...getTableColumns(chat), sharePublic: chatShare.isPublic })
+    .select({ ...getTableColumns(chat), sharePublic: SHARE_PUBLIC })
     .from(chat)
     .leftJoin(chatShare, eq(chatShare.chatId, chat.id))
     .where(and(...conditions))
@@ -281,7 +289,7 @@ export async function loadChat(
     chatTree(row.id),
     branchedFromOf(row),
     db
-      .select({ isPublic: chatShare.isPublic })
+      .select({ isPublic: SHARE_PUBLIC })
       .from(chatShare)
       .where(eq(chatShare.chatId, row.id)),
   ]);
@@ -887,7 +895,7 @@ const sums = {
   unpricedCalls: sql<string>`count(*) filter (where ${modelCall.costNanoUsd} is null)`,
   // A dictation session settled by the next one is `interrupted` too, but
   // its cost is fully known (stream time), so it is no call of unknown usage.
-  interruptedCalls: sql<string>`count(*) filter (where ${modelCall.status} = 'interrupted' and ${modelCall.purpose} <> 'dictation')`,
+  interruptedCalls: sql<string>`count(*) filter (where ${modelCall.status} = 'interrupted' and ${modelCall.purpose} not in ('dictation', 'transcription'))`,
 };
 
 function totalsOf(

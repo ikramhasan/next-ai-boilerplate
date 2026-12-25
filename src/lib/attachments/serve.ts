@@ -2,7 +2,12 @@ import "server-only";
 import { attachmentDisposition } from "@/lib/http/content-disposition";
 import { storedStorageKey } from "@/lib/storage/keys";
 import { getObject } from "@/lib/storage/s3";
-import { DOCUMENT_TYPES, documentFormatOfName } from "./file-types";
+import {
+  DOCUMENT_TYPES,
+  documentFormatOfName,
+  RECORDING_TYPES,
+  recordingFormatOfName,
+} from "./file-types";
 import { json } from "./http";
 import { ATTACHMENT_CONTENT_SECURITY_POLICY } from "./response-policy";
 import type { ServableAttachment } from "./store";
@@ -14,7 +19,8 @@ import type { ServableAttachment } from "./store";
  * may see the row; this picks the object and answers.
  *
  * The download is what the user attached: the kept upload when there is one
- * (Word, PowerPoint, Excel, re-encoded text), else the stored object.
+ * (Word, PowerPoint, Excel, re-encoded text, audio and video), else the
+ * stored object.
  * Responses stream from storage through our origin (the CSP allows images
  * only from `'self'`), with a type we chose, `nosniff`, a sandboxing CSP,
  * and `Content-Disposition: attachment` for everything but our own WebP
@@ -54,10 +60,21 @@ type Served = {
   etag: string;
 };
 
-/** The upload's media type, from the stored name's (server-chosen) extension. */
+/**
+ * The upload's media type, from the stored name's (server-chosen) extension.
+ * What a browser would run as a page is named plain text: one more reason,
+ * besides the download and the sandbox, why it never does.
+ */
 function documentType(filename: string): string | null {
   const format = documentFormatOfName(filename);
-  return format ? DOCUMENT_TYPES[format].mediaType : null;
+  if (format === "html" || format === "xml") {
+    return "text/plain";
+  }
+  if (format) {
+    return DOCUMENT_TYPES[format].mediaType;
+  }
+  const recording = recordingFormatOfName(filename);
+  return recording ? RECORDING_TYPES[recording].mediaType : null;
 }
 
 function pickObject(

@@ -10,6 +10,7 @@ import { log } from "@/lib/log";
 import { startScheduler } from "@/lib/scheduler/scheduler";
 import { TASKS } from "@/lib/scheduler/tasks";
 import { closeSyncListener } from "@/lib/sync/server/listener";
+import { stopTranscriptions } from "@/lib/transcription/worker";
 import { installedRequestGuard } from "@/request-guard/guard";
 
 /*
@@ -65,7 +66,8 @@ const SHUTDOWN_DEADLINE_MS = 20_000;
  * 0. the local replicas' event streams and their listener
  *    (`src/lib/sync/server/listener.ts`): they never end by themselves for
  *    minutes, and their browsers reconnect to the next server;
- * 1. the scheduler, waiting for a task in progress;
+ * 1. the scheduler, waiting for a task in progress, then the
+ *    transcriptions this process works on, handed to the next server;
  * 2. the World (WORKFLOW_POSTGRES_APPLICATION_MANAGED_SHUTDOWN=1 hands this
  *    to us): it stops taking jobs, lets running deliveries finish and
  *    aborts the rest after about 5 seconds, unlocking them, so the next
@@ -102,6 +104,11 @@ async function shutdown(signal: string) {
     await scheduler.stop();
   } catch (error) {
     log.error("[scheduler] shutdown failed", error);
+  }
+  try {
+    await stopTranscriptions();
+  } catch (error) {
+    log.error("[transcription] shutdown failed", error);
   }
   try {
     await world.close?.();

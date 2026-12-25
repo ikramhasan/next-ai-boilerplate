@@ -11,6 +11,7 @@ import { useDescribeAuthError } from "@/lib/auth/errors";
 import { rememberPendingEmail } from "@/lib/auth/pending-email";
 import { safeRedirectPath } from "@/lib/auth/redirect";
 import {
+  isGiftReturn,
   isSharedChatReturn,
   returnPathFrom,
   withReturnPath,
@@ -36,9 +37,10 @@ function arrivalNotice(
   if (reason === "reset") {
     return t("signIn.notices.reset");
   }
-  return isSharedChatReturn(returnPath)
-    ? t("signIn.notices.sharedChat")
-    : undefined;
+  if (isSharedChatReturn(returnPath)) {
+    return t("signIn.notices.sharedChat");
+  }
+  return isGiftReturn(returnPath) ? t("signIn.notices.gift") : undefined;
 }
 
 /** A full navigation, so no signed-out client cache survives sign-in. */

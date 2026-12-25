@@ -5,8 +5,12 @@ import {
   CircleCheckIcon,
   CoinsIcon,
   EyeIcon,
+  FlagOffIcon,
   GaugeIcon,
   GiftIcon,
+  GlobeIcon,
+  Link2OffIcon,
+  LinkIcon,
   LogOutIcon,
   MegaphoneIcon,
   MegaphoneOffIcon,
@@ -74,7 +78,13 @@ type ActionKey =
   | "settingsReferralsEnabled"
   | "settingsReferralTerms"
   | "referralApprove"
-  | "referralReject";
+  | "referralReject"
+  | "giftCreate"
+  | "giftEnd"
+  | "settingsPublicLinksEnabled"
+  | "shareTakeDown"
+  | "shareRestore"
+  | "shareDismissReports";
 
 interface ActionInfo {
   /** `admin.events.actions.<key>`. */
@@ -178,6 +188,24 @@ const ADMIN_ACTIONS: Record<string, ActionInfo> = {
     key: "referralReject",
     icon: GiftIcon,
     tone: "warning",
+  },
+  "gift.create": { key: "giftCreate", icon: GiftIcon, tone: "success" },
+  "gift.end": { key: "giftEnd", icon: GiftIcon, tone: "default" },
+  "settings.public_links_enabled": {
+    key: "settingsPublicLinksEnabled",
+    icon: GlobeIcon,
+    tone: "accent",
+  },
+  "share.take_down": {
+    key: "shareTakeDown",
+    icon: Link2OffIcon,
+    tone: "danger",
+  },
+  "share.restore": { key: "shareRestore", icon: LinkIcon, tone: "success" },
+  "share.dismiss_reports": {
+    key: "shareDismissReports",
+    icon: FlagOffIcon,
+    tone: "default",
   },
 };
 
@@ -410,6 +438,23 @@ const SENTENCES: Record<
     values: { amount: format.credits(number(details.micros) ?? 0) },
   }),
   "referral.reject": () => ({ key: "sentences.referralRejected" }),
+  "gift.create": (details) => ({
+    key: "sentences.giftCreated",
+    values: { gift: text(details.name) ?? "" },
+  }),
+  "gift.end": (details) => ({
+    key: "sentences.giftEnded",
+    values: { gift: text(details.name) ?? "" },
+  }),
+  "settings.public_links_enabled": (details) => ({
+    key:
+      details.enabled === false
+        ? "sentences.publicLinksOff"
+        : "sentences.publicLinksOn",
+  }),
+  "share.take_down": () => ({ key: "sentences.shareTakenDown" }),
+  "share.restore": () => ({ key: "sentences.shareRestored" }),
+  "share.dismiss_reports": () => ({ key: "sentences.shareReportsDismissed" }),
   "email_domain.set": (details) => ({
     key:
       details.rule === "allow"
@@ -498,6 +543,16 @@ function switchFacts(details: Details, t: EventsT, on: string, off: string) {
 function invitedFact(details: Details, t: EventsT): string | null {
   const email = text(details.inviteeEmail);
   return email ? t("facts.invited", { email }) : null;
+}
+
+function reportsFact(details: Details, t: EventsT): string[] {
+  const reports = number(details.reports);
+  const links = textList(details.shareIds).length;
+  return present([
+    reports ? t("facts.reports", { count: reports }) : null,
+    // One is what the sentence says.
+    links > 1 ? t("facts.links", { count: links }) : null,
+  ]);
 }
 
 const FACTS: Record<string, FactsOf> = {
@@ -624,6 +679,34 @@ const FACTS: Record<string, FactsOf> = {
   },
   "referral.approve": (details, t) => present([invitedFact(details, t)]),
   "referral.reject": (details, t) => present([invitedFact(details, t)]),
+  "gift.create": (details, t, format) => {
+    const codes = number(details.codes) ?? 1;
+    const people = codes * (number(details.usesPerCode) ?? 1);
+    const end = text(details.expiresAt);
+    return present([
+      t("facts.credits", {
+        amount: format.credits(number(details.creditMicros) ?? 0),
+      }),
+      codes > 1
+        ? t("facts.giftCodes", { count: codes })
+        : t("facts.giftPeople", { count: people }),
+      end
+        ? t("facts.until", { date: format.date(new Date(end).getTime() - 1) })
+        : null,
+    ]);
+  },
+  "gift.end": (details, t, format) =>
+    present([
+      t("facts.giftUsed", {
+        used: format.count(number(details.used) ?? 0),
+        total: format.count(number(details.total) ?? 0),
+      }),
+    ]),
+  "settings.public_links_enabled": (details, t) =>
+    switchFacts(details, t, t("facts.on"), t("facts.off")),
+  "share.take_down": (details, t) => reportsFact(details, t),
+  "share.restore": (details, t) => reportsFact(details, t),
+  "share.dismiss_reports": (details, t) => reportsFact(details, t),
   "waitlist.remove": (details, t) =>
     details.wasInvited === true ? [t("facts.wasInvited")] : [],
 };

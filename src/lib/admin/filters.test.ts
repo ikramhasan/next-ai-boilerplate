@@ -4,7 +4,9 @@ import {
   adminChatViewToParams,
   adminEventFiltersToParams,
   adminFeedbackFiltersToParams,
+  adminGiftFiltersToParams,
   adminReferralFiltersToParams,
+  adminReportFiltersToParams,
   adminUserFiltersToParams,
   adminWaitlistFiltersToParams,
   DEFAULT_PAGE_SIZE,
@@ -16,8 +18,10 @@ import {
   parseAdminChatView,
   parseAdminEventFilters,
   parseAdminFeedbackFilters,
+  parseAdminGiftFilters,
   parseAdminRange,
   parseAdminReferralFilters,
+  parseAdminReportFilters,
   parseAdminUserDetail,
   parseAdminUserFilters,
   parseAdminUserTab,
@@ -402,6 +406,26 @@ describe("the feedback list", () => {
   });
 });
 
+describe("reported links", () => {
+  it("shows the open ones for an empty or unknown status", () => {
+    const open = { status: "open", page: 1, pageSize: DEFAULT_PAGE_SIZE };
+    expect(parseAdminReportFilters({})).toEqual(open);
+    expect(parseAdminReportFilters({ status: "x", page: "0" })).toEqual(open);
+    expect(
+      adminReportFiltersToParams(parseAdminReportFilters({})).toString(),
+    ).toBe("");
+  });
+
+  it("round-trips every filter", () => {
+    for (const status of ["open", "removed", "dismissed"] as const) {
+      const filters = { status, page: 3, pageSize: 50 };
+      expect(
+        parseAdminReportFilters(adminReportFiltersToParams(filters)),
+      ).toEqual(filters);
+    }
+  });
+});
+
 describe("the waitlist", () => {
   it("shows the people waiting for an empty URL and writes nothing back", () => {
     expect(parseAdminWaitlistFilters({})).toEqual({
@@ -498,6 +522,24 @@ describe("referrals", () => {
     expect(parseAdminReferralFilters({ status: "nope", page: "-1" })).toEqual({
       page: 1,
       pageSize: 25,
+    });
+  });
+});
+
+describe("gift filters", () => {
+  it.each([
+    { page: 1, pageSize: DEFAULT_PAGE_SIZE },
+    { q: "Spring launch", page: 3, pageSize: 50 },
+  ])("round-trips %j", (filters) => {
+    expect(parseAdminGiftFilters(adminGiftFiltersToParams(filters))).toEqual(
+      filters,
+    );
+  });
+
+  it("drops what does not validate", () => {
+    expect(parseAdminGiftFilters({ q: "  ", page: "x" })).toEqual({
+      page: 1,
+      pageSize: DEFAULT_PAGE_SIZE,
     });
   });
 });

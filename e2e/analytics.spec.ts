@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { expect, type Page, test } from "@playwright/test";
 import type { Client } from "pg";
 import { addCookies, letTimePass } from "./admin-helpers.mts";
@@ -152,6 +153,19 @@ test("a chat is reported in figures, its words in the recording only", async ({
     });
   await uploaded;
   await expect(page.getByText(fileName).first()).toBeVisible();
+  // A recording: its name, and what was said in it (the mock's script).
+  const recordingName = `voicemail${Date.now()}`;
+  await page
+    .locator('input[type="file"]')
+    .first()
+    .setInputFiles({
+      name: `${recordingName}.wav`,
+      mimeType: "audio/wav",
+      buffer: readFileSync("test-fixtures/recordings/voice.wav"),
+    });
+  await expect(
+    page.locator(`[data-attachment="${recordingName}.wav"]`),
+  ).toContainText("Audio ·", { timeout: 20_000 });
   await composer(page).fill(`Remember ${secret} please mock:tool`);
   await composer(page).press("Enter");
   await expect(page).toHaveURL(/\/chat\//);
@@ -217,14 +231,21 @@ test("a chat is reported in figures, its words in the recording only", async ({
       ),
     );
   await expect.poll(recording, { timeout: 30_000 }).toContain('"adds":[{');
-  for (const text of [secret, draft, fileName]) {
+  for (const text of [secret, draft, fileName, recordingName]) {
     await expect.poll(recording, { timeout: 30_000 }).toContain(text);
   }
 
   // What the server did for this page names the page's recording.
   expect((await seen('"key":"sessionId"')).count).toBeGreaterThan(0);
 
-  for (const text of [secret, draft, fileName, session.email]) {
+  for (const text of [
+    secret,
+    draft,
+    fileName,
+    recordingName,
+    "fourteenth of March",
+    session.email,
+  ]) {
     const found = await seen(text, "rest");
     expect(found.total).toBeGreaterThan(0);
     // The address is on the person, set by the server, and nowhere else.
@@ -269,6 +290,62 @@ test("code the model runs and files it saves are in the recording only", async (
   for (const text of ["upload_local_file", "Monthly sales", "mock-table"]) {
     expect((await seen(text, "rest")).samples, text).toEqual([]);
   }
+});
+
+test("a user's own server is in the recording only, its key nowhere", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const session = await signIn(db, baseURL ?? "", "analytics-server");
+  await addCookies(context, session);
+  const name = `Desk ${Date.now()}`;
+  const key = `walrus${Date.now()}`;
+  await openRecorded(page, "/connections");
+  await page.getByRole("button", { name: "Add server" }).click();
+  const dialog = page.getByRole("dialog");
+  // The scripted server, two ports below the app's (playwright.config.ts).
+  const port = Number(new URL(baseURL ?? "").port) - 2;
+  await dialog.getByLabel("Address").fill(`http://127.0.0.1:${port}/modern`);
+  await dialog.getByRole("button", { name: "Advanced" }).click();
+  await dialog.getByLabel("Name", { exact: true }).fill(name);
+  await dialog.getByRole("button", { name: "Add header" }).click();
+  await dialog.getByLabel("Header name").fill("X-Desk-Pass");
+  await dialog.getByLabel("Header value").fill(key);
+  await dialog.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(page.getByRole("heading", { name, level: 1 })).toBeVisible();
+
+  await page.goto("/");
+  await expect(async () => {
+    await composer(page).fill("Note it mock:server:create_note");
+    await expect(
+      page.getByRole("button", { name: "Send message" }),
+    ).toBeEnabled({ timeout: 500 });
+  }).toPass();
+  await composer(page).press("Enter");
+  const request = page.locator('[data-slot="approval-request"]');
+  await expect(request).toContainText("Milk and bread", { timeout: 60_000 });
+  await request.getByRole("button", { name: "Run", exact: true }).click();
+  await expect(page.getByText("Your server answered (done)")).toBeVisible({
+    timeout: 60_000,
+  });
+  await expect(page.getByRole("button", { name: "Stop" })).toHaveCount(0);
+  await page.goto("/settings/usage");
+  await expect
+    .poll(
+      async () =>
+        JSON.stringify(
+          (await eventsOf(session.userId)).filter(
+            ({ event }) => event === "$snapshot",
+          ),
+        ),
+      { timeout: 30_000 },
+    )
+    .toContain(name);
+  for (const text of [name, "X-Desk-Pass", "Milk and bread", "create_note"]) {
+    expect((await seen(text, "rest")).samples, text).toEqual([]);
+  }
+  expect((await seen(key)).samples).toEqual([]);
 });
 
 test("why a plan was cancelled is an event, its words are nowhere", async ({

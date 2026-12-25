@@ -15,7 +15,10 @@
   "connections": "সংযোগ",
   "connectMock": "সংযোগ করুন (পরীক্ষা)",
   "sharedChat": "শেয়ার করা চ্যাট",
-  "sharedWithMe": "আমার সঙ্গে শেয়ার করা",
+  "sharedChats": "শেয়ার করা চ্যাট",
   "invited": "{appName}-এ আপনি আমন্ত্রিত",
-  "referrals": "বন্ধুদের আমন্ত্রণ জানান"
+  "referrals": "বন্ধুদের আমন্ত্রণ জানান",
+  "gift": "আপনার জন্য একটি উপহার",
+  "server": "সার্ভার",
+  "signInAlert": "নতুন সাইন ইন"
 }

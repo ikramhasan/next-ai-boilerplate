@@ -7,6 +7,8 @@ import {
   ConnectionsPageFrame,
   ConnectionsSkeleton,
 } from "@/components/connections/connections-page";
+import { ServerListContainer } from "@/components/mcp/server-list-container";
+import { Skeleton } from "@/components/ui/skeleton";
 import { requireUser } from "@/lib/auth/session";
 import { getToolkit, listToolkits } from "@/lib/connections/catalogue";
 import { connectionsEnabled } from "@/lib/connections/config";
@@ -18,6 +20,8 @@ import {
 } from "@/lib/connections/filters";
 import { parseConnectNotice } from "@/lib/connections/requests";
 import { log } from "@/lib/log";
+import { mcpCallbackUrl, mcpServersEnabled } from "@/lib/mcp/config";
+import { listServers } from "@/lib/mcp/store";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("metadata");
@@ -35,10 +39,42 @@ export default function ConnectionsPage(
 ) {
   return (
     <ConnectionsPageFrame>
+      <Suspense fallback={<ServersSkeleton />}>
+        <Servers {...props} />
+      </Suspense>
       <Suspense fallback={<ConnectionsSkeleton />}>
         <Catalogue {...props} />
       </Suspense>
     </ConnectionsPageFrame>
+  );
+}
+
+/** The size of the heading and one row. */
+function ServersSkeleton() {
+  return (
+    <div aria-hidden className="flex flex-col gap-3">
+      <div className="flex h-9 items-center justify-between">
+        <Skeleton className="h-4 w-28" />
+        <Skeleton className="h-8 w-28 rounded-3xl" />
+      </div>
+      <Skeleton className="h-5 w-64 max-w-full" />
+    </div>
+  );
+}
+
+/** The user's own MCP servers (`src/lib/mcp/`), above the apps. */
+async function Servers({ searchParams }: PageProps<"/[locale]/connections">) {
+  const { signin } = await searchParams;
+  const user = await requireUser("/connections");
+  if (!mcpServersEnabled()) {
+    return null;
+  }
+  return (
+    <ServerListContainer
+      servers={await listServers(user.id)}
+      redirectUrl={mcpCallbackUrl()}
+      expired={signin === "expired"}
+    />
   );
 }
 
@@ -47,7 +83,11 @@ async function Catalogue({ searchParams }: PageProps<"/[locale]/connections">) {
   const state = parseConnectionsState(params);
   const user = await requireUser(connectionsHref(state));
   if (!connectionsEnabled()) {
-    notFound();
+    if (!mcpServersEnabled()) {
+      notFound();
+    }
+    // Only the user's own servers here: no apps to list.
+    return null;
   }
   const parsedNotice = parseConnectNotice(params.notice, params.toolkit);
 

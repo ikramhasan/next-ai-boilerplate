@@ -18,6 +18,7 @@ import { getToolPermissionMode } from "@/lib/connections/permission";
 import { getCreditBalance } from "@/lib/credits/balance";
 import { getUserPlan } from "@/lib/credits/user-plan";
 import { isDictationEnabled } from "@/lib/dictation/config";
+import { mcpServersEnabled } from "@/lib/mcp/config";
 import { referralsEnabled } from "@/lib/referrals/store";
 import { countNewSharedWithMe } from "@/lib/sharing/viewer";
 import { listSeedChats } from "@/lib/sync/server/feed";
@@ -111,6 +112,7 @@ export async function SidebarAccount() {
       emailVerified: user.emailVerified,
     }),
   ]);
+  const connections = connectionsEnabled() || mcpServersEnabled();
   const adminLabel = user.isAdmin ? t("link") : "";
   return (
     <UserMenuContainer
@@ -120,9 +122,9 @@ export async function SidebarAccount() {
         image: user.image,
       }}
       items={
-        connectionsEnabled() || referrals ? (
+        connections || referrals ? (
           <>
-            {connectionsEnabled() ? (
+            {connections ? (
               <ConnectionsMenuItem label={tMenu("connections")} />
             ) : null}
             {referrals ? (

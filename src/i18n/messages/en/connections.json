@@ -101,5 +101,94 @@
   "errors": {
     "unavailable": "Connecting apps isn't available here.",
     "linkExpired": "This link has expired. Start again from your connections."
+  },
+  "servers": {
+    "title": "Your servers",
+    "add": "Add server",
+    "empty": "Add any MCP server by its address.",
+    "off": "Off",
+    "status": {
+      "needs-sign-in": "Sign in needed",
+      "needs-client": "Client ID needed",
+      "failed": "Not working"
+    },
+    "expired": "That sign-in has expired. Start it again from the server.",
+    "form": {
+      "addTitle": "Add an MCP server",
+      "editTitle": "Edit {name}",
+      "address": "Address",
+      "name": "Name",
+      "advanced": "Advanced",
+      "headers": "Headers",
+      "headerName": "Header name",
+      "headerValue": "Header value",
+      "saved": "Saved",
+      "addHeader": "Add header",
+      "removeHeader": "Remove header",
+      "clientId": "OAuth client ID",
+      "clientSecret": "OAuth client secret",
+      "clientOnly": "Sign in as the app, without me",
+      "redirect": "Redirect address to register",
+      "submit": "Add",
+      "save": "Save"
+    },
+    "page": {
+      "back": "Connections",
+      "enabled": "Use {name} in chats",
+      "options": "Options for {name}",
+      "edit": "Edit",
+      "refresh": "Check again",
+      "signOut": "Sign out",
+      "remove": "Remove",
+      "signIn": "Sign in",
+      "removeTitle": "Remove {name}?",
+      "removeBody": "The assistant can no longer use it. Its sign-in and headers are deleted.",
+      "needsSignIn": "Sign in to use this server",
+      "needsClient": "This server needs an OAuth client ID that you register with it.",
+      "signInFailed": "Signing in didn't work.",
+      "tools": "Tools",
+      "noTools": "This server has no tools.",
+      "allowColumn": "Always allow",
+      "allowAll": "Always allow all",
+      "allow": "Always allow {tool}",
+      "readOnly": "Read-only",
+      "prompts": "Prompts",
+      "use": "Use",
+      "useLabel": "Use {name}",
+      "insert": "Use in a new chat"
+    },
+    "problems": {
+      "address-refused": "This address leads to a private network, so it can't be used.",
+      "unreachable": "The server can't be reached.",
+      "timeout": "The server didn't answer in time.",
+      "not-mcp": "This address doesn't answer as an MCP server.",
+      "refused": "The server refused the connection. Check its headers.",
+      "too-large": "The server's answer was too large.",
+      "busy": "The server is getting too many requests. Try again later.",
+      "sign-in-unsupported": "The server's sign-in isn't secure enough to use.",
+      "sign-in-failed": "Signing in didn't work. If the server uses a key, add it as a header."
+    },
+    "errors": {
+      "off": "Adding servers isn't available here.",
+      "missing": "This server no longer exists.",
+      "toolsChanged": "This server's tools have changed. Look at them again first.",
+      "full": "You've added as many servers as you can. Remove one first.",
+      "nameTaken": "You already have a server with this name.",
+      "name": "Enter a name.",
+      "address": "Enter the server's web address.",
+      "clientMissing": "Enter the OAuth client ID.",
+      "header": {
+        "name": "A header's name can only have letters, digits and dashes.",
+        "reserved": "One of these headers is set by the app itself.",
+        "value": "Every header needs a value.",
+        "twice": "A header is there twice."
+      },
+      "clientNeeded": "This server needs an OAuth client ID. Add it under Edit.",
+      "signInUnsupported": "The server's sign-in isn't secure enough to use.",
+      "signIn": "Signing in didn't work. If the server uses a key, add it as a header.",
+      "answerGone": "The server no longer waits for this.",
+      "answerInvalid": "Check your answers.",
+      "prompt": "The server couldn't fill in this prompt."
+    }
   }
 }

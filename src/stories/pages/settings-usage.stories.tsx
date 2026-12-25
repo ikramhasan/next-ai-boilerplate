@@ -64,6 +64,7 @@ const TYPICAL = usage(MONTH, [
   chat(2, "Trip to Sylhet in March", 31.75),
   chat(3, "Refactor the billing module", 22.4),
   chat(4, "Cover letter draft", 9.1),
+  { kind: "transcription", creditMicros: credits(8.75) },
   { kind: "dictation", creditMicros: credits(6.5) },
   chat(5, "Recipe ideas", 3.25),
   { kind: "deleted", creditMicros: credits(1.2) },

@@ -10,7 +10,16 @@ import {
   connectionsMocked,
 } from "@/lib/connections/config";
 import { isDictationEnabled } from "@/lib/dictation/config";
+import {
+  GIFT_COOKIE,
+  GIFT_COOKIE_MAX_AGE,
+  giftCodeOfPath,
+  giftPath,
+  normalizeGiftCode,
+} from "@/lib/gifts/code";
+import { previewGift } from "@/lib/gifts/store";
 import { log } from "@/lib/log";
+import { mcpServersEnabled } from "@/lib/mcp/config";
 import {
   REFERRAL_COOKIE,
   REFERRAL_COOKIE_MAX_AGE,
@@ -27,7 +36,7 @@ import {
 import { HIDDEN_NOT_FOUND_PATH } from "@/request-guard/guard";
 
 /*
- * Six jobs, none of them the security boundary:
+ * Seven jobs, none of them the security boundary:
  *
  * 1. Language: every page lives under `app/[locale]/`, while URLs never
  *    carry the language. Each page request is rewritten to its locale
@@ -67,6 +76,10 @@ import { HIDDEN_NOT_FOUND_PATH } from "@/request-guard/guard";
  *    a public page answers in Markdown at its `.md` address or for
  *    `Accept: text/markdown`.
  *
+ * 7. Gift links (`/redeem/<code>`): a signed-out visitor's code is
+ *    remembered the same way, and signing in or up without a destination
+ *    of its own goes back to it.
+ *
  * The matcher leaves out API routes, Next.js's assets, the public site's
  * files (robots.txt, sitemaps, llms.txt, the feed, social images) and the
  * durable workflow routes under `/.well-known/` (consuming their request
@@ -86,6 +99,7 @@ function isSignedInPath(pathname: string): boolean {
     pathname === "/settings" ||
     pathname.startsWith("/settings/") ||
     pathname === "/shared" ||
+    pathname.startsWith("/shared/") ||
     pathname === "/referrals" ||
     isConnectionsPath(pathname)
   );
@@ -118,6 +132,12 @@ function isSwitchedOff(pathname: string): boolean {
   ) {
     return !billingEnabled();
   }
+  if (pathname.startsWith("/connections/servers/")) {
+    return !mcpServersEnabled();
+  }
+  if (pathname === "/connections") {
+    return !(connectionsEnabled() || mcpServersEnabled());
+  }
   return isConnectionsPath(pathname) && !connectionsEnabled();
 }
 
@@ -140,22 +160,68 @@ function inLocale(request: NextRequest, locale: string): NextResponse {
   return NextResponse.rewrite(url);
 }
 
-/** The invite page, its code remembered; the last link opened wins. */
-function withReferral(
-  request: NextRequest,
-  response: NextResponse,
-): NextResponse {
-  const code = referralCodeOfPath(request.nextUrl.pathname);
-  if (code) {
-    response.cookies.set(REFERRAL_COOKIE, code, {
-      path: "/",
-      maxAge: REFERRAL_COOKIE_MAX_AGE,
-      sameSite: "lax",
-      httpOnly: true,
-      secure: env.BETTER_AUTH_URL.startsWith("https:"),
-    });
+/** The page a code's link opens, the code remembered; the last one wins. */
+function withCodes(request: NextRequest, response: NextResponse): NextResponse {
+  const { pathname } = request.nextUrl;
+  const remember = (name: string, code: string | null, maxAge: number) => {
+    if (code) {
+      response.cookies.set(name, code, {
+        path: "/",
+        maxAge,
+        sameSite: "lax",
+        httpOnly: true,
+        secure: env.BETTER_AUTH_URL.startsWith("https:"),
+      });
+    }
+  };
+  remember(
+    REFERRAL_COOKIE,
+    referralCodeOfPath(pathname),
+    REFERRAL_COOKIE_MAX_AGE,
+  );
+  // Someone signed in redeems it on the spot.
+  if (!getSessionCookie(request, SESSION_COOKIE)) {
+    remember(GIFT_COOKIE, giftCodeOfPath(pathname), GIFT_COOKIE_MAX_AGE);
   }
   return response;
+}
+
+async function giftStillWorks(
+  code: string,
+  request: NextRequest,
+): Promise<boolean> {
+  try {
+    const gift = await previewGift(code, null, request.headers);
+    // Too many looked up from here: not known to be dead, and its page asks
+    // again.
+    return gift.ok || gift.reason === "busy";
+  } catch (error) {
+    // Signing in must not depend on it.
+    log.error("[proxy] gift check failed", error);
+    return false;
+  }
+}
+
+/**
+ * Where a visitor who opened a gift link earlier signs in or up, so that
+ * they end at the gift; null when they have none, it no longer works, or
+ * they are on their way somewhere already.
+ */
+async function towardsGift(request: NextRequest): Promise<URL | null> {
+  const { pathname, searchParams } = request.nextUrl;
+  if (
+    !(pathname === "/sign-up" || pathname === "/sign-in") ||
+    searchParams.has("next")
+  ) {
+    return null;
+  }
+  const code = normalizeGiftCode(request.cookies.get(GIFT_COOKIE)?.value);
+  if (!(code && (await giftStillWorks(code, request)))) {
+    return null;
+  }
+  const url = request.nextUrl.clone();
+  url.searchParams.set("next", giftPath(code));
+  return url;
 }
 
 /**
@@ -223,7 +289,11 @@ export async function proxy(request: NextRequest) {
     url.search = `?next=${encodeURIComponent(next)}`;
     return NextResponse.redirect(url);
   }
-  return withReferral(request, inLocale(request, locale));
+  const gift = await towardsGift(request);
+  if (gift) {
+    return NextResponse.redirect(gift);
+  }
+  return withCodes(request, inLocale(request, locale));
 }
 
 export const config = {

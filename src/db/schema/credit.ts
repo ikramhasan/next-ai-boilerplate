@@ -12,6 +12,7 @@ import {
 import { primaryId, timestamptz } from "../columns";
 import { user } from "./auth";
 import { billingAllowance, creditPackOrder } from "./billing";
+import { gift, giftCode } from "./gift";
 import { referral } from "./referral";
 
 /*
@@ -32,6 +33,7 @@ const CREDIT_GRANT_KINDS = [
   "credit_pack_refund",
   "referral",
   "referral_refund",
+  "gift",
 ] as const;
 export type CreditGrantKind = (typeof CREDIT_GRANT_KINDS)[number];
 
@@ -58,6 +60,8 @@ export type CreditGrantKind = (typeof CREDIT_GRANT_KINDS)[number];
  *   side of a `referral`. Never expires.
  * - `referral_refund`: what was left of it, taken back (negative) when that
  *   payment was. Both written only by `src/lib/referrals/rewards.ts`.
+ * - `gift`: a gift code the user redeemed, once per gift (the partial unique
+ *   index). Never expires. Written only by `src/lib/gifts/store.ts`.
  */
 export const creditGrant = pgTable(
   "credit_grant",
@@ -83,6 +87,9 @@ export const creditGrant = pgTable(
     }),
     /** The referral the row belongs to; null for other kinds. */
     referralId: uuid().references(() => referral.id, { onDelete: "cascade" }),
+    /** The gift and the code of it the row came from; null for other kinds. */
+    giftId: uuid().references(() => gift.id),
+    giftCodeId: uuid().references(() => giftCode.id),
     createdAt: timestamptz().notNull().defaultNow(),
   },
   (table) => [
@@ -113,9 +120,20 @@ export const creditGrant = pgTable(
     uniqueIndex("credit_grant_referral_key")
       .on(table.referralId, table.userId, table.kind)
       .where(sql`${table.referralId} is not null`),
+    // One person has a gift once, whichever of its codes they enter.
+    uniqueIndex("credit_grant_gift_key")
+      .on(table.giftId, table.userId)
+      .where(sql`${table.giftId} is not null`),
+    index("credit_grant_gift_code_id_idx")
+      .on(table.giftCodeId)
+      .where(sql`${table.giftCodeId} is not null`),
+    check(
+      "credit_grant_gift_check",
+      sql`(${table.kind} = 'gift') = (${table.giftId} is not null) and (${table.kind} = 'gift') = (${table.giftCodeId} is not null) and (${table.kind} <> 'gift' or ${table.amountMicros} > 0)`,
+    ),
     check(
       "credit_grant_kind_check",
-      sql`${table.kind} in ('signup', 'admin', 'subscription', 'subscription_topup', 'subscription_expiry', 'credit_pack', 'credit_pack_refund', 'referral', 'referral_refund')`,
+      sql`${table.kind} in ('signup', 'admin', 'subscription', 'subscription_topup', 'subscription_expiry', 'credit_pack', 'credit_pack_refund', 'referral', 'referral_refund', 'gift')`,
     ),
     check(
       "credit_grant_referral_check",

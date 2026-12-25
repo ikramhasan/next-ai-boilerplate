@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  isGiftReturn,
   isSharedChatReturn,
   MAX_RETURN_PATH_LENGTH,
   returnPathFrom,
@@ -75,5 +76,15 @@ describe("isSharedChatReturn", () => {
     [null, false],
   ])("%j -> %s", (input, expected) => {
     expect(isSharedChatReturn(input)).toBe(expected);
+  });
+});
+
+describe("isGiftReturn", () => {
+  it.each([
+    ["/redeem/K7M2-9QXR-ABCD-2345", true],
+    ["/share/abc", false],
+    [null, false],
+  ])("%j → %s", (input, expected) => {
+    expect(isGiftReturn(input)).toBe(expected);
   });
 });

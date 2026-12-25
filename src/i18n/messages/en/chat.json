@@ -154,14 +154,20 @@
     "uploading": "Uploading… {progress, number, percent}",
     "converting": "Converting…",
     "processing": "Processing…",
+    "transcribing": "Transcribing…",
     "uploadFailed": "Upload failed",
     "pages": "{count, plural, one {# page} other {# pages}}",
     "truncated": "Only the first part is read",
     "truncatedDetail": "{facts}. Too long to read in full: only the first part is read. You can still send it.",
+    "noSpeech": "No speech found",
     "retry": "Retry {name}",
     "cancel": "Cancel {name}",
     "remove": "Remove {name}",
     "pastedFile": "Pasted file",
+    "pastedText": "{count, plural, =1 {Pasted text} other {Pasted text {count, number}}}",
+    "attached": "{name} attached",
+    "toText": "Show {name} in the text field",
+    "toTextTooltip": "Show in text field",
     "types": {
       "image": "Image",
       "pdf": "PDF",
@@ -171,7 +177,13 @@
       "csv": "CSV",
       "tsv": "TSV",
       "txt": "Text",
-      "md": "Markdown"
+      "md": "Markdown",
+      "json": "JSON",
+      "html": "HTML",
+      "xml": "XML",
+      "yaml": "YAML",
+      "audio": "Audio",
+      "video": "Video"
     }
   },
   "uploadErrors": {
@@ -196,7 +208,15 @@
     "tooManyUploads": "Too many uploads at once. Wait a moment.",
     "failed": "The upload failed.",
     "failedTryAgain": "The upload failed. Try again.",
-    "connectionLost": "The connection was lost. Try again."
+    "connectionLost": "The connection was lost. Try again.",
+    "unsupportedWithRecordings": "Only images, audio, video, PDFs, Word, PowerPoint, Excel, CSV and text files.",
+    "recordingTooLong": "Longer than {hours, number} hours.",
+    "recordingUnreadable": "No sound could be read from this file.",
+    "transcriptionFailed": "It couldn't be transcribed. Try again.",
+    "transcriptionUnavailable": "Recordings can't be transcribed right now. Try again later.",
+    "outOfCredits": "You've used all your credits.",
+    "notEnoughCredits": "Not enough credits for a recording this long.",
+    "tooManyTranscriptions": "Other recordings are still being transcribed. Try again in a moment."
   },
   "models": {
     "title": "Models",
@@ -293,6 +313,7 @@
     "saveFilesFailed": "{count, plural, one {Couldn't save the file} other {Couldn't save the files}}",
     "moreDetails": "{count, plural, one {and # more detail} other {and # more details}}",
     "moreActions": "{count, plural, one {Show # more action} other {Show # more actions}}",
+    "showEverything": "Show everything",
     "hidden": "Hidden",
     "memorySave": "{state, select, error {Couldn't save to memory} done {Saved to memory} other {Saving to memory}}",
     "memoryUpdate": "{state, select, error {Couldn't update memory} done {Memory updated} other {Updating memory}}",
@@ -326,7 +347,23 @@
     "runDeclinedCount": "{count, plural, one {Didn't run # action in {apps}} other {Didn't run # actions in {apps}}}",
     "runDeclinedAny": "Didn't run the actions",
     "memorySaveDeclined": "Didn't save to memory",
-    "memoryRemoveDeclined": "Didn't remove from memory"
+    "memoryRemoveDeclined": "Didn't remove from memory",
+    "serverFind": "{state, select, error {Couldn't look at your servers} done {Looked for tools on your servers} other {Looking for tools on your servers}}",
+    "serverCall": "{state, select, error {Couldn't run “{tool}” on {server}} done {Ran “{tool}” on {server}} other {Running “{tool}” on {server}}}",
+    "serverCallAny": "{state, select, error {Couldn't use your server} done {Used your server} other {Using your server}}",
+    "serverUnknown": "Couldn't confirm whether “{tool}” ran on {server}",
+    "serverStopped": "Stopped “{tool}” on {server}",
+    "serverSignIn": "{server} needs you to sign in",
+    "serverRequest": "Run “{tool}” on {server}?",
+    "serverDeclined": "Didn't run “{tool}” on {server}",
+    "serverRead": "{state, select, error {Couldn't read from {server}} done {Read from {server}} other {Reading from {server}}}",
+    "serverReadRequest": "Read from {server}?",
+    "serverReadDeclined": "Didn't read from {server}",
+    "serverAddress": "Address",
+    "sharedServerFind": "{state, select, error {Couldn't look for tools} done {Looked for tools} other {Looking for tools}}",
+    "sharedServerCall": "{state, select, error {Couldn't use a connected tool} done {Used a connected tool} other {Using a connected tool}}",
+    "sharedServerRequest": "Use a connected tool?",
+    "sharedServerDeclined": "Didn't use the tool"
   },
   "sources": {
     "title": "Sources",
@@ -535,5 +572,29 @@
   },
   "approvals": {
     "waiting": "Waiting for your approval"
+  },
+  "servers": {
+    "asks": "{server} asks",
+    "send": "Send",
+    "decline": "Decline",
+    "open": "Open page",
+    "done": "Done",
+    "optional": "(optional)",
+    "choose": "Choose",
+    "unusualAddress": "This address uses unusual letters. Make sure you know the site.",
+    "alwaysAllow": "Always allow this tool",
+    "signIn": "Sign in",
+    "signInTo": "Sign in to {server}",
+    "signedIn": "{server} is ready",
+    "continueMessage": "I've signed in to {server}.",
+    "dismiss": "Not now",
+    "failed": "That didn't work. Try again.",
+    "invalid": {
+      "required": "Enter a value.",
+      "text": "Between {min} and {max} characters.",
+      "number": "Enter a number in the allowed range.",
+      "format": "This isn't in the right format.",
+      "choices": "Choose a different number of options."
+    }
   }
 }

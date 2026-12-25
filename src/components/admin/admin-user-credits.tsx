@@ -345,11 +345,12 @@ const SYSTEM_GRANT_LABEL = {
   credit_pack_refund: "packRefund",
   referral: "referralGrant",
   referral_refund: "referralRefund",
+  gift: "giftGrant",
   admin: null,
 } as const satisfies Record<Grant["kind"], string | null>;
 
 function grantLook(grant: Grant) {
-  if (grant.kind === "signup") {
+  if (grant.kind === "signup" || grant.kind === "gift") {
     return {
       Icon: GiftIcon,
       tone: "bg-primary-soft text-primary-soft-foreground",

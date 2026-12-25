@@ -42,6 +42,11 @@ import { chat, message } from "./chat";
  *   the download gives back what the user attached. Both null otherwise:
  *   images (re-encoding strips their metadata on purpose), PDFs and text
  *   stored as uploaded, and every row from before the column existed.
+ * - A recording (audio, video) is `pending` from the moment its upload is
+ *   opened until its transcript is stored (`src/lib/transcription/`):
+ *   `originalKey` is the recording, `storageKey` the transcript's place, and
+ *   until it is written `byteSize` is 1 and `contentHash` empty. `uploadId`
+ *   is the storage's id of the multipart upload while parts still arrive.
  * - The quota sums `byteSize` and `originalByteSize`. Thumbnails are small
  *   and not counted.
  * - `pageCount` is the pages of the PDF the model reads (null for images,
@@ -59,6 +64,8 @@ export const attachment = pgTable(
     mediaType: text().notNull(),
     byteSize: bigint({ mode: "number" }).notNull(),
     originalByteSize: bigint({ mode: "number" }),
+    /** The open multipart upload of `originalKey`; null once it is whole. */
+    uploadId: text(),
     pageCount: integer(),
     width: integer(),
     height: integer(),

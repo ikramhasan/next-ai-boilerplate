@@ -33,6 +33,13 @@ export async function runTool<Output>(
   input: unknown,
   toolCallId: string,
   work: (context: ToolContext) => Promise<Output>,
+  /**
+   * For a call that takes several steps (`mcp-call.ts`): what this one
+   * leaves to record. `null`: the call goes on, nothing is over yet.
+   */
+  recorded: (output: Output) => { output: unknown } | null = (output) => ({
+    output,
+  }),
 ): Promise<Output> {
   const { workflowRunId } = getWorkflowMetadata();
   const { attempt } = getStepMetadata();
@@ -46,13 +53,16 @@ export async function runTool<Output>(
   const startedAt = Date.now();
   try {
     const output = await work(context);
-    await recordToolEnd({
-      runId: workflowRunId,
-      toolCallId,
-      ok: true,
-      output,
-      durationMs: Date.now() - startedAt,
-    });
+    const finished = recorded(output);
+    if (finished) {
+      await recordToolEnd({
+        runId: workflowRunId,
+        toolCallId,
+        ok: true,
+        output: finished.output,
+        durationMs: Date.now() - startedAt,
+      });
+    }
     return output;
   } catch (error) {
     await recordToolEnd({

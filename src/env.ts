@@ -197,10 +197,12 @@ export const env = createEnv({
     TINYFISH_API_KEY: z.string().min(1).optional(),
 
     /**
-     * Soniox project API key for voice dictation (`src/lib/dictation/`).
-     * Optional: without it the composer has no microphone button. The
-     * server only mints short-lived keys with it; the browser streams the
-     * audio to Soniox itself.
+     * Soniox project API key for voice dictation (`src/lib/dictation/`) and
+     * for transcribing attached audio and video (`src/lib/transcription/`).
+     * Optional: without it the composer has no microphone button and takes
+     * no recordings. For dictation the server only mints short-lived keys
+     * with it (the browser streams the audio to Soniox itself); recordings
+     * are sent by the server.
      */
     SONIOX_API_KEY: z.string().min(1).optional(),
     /**
@@ -221,6 +223,23 @@ export const env = createEnv({
      * Composio (tests, e2e). Wins over COMPOSIO_API_KEY when both are set.
      */
     COMPOSIO_MOCK: z.stringbool().default(false),
+
+    /**
+     * Users may add their own MCP servers (`src/lib/mcp/`): the server then
+     * connects to addresses they type (public ones, over https). False
+     * turns the feature off.
+     */
+    MCP_SERVERS_ENABLED: z.stringbool().default(true),
+    /**
+     * Tests only: comma-separated origins (`http://127.0.0.1:4711`) an MCP
+     * server may have although they are private or not https. Never set it
+     * where real users are: it opens those addresses to all of them.
+     */
+    MCP_TEST_ORIGINS: z
+      .string()
+      .default("")
+      .transform((value) => value.split(",").filter(Boolean))
+      .pipe(z.array(z.url({ protocol: /^https?$/ }))),
 
     /**
      * Creem API key: paid plans and their monthly credits

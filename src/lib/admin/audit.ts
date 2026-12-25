@@ -22,6 +22,7 @@ export type AdminAction =
   | "user.credit_adjust"
   | "settings.signups_enabled"
   | "settings.chat_enabled"
+  | "settings.public_links_enabled"
   | "settings.credit_markup"
   | "settings.signup_credits"
   | "announcement.publish"
@@ -33,7 +34,12 @@ export type AdminAction =
   | "settings.referrals_enabled"
   | "settings.referral_terms"
   | "referral.approve"
-  | "referral.reject";
+  | "referral.reject"
+  | "gift.create"
+  | "gift.end"
+  | "share.take_down"
+  | "share.restore"
+  | "share.dismiss_reports";
 
 type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 

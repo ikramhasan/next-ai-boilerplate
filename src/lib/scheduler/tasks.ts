@@ -1,6 +1,10 @@
 import "server-only";
 import { deliverOutbox } from "@/lib/analytics/outbox";
 import { cleanupUnattachedAttachments } from "@/lib/attachments/cleanup";
+import {
+  pruneSignInDevices,
+  sendDueSignInAlerts,
+} from "@/lib/auth/sign-in-devices";
 import { settleDueAllowances } from "@/lib/billing/allowance";
 import { billingEnabled } from "@/lib/billing/config";
 import { processDueEvents, pruneEvents } from "@/lib/billing/events";
@@ -19,6 +23,7 @@ import { connectionsEnabled } from "@/lib/connections/config";
 import { settleDueMeters } from "@/lib/connections/metering";
 import { settleDueReferrals } from "@/lib/referrals/due";
 import { pruneSyncTombstones } from "@/lib/sync/server/prune";
+import { resumeTranscriptions } from "@/lib/transcription/worker";
 import type { ScheduledTaskDefinition } from "./scheduler";
 
 const MINUTE = 60_000;
@@ -34,6 +39,19 @@ export const TASKS: readonly ScheduledTaskDefinition[] = [
     run: async () => {
       const removed = await cleanupUnattachedAttachments();
       return `removed ${removed} unattached attachment(s)`;
+    },
+  },
+  {
+    // Attached recordings whose transcription no server works on: one that
+    // died or stopped mid-way, or a file the provider still has
+    // (src/lib/transcription/worker.ts). Starts the work, never waits.
+    name: "transcriptions",
+    intervalMs: MINUTE,
+    leaseMs: 5 * MINUTE,
+    retryMs: MINUTE,
+    run: async () => {
+      const started = await resumeTranscriptions();
+      return started === 0 ? "" : `carried on with ${started} transcription(s)`;
     },
   },
   {
@@ -122,6 +140,26 @@ export const TASKS: readonly ScheduledTaskDefinition[] = [
       const delivered = await deliverOutbox();
       return delivered === 0 ? "" : `delivered ${delivered} item(s)`;
     },
+  },
+  {
+    // New sign-in emails that were held back, or not accepted at first
+    // (src/lib/auth/sign-in-devices.ts).
+    name: "sign-in-alerts",
+    intervalMs: MINUTE,
+    leaseMs: 10 * MINUTE,
+    retryMs: MINUTE,
+    run: async () => {
+      const handled = await sendDueSignInAlerts();
+      return handled === 0 ? "" : `${handled} new sign-in email(s) due`;
+    },
+  },
+  {
+    // Devices nobody signed in from since their cookie ran out.
+    name: "sign-in-devices-prune",
+    intervalMs: 24 * 60 * MINUTE,
+    leaseMs: 30 * MINUTE,
+    retryMs: 30 * MINUTE,
+    run: async () => `removed ${await pruneSignInDevices()} device(s)`,
   },
   {
     // Tombstones of chats deleted more than 30 days ago, from the local

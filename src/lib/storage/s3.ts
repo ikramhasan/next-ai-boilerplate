@@ -2,13 +2,22 @@ import "server-only";
 import { Readable } from "node:stream";
 import type { ReadableStream as NodeWebReadableStream } from "node:stream/web";
 import {
+  AbortMultipartUploadCommand,
+  CompleteMultipartUploadCommand,
+  CreateMultipartUploadCommand,
   DeleteObjectCommand,
   DeleteObjectsCommand,
   GetObjectCommand,
+  HeadObjectCommand,
+  ListMultipartUploadsCommand,
   ListObjectsV2Command,
+  ListPartsCommand,
   NoSuchKey,
+  NoSuchUpload,
+  NotFound,
   PutObjectCommand,
   S3Client,
+  UploadPartCommand,
 } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { env } from "@/env";
@@ -102,16 +111,204 @@ export async function getObject(key: StorageKey): Promise<StoredObject | null> {
   }
 }
 
+/** An object's size in bytes, or null if it does not exist. */
+export async function objectSize(key: StorageKey): Promise<number | null> {
+  try {
+    const result = await client.send(
+      new HeadObjectCommand({ Bucket: bucket, Key: key }),
+    );
+    return result.ContentLength ?? null;
+  } catch (error) {
+    if (error instanceof NotFound || error instanceof NoSuchKey) {
+      return null;
+    }
+    throw error;
+  }
+}
+
+/** Up to `length` bytes of an object from `start` (inside the object). */
+export async function getObjectRange(
+  key: StorageKey,
+  start: number,
+  length: number,
+): Promise<Uint8Array> {
+  const result = await client.send(
+    new GetObjectCommand({
+      Bucket: bucket,
+      Key: key,
+      Range: `bytes=${start}-${start + length - 1}`,
+    }),
+  );
+  return (await result.Body?.transformToByteArray()) ?? new Uint8Array();
+}
+
+/*
+ * Multipart uploads: a large object sent in parts, over several requests.
+ * Parts of an upload that is never completed take up space until it is
+ * aborted, so whoever holds an upload's id must complete or abort it.
+ */
+
+/** Open a multipart upload; returns its id. */
+export async function startMultipartUpload(
+  key: StorageKey,
+  contentType: string,
+): Promise<string> {
+  const { UploadId } = await client.send(
+    new CreateMultipartUploadCommand({
+      Bucket: bucket,
+      Key: key,
+      ContentType: contentType,
+    }),
+  );
+  if (!UploadId) {
+    throw new Error("Storage opened a multipart upload without an id.");
+  }
+  return UploadId;
+}
+
+/** Store part `partNumber` (from 1). False when the upload is gone. */
+export async function putPart(input: {
+  key: StorageKey;
+  uploadId: string;
+  partNumber: number;
+  body: Uint8Array;
+}): Promise<boolean> {
+  try {
+    await client.send(
+      new UploadPartCommand({
+        Bucket: bucket,
+        Key: input.key,
+        UploadId: input.uploadId,
+        PartNumber: input.partNumber,
+        Body: input.body,
+        ContentLength: input.body.byteLength,
+      }),
+    );
+    return true;
+  } catch (error) {
+    if (error instanceof NoSuchUpload) {
+      return false;
+    }
+    throw error;
+  }
+}
+
+/** The parts stored so far, in order; null when the upload is gone. */
+async function listParts(key: StorageKey, uploadId: string) {
+  const parts: { PartNumber: number; ETag: string; size: number }[] = [];
+  let marker: string | undefined;
+  try {
+    do {
+      const page = await client.send(
+        new ListPartsCommand({
+          Bucket: bucket,
+          Key: key,
+          UploadId: uploadId,
+          PartNumberMarker: marker,
+        }),
+      );
+      for (const part of page.Parts ?? []) {
+        parts.push({
+          PartNumber: part.PartNumber ?? 0,
+          ETag: part.ETag ?? "",
+          size: part.Size ?? 0,
+        });
+      }
+      marker = page.IsTruncated ? page.NextPartNumberMarker : undefined;
+    } while (marker);
+  } catch (error) {
+    if (error instanceof NoSuchUpload) {
+      return null;
+    }
+    throw error;
+  }
+  return parts;
+}
+
+/**
+ * Turn the stored parts into the object, when they are `size` bytes
+ * together. `incomplete`: parts are missing, the upload stays open.
+ * `gone`: there is no such upload (completed already, or aborted).
+ */
+export async function completeMultipartUpload(
+  key: StorageKey,
+  uploadId: string,
+  size: number,
+): Promise<"completed" | "incomplete" | "gone"> {
+  const parts = await listParts(key, uploadId);
+  if (!parts) {
+    return "gone";
+  }
+  const stored = parts.reduce((sum, part) => sum + part.size, 0);
+  if (
+    stored !== size ||
+    parts.some((part, index) => part.PartNumber !== index + 1)
+  ) {
+    return "incomplete";
+  }
+  try {
+    await client.send(
+      new CompleteMultipartUploadCommand({
+        Bucket: bucket,
+        Key: key,
+        UploadId: uploadId,
+        MultipartUpload: {
+          Parts: parts.map(({ PartNumber, ETag }) => ({ PartNumber, ETag })),
+        },
+      }),
+    );
+  } catch (error) {
+    if (error instanceof NoSuchUpload) {
+      return "gone";
+    }
+    throw error;
+  }
+  return "completed";
+}
+
+/** Drop an unfinished upload and its parts. Succeeds if it is gone. */
+export async function abortMultipartUpload(
+  key: string,
+  uploadId: string,
+): Promise<void> {
+  try {
+    await client.send(
+      new AbortMultipartUploadCommand({
+        Bucket: bucket,
+        Key: key,
+        UploadId: uploadId,
+      }),
+    );
+  } catch (error) {
+    if (!(error instanceof NoSuchUpload)) {
+      throw error;
+    }
+  }
+}
+
+async function abortUploadsUnder(prefix: StoragePrefix): Promise<void> {
+  const { Uploads } = await client.send(
+    new ListMultipartUploadsCommand({ Bucket: bucket, Prefix: prefix }),
+  );
+  for (const upload of Uploads ?? []) {
+    if (upload.Key?.startsWith(prefix) && upload.UploadId) {
+      await abortMultipartUpload(upload.Key, upload.UploadId);
+    }
+  }
+}
+
 /** Delete one object. Succeeds if it is already gone. */
 export async function deleteObject(key: StorageKey): Promise<void> {
   await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: key }));
 }
 
 /**
- * Delete every object under a prefix (e.g. all of a user's attachments).
- * Returns how many objects were deleted.
+ * Delete every object under a prefix (e.g. all of a user's attachments),
+ * and the parts of uploads still open there. Returns how many objects were
+ * deleted.
  */
 export async function deletePrefix(prefix: StoragePrefix): Promise<number> {
+  await abortUploadsUnder(prefix);
   let deleted = 0;
   let continuationToken: string | undefined;
   do {
