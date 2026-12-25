@@ -12,7 +12,8 @@ Needs the compose services, `.env.local` and a migrated database
 `PERF_LOAD_PORT` (default 3943) with the mock model and mock providers, and
 raises the number of people asking at once, one level after another. A level
 takes about a minute; it stops after two levels in a row broke (`--all` goes
-on). Results go to `perf/results/<label>.json` and `.md`; every option is at
+on). Results go to `perf/results/<label>.json` and `.md`
+(only the `.md` of the runs in docs/deployment.md, section 9, are in git); every option is at
 the top of `run.mts`. It is not part of CI: the numbers mean nothing on a
 shared runner.
 

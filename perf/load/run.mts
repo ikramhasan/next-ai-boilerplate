@@ -177,6 +177,16 @@ async function untilIdle(db: Client) {
   }
 }
 
+/** Other work on the machine spoils a level: give it a minute to pass. */
+async function untilQuiet() {
+  for (let attempt = 0; attempt < 30; attempt++) {
+    if ((await machineLoad(2000)) <= LIMITS.otherCpu) {
+      return;
+    }
+  }
+  say("the machine is still busy: measuring anyway");
+}
+
 function save(run: LoadRun) {
   mkdirSync(RESULTS, { recursive: true });
   writeFileSync(`${RESULTS}/${run.label}.json`, `${JSON.stringify(run)}\n`);
@@ -313,9 +323,6 @@ async function main() {
     const users = await signedInUsers(baseURL, Math.max(...levels));
     await proveMock(users[0], expected);
     await untilIdle(db);
-    say(
-      `${(await machineLoad(3000)).toFixed(1)} of ${cpus().length} cores busy before the first level`,
-    );
 
     const run = newRun(options);
     monitor = new Monitor({
@@ -327,6 +334,7 @@ async function main() {
     monitor.start();
     let brokenInARow = 0;
     for (const people of levels) {
+      await untilQuiet();
       run.levels.push(
         await runLevel(
           users.slice(0, people),
