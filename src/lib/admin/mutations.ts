@@ -170,6 +170,9 @@ export async function banUser(
     .delete(session)
     .where(eq(session.userId, input.userId))
     .returning({ id: session.id });
+  // The account may have been in someone else's hands: after the ban is
+  // lifted, no device is taken on trust (AGENTS.md "Sign-in alerts").
+  await forgetDevices(input.userId, "all", null);
   const turnsStopped = await stopUserTurns(input.userId);
   return { sessionsRevoked: revoked + late.length, turnsStopped };
 }

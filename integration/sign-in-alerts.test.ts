@@ -1,4 +1,4 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { closeDb, db } from "@/db/client";
 import { passkey, session, signInDevice, user } from "@/db/schema/auth";
@@ -6,6 +6,7 @@ import { env } from "@/env";
 import { revokeUserSession } from "@/lib/auth/data";
 import { alertToken, DEVICE_MAX_AGE_SECONDS } from "@/lib/auth/device-token";
 import {
+  alertUser,
   carryDevice,
   forgetDevices,
   pruneSignInDevices,
@@ -353,20 +354,58 @@ describe("the email cannot be stopped", () => {
     const send = vi
       .spyOn(mailer, "sendMail")
       .mockRejectedValue(new Error("451 try later"));
+    // The scheduler's pass covers every account: count this one's only.
+    const tries = () =>
+      send.mock.calls.filter(([mail]) => mail.to === account.email).length;
     try {
       await signIn(account);
-      await expect.poll(() => send.mock.calls.length).toBe(1);
+      await expect.poll(tries).toBe(1);
       await signIn(account);
       await signIn(account);
-      // Days later the first is still tried, and it alone.
-      await sendDueSignInAlerts(new Date(Date.now() + 3 * DAY));
-      expect(send.mock.calls.length).toBe(2);
+      expect(tries()).toBe(1);
     } finally {
       send.mockRestore();
     }
-    await sendDueSignInAlerts(new Date(Date.now() + 6 * DAY));
+    // Days of failures: the scheduler's next try is hours away.
+    await db
+      .update(signInDevice)
+      .set({
+        createdAt: new Date(Date.now() - 5 * DAY),
+        alertTriedAt: sql`case when alert_id is null then null else now() - interval '20 minutes' end`,
+      })
+      .where(
+        and(
+          eq(signInDevice.userId, account.id),
+          isNull(signInDevice.settledAt),
+        ),
+      );
+    await sendDueSignInAlerts();
+    expect(await alertsTo(account.email)).toBe(0);
+    // Someone signs in: they are not kept waiting for that.
+    await signIn(account);
     await settled(account.id);
     expect(await alertsTo(account.email)).toBe(2);
+  });
+
+  it("claims one email at a time when sign-ins arrive together", async () => {
+    const account = await createVerifiedUser("alerts-together");
+    const alerts = async () =>
+      new Set(
+        (await devicesOf(account.id)).flatMap((row) => row.alertId ?? []),
+      );
+    const send = vi
+      .spyOn(mailer, "sendMail")
+      .mockRejectedValue(new Error("451 try later"));
+    try {
+      await Promise.all([signIn(account), signIn(account), signIn(account)]);
+      await Promise.all([1, 2, 3].map(() => alertUser(account.id)));
+      expect((await alerts()).size).toBe(1);
+    } finally {
+      send.mockRestore();
+    }
+    await alertUser(account.id, new Date(Date.now() + 16 * 60_000));
+    await settled(account.id);
+    expect(await alertsTo(account.email)).toBeLessThanOrEqual(2);
   });
 
   it("is written in the language the account had before the sign-in", async () => {
@@ -558,6 +597,7 @@ describe("how long devices are kept", () => {
     });
     expect(reset.status).toBe(200);
     await signIn({ email: account.email, password }, account.browser);
+    await settled(account.id);
     expect(await alertsTo(account.email)).toBe(1);
     await signIn({ email: account.email, password }, intruder);
     await expect.poll(() => alertsTo(account.email)).toBe(2);

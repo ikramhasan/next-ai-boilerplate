@@ -1524,8 +1524,8 @@ waited for, and none of it can fail the sign-in. It runs only after a complete
 sign-in, so it tells nobody whether an account exists. A device is recognized
 only when its email was accepted by the mail server: until then the row is
 unsettled, and the scheduler (`sign-in-alerts`, every minute) sends it if the
-process died, and retries a refusal after 15 minutes, then ever less often, for
-30 days. An account gets at most three emails an hour, and none while an earlier
+process died, and retries a refusal after 15 minutes, then ever less often (at
+least every six hours), for 30 days; a new sign-in retries it as well. An account gets at most three emails an hour, and none while an earlier
 one is unsent (a mail outage would otherwise end in dozens); devices past that wait, and the next email
 names all of them, with one link for all. The email leaves out the account's
 name and uses the language it had before the sign-in, since whoever got in can
@@ -1545,7 +1545,7 @@ intruder's. Someone else holding the
 email can only sign that one device out.
 
 **Forgetting.** Signing a device out in Settings makes it new again. Signing out
-all the others (the user, an email change, an admin) does so for every device but
+all the others (the user, an email change, an admin's sign-out or ban) does so for every device but
 the browser it was done from. A password change or reset does it only for devices
 first seen in the last 30 days: people reset passwords because they forget them,
 and an email for each device they have had for years would teach them to ignore

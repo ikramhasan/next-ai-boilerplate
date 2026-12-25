@@ -1,16 +1,5 @@
 import "server-only";
-import {
-  and,
-  eq,
-  gt,
-  gte,
-  inArray,
-  isNotNull,
-  isNull,
-  lt,
-  or,
-  sql,
-} from "drizzle-orm";
+import { and, eq, gt, gte, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import { db } from "@/db/client";
 import {
   session as sessionTable,
@@ -61,6 +50,9 @@ const ALERT_LIMIT = { window: 60 * 60, max: 3 };
 
 /** How long an email's link works. */
 const LINK_TTL_MS = 30 * DAY_MS;
+
+/** The least time between two tries of an email that was not accepted. */
+const RETRY_AFTER_MS = 15 * 60 * 1000;
 
 /** Work one scheduler pass takes on, well within its 10-minute lease. */
 const PASS_LIMIT = 200;
@@ -228,10 +220,24 @@ export async function forgetDevices(
 /**
  * Email the user about every new device still waiting, within the limit. One
  * email at a time: while one is unsent (the mail server is down), later
- * devices wait for it, so an outage ends in two emails and not in dozens.
+ * devices wait for it, so an outage ends in two emails and not in dozens. A
+ * sign-in tries the unsent one again too, so they never wait for its turn.
  */
-export async function alertUser(userId: string): Promise<void> {
-  const alertId = await db.transaction(async (tx) => {
+export async function alertUser(
+  userId: string,
+  now = new Date(),
+): Promise<void> {
+  const alertId = await claimAlert(userId, now);
+  if (alertId) {
+    await sendAlert(alertId);
+    // Devices that waited for this one.
+    await alertUser(userId, now);
+  }
+}
+
+/** The alert to send now: the unsent one, else a new one for all waiting. */
+async function claimAlert(userId: string, now: Date): Promise<string | null> {
+  return db.transaction(async (tx) => {
     // One claim at a time per account. A sign-in is not held up by this lock.
     await tx
       .select({ id: userTable.id })
@@ -239,16 +245,27 @@ export async function alertUser(userId: string): Promise<void> {
       .where(eq(userTable.id, userId))
       .for("no key update");
     const unsettled = await tx
-      .select({ id: signInDevice.id, alertId: signInDevice.alertId })
+      .select({
+        id: signInDevice.id,
+        alertId: signInDevice.alertId,
+        triedAt: signInDevice.alertTriedAt,
+      })
       .from(signInDevice)
-      .where(
-        and(
-          eq(signInDevice.userId, userId),
-          isNull(signInDevice.settledAt),
-          gt(signInDevice.lastSignInAt, new Date(Date.now() - LINK_TTL_MS)),
-        ),
-      );
-    if (unsettled.length === 0 || unsettled.some((row) => row.alertId)) {
+      .where(and(eq(signInDevice.userId, userId), isUnsettled(now)));
+    const unsent = unsettled.find((device) => device.alertId);
+    if (unsent?.alertId) {
+      const triedAt = unsent.triedAt?.getTime() ?? 0;
+      if (triedAt > now.getTime() - RETRY_AFTER_MS) {
+        return null;
+      }
+      // All of its devices, so they stay on its link equally long.
+      await tx
+        .update(signInDevice)
+        .set({ alertTriedAt: now })
+        .where(eq(signInDevice.alertId, unsent.alertId));
+      return unsent.alertId;
+    }
+    if (unsettled.length === 0) {
       return null;
     }
     const { allowed } = await consumeRateLimit(
@@ -263,18 +280,23 @@ export async function alertUser(userId: string): Promise<void> {
     const id = crypto.randomUUID();
     await tx
       .update(signInDevice)
-      .set({ alertId: id, alertTriedAt: new Date() })
+      .set({ alertId: id, alertTriedAt: now })
       .where(
         inArray(
           signInDevice.id,
-          unsettled.map((row) => row.id),
+          unsettled.map((device) => device.id),
         ),
       );
     return id;
   });
-  if (alertId) {
-    await sendAlert(alertId);
-  }
+}
+
+/** Not announced yet, and recent enough that its link would be of use. */
+function isUnsettled(now: Date) {
+  return and(
+    isNull(signInDevice.settledAt),
+    gt(signInDevice.lastSignInAt, new Date(now.getTime() - LINK_TTL_MS)),
+  );
 }
 
 /**
@@ -319,56 +341,33 @@ async function sendAlert(alertId: string): Promise<void> {
 }
 
 /**
- * The scheduler's pass: emails the mail server did not accept, then devices
- * still waiting (held back by the limit or by an unsent email, or noted by a
- * server that died).
+ * The scheduler's pass: accounts with an email the mail server did not
+ * accept, or with devices still waiting for one (held back by the limit, or
+ * noted by a server that died). An unsent email is tried after 15 minutes,
+ * then less and less often as its devices age, at least every six hours.
  */
 export async function sendDueSignInAlerts(now = new Date()): Promise<number> {
   const deadline = Date.now() + PASS_MS;
-  // Tried 15 minutes after a failure, then less and less often as it ages,
-  // for as long as its link would work.
-  const due = and(
-    isNull(signInDevice.settledAt),
-    isNotNull(signInDevice.alertId),
-    sql`${signInDevice.alertTriedAt} < ${now}::timestamptz - greatest(interval '15 minutes', (${now}::timestamptz - ${signInDevice.createdAt}) / 10)`,
-    gt(signInDevice.lastSignInAt, new Date(now.getTime() - LINK_TTL_MS)),
-  );
-  const unsent = await db
-    .select({ alertId: signInDevice.alertId })
-    .from(signInDevice)
-    .where(due)
-    .groupBy(signInDevice.alertId)
-    .orderBy(sql`random()`)
-    .limit(PASS_LIMIT);
-  let handled = 0;
-  for (const { alertId } of unsent) {
-    if (!alertId || Date.now() > deadline) {
-      break;
-    }
-    const claimed = await db
-      .update(signInDevice)
-      .set({ alertTriedAt: now })
-      .where(and(eq(signInDevice.alertId, alertId), due))
-      .returning({ id: signInDevice.id });
-    if (claimed.length > 0) {
-      handled += 1;
-      await sendAlert(alertId).catch(logFailure);
-    }
-  }
-  const waiting = await db
+  const unsent = sql`${signInDevice.alertId} is not null`;
+  const gap = sql`least(greatest(interval '15 minutes', (${now}::timestamptz - ${signInDevice.createdAt}) / 10), interval '6 hours')`;
+  const due = await db
     .select({ userId: signInDevice.userId })
     .from(signInDevice)
-    .where(and(isNull(signInDevice.settledAt), isNull(signInDevice.alertId)))
+    .where(isUnsettled(now))
     .groupBy(signInDevice.userId)
+    .having(
+      sql`not bool_or(${unsent}) or bool_or(${unsent} and ${signInDevice.alertTriedAt} < ${now}::timestamptz - ${gap})`,
+    )
     // Accounts held back by the limit must not crowd out the others.
     .orderBy(sql`random()`)
     .limit(PASS_LIMIT);
-  for (const { userId } of waiting) {
+  let handled = 0;
+  for (const { userId } of due) {
     if (Date.now() > deadline) {
       break;
     }
     handled += 1;
-    await alertUser(userId).catch(logFailure);
+    await alertUser(userId, now).catch(logFailure);
   }
   return handled;
 }
