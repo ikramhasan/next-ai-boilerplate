@@ -957,6 +957,140 @@ test("attachments: Word, PowerPoint, Excel and CSV are read by the model and dow
   ]);
 });
 
+/** Paste text into the composer, as Ctrl+V does. */
+async function paste(page: Page, text: string) {
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.evaluate((value) => navigator.clipboard.writeText(value), text);
+  await composer(page).focus();
+  await page.keyboard.press("ControlOrMeta+v");
+}
+
+const LONG_PASTE = "A line of a long paste.\n".repeat(400);
+
+test("a long paste is attached, survives a reload, goes back into the field, and is sent as a file", async ({
+  page,
+  baseURL,
+}) => {
+  const problems = watchConsole(page);
+  await signedIn(page, baseURL, "paste");
+  await page.goto("/", HYDRATED);
+  const card = page.locator('[data-attachment="Pasted text.txt"]');
+
+  // A few paragraphs stay text.
+  const short = "A paragraph someone pasted. ".repeat(60);
+  await paste(page, short);
+  await expect(composer(page)).toHaveValue(short);
+  await composer(page).fill("Summarise: ");
+
+  await paste(page, LONG_PASTE);
+  await expect(card).toContainText("Text ·");
+  await expect(composer(page)).toHaveValue("Summarise: ");
+  await page.reload(HYDRATED);
+  await expect(card).toContainText("Text ·");
+  await expect(composer(page)).toHaveValue("Summarise: ");
+
+  await page
+    .getByRole("button", { name: "Show Pasted text.txt in the text field" })
+    .click();
+  await expect(composer(page)).toHaveValue(`Summarise: ${LONG_PASTE}`);
+  await expect(composer(page)).toBeFocused();
+  await expect(card).toHaveCount(0);
+
+  await composer(page).fill("");
+  await paste(page, LONG_PASTE);
+  await expect(card).toContainText("Text ·");
+  await send(page, "Summarise this");
+  await expect(page).toHaveURL(/\/chat\//);
+  await answered(page);
+  await expect(assistant(page).last()).toContainText("Pasted text.txt");
+  await expect(card).toHaveCount(0);
+  const sent = user(page).getByRole("link", { name: /Pasted text/ });
+  const response = await page.request.get(
+    (await sent.getAttribute("href")) ?? "",
+  );
+  expect(await response.text()).toBe(LONG_PASTE);
+  // Nothing of it waits for the next new chat.
+  await page.goto("/", HYDRATED);
+  await expect(composer(page)).toHaveValue("");
+  await expect(card).toHaveCount(0);
+  expect(problems).toEqual([]);
+});
+
+test("a long paste whose upload fails holds the message until it is dealt with", async ({
+  page,
+  baseURL,
+}) => {
+  await signedIn(page, baseURL, "paste-fail");
+  await page.goto("/", HYDRATED);
+  await page.route("**/api/attachments", (route) => route.abort());
+  await composer(page).fill("Summarise: ");
+  await paste(page, LONG_PASTE);
+  const card = page.locator('[data-attachment="Pasted text.txt"]');
+  await expect(card).toContainText("The connection was lost. Try again.");
+  const sendButton = page.getByRole("button", { name: "Send message" });
+  await expect(sendButton).toBeDisabled();
+
+  await page.unroute("**/api/attachments");
+  await page.getByRole("button", { name: "Retry Pasted text.txt" }).click();
+  await expect(card).toContainText("Text ·");
+  await expect(sendButton).toBeEnabled();
+});
+
+test("a long paste in a new chat waits there, uploaded once", async ({
+  page,
+  baseURL,
+}) => {
+  await signedIn(page, baseURL, "paste-leave");
+  await startChat(page, "Hello");
+  await answered(page);
+  const uploads: string[] = [];
+  page.on("request", (request) => {
+    if (request.method() === "POST" && /attachments$/.test(request.url())) {
+      uploads.push(request.url());
+    }
+  });
+  await page.goto("/", HYDRATED);
+  await paste(page, LONG_PASTE);
+  const card = page
+    .locator('[data-attachment="Pasted text.txt"]')
+    .filter({ visible: true });
+  await expect(card).toContainText("Text ·");
+  await sidebarChats(page).first().click();
+  await expect(user(page)).toHaveCount(1);
+  await expect(card).toHaveCount(0);
+  await page.getByRole("button", { name: "New chat" }).first().click();
+  await expect(card).toContainText("Text ·");
+  await page.reload(HYDRATED);
+  await expect(card).toContainText("Text ·");
+  expect(uploads).toHaveLength(1);
+});
+
+test("editing a queued message brings its long paste back", async ({
+  page,
+  baseURL,
+}) => {
+  await signedIn(page, baseURL, "paste-queue");
+  await startChat(page, "mock:slow");
+  await expect(assistant(page).last()).toHaveAttribute(
+    "data-status",
+    "streaming",
+  );
+  await paste(page, LONG_PASTE);
+  const card = page.locator('[data-attachment="Pasted text.txt"]');
+  await expect(card).toContainText("Text ·");
+  await composer(page).fill("And this?");
+  await page.getByRole("button", { name: "Queue message" }).click();
+  await expect(card).toHaveCount(0);
+  await page.getByRole("button", { name: "Edit queued message" }).click();
+  await expect(card).toContainText("Text ·");
+  await expect(composer(page)).toHaveValue("And this?");
+  await expect(
+    page.getByRole("button", {
+      name: "Show Pasted text.txt in the text field",
+    }),
+  ).toBeVisible();
+});
+
 test("attachments: a turn over the conversation's budget is refused with what to do", async ({
   page,
   baseURL,

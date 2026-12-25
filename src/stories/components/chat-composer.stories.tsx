@@ -136,6 +136,35 @@ const TRUNCATED: DraftAttachment[] = [
   draft("server.log.txt", "txt", 9_900_000, { truncated: true }),
 ];
 
+const LONG_PASTE = "A line of a long paste.\n".repeat(400);
+
+const LONG_PASTED = {
+  id: "pasted",
+  name: "Pasted text.txt",
+  at: 0,
+  size: LONG_PASTE.length,
+  text: LONG_PASTE,
+};
+
+const PASTED: DraftAttachment[] = [
+  draft("Pasted text.txt", "txt", LONG_PASTE.length, { paste: LONG_PASTED }),
+  draft("Pasted text 2.txt", "txt", LONG_PASTE.length, {
+    localId: "pasted-uploading",
+    state: "uploading",
+    progress: 0.4,
+    uploaded: undefined,
+    paste: LONG_PASTED,
+  }),
+  draft("Pasted text 3.txt", "txt", LONG_PASTE.length, {
+    localId: "pasted-failed",
+    state: "error",
+    progress: 0,
+    uploaded: undefined,
+    error: "The connection was lost. Try again.",
+    paste: LONG_PASTED,
+  }),
+];
+
 // A failed card: no server answer, and the browser's type (none for an old
 // or unknown format).
 function failed(name: string, error: string, rejected = false) {
@@ -297,6 +326,12 @@ function Story({
           setItems((current) => current.filter((item) => item.localId !== id))
         }
         onRetryAttachment={() => undefined}
+        onAttachmentToText={(id) => {
+          const text =
+            items.find((item) => item.localId === id)?.paste?.text ?? "";
+          setItems((current) => current.filter((item) => item.localId !== id));
+          setValue((current) => current + text);
+        }}
         queue={queued}
         onRemoveQueued={(id) =>
           setQueued((current) => current.filter((item) => item.id !== id))
@@ -332,6 +367,12 @@ export const stories: StoryFile = {
       description:
         "Word, PowerPoint, Excel, CSV, TSV, Markdown, text and PDF, uploaded: type, page count when there is one, and the size of the file picked.",
       render: () => <Story value="Summarise these." attachments={DOCUMENTS} />,
+    },
+    {
+      name: "Pasted text",
+      description:
+        "Long pastes, attached: each can go back into the field. One whose upload failed holds the message.",
+      render: () => <Story value="Summarise these." attachments={PASTED} />,
     },
     {
       name: "Converting",
