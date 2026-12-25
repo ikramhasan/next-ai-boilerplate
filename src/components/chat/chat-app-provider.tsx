@@ -18,6 +18,7 @@ import { SIGN_IN_PATH } from "@/lib/auth/config";
 import { returnPathFrom, withReturnPath } from "@/lib/auth/return-path";
 import { type ChatListItem, ChatListView } from "@/lib/chat-ui/chat-list";
 import { ChatRegistry, type ChatSession } from "@/lib/chat-ui/chat-session";
+import { forgetChatDraft } from "@/lib/chat-ui/pasted-text";
 import { PermissionModeStore } from "@/lib/chat-ui/permission-mode-store";
 import { rememberTimeZone } from "@/lib/chat-ui/preferences";
 import { SessionFactsStore } from "@/lib/chat-ui/session-facts";
@@ -542,6 +543,7 @@ export function ChatAppProvider({
       sync.on("upgrade-required", () => onUpgrade()),
       sync.on("refused", (mutation, code) => onRefused(mutation, code)),
       sync.on("run-ended", () => onRunEnded()),
+      sync.on("chat-deleted", forgetChatDraft),
       sync.subscribe(() => watch()),
     ];
     return () => {

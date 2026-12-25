@@ -532,6 +532,10 @@ const fileKinds: Array<[RegExp, FileKind]> = [
       tone: "warning",
     },
   ],
+  [/\bjson\b/, { label: "JSON", icon: FileCodeIcon, tone: "primary" }],
+  [/\bhtml?\b/, { label: "HTML", icon: FileCodeIcon, tone: "primary" }],
+  [/\bxml\b/, { label: "XML", icon: FileCodeIcon, tone: "primary" }],
+  [/\bya?ml\b/, { label: "YAML", icon: FileCodeIcon, tone: "primary" }],
   [
     /json|javascript|typescript|x-python|html|xml|yaml|x-sh|css/,
     { label: "Code", labelKey: "code", icon: FileCodeIcon, tone: "primary" },

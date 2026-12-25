@@ -46,6 +46,9 @@ importers:
       '@mdx-js/react':
         specifier: 3.1.1
         version: 3.1.1(@types/react@19.3.3)(react@19.3.1)
+      '@modelcontextprotocol/client':
+        specifier: 2.6.0
+        version: 2.6.0
       '@next/mdx':
         specifier: 16.5.1
         version: 16.5.1(@mdx-js/loader@3.1.1)(@mdx-js/react@3.1.1(@types/react@19.3.3)(react@19.3.1))
@@ -187,6 +190,9 @@ importers:
       streamdown:
         specifier: ^2.8.3
         version: 2.8.3(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      undici:
+        specifier: 8.14.1
+        version: 8.14.1
       unified:
         specifier: ^11.0.5
         version: 11.0.5
@@ -203,6 +209,9 @@ importers:
       '@biomejs/biome':
         specifier: 2.6.11
         version: 2.6.11
+      '@modelcontextprotocol/server':
+        specifier: 2.6.0
+        version: 2.6.0
       '@playwright/test':
         specifier: ^1.66.0
         version: 1.66.0
@@ -1381,12 +1390,16 @@ packages:
       '@types/react': '>=16'
       react: '>=16'
 
-  '@modelcontextprotocol/core@2.5.0':
-    resolution: {integrity: sha512-rnEcZtyZm/TLb0jmeeHpq4vRGFqUWjwx/6Jrlp3Bd41xAIDD6V27h8E+551bI6NjRIBybN74dUA5rWdKlKeD4A==}
+  '@modelcontextprotocol/client@2.6.0':
+    resolution: {integrity: sha512-I7lOxh0EitQQ8NkzuA7uQ5iF2adnJerxi0TVoLm5ARl7SnlrzpxeO6oH5QjedITWgndGT/j1gJJeUDLbqPOY3A==}
     engines: {node: '>=20'}
 
-  '@modelcontextprotocol/server@2.5.0':
-    resolution: {integrity: sha512-+dFfxiExDbgLF9rvHgEHbgXUwtl2aGjHNcnPZpnlakm8CSqGj6a47tOJhHAvyk2dwiwZurvtszEtmfrfn3iI5g==}
+  '@modelcontextprotocol/core@2.6.0':
+    resolution: {integrity: sha512-FQ6rdYfD52Nn+wQCUYi+QpHNvFfiBobEcWyUYsWCo4gbmwHoaDwaTTjRQccRW7d4MtfQgdG1JlNlkGh5OzR5bA==}
+    engines: {node: '>=20'}
+
+  '@modelcontextprotocol/server@2.6.0':
+    resolution: {integrity: sha512-pNAHpwuJ7EhB70XxG3EQOiRSe7/LMA70OaHzK38xnoUaSl/tVxTlqE2OR3fHDcwJsPyS6wNqLMlT4pvWiG7iFg==}
     engines: {node: '>=20'}
 
   '@napi-rs/wasm-runtime@1.2.7':
@@ -3894,6 +3907,10 @@ packages:
 
   eventsource-parser@3.1.1:
     resolution: {integrity: sha512-EKN1vKAMcZ8MlYMpaNuxN6R9yakzH6uajHcHVTqWJzvu5pWw9DyhbP35HH8MVBQ+dZjAfDxk+A8NiR9KWaXiyQ==}
+    engines: {node: '>=18.0.0'}
+
+  eventsource@3.0.7:
+    resolution: {integrity: sha512-CRT1WTyuQoD771GW56XEZFQ/ZoSfWid1alKGDYMmkt2yl8UXrVR4pspqWNEcqKvVIzg6PAltWjxcSSPrboA4iA==}
     engines: {node: '>=18.0.0'}
 
   execa@5.1.1:
@@ -7025,13 +7042,24 @@ snapshots:
       '@types/react': 19.3.3
       react: 19.3.1
 
-  '@modelcontextprotocol/core@2.5.0':
+  '@modelcontextprotocol/client@2.6.0':
+    dependencies:
+      '@modelcontextprotocol/core': 2.6.0
+      '@opentelemetry/api': 1.9.1
+      cross-spawn: 7.1.2
+      eventsource: 3.0.7
+      eventsource-parser: 3.1.1
+      jose: 6.3.1
+      pkce-challenge: 5.0.2
+      zod: 4.6.7
+
+  '@modelcontextprotocol/core@2.6.0':
     dependencies:
       zod: 4.6.7
 
-  '@modelcontextprotocol/server@2.5.0':
+  '@modelcontextprotocol/server@2.6.0':
     dependencies:
-      '@modelcontextprotocol/core': 2.5.0
+      '@modelcontextprotocol/core': 2.6.0
       '@opentelemetry/api': 1.9.1
       zod: 4.6.7
 
@@ -9308,6 +9336,10 @@ snapshots:
 
   eventsource-parser@3.1.1: {}
 
+  eventsource@3.0.7:
+    dependencies:
+      eventsource-parser: 3.1.1
+
   execa@5.1.1:
     dependencies:
       cross-spawn: 7.1.2
@@ -11145,7 +11177,7 @@ snapshots:
       '@babel/plugin-transform-typescript': 7.29.19(@babel/core@7.29.19(supports-color@8.1.1))
       '@babel/preset-typescript': 7.29.17(@babel/core@7.29.19(supports-color@8.1.1))
       '@dotenvx/dotenvx': 1.75.1
-      '@modelcontextprotocol/server': 2.5.0
+      '@modelcontextprotocol/server': 2.6.0
       '@shadcn/registry': 0.3.1
       '@types/validate-npm-package-name': 4.0.2
       browserslist: 4.29.6

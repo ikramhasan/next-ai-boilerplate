@@ -24,6 +24,8 @@ import {
 export interface AppSettings {
   signupsEnabled: boolean;
   chatEnabled: boolean;
+  /** "Anyone with the link" shares open for anyone (`src/lib/sharing/`). */
+  publicLinksEnabled: boolean;
   /** The markup in force (basis points): the admin's value or the default. */
   creditMarkupBps: number;
   /** The sign-up grant in force (micro-credits): the admin's or the default. */
@@ -47,6 +49,7 @@ export async function readAppSettings(): Promise<AppSettings> {
     .select({
       signupsEnabled: appSetting.signupsEnabled,
       chatEnabled: appSetting.chatEnabled,
+      publicLinksEnabled: appSetting.publicLinksEnabled,
       creditMarkupBps: appSetting.creditMarkupBps,
       signupCreditMicros: appSetting.signupCreditMicros,
       referralsEnabled: appSetting.referralsEnabled,
@@ -65,6 +68,7 @@ export async function readAppSettings(): Promise<AppSettings> {
   return {
     signupsEnabled: row?.signupsEnabled ?? true,
     chatEnabled: row?.chatEnabled ?? true,
+    publicLinksEnabled: row?.publicLinksEnabled ?? true,
     creditMarkupBps: row?.creditMarkupBps ?? DEFAULT_CREDIT_MARKUP_BPS,
     signupCreditMicros: row?.signupCreditMicros ?? DEFAULT_SIGNUP_CREDIT_MICROS,
     referralsEnabled: row?.referralsEnabled ?? true,

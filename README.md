@@ -86,12 +86,13 @@ does not appear anywhere.
 
 ### Attachments
 
-Images, PDFs, Word, PowerPoint, Excel, CSV and text files, and audio and
-video. Each file is identified from its bytes, not its name, and is converted
-once at upload into what the model reads: WebP, PDF or text. Word and
-PowerPoint files are converted in an isolated document converter. Recordings
-are transcribed with Soniox, metered by their length and charged in credits. Files are stored privately in
-S3 or R2 and cleaned up hourly.
+Images, PDFs, Word, PowerPoint, Excel, CSV, text files (JSON, HTML, code
+and the like), and audio and video. Each file is identified from its bytes,
+not its name, and is converted once at upload into what the model reads:
+WebP, PDF or text. Word and PowerPoint files are converted in an isolated
+document converter. Recordings are transcribed with Soniox, metered by their
+length and charged in credits. Files are stored privately in S3 or R2 and
+cleaned up hourly.
 
 ### Voice dictation
 
@@ -232,6 +233,7 @@ fixtures. To see a particular state, put a trigger in a message:
 | `mock:slow`                                     | A ~20 s answer, to try stop and reload   |
 | `mock:rate-limit`, `mock:overloaded`, …         | Provider errors (full list in AGENTS.md) |
 | `mock:connect`, `mock:integration`              | Connections (with `COMPOSIO_MOCK=true`)  |
+| `mock:server:<tool>`                            | A tool of an MCP server you added        |
 
 ### Using real Claude
 
@@ -266,15 +268,16 @@ Every variable is declared and validated in [`src/env.ts`](./src/env.ts)
 and documented in [`.env.example`](./.env.example). The optional features
 switch on with their keys:
 
-| Feature        | Variables                                                      | When unset                                 |
-| -------------- | -------------------------------------------------------------- | ------------------------------------------ |
-| Claude         | `ANTHROPIC_API_KEY`, `APP_ANTHROPIC_BASE_URL`                  | Required unless `AI_MOCK=true`             |
-| Web search     | `TINYFISH_API_KEY`                                             | Required unless `AI_MOCK=true`             |
-| Speech to text | `SONIOX_API_KEY`, `SONIOX_REGION`                              | No microphone button, no audio or video    |
-| Connections    | `COMPOSIO_API_KEY` (or `COMPOSIO_MOCK=true`)                   | No connections page, tools or menu entry   |
-| Plans          | `CREEM_API_KEY`, `CREEM_WEBHOOK_SECRET` (or `CREEM_MOCK=true`) | Everyone on the Free plan, no billing page |
-| Google sign-in | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`                     | Email, password and passkeys only          |
-| Storyboard     | `ENABLE_STORYBOARD`                                            | Off in production builds                   |
+| Feature         | Variables                                                      | When unset                                 |
+| --------------- | -------------------------------------------------------------- | ------------------------------------------ |
+| Claude          | `ANTHROPIC_API_KEY`, `APP_ANTHROPIC_BASE_URL`                  | Required unless `AI_MOCK=true`             |
+| Web search      | `TINYFISH_API_KEY`                                             | Required unless `AI_MOCK=true`             |
+| Speech to text  | `SONIOX_API_KEY`, `SONIOX_REGION`                              | No microphone button, no audio or video    |
+| Connections     | `COMPOSIO_API_KEY` (or `COMPOSIO_MOCK=true`)                   | No apps to connect                         |
+| Own MCP servers | `MCP_SERVERS_ENABLED` (on unless `false`)                      | On                                         |
+| Plans           | `CREEM_API_KEY`, `CREEM_WEBHOOK_SECRET` (or `CREEM_MOCK=true`) | Everyone on the Free plan, no billing page |
+| Google sign-in  | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`                     | Email, password and passkeys only          |
+| Storyboard      | `ENABLE_STORYBOARD`                                            | Off in production builds                   |
 
 App limits (rates, concurrency, sizes, credit defaults) are
 constants in [`src/lib/ai/limits.ts`](./src/lib/ai/limits.ts) and

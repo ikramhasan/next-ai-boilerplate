@@ -1,4 +1,5 @@
 import type { ModelMessage, ToolApprovalStatus } from "ai";
+import { getWorkflowMetadata } from "workflow";
 import type { ToolPermissionMode } from "@/lib/connections/types";
 import { log } from "@/lib/log";
 import {
@@ -6,6 +7,9 @@ import {
   CONNECTION_TOOLS,
   MEMORY_TOOLS,
   MULTI_EXECUTE_TOOL,
+  SERVER_CALL_TOOLS,
+  SERVER_TOOLS,
+  type ServerCallTool,
   WEB_TOOLS,
 } from "./schemas";
 
@@ -23,7 +27,11 @@ import {
  *   `deleteMemory` ask when the conversation holds outside content (a web
  *   or connection tool's result, or an attachment: `hasOutsideContent`), so
  *   a page or an app's output cannot plant a "fact" that then follows the
- *   user into every chat; nothing else asks.
+ *   user into every chat; a call to one of the user's own servers asks
+ *   unless the user lets that very tool run without asking (a server's
+ *   claim that a tool only reads is never enough), and reading a resource
+ *   asks unless the server listed exactly that one (`runsUnasked`);
+ *   nothing else asks.
  * - `bypass`: nothing asks.
  *
  * The mode is the user's setting, read on the server when the turn starts
@@ -96,6 +104,7 @@ export function multiExecuteSlugs(input: unknown): string[] {
 const OUTSIDE_TOOLS: ReadonlySet<string> = new Set([
   ...WEB_TOOLS,
   ...CONNECTION_TOOLS,
+  ...SERVER_TOOLS,
 ]);
 
 /**
@@ -161,6 +170,26 @@ async function classifyForApproval(slugs: string[]): Promise<ToolWriteClass[]> {
 
 type Classify = (slugs: string[]) => Promise<ToolWriteClass[]>;
 
+function isServerCall(toolName: string): toolName is ServerCallTool {
+  return (SERVER_CALL_TOOLS as readonly string[]).includes(toolName);
+}
+
+/** Whether a call to one of the user's servers runs without asking. A step. */
+async function classifyServerCall(
+  toolName: ServerCallTool,
+  input: unknown,
+): Promise<boolean> {
+  "use step";
+  const { waitForActiveRun } = await import("@/lib/ai/chat/usage-store");
+  const { runsUnasked } = await import("@/lib/mcp/calls");
+  const { userId } = await waitForActiveRun(
+    getWorkflowMetadata().workflowRunId,
+  );
+  return runsUnasked(userId, toolName, (input ?? {}) as { server?: unknown });
+}
+
+type ClassifyServer = typeof classifyServerCall;
+
 /**
  * The agent's `toolApproval`: a per-call decision from the run's mode, the
  * tool and (multi-execute) its batch. Runs in workflow context; the only
@@ -171,7 +200,32 @@ type Classify = (slugs: string[]) => Promise<ToolWriteClass[]>;
 export function chatToolApproval(
   mode: ToolPermissionMode,
   classify: Classify = classifyForApproval,
+  classifyServer: ClassifyServer = classifyServerCall,
 ) {
+  // A step that failed for good: ask rather than run unchecked.
+  const known = <T>(work: Promise<T>): Promise<T | null> =>
+    work.catch((error: unknown) => {
+      log.error("[chat] could not classify a tool call", error);
+      return null;
+    });
+  const asks = async (
+    { toolName, input }: { toolName: string; input: unknown },
+    messages: ModelMessage[],
+  ): Promise<boolean> => {
+    if (mode === "bypass") {
+      return false;
+    }
+    if (toolName === MULTI_EXECUTE_TOOL) {
+      const classified = await known(classify(multiExecuteSlugs(input)));
+      return approvalNeeded(mode, toolName, classified);
+    }
+    if (isServerCall(toolName)) {
+      return (await known(classifyServer(toolName, input))) !== true;
+    }
+    const outsideContent =
+      MEMORY_TOOLS.has(toolName) && hasOutsideContent(messages);
+    return approvalNeeded(mode, toolName, null, outsideContent);
+  };
   return async ({
     toolCall,
     messages,
@@ -184,21 +238,7 @@ export function chatToolApproval(
     if (hasApprovalRequest(messages, toolCall.toolCallId)) {
       return "user-approval";
     }
-    if (mode !== "bypass" && toolCall.toolName === MULTI_EXECUTE_TOOL) {
-      let classified: ToolWriteClass[] | null = null;
-      try {
-        classified = await classify(multiExecuteSlugs(toolCall.input));
-      } catch (error) {
-        // The step failed for good: ask rather than run unchecked.
-        log.error("[chat] could not classify a tool batch", error);
-      }
-      return approvalNeeded(mode, toolCall.toolName, classified)
-        ? "user-approval"
-        : "not-applicable";
-    }
-    const outsideContent =
-      MEMORY_TOOLS.has(toolCall.toolName) && hasOutsideContent(messages);
-    return approvalNeeded(mode, toolCall.toolName, null, outsideContent)
+    return (await asks(toolCall, messages))
       ? "user-approval"
       : "not-applicable";
   };

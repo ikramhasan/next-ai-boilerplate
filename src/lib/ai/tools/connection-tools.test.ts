@@ -21,6 +21,7 @@ import {
   composioSearchToolsInput,
   MAX_MULTI_EXECUTE_TOOLS,
   multiExecuteUnknownOutcome,
+  SERVER_TOOLS,
 } from "./schemas";
 
 /*
@@ -206,25 +207,29 @@ describe("connection tool schemas", () => {
       ...CONNECTION_TOOLS,
       "saveMemory",
       "deleteMemory",
+      ...SERVER_TOOLS,
     ]);
   });
 
   it("offers a feature's tools only when the feature is on", () => {
-    expect(activeToolNames({ connections: false, memory: false })).toEqual(
-      BASE_TOOLS,
-    );
-    expect(activeToolNames({ connections: true, memory: false })).toEqual([
+    const NONE = { connections: false, memory: false, servers: false };
+    expect(activeToolNames(NONE)).toEqual(BASE_TOOLS);
+    expect(activeToolNames({ ...NONE, connections: true })).toEqual([
       ...BASE_TOOLS,
       ...CONNECTION_TOOLS,
     ]);
-    expect(activeToolNames({ connections: false, memory: true })).toEqual([
+    expect(activeToolNames({ ...NONE, memory: true })).toEqual([
       ...BASE_TOOLS,
       "saveMemory",
       "deleteMemory",
     ]);
-    expect(activeToolNames({ connections: true, memory: true })).toEqual(
-      Object.keys(chatTools),
-    );
+    expect(activeToolNames({ ...NONE, servers: true })).toEqual([
+      ...BASE_TOOLS,
+      ...SERVER_TOOLS,
+    ]);
+    expect(
+      activeToolNames({ connections: true, memory: true, servers: true }),
+    ).toEqual(Object.keys(chatTools));
   });
 });
 

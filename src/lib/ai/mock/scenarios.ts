@@ -77,6 +77,16 @@ import { MOCK_WEB_RESULTS } from "./web-fixtures";
  *                          run (asks for approval in the `ask` mode: the
  *                          conversation holds outside content), then answers
  *
+ * The user's own MCP servers (need one switched on; `e2e/mcp-server.mts` has
+ * these tools):
+ *
+ *   mock:server:<tool>     findServerTools for the tool, callServerTool on the
+ *                          server that has it (asks for approval in the
+ *                          `ask` mode unless the tool is allowed), then
+ *                          answers with what came back
+ *   mock:server:read       findServerTools, then readServerResource with the
+ *                          first resource, then answers with its text
+ *
  * With memory off (the tools not offered), memory, forget and
  * remember-web call no tool and say that memory is off.
  *
@@ -121,6 +131,7 @@ export const MOCK_SCENARIOS = [
   "recall",
   "remember-web",
   "compact",
+  "server",
 ] as const;
 
 export type MockScenario = (typeof MOCK_SCENARIOS)[number] | "default";
@@ -181,6 +192,8 @@ export interface MockPrompt {
   memoryTools?: boolean;
   /** The summary the prompt starts with, after a compaction. */
   summary?: string;
+  /** `create_note` in `mock:server:create_note`. */
+  serverTool?: string;
 }
 
 interface MockToolCall {
@@ -654,6 +667,86 @@ function savedMarkdown(toolResult: string): string | null {
   }
 }
 
+// --- The user's own servers ----------------------------------------------------
+
+/** The tool a `mock:server:<tool>` trigger names. */
+export function serverToolOf(text: string): string | undefined {
+  return /mock:server:([a-z_]+)/i.exec(text)?.[1]?.toLowerCase();
+}
+
+/** What the mock sends each tool of the scripted server. */
+const MOCK_SERVER_ARGUMENTS: Record<string, Record<string, unknown>> = {
+  echo: { text: "hello" },
+  create_note: { title: "Groceries", body: "Milk and bread" },
+  book_table: { place: "Corner Bistro" },
+  query_region: { region: "eu-west", query: "all" },
+};
+
+/** The call of the tool (or the read) on the server that was found. */
+function serverCall(
+  tool: string,
+  result: Record<string, unknown> | null,
+): MockToolCall | null {
+  const reading = tool === "read";
+  const found = (reading ? result?.resources : result?.tools) as
+    | { server: string; uri?: string }[]
+    | undefined;
+  const [first] = found ?? [];
+  if (!first) {
+    return null;
+  }
+  if (reading) {
+    return {
+      toolName: "readServerResource",
+      input: { server: first.server, uri: first.uri },
+    };
+  }
+  const args = MOCK_SERVER_ARGUMENTS[tool];
+  return {
+    toolName: "callServerTool",
+    input: { server: first.server, tool, ...(args ? { arguments: args } : {}) },
+  };
+}
+
+function serverAnswer(
+  toolResult: string,
+  result: Record<string, unknown> | null,
+): string {
+  const files = (result?.files ?? []) as { markdown: string }[];
+  const said = result
+    ? (result.text ?? JSON.stringify(result.data ?? null))
+    : toolResult;
+  return [
+    `Your server answered (${result?.outcome ?? "error"}): ${said}`,
+    ...files.map((file) => file.markdown),
+  ].join("\n\n");
+}
+
+/** Find the tool, call it, then say what came back. */
+function serverScript(prompt: MockPrompt): MockScript {
+  const tool = prompt.serverTool ?? "echo";
+  const answer = (text: string) =>
+    base({ reasoning: null, chunks: chunkText(text) });
+  if (prompt.denied) {
+    return answer("Understood, I left your server alone.");
+  }
+  const result = parsedResult(prompt.toolResult);
+  const steps = prompt.toolResults ?? 0;
+  if (steps === 0) {
+    return toolStep("One of the user's servers may do this.", "", {
+      toolName: "findServerTools",
+      input: { query: tool === "read" ? "welcome note" : tool },
+    });
+  }
+  if (steps > 1) {
+    return answer(serverAnswer(prompt.toolResult, result));
+  }
+  const call = serverCall(tool, result);
+  return call
+    ? toolStep("Found it.", "", call)
+    : answer("None of your servers can do that.");
+}
+
 // --- Memory -------------------------------------------------------------------
 
 const MEMORY_SCENARIOS: ReadonlySet<MockScenario> = new Set([
@@ -784,6 +877,9 @@ export function scriptFor(prompt: MockPrompt): MockScript {
   }
   if (MEMORY_SCENARIOS.has(prompt.scenario)) {
     return memoryScript(prompt);
+  }
+  if (prompt.scenario === "server") {
+    return serverScript(prompt);
   }
   if (prompt.scenario === "endless") {
     return toolStep("Let me check the time once more.", "", {
@@ -927,7 +1023,7 @@ export function mockSummary(
 /** The title the mock writes: the first words of the user's message. */
 export function mockTitle(userText: string): string {
   const words = userText
-    .replace(/mock:[a-z-]+/gi, "")
+    .replace(/mock:[a-z-]+(?::[a-z_]+)?/gi, "")
     .trim()
     .split(/\s+/)
     .filter(Boolean)

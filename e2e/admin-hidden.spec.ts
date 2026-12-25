@@ -382,6 +382,9 @@ test("no page a non-admin can open references admin code", async ({
     "/admin/settings",
     "/admin/feedback",
     `/admin/feedback?user=${user.userId}`,
+    "/admin/reports",
+    "/shared",
+    "/shared/by-me",
   ];
   const asUser = await visit(browser, user, pages);
   expect(asUser.scripts.size).toBeGreaterThan(5);

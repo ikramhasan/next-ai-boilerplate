@@ -26,6 +26,7 @@ import type {
 import { isEmailDomainRefused } from "@/lib/auth/email-domains";
 import { emailLocale } from "@/lib/auth/notices";
 import { consumeRateLimit, emailKey } from "@/lib/auth/rate-limit";
+import { forgetDevices } from "@/lib/auth/sign-in-devices";
 import { claimMovedMailbox } from "@/lib/credits/mailbox-claim";
 import { queueEmail } from "@/lib/email/send";
 import {
@@ -33,6 +34,7 @@ import {
   emailChangedTemplate,
   emailInUseTemplate,
 } from "@/lib/email/templates";
+import { claimMovedGifts } from "@/lib/gifts/store";
 
 /*
  * Changing a user's email address. The address is how the account is
@@ -480,6 +482,7 @@ async function commit(row: Row, headers: Headers | null): Promise<void> {
         .set({ email: row.newEmail, emailVerified: true })
         .where(eq(userTable.id, row.userId));
       await claimMovedMailbox(tx, row.userId, row.newEmail);
+      await claimMovedGifts(tx, row.userId, row.newEmail);
       // Password reset links, sign-in challenges: Better Auth keys every
       // one of a user's tokens by the user's id.
       await tx.delete(verification).where(eq(verification.value, row.userId));
@@ -518,6 +521,7 @@ async function commit(row: Row, headers: Headers | null): Promise<void> {
   // A reset link requested for the old address while the move committed
   // (its token written after the delete above) dies too.
   await db.delete(verification).where(eq(verification.value, row.userId));
+  await forgetDevices(row.userId, "all", headers);
   await describePerson(row.userId);
 }
 

@@ -5,7 +5,12 @@ import { chat } from "@/db/schema/chat";
 import { chatShare } from "@/db/schema/share";
 import { syncCursor, syncState } from "@/db/schema/sync";
 import { env } from "@/env";
-import { type ChatSummary, sharingOf, summaryOf } from "@/lib/ai/chat/data";
+import {
+  type ChatSummary,
+  SHARE_PUBLIC,
+  sharingOf,
+  summaryOf,
+} from "@/lib/ai/chat/data";
 import type { SessionUser } from "@/lib/auth/session";
 import {
   type PullResponse,
@@ -128,7 +133,7 @@ export async function pullChanges(
           contentVersion: syncState.contentVersion,
           deleted: syncState.deleted,
           chat,
-          sharePublic: chatShare.isPublic,
+          sharePublic: SHARE_PUBLIC,
         })
         .from(syncState)
         .leftJoin(
@@ -181,7 +186,7 @@ export async function listSeedChats(
       const rows = await tx
         .select({
           chat,
-          sharePublic: chatShare.isPublic,
+          sharePublic: SHARE_PUBLIC,
           version: syncState.version,
           contentVersion: syncState.contentVersion,
         })

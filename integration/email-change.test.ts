@@ -8,7 +8,9 @@ import {
   user,
   verification,
 } from "@/db/schema/auth";
+import { creditGrant } from "@/db/schema/credit";
 import { emailChange } from "@/db/schema/email-change";
+import { gift, giftCode } from "@/db/schema/gift";
 import { waitlistEntry } from "@/db/schema/waitlist";
 import {
   cancelEmailChangeAction,
@@ -20,6 +22,8 @@ import {
   disableTwoFactorAction,
   regenerateBackupCodesAction,
 } from "@/lib/auth/two-factor-actions";
+import { GIFT_CODE_ALPHABET } from "@/lib/gifts/code";
+import { giftCodeHash, previewGift, redeemGift } from "@/lib/gifts/store";
 import {
   authFetch,
   Browser,
@@ -157,6 +161,28 @@ describe("changing the email", () => {
       .where(eq(verification.value, account.id));
     expect(before.length).toBeGreaterThan(0);
 
+    // A gift it redeemed, which must count for the new address too.
+    const code16 = Array.from(
+      crypto.getRandomValues(new Uint8Array(16)),
+      (byte) => GIFT_CODE_ALPHABET[byte % GIFT_CODE_ALPHABET.length],
+    ).join("");
+    const [present] = await db
+      .insert(gift)
+      .values({
+        name: "Moved",
+        creditMicros: 1_000_000,
+        codeCount: 1,
+        usesPerCode: 5,
+      })
+      .returning({ id: gift.id });
+    await db.insert(giftCode).values({
+      giftId: present?.id ?? "",
+      codeHash: giftCodeHash(code16),
+      hint: code16.slice(-4),
+      maxUses: 5,
+    });
+    expect((await redeemGift(account.id, code16)).ok).toBe(true);
+
     const newEmail = uniqueEmail("moved");
     const { verified, next } = await throughCurrent(account, newEmail);
     expect(verified).toEqual({
@@ -174,6 +200,16 @@ describe("changing the email", () => {
       email: newEmail,
       emailVerified: true,
     });
+    // A stranger to the gift, as a new account on that address would be.
+    expect(
+      await previewGift(
+        code16,
+        { id: crypto.randomUUID(), email: newEmail },
+        new Headers(),
+      ),
+    ).toEqual({ ok: false, reason: "already" });
+    await db.delete(creditGrant).where(eq(creditGrant.userId, account.id));
+    await db.delete(gift).where(eq(gift.id, present?.id ?? ""));
     // This device stays signed in; the other one is signed out.
     const mine = await (
       await authFetch(account.browser, "/get-session")

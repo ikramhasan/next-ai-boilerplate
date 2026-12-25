@@ -30,6 +30,7 @@ import {
 import type { BranchedFrom, ChatSnapshot } from "@/lib/chat-ui/chat-snapshot";
 import { parseRequestError, type RequestErrorInfo } from "@/lib/chat-ui/errors";
 import { FOCUS_MESSAGE_PARAM } from "@/lib/chat-ui/focus-message";
+import { sentPaste } from "@/lib/chat-ui/pasted-text";
 import type { PermissionModeSeed } from "@/lib/chat-ui/permission-mode-store";
 import { rememberModelChoice } from "@/lib/chat-ui/preferences";
 import { formatReplies } from "@/lib/chat-ui/reply-format";
@@ -396,6 +397,15 @@ function textOfMessage(message: ChatUIMessage): string {
     .join("");
 }
 
+/** Whether a message carries a paste whose text this tab still has. */
+function hasPaste(message: ChatUIMessage | undefined): boolean {
+  return (
+    message?.parts.some(
+      (part) => part.type === "file" && sentPaste(part.url)?.text !== undefined,
+    ) ?? false
+  );
+}
+
 function queueOf(messages: readonly ChatUIMessage[]): QueuedPrompt[] {
   return messages.map((message) => ({
     id: message.id,
@@ -526,30 +536,39 @@ function useBranches(
  * A request the server refused, to show under the conversation. When the
  * chat moved on elsewhere (an answer already running, the message already
  * sent), the server's copy is loaded and followed instead, and unsent text
- * goes back into the composer.
+ * goes back into the composer. So does a message whose pasted text the
+ * server no longer has as a file: it is uploaded again from the text.
  */
 function useRequestErrorRecovery(
   session: ChatSession | null,
   error: Error | undefined,
-  restoreDraft: (text: string) => void,
+  restoreDraft: (message: ChatUIMessage, gone: boolean) => void,
   reload: () => Promise<void>,
 ): RequestErrorInfo | null {
   const info = error ? parseRequestError(error) : null;
   const code = info?.code;
   const recover = useEffectEvent((refused: string | undefined) => {
+    const unsent = session?.chat.messages.at(-1);
+    // A refused edit went back to its editor: the last message stays.
+    const gone =
+      refused === "attachment-unavailable" &&
+      session?.refusedEdit.get() === null &&
+      hasPaste(unsent);
     if (
       !session ||
-      (refused !== "run-active" && refused !== "duplicate-message")
+      (refused !== "run-active" && refused !== "duplicate-message" && !gone)
     ) {
       return;
     }
-    const unsent = session.chat.messages.at(-1);
-    if (unsent?.role === "user" && refused === "run-active") {
+    if (unsent?.role === "user" && (refused === "run-active" || gone)) {
       session.replaceMessages(session.chat.messages.slice(0, -1));
-      restoreDraft(textOfMessage(unsent));
+      restoreDraft(unsent, gone);
     }
     session.chat.clearError();
-    reload();
+    // A refused first message made no chat: there is nothing to load.
+    if (session.chat.messages.length > 0) {
+      reload();
+    }
   });
   useEffect(() => {
     recover(code);
@@ -800,6 +819,7 @@ function useDictationOption(
 
 export function ChatScreen(props: ChatScreenProps) {
   const t = useTranslations("chat.screen");
+  const tAttachment = useTranslations("chat.attachment");
   const app = useChatApp();
   const reportWeight = use(ScreenWeightContext);
   const { session, setSession, chat, openedWith, openedFrom } =
@@ -889,6 +909,41 @@ export function ChatScreen(props: ChatScreenProps) {
     rootRef.current?.querySelector("textarea")?.focus();
   }
 
+  /** A message comes back to be edited, its files included. */
+  function putBack(message: ChatUIMessage, gone = false) {
+    draft.putBack(textOfMessage(message));
+    attachments.putBack(
+      message.parts.filter((part) => part.type === "file"),
+      gone,
+    );
+  }
+
+  /** Attach a long paste. The field stays as it was: say what happened. */
+  function pasteText(text: string): boolean {
+    const name = attachments.addPaste(text);
+    if (name !== null) {
+      app.announce(tAttachment("attached", { name }));
+    }
+    return name !== null;
+  }
+
+  /** A pasted attachment's text, where the caret is. */
+  function attachmentToText(localId: string) {
+    const text = attachments.takeText(localId);
+    if (text === undefined) {
+      return;
+    }
+    const field = rootRef.current?.querySelector<HTMLTextAreaElement>(
+      '[data-slot="prompt-input-textarea"]',
+    );
+    const at = field?.selectionEnd ?? draft.value.length;
+    draft.setValue(draft.value.slice(0, at) + text + draft.value.slice(at));
+    requestAnimationFrame(() => {
+      field?.focus();
+      field?.setSelectionRange(at + text.length, at + text.length);
+    });
+  }
+
   function startSession(): ChatSession {
     if (session) {
       return session;
@@ -952,8 +1007,9 @@ export function ChatScreen(props: ChatScreenProps) {
     const own = draft.value.trim();
     if (
       offline.sendBlocked ||
-      attachments.uploading ||
-      !(own || replies.pending || attachments.ready > 0)
+      attachments.held ||
+      !(own || replies.pending || attachments.ready > 0) ||
+      attachments.refresh()
     ) {
       return;
     }
@@ -1017,6 +1073,7 @@ export function ChatScreen(props: ChatScreenProps) {
 
   // What the latest answer waits for sits on the composer (`chat-tray.tsx`).
   const tray = useChatTrayState({
+    chatId,
     last,
     busy,
     onApproval: (id, approved) => {
@@ -1054,12 +1111,7 @@ export function ChatScreen(props: ChatScreenProps) {
 
   useChatShortcuts({ onStop: busy ? stop : undefined, focusComposer });
 
-  const requestError = useRequestErrorRecovery(
-    session,
-    error,
-    draft.putBack,
-    reload,
-  );
+  const requestError = useRequestErrorRecovery(session, error, putBack, reload);
 
   const title = listItem?.title ?? copy.title;
   const context = useContextMeter(messages, selection.model);
@@ -1176,13 +1228,15 @@ export function ChatScreen(props: ChatScreenProps) {
               recordings={props.dictation}
               onRemoveAttachment={attachments.remove}
               onRetryAttachment={attachments.retry}
+              onPasteText={pasteText}
+              onAttachmentToText={attachmentToText}
               queue={queueOf(queued)}
               onRemoveQueued={(id) => chat.experimental_removeQueuedMessage(id)}
               onEditQueued={(id) => {
                 const item = queued.find((message) => message.id === id);
                 chat.experimental_removeQueuedMessage(id);
                 if (item) {
-                  draft.putBack(textOfMessage(item));
+                  putBack(item);
                   focusComposer();
                 }
               }}

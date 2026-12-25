@@ -15,7 +15,10 @@
   "connections": "Connections",
   "connectMock": "Connect (test)",
   "sharedChat": "Shared chat",
-  "sharedWithMe": "Shared with me",
+  "sharedChats": "Shared chats",
   "invited": "You’re invited to {appName}",
-  "referrals": "Invite friends"
+  "referrals": "Invite friends",
+  "gift": "A gift for you",
+  "server": "Server",
+  "signInAlert": "New sign-in"
 }

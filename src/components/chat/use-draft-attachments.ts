@@ -8,8 +8,24 @@ import {
   useRef,
   useState,
 } from "react";
-import { isRecordingUpload } from "@/lib/attachments/file-types";
+import {
+  DOCUMENT_TYPES,
+  isRecordingUpload,
+  mediaTypeOfFile,
+} from "@/lib/attachments/file-types";
 import { MAX_CONCURRENT_UPLOADS } from "@/lib/attachments/limits";
+import { attachmentIdFromUrl } from "@/lib/attachments/url";
+import {
+  dropPaste,
+  hasFreshUpload,
+  keepPaste,
+  type PastedText,
+  pasteBecomesFile,
+  pastedFormat,
+  readPastes,
+  rememberSent,
+  sentPaste,
+} from "@/lib/chat-ui/pasted-text";
 import {
   deleteUpload,
   MAX_FILES,
@@ -32,7 +48,7 @@ import {
   keepRecording,
   keptRecordings,
 } from "./draft-recordings";
-import { attachmentDimensions } from "./message-parts";
+import { attachmentDimensions, type FilePartData } from "./message-parts";
 
 /*
  * The composer's attachments: each file uploads as soon as it is added,
@@ -51,6 +67,11 @@ import { attachmentDimensions } from "./message-parts";
  * going. The message waits for it like for any upload. It is kept with the
  * chat's draft (`draft-recordings.ts`), so a reload, another chat or a closed
  * tab does not lose it, and a failed one is tried again without uploading.
+ *
+ * A long paste is an attachment too (`addPaste`), and one whose text is
+ * never lost: the item holds it (`paste`), it is kept with the chat's draft
+ * (`pasted-text.ts`), it can go back into the field (`takeText`), and while
+ * its upload has failed nothing is sent without it (`holdsSend`).
  */
 
 const PROCESSING_DELAY_MS = 500;
@@ -79,16 +100,73 @@ export interface DraftAttachment {
   recordingId?: string;
   /** The server said it is working on the transcript: ask until it is done. */
   transcribing?: boolean;
+  /** A long paste. */
+  paste?: PastedText;
 }
 
 interface Pending {
   file: File;
   controller: AbortController;
+  paste?: PastedText;
+}
+
+/** The card of a file that was already sent with a message. */
+function itemOfPart(part: FilePartData): DraftAttachment | null {
+  const id = attachmentIdFromUrl(part.url);
+  if (id === null) {
+    return null;
+  }
+  const paste = sentPaste(part.url);
+  if (paste) {
+    return pasteItem(paste);
+  }
+  const known = attachmentDimensions.get(part.url);
+  const name = part.filename ?? "";
+  const size = known?.size ?? 0;
+  return {
+    localId: crypto.randomUUID(),
+    name,
+    size,
+    mediaType: part.mediaType,
+    previewUrl: part.mediaType.startsWith("image/") ? part.url : null,
+    state: "done",
+    progress: 1,
+    uploaded: {
+      id,
+      url: part.url,
+      thumbnailUrl: null,
+      mediaType: part.mediaType,
+      size,
+      width: known?.width ?? null,
+      height: known?.height ?? null,
+      filename: name,
+      animated: false,
+      pages: null,
+      truncated: false,
+    },
+  };
+}
+
+/** A paste's card: done when its upload is there, else about to upload. */
+function pasteItem(paste: PastedText): DraftAttachment {
+  const done = paste.uploaded !== undefined;
+  return {
+    localId: paste.id,
+    name: paste.name,
+    size: paste.size,
+    mediaType: mediaTypeOfFile({ name: paste.name, type: "text/plain" }),
+    previewUrl: null,
+    state: done ? "done" : "uploading",
+    progress: done ? 1 : 0,
+    uploaded: paste.uploaded,
+    paste,
+  };
 }
 
 /**
  * `alive` is an element of the composer's screen: its uploads are stopped
  * when the screen unmounts, not while the chat area keeps it hidden.
+ * `chatKey` is the draft's.
  */
 export function useDraftAttachments(
   alive: RefObject<HTMLElement | null>,
@@ -116,6 +194,8 @@ export function useDraftAttachments(
   const turns = useRef(new Map<string, ReturnType<typeof setTimeout>>());
   /** The screen is gone for good, not hidden. */
   const gone = useRef(false);
+  // Pastes this screen has shown: never restored a second time.
+  const known = useRef(new Set<string>());
 
   useEffect(() => {
     const uploads = pending.current;
@@ -141,7 +221,7 @@ export function useDraftAttachments(
   }, [alive]);
 
   // The recordings of this chat's draft that an earlier page left.
-  const restore = useEffectEvent((key: string) => {
+  const restoreRecordings = useEffectEvent((key: string) => {
     const kept = keptRecordings(key);
     if (kept.length === 0) {
       return;
@@ -166,7 +246,7 @@ export function useDraftAttachments(
     ]);
   });
   useEffect(() => {
-    restore(chatKey);
+    restoreRecordings(chatKey);
   }, [chatKey]);
 
   const ask = useEffectEvent(async (ids: readonly string[]) => {
@@ -328,9 +408,9 @@ export function useDraftAttachments(
     );
   }
 
-  function start(localId: string, file: File) {
+  function start(localId: string, file: File, paste?: PastedText) {
     const controller = new AbortController();
-    pending.current.set(localId, { file, controller });
+    pending.current.set(localId, { file, controller, paste });
     update(localId, { state: "uploading", progress: 0, error: undefined });
     waiting.current.push(localId);
     sendNext();
@@ -352,7 +432,8 @@ export function useDraftAttachments(
     }
   }
 
-  function send(localId: string, { file, controller }: Pending) {
+  function send(localId: string, upload: Pending) {
+    const { file, controller } = upload;
     const recording = recordings && isRecordingUpload(file);
     const sent = recording
       ? uploadRecording(file, {
@@ -367,7 +448,7 @@ export function useDraftAttachments(
           });
           transcribe(localId, id);
         })
-      : sendFile(localId, file, controller.signal);
+      : sendFile(localId, upload);
     sent
       .catch((error: unknown) => {
         if (controller.signal.aborted) {
@@ -389,13 +470,13 @@ export function useDraftAttachments(
       });
   }
 
-  function sendFile(localId: string, file: File, signal: AbortSignal) {
+  function sendFile(localId: string, { file, controller, paste }: Pending) {
     let timer: ReturnType<typeof setTimeout> | undefined;
-    signal.addEventListener("abort", () => clearTimeout(timer), {
+    controller.signal.addEventListener("abort", () => clearTimeout(timer), {
       once: true,
     });
     return uploadAttachment(file, {
-      signal,
+      signal: controller.signal,
       onProgress: (progress) => update(localId, { progress }),
       onSent: () => {
         timer = setTimeout(
@@ -405,6 +486,9 @@ export function useDraftAttachments(
       },
     })
       .then((uploaded) => {
+        if (controller.signal.aborted) {
+          return;
+        }
         attachmentDimensions.set(uploaded.url, {
           width: uploaded.width ?? undefined,
           height: uploaded.height ?? undefined,
@@ -412,9 +496,74 @@ export function useDraftAttachments(
           // server's `size` is what the model reads (a converted PDF).
           size: file.size,
         });
-        update(localId, { state: "done", progress: 1, uploaded });
+        const done = paste && { ...paste, uploaded, uploadedAt: Date.now() };
+        if (done) {
+          keepPaste(chatKey, done);
+        }
+        update(localId, { state: "done", progress: 1, uploaded, paste: done });
       })
       .finally(() => clearTimeout(timer));
+  }
+
+  /** Upload a paste's text (again). */
+  function startPaste({ uploaded: _, uploadedAt: __, ...paste }: PastedText) {
+    if (paste.text !== undefined) {
+      const file = new File([paste.text], paste.name, { type: "text/plain" });
+      start(paste.id, file, paste);
+    }
+  }
+
+  function showPaste(paste: PastedText) {
+    known.current.add(paste.id);
+    setItems((current) => [...current, pasteItem(paste)]);
+    if (!hasFreshUpload(paste)) {
+      startPaste(paste);
+    }
+  }
+
+  // Pastes that waited here before a reload, or before the screen was left.
+  // Its effects run again each time it is shown.
+  const restore = useEffectEvent((key: string) => {
+    const waiting = readPastes(key).filter(({ id }) => !known.current.has(id));
+    // More than fit (another tab's too) stay kept for the next time.
+    for (const paste of waiting.slice(
+      0,
+      Math.max(0, MAX_FILES - items.length),
+    )) {
+      showPaste(paste);
+    }
+  });
+  useEffect(() => {
+    restore(chatKey);
+  }, [chatKey]);
+
+  /**
+   * Attach a long paste as a text file; its name. Null: it is not one, or it
+   * can't be attached, and belongs in the field.
+   */
+  function addPaste(pasted: string): string | null {
+    if (items.length >= MAX_FILES || !pasteBecomesFile(pasted)) {
+      return null;
+    }
+    // Line ends as the field would have them.
+    const text = pasted.replace(/\r\n?/g, "\n");
+    const extension = DOCUMENT_TYPES[pastedFormat(text)].extensions[0];
+    let count = 1;
+    let name: string;
+    do {
+      name = `${t("attachment.pastedText", { count })}.${extension}`;
+      count++;
+    } while (items.some((item) => item.name === name));
+    const paste: PastedText = {
+      id: crypto.randomUUID(),
+      name,
+      at: Date.now(),
+      size: new Blob([text]).size,
+      text,
+    };
+    keepPaste(chatKey, paste);
+    showPaste(paste);
+    return name;
   }
 
   function add(files: readonly File[]) {
@@ -427,7 +576,7 @@ export function useDraftAttachments(
         localId: crypto.randomUUID(),
         name: file.name || t("attachment.pastedFile"),
         size: file.size,
-        mediaType: file.type,
+        mediaType: mediaTypeOfFile(file),
         previewUrl:
           !reason && file.type.startsWith("image/")
             ? URL.createObjectURL(file)
@@ -462,7 +611,80 @@ export function useDraftAttachments(
     if (item?.previewUrl) {
       URL.revokeObjectURL(item.previewUrl);
     }
-    setItems((current) => current.filter((entry) => entry.localId !== localId));
+    if (item?.paste) {
+      dropPaste(chatKey, localId);
+    }
+    setItems((current) => {
+      const left = current.filter((entry) => entry.localId !== localId);
+      // Room again for a file that came back to a full composer.
+      return left.map((entry, index) =>
+        entry.uploaded && entry.rejected && index < MAX_FILES
+          ? { ...entry, state: "done", error: undefined, rejected: false }
+          : entry,
+      );
+    });
+  }
+
+  /** A paste's text, to go into the field: its attachment is gone. */
+  function takeText(localId: string): string | undefined {
+    const text = items.find((item) => item.localId === localId)?.paste?.text;
+    if (text !== undefined) {
+      remove(localId);
+    }
+    return text;
+  }
+
+  /**
+   * The files of a message that comes back to be edited. `gone`: the server
+   * no longer has them all (nor says which), so its pastes are uploaded again
+   * and the others have to be attached again.
+   */
+  function putBack(parts: readonly FilePartData[], gone = false) {
+    const room = Math.max(0, MAX_FILES - items.length);
+    const refused = (item: DraftAttachment, problem: UploadProblem) => ({
+      ...item,
+      state: "error" as const,
+      error: uploadProblemText(tErrors, problem),
+      rejected: true,
+    });
+    const added = parts
+      .flatMap((part) => itemOfPart(part) ?? [])
+      .map((item, index) => {
+        if (gone && item.paste?.text === undefined) {
+          return {
+            ...refused(item, { key: "failed" }),
+            uploaded: undefined,
+            paste: undefined,
+          };
+        }
+        return index < room ? item : refused(item, TOO_MANY_FILES);
+      });
+    setItems((current) => [...current, ...added]);
+    for (const { paste, state } of added) {
+      if (paste) {
+        known.current.add(paste.id);
+        keepPaste(chatKey, paste);
+        if (gone && state === "done") {
+          startPaste(paste);
+        }
+      }
+    }
+  }
+
+  /**
+   * Upload again the pastes whose upload may be gone (a tab left open for a
+   * day). True: some are on their way, so the message waits.
+   */
+  function refresh(): boolean {
+    const stale = items.flatMap(({ state, paste }) =>
+      state === "done" && paste?.text !== undefined && !hasFreshUpload(paste)
+        ? [paste]
+        : [],
+    );
+    for (const paste of stale) {
+      startPaste(paste);
+    }
+    return stale.length > 0;
   }
 
   function retry(localId: string) {
@@ -471,18 +693,22 @@ export function useDraftAttachments(
       transcribe(localId, stored);
       return;
     }
-    const file = pending.current.get(localId)?.file;
-    if (file) {
-      start(localId, file);
+    const upload = pending.current.get(localId);
+    if (upload) {
+      start(localId, upload.file, upload.paste);
     }
   }
 
   /** Hand the uploaded files to a message and empty the composer. */
   function take(): UploadedAttachment[] {
     const uploaded = items.flatMap((item) =>
-      item.uploaded ? [item.uploaded] : [],
+      item.state === "done" && item.uploaded ? [item.uploaded] : [],
     );
     for (const item of items) {
+      if (item.paste) {
+        rememberSent(item.paste);
+        dropPaste(chatKey, item.localId);
+      }
       if (item.previewUrl) {
         URL.revokeObjectURL(item.previewUrl);
       }
@@ -504,17 +730,33 @@ export function useDraftAttachments(
 
   return {
     items,
-    uploading: items.some(isInFlight),
+    held: items.some(holdsSend),
     ready: items.filter((item) => item.state === "done").length,
     failed: items.some((item) => item.state === "error"),
     add,
+    addPaste,
     remove,
     retry,
     take,
+    takeText,
+    putBack,
+    refresh,
   };
 }
 
 /** Still on its way: uploading, or sent and being converted or read. */
 export function isInFlight(item: Pick<DraftAttachment, "state">) {
   return item.state === "uploading" || item.state === "processing";
+}
+
+/**
+ * Nothing is sent while a file is on its way, nor while a paste could not be
+ * uploaded: its card says why, and the words would be missing.
+ */
+export function holdsSend(
+  item: Pick<DraftAttachment, "state" | "paste">,
+): boolean {
+  return (
+    isInFlight(item) || (item.state === "error" && item.paste !== undefined)
+  );
 }

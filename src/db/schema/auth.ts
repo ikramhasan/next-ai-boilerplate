@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import {
   bigint,
   boolean,
@@ -63,8 +64,54 @@ export const user = pgTable("user", {
    * a browser without one at sign-in (`settleLocale`, security-plugin.ts).
    */
   locale: text(),
+  /**
+   * When the account's first sign-in was noted for the new-device emails
+   * (`src/lib/auth/sign-in-devices.ts`). That one sends no email; every new
+   * device after it does. Never cleared.
+   */
+  devicesKnownSince: timestamptz(),
   ...timestamps(),
 });
+
+/**
+ * A browser a user signed in from (`src/lib/auth/sign-in-devices.ts`): what
+ * decides whether a sign-in is from a new device, and what the link in the
+ * email about it signs out. Holds no address and no full user agent.
+ */
+export const signInDevice = pgTable(
+  "sign_in_device",
+  {
+    id: primaryId(),
+    userId: ownerId(),
+    /**
+     * Hash of the browser's device cookie and the user's id. Null: no longer
+     * recognized, so the next sign-in from that browser is a new device.
+     */
+    tokenHash: text().unique("sign_in_device_token_hash_key"),
+    /** "Chrome", "Windows": what the email calls it. Null when unknown. */
+    browser: text(),
+    os: text(),
+    /** The account's language before this sign-in, for the email. */
+    locale: text(),
+    /** The email about it (one email can be about several devices). */
+    alertId: uuid(),
+    /** When sending that email was last tried. */
+    alertTriedAt: timestamptz(),
+    /** The email was accepted, or none was due. Null: still to be sent. */
+    settledAt: timestamptz(),
+    /** Signed out from the email's link. */
+    endedAt: timestamptz(),
+    lastSignInAt: timestamptz().notNull().defaultNow(),
+    createdAt: timestamptz().notNull().defaultNow(),
+  },
+  (table) => [
+    index("sign_in_device_user_id_idx").on(table.userId),
+    index("sign_in_device_alert_id_idx").on(table.alertId),
+    index("sign_in_device_unsettled_idx")
+      .on(table.userId)
+      .where(sql`${table.settledAt} is null`),
+  ],
+);
 
 export const session = pgTable(
   "session",
@@ -78,9 +125,19 @@ export const session = pgTable(
     userId: ownerId(),
     /** When the user last re-entered their password in this session. */
     reauthenticatedAt: timestamptz(),
+    /**
+     * The device it was started from; a session that replaces another keeps
+     * its device. Null: from before devices were noted.
+     */
+    deviceId: uuid().references(() => signInDevice.id, {
+      onDelete: "set null",
+    }),
     ...timestamps(),
   },
-  (table) => [index("session_user_id_idx").on(table.userId)],
+  (table) => [
+    index("session_user_id_idx").on(table.userId),
+    index("session_device_id_idx").on(table.deviceId),
+  ],
 );
 
 export const account = pgTable(

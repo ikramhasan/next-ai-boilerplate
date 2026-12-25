@@ -1,7 +1,13 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ChatUIMessage } from "@/lib/ai/chat/types";
-import { adoption, ChatSession, shouldAdopt } from "./chat-session";
+import {
+  adoption,
+  ChatSession,
+  continuedMessages,
+  continuesMessage,
+  shouldAdopt,
+} from "./chat-session";
 
 function message(
   id: string,
@@ -18,6 +24,61 @@ function message(
     metadata: status ? { status } : undefined,
   };
 }
+
+describe("a run that continues a message", () => {
+  const asked = {
+    ...message("a1", "streaming"),
+    parts: [
+      { type: "text", text: "Let me." },
+      {
+        type: "tool-sendNoteToSelf",
+        toolCallId: "call-1",
+        state: "approval-requested",
+        input: { subject: "a", body: "b" },
+        approval: { id: "approval-1" },
+      },
+    ],
+  } as ChatUIMessage;
+
+  it("keeps what came before, the request answered", () => {
+    const messages = [message("u1"), asked];
+    expect(continuesMessage(messages)).toBe(true);
+    const last = continuedMessages(messages)?.at(-1);
+    expect(last?.parts).toHaveLength(2);
+    expect(last?.parts[1]).toMatchObject({
+      state: "approval-responded",
+      approval: { id: "approval-1", approved: true },
+    });
+  });
+
+  it("may get the answers to its questions, so the SDK keeps it", () => {
+    const question = {
+      ...message("a1", "streaming"),
+      parts: [
+        { type: "text", text: "Two things." },
+        {
+          type: "tool-askUser",
+          toolCallId: "call-1",
+          state: "input-available",
+          input: { questions: [] },
+        },
+      ],
+    } as unknown as ChatUIMessage;
+    const last = continuedMessages([message("u1"), question])?.at(-1);
+    // One of the states `Chat` takes for "goes on" (ai/src/ui/chat.ts).
+    expect(last?.parts[1]).toMatchObject({
+      state: "input-available",
+      providerExecuted: true,
+    });
+  });
+
+  it("is not one that writes a new message", () => {
+    expect(continuedMessages([message("u1")])).toBeNull();
+    expect(
+      continuedMessages([message("u1"), message("a1", "streaming", 0)]),
+    ).toBeNull();
+  });
+});
 
 describe("shouldAdopt", () => {
   it("adopts the server's copy when this tab has nothing", () => {

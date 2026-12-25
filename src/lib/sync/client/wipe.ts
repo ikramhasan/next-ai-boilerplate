@@ -1,4 +1,5 @@
 import { forgetAnalyticsUser } from "@/lib/analytics/browser";
+import { forgetPastes } from "@/lib/chat-ui/pasted-text";
 import { SESSION_FACTS_KEY } from "@/lib/chat-ui/session-facts";
 import {
   clearLocalDbIndex,
@@ -14,9 +15,9 @@ import {
 
 /*
  * Removes everything this app keeps on the device: every user's replica
- * database, the pointer and index keys, unsent composer drafts
- * and replies (`chat-draft:*`, src/components/chat/use-draft.ts and
- * use-replies.ts), the session facts
+ * database, the pointer and index keys, unsent composer drafts,
+ * replies and long pastes (`chat-draft:*`, src/components/chat/use-draft.ts,
+ * use-replies.ts and src/lib/chat-ui/pasted-text.ts), the session facts
  * copy (`session-facts`, src/lib/chat-ui/session-facts.ts) and every Cache
  * Storage cache, and who analytics thinks is here. Then tells other tabs (`wiped`), so they drop their
  * memory too. Each step runs on its own: one failing never skips the rest,
@@ -99,6 +100,7 @@ export async function wipeLocalData(deps: WipeDeps = {}): Promise<void> {
       }
     }
   });
+  await step(forgetPastes);
   await step(async () => {
     if (!cacheStorage) {
       return;

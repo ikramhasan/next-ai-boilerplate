@@ -7,10 +7,22 @@ import { useCaptcha } from "@/components/auth/turnstile";
 import { useAppRouter } from "@/i18n/use-app-router";
 import { rememberPendingEmail } from "@/lib/auth/pending-email";
 import {
+  isGiftReturn,
   isSharedChatReturn,
   returnPathFrom,
   withReturnPath,
 } from "@/lib/auth/return-path";
+
+/** Shown above the form for someone who came from a link. */
+function arrivalNotice(
+  returnPath: string | null,
+  t: ReturnType<typeof useTranslations<"auth">>,
+): string | undefined {
+  if (isSharedChatReturn(returnPath)) {
+    return t("signUp.notices.sharedChat");
+  }
+  return isGiftReturn(returnPath) ? t("signUp.notices.gift") : undefined;
+}
 
 export function SignUpForm({
   invitedEmail,
@@ -38,11 +50,7 @@ export function SignUpForm({
       defaultValues={invitedEmail ? { email: invitedEmail } : undefined}
       emailLocked={Boolean(invitedEmail)}
       signInHref={withReturnPath("/sign-in", returnPath)}
-      notice={
-        isSharedChatReturn(returnPath)
-          ? t("signUp.notices.sharedChat")
-          : undefined
-      }
+      notice={arrivalNotice(returnPath, t)}
       referrerName={referrerName}
       askForCode={askForCode}
       onSubmit={async ({ name, email, password, photo, code }) => {

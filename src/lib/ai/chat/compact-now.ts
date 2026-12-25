@@ -10,6 +10,8 @@ import { trackFeature } from "@/lib/analytics/server";
 import type { SessionUser } from "@/lib/auth/session";
 import { connectionsEnabled } from "@/lib/connections/config";
 import { isRatableStatus } from "@/lib/feedback/types";
+import { mcpServersEnabled } from "@/lib/mcp/config";
+import { hasEnabledServer } from "@/lib/mcp/store";
 import { isMemoryEnabled } from "@/lib/memory/store";
 import { type CompactChatInput, compactChat } from "@/workflows/compact-chat";
 import {
@@ -103,6 +105,7 @@ async function planCompaction(
     // As the next turn will decide them: the summary is bound to its prompt.
     connections: connectionsEnabled(),
     memory: await isMemoryEnabled(user.id),
+    servers: mcpServersEnabled() && (await hasEnabledServer(user.id)),
     warmCache: await cacheIsWarm(existing.id, kept),
   };
   return input;

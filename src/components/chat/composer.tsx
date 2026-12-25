@@ -1,7 +1,13 @@
 "use client";
 
 import { cn } from "cn";
-import { PencilIcon, RotateCcwIcon, Trash2Icon, XIcon } from "lucide-react";
+import {
+  PencilIcon,
+  RotateCcwIcon,
+  TextCursorInputIcon,
+  Trash2Icon,
+  XIcon,
+} from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import {
   type ReactNode,
@@ -52,7 +58,13 @@ import {
 } from "@/components/ui/prompt-input";
 import { SpeechInput, SpeechInputField } from "@/components/ui/speech-input";
 import { Spinner } from "@/components/ui/spinner";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import type { Locale } from "@/i18n/config";
+import { MAX_MESSAGE_CHARS } from "@/lib/ai/limits";
 import type { Effort, ModelId } from "@/lib/ai/models";
 import {
   isConvertedUpload,
@@ -80,7 +92,11 @@ import {
   type DictationPreview,
   useDictation,
 } from "./use-dictation";
-import { type DraftAttachment, isInFlight } from "./use-draft-attachments";
+import {
+  type DraftAttachment,
+  holdsSend,
+  isInFlight,
+} from "./use-draft-attachments";
 
 /*
  * The composer: PromptInput with attachment cards (progress, then
@@ -136,6 +152,10 @@ export interface ComposerProps {
   recordings?: boolean;
   onRemoveAttachment: (localId: string) => void;
   onRetryAttachment: (localId: string) => void;
+  /** Text was pasted: true when it was attached instead (a long one). */
+  onPasteText?: (text: string) => boolean;
+  /** Put a pasted attachment's text into the field after all. */
+  onAttachmentToText?: (localId: string) => void;
   /** Replies to passages of the conversation, sent with the text. */
   replies?: ReplyChipsProps;
   queue: readonly QueuedPrompt[];
@@ -250,10 +270,12 @@ function AttachmentCard({
   item,
   onRemove,
   onRetry,
+  onToText,
 }: {
   item: DraftAttachment;
   onRemove: () => void;
   onRetry: () => void;
+  onToText?: () => void;
 }) {
   const t = useTranslations("chat.attachment");
   const locale = useLocale();
@@ -311,6 +333,21 @@ function AttachmentCard({
           >
             <RotateCcwIcon />
           </AttachmentAction>
+        ) : null}
+        {onToText ? (
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <AttachmentAction
+                  aria-label={t("toText", { name: item.name })}
+                  onClick={onToText}
+                />
+              }
+            >
+              <TextCursorInputIcon />
+            </TooltipTrigger>
+            <TooltipContent>{t("toTextTooltip")}</TooltipContent>
+          </Tooltip>
         ) : null}
         <AttachmentAction
           aria-label={
@@ -579,7 +616,7 @@ function ComposerBody(
     disabled = false,
   } = props;
   const running = status === "submitted" || status === "streaming";
-  const uploading = attachments.some(isInFlight);
+  const uploading = attachments.some(holdsSend);
   const ready = attachments.some((item) => item.state === "done");
   const replying = (props.replies?.replies.length ?? 0) > 0;
   const hasContent = value.trim().length > 0 || ready || replying;
@@ -614,6 +651,15 @@ function ComposerBody(
       // keeps focus (Enter sends, Escape cancels) but takes no typing.
       readOnly={dictating}
       className={cn(dictating && "opacity-0")}
+      onPaste={(event) => {
+        // Pasted files were taken on the way up (`FileDropArea`).
+        if (
+          !event.defaultPrevented &&
+          props.onPasteText?.(event.clipboardData.getData("text/plain"))
+        ) {
+          event.preventDefault();
+        }
+      }}
       onKeyDown={(event) =>
         onEnter(event, {
           dictating,
@@ -634,6 +680,15 @@ function ComposerBody(
       />
     </>
   );
+  // Not while dictating (its text is put together from the field as it was),
+  // nor when the message would be too long to send.
+  const toText = (item: DraftAttachment) =>
+    props.onAttachmentToText &&
+    item.paste?.text !== undefined &&
+    !dictating &&
+    value.length + item.paste.text.length <= MAX_MESSAGE_CHARS
+      ? () => props.onAttachmentToText?.(item.localId)
+      : undefined;
   const attachmentCards = (
     <PromptInputAttachments aria-label={t("attachmentsLabel")}>
       {attachments.map((item) => (
@@ -642,6 +697,7 @@ function ComposerBody(
           item={item}
           onRemove={() => props.onRemoveAttachment(item.localId)}
           onRetry={() => props.onRetryAttachment(item.localId)}
+          onToText={toText(item)}
         />
       ))}
     </PromptInputAttachments>

@@ -18,6 +18,7 @@ import {
   SHARED_FULL,
   SHARED_OUTDATED,
   SHARED_PUBLIC,
+  SHARED_REMOVED,
   SHARED_RESTRICTED,
 } from "@/stories/fixtures/share-fixtures";
 
@@ -59,7 +60,7 @@ function Panel({
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** Actions that answer after a moment, like the server would. */
-function useFakeShare(initial: ChatShareState | null) {
+function useFakeShare(initial: ChatShareState | null, publicLinks = true) {
   const [share, setShare] = useState(initial);
   const [pending, setPending] = useState<ShareDialogPending>(IDLE);
   const busy = (patch: Partial<ShareDialogPending>) =>
@@ -72,9 +73,10 @@ function useFakeShare(initial: ChatShareState | null) {
     snapshotAt: now,
     outdated: false,
     recipients: [],
+    removed: false,
   };
   const props: ShareDialogContentProps = {
-    load: { status: "ready", share },
+    load: { status: "ready", share, publicLinks },
     pending,
     onRetry: () => undefined,
     onInvite: async (emails) => {
@@ -121,8 +123,14 @@ function useFakeShare(initial: ChatShareState | null) {
   return props;
 }
 
-function Interactive({ initial }: { initial: ChatShareState | null }) {
-  const props = useFakeShare(initial);
+function Interactive({
+  initial,
+  publicLinks,
+}: {
+  initial: ChatShareState | null;
+  publicLinks?: boolean;
+}) {
+  const props = useFakeShare(initial, publicLinks);
   return <Panel title={TITLE} {...props} />;
 }
 
@@ -133,12 +141,12 @@ function Errors() {
     <div className="flex flex-col gap-6">
       <Panel
         title={TITLE}
-        load={{ status: "ready", share: SHARED_RESTRICTED }}
+        load={{ status: "ready", share: SHARED_RESTRICTED, publicLinks: true }}
         status={{ tone: "error", text: t("outcomes.accessFailed") }}
       />
       <Panel
         title={TITLE}
-        load={{ status: "ready", share: null }}
+        load={{ status: "ready", share: null, publicLinks: true }}
         inviteError={t("errors.busy")}
       />
       <Panel title={TITLE} load={{ status: "error" }} />
@@ -184,6 +192,21 @@ export const stories: StoryFile = {
       render: () => <Interactive initial={SHARED_PUBLIC} />,
     },
     {
+      name: "Public links turned off",
+      description:
+        "An admin switched them off: a public chat says so and can be made invited-only; no chat can be made public.",
+      render: () => (
+        <div className="flex flex-col gap-6">
+          <Interactive initial={SHARED_PUBLIC} publicLinks={false} />
+          <Interactive initial={null} publicLinks={false} />
+        </div>
+      ),
+    },
+    {
+      name: "Removed by an admin",
+      render: () => <Interactive initial={SHARED_REMOVED} />,
+    },
+    {
       name: "Outdated snapshot",
       description: "Messages were added after it was shared.",
       render: () => <Interactive initial={SHARED_OUTDATED} />,
@@ -195,7 +218,11 @@ export const stories: StoryFile = {
       render: () => (
         <Panel
           title={TITLE}
-          load={{ status: "ready", share: SHARED_EMAIL_FAILED }}
+          load={{
+            status: "ready",
+            share: SHARED_EMAIL_FAILED,
+            publicLinks: true,
+          }}
         />
       ),
     },
@@ -206,7 +233,11 @@ export const stories: StoryFile = {
       render: () => (
         <Panel
           title={TITLE}
-          load={{ status: "ready", share: SHARED_RESTRICTED }}
+          load={{
+            status: "ready",
+            share: SHARED_RESTRICTED,
+            publicLinks: true,
+          }}
           initialChips={[
             { email: "ada@example.com", status: "valid" },
             { email: "grace@example", status: "invalid" },
@@ -227,7 +258,7 @@ export const stories: StoryFile = {
       render: () => (
         <Panel
           title={TITLE}
-          load={{ status: "ready", share: SHARED_PUBLIC }}
+          load={{ status: "ready", share: SHARED_PUBLIC, publicLinks: true }}
           initialCopyFailed
         />
       ),
@@ -238,7 +269,7 @@ export const stories: StoryFile = {
       render: () => (
         <Panel
           title={TITLE}
-          load={{ status: "ready", share: SHARED_OUTDATED }}
+          load={{ status: "ready", share: SHARED_OUTDATED, publicLinks: true }}
           pending={{
             invite: true,
             access: true,
@@ -272,7 +303,7 @@ export const stories: StoryFile = {
         <div className="flex flex-col gap-6">
           <Panel
             title={LONG_TITLE}
-            load={{ status: "ready", share: SHARED_FULL }}
+            load={{ status: "ready", share: SHARED_FULL, publicLinks: true }}
             initialChips={[
               {
                 email:
@@ -282,7 +313,10 @@ export const stories: StoryFile = {
               { email: "jo@x.io", status: "valid" },
             ]}
           />
-          <Panel title={null} load={{ status: "ready", share: null }} />
+          <Panel
+            title={null}
+            load={{ status: "ready", share: null, publicLinks: true }}
+          />
         </div>
       ),
     },

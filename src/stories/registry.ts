@@ -3,7 +3,9 @@ import { stories as accordionStories } from "@/stories/components/accordion.stor
 import { stories as adminAuditLogStories } from "@/stories/components/admin-audit-log.stories";
 import { stories as adminChatViewStories } from "@/stories/components/admin-chat-view.stories";
 import { stories as adminFeedbackStories } from "@/stories/components/admin-feedback.stories";
+import { stories as adminGiftsStories } from "@/stories/components/admin-gifts.stories";
 import { stories as adminReferralsStories } from "@/stories/components/admin-referrals.stories";
+import { stories as adminReportsStories } from "@/stories/components/admin-reports.stories";
 import { stories as adminRevenueStories } from "@/stories/components/admin-revenue.stories";
 import { stories as adminSettingsStories } from "@/stories/components/admin-settings.stories";
 import { stories as adminStatStories } from "@/stories/components/admin-stat.stories";
@@ -74,6 +76,7 @@ import { stories as labelStories } from "@/stories/components/label.stories";
 import { stories as loaderStories } from "@/stories/components/loader.stories";
 import { stories as markdownStories } from "@/stories/components/markdown.stories";
 import { stories as markerStories } from "@/stories/components/marker.stories";
+import { stories as mcpServersStories } from "@/stories/components/mcp-servers.stories";
 import { stories as memoryToolsStories } from "@/stories/components/memory-tools.stories";
 import { stories as menubarStories } from "@/stories/components/menubar.stories";
 import { stories as messageStories } from "@/stories/components/message.stories";
@@ -97,6 +100,7 @@ import { stories as questionnaireStories } from "@/stories/components/questionna
 import { stories as radioGroupStories } from "@/stories/components/radio-group.stories";
 import { stories as reasoningStories } from "@/stories/components/reasoning.stories";
 import { stories as referralsStories } from "@/stories/components/referrals.stories";
+import { stories as reportShareStories } from "@/stories/components/report-share.stories";
 import { stories as resizableStories } from "@/stories/components/resizable.stories";
 import { stories as runInspectorStories } from "@/stories/components/run-inspector.stories";
 import { stories as scrollAreaStories } from "@/stories/components/scroll-area.stories";
@@ -104,7 +108,7 @@ import { stories as selectStories } from "@/stories/components/select.stories";
 import { stories as separatorStories } from "@/stories/components/separator.stories";
 import { stories as shareDialogStories } from "@/stories/components/share-dialog.stories";
 import { stories as sharedChatConversationStories } from "@/stories/components/shared-chat-conversation.stories";
-import { stories as sharedWithMeStories } from "@/stories/components/shared-with-me.stories";
+import { stories as sharedChatsStories } from "@/stories/components/shared-chats.stories";
 import { stories as sheetStories } from "@/stories/components/sheet.stories";
 import { stories as sidebarStories } from "@/stories/components/sidebar.stories";
 import { stories as skeletonStories } from "@/stories/components/skeleton.stories";
@@ -137,6 +141,7 @@ import { stories as chatStories } from "@/stories/pages/chat.stories";
 import { stories as checkEmailStories } from "@/stories/pages/check-email.stories";
 import { stories as connectionsStories } from "@/stories/pages/connections.stories";
 import { stories as forgotPasswordStories } from "@/stories/pages/forgot-password.stories";
+import { stories as giftStories } from "@/stories/pages/gift.stories";
 import { stories as inviteStories } from "@/stories/pages/invite.stories";
 import { stories as landingStories } from "@/stories/pages/landing.stories";
 import { stories as resetPasswordStories } from "@/stories/pages/reset-password.stories";
@@ -149,6 +154,7 @@ import { stories as settingsSecurityStories } from "@/stories/pages/settings-sec
 import { stories as settingsUsageStories } from "@/stories/pages/settings-usage.stories";
 import { stories as sharedChatStories } from "@/stories/pages/shared-chat.stories";
 import { stories as signInStories } from "@/stories/pages/sign-in.stories";
+import { stories as signInAlertStories } from "@/stories/pages/sign-in-alert.stories";
 import { stories as signUpStories } from "@/stories/pages/sign-up.stories";
 import { stories as twoFactorStories } from "@/stories/pages/two-factor.stories";
 import { stories as usageStories } from "@/stories/pages/usage.stories";
@@ -174,7 +180,9 @@ export const storyFiles: Record<StorySlug, StoryFile> = {
   "admin-chat-view": adminChatViewStories,
   "admin-feedback": adminFeedbackStories,
   "admin-revenue": adminRevenueStories,
+  "admin-gifts": adminGiftsStories,
   "admin-referrals": adminReferralsStories,
+  "admin-reports": adminReportsStories,
   "admin-waitlist": adminWaitlistStories,
   "admin-audit-log": adminAuditLogStories,
   "admin-settings": adminSettingsStories,
@@ -263,6 +271,7 @@ export const storyFiles: Record<StorySlug, StoryFile> = {
   "tool-approval": toolApprovalStories,
   "tool-row": toolRowStories,
   "composer-tray": composerTrayStories,
+  "mcp-servers": mcpServersStories,
   "memory-tools": memoryToolsStories,
   "credit-meter": creditMeterStories,
   "answer-files": answerFilesStories,
@@ -282,7 +291,8 @@ export const storyFiles: Record<StorySlug, StoryFile> = {
   "conversation-list": conversationListStories,
   "share-dialog": shareDialogStories,
   referrals: referralsStories,
-  "shared-with-me": sharedWithMeStories,
+  "shared-chats": sharedChatsStories,
+  "report-share": reportShareStories,
   "user-menu": userMenuStories,
   "shared-chat-conversation": sharedChatConversationStories,
   waveform: waveformStories,
@@ -308,8 +318,10 @@ export const storyFiles: Record<StorySlug, StoryFile> = {
   blog: blogStories,
   article: articleStories,
   "sign-up": signUpStories,
+  gift: giftStories,
   invite: inviteStories,
   "two-factor": twoFactorStories,
+  "sign-in-alert": signInAlertStories,
   "verify-email": verifyEmailStories,
   usage: usageStories,
   admin: adminStories,

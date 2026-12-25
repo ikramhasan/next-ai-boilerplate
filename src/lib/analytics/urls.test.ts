@@ -75,7 +75,13 @@ describe("what the SDK nests", () => {
 
 describe("isTrackedPage", () => {
   it("is an allow-list", () => {
-    for (const path of ["/", `/chat/${ID}`, "/settings/billing", "/sign-up"]) {
+    for (const path of [
+      "/",
+      `/chat/${ID}`,
+      "/settings/billing",
+      "/shared/by-me",
+      "/sign-up",
+    ]) {
       expect(isTrackedPage(path), path).toBe(true);
     }
     for (const path of [

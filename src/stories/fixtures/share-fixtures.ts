@@ -1,5 +1,6 @@
 import type {
   ChatShareState,
+  SharedByMeItem,
   SharedWithMeItem,
   ShareRecipient,
 } from "@/lib/sharing/types";
@@ -34,6 +35,13 @@ export const SHARED_RESTRICTED: ChatShareState = {
     recipient("alan@example.org", 25),
     recipient("katherine.johnson@nasa.example", 3),
   ],
+  removed: false,
+};
+
+/** An admin took the link down. */
+export const SHARED_REMOVED: ChatShareState = {
+  ...SHARED_RESTRICTED,
+  removed: true,
 };
 
 export const SHARED_PUBLIC: ChatShareState = {
@@ -144,4 +152,43 @@ export const SHARED_WITH_ME_WORST: SharedWithMeItem[] = [
     sharedAt: hoursAgo(24 * 40),
     isNew: false,
   },
+];
+
+const byMe = (
+  index: number,
+  item: Partial<SharedByMeItem> & Pick<SharedByMeItem, "title">,
+): SharedByMeItem => {
+  const shareId = `7a1d2c3e-4b5f-4a6b-8c7d-00000000000${index}`;
+  return {
+    shareId,
+    chatId: `01a27465-0000-7000-8000-00000000000${index}`,
+    url: `http://localhost:3000/share/${shareId}`,
+    isPublic: false,
+    people: 0,
+    sharedAt: hoursAgo(index * 40 + 1),
+    removed: false,
+    ...item,
+  };
+};
+
+export const SHARED_BY_ME: SharedByMeItem[] = [
+  byMe(1, { title: "Trip planning", isPublic: true }),
+  byMe(2, { title: "Quarterly planning notes", people: 3 }),
+  byMe(3, { title: "Launch checklist", isPublic: true, people: 1 }),
+  byMe(4, { title: null }),
+  byMe(5, { title: "Weekend reading", isPublic: true, removed: true }),
+];
+
+export const SHARED_BY_ME_WORST: SharedByMeItem[] = [
+  byMe(6, {
+    title:
+      "A remarkably long conversation title that keeps going well past the width of the page, up to the one hundred and twenty",
+    isPublic: true,
+    people: 50,
+  }),
+  byMe(7, {
+    title: "Supercalifragilisticexpialidocious_configuration_file_parser_v2",
+    removed: true,
+  }),
+  byMe(8, { title: "東京での会議の議事録をまとめてください 🗂️", people: 50 }),
 ];
