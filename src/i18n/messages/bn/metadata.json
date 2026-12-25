@@ -18,5 +18,6 @@
   "sharedWithMe": "আমার সঙ্গে শেয়ার করা",
   "invited": "{appName}-এ আপনি আমন্ত্রিত",
   "referrals": "বন্ধুদের আমন্ত্রণ জানান",
-  "server": "সার্ভার"
+  "server": "সার্ভার",
+  "signInAlert": "নতুন সাইন ইন"
 }

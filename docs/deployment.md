@@ -341,6 +341,11 @@ on every change.
   that had sign-up credits, never the address) are kept forever, so a
   deleted and re-created account gets no second grant. Rotating
   `BETTER_AUTH_SECRET` forgets them.
+- **Known devices** (`sign_in_device`: a hash of the browser's cookie and a
+  name like "Chrome on Windows") are deleted 400 days after the last sign-in
+  from that browser, by the daily `sign-in-devices-prune` task, or with the
+  account. Rotating `BETTER_AUTH_SECRET` breaks the links in new sign-in
+  emails already sent.
 - **Admin audit rows** (`admin_event`) are kept forever; the target's email
   is copied into the row, so it outlives a deleted account.
 

@@ -271,8 +271,15 @@
     {
       "idx": 38,
       "version": "7",
-      "when": 1798208968605,
-      "tag": "0038_custom-mcp-servers",
+      "when": 1798207957443,
+      "tag": "0038_sign-in-devices",
+      "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1798218028366,
+      "tag": "0039_custom-mcp-servers",
       "breakpoints": true
     }
   ]

@@ -18,5 +18,6 @@
   "sharedWithMe": "Shared with me",
   "invited": "You’re invited to {appName}",
   "referrals": "Invite friends",
-  "server": "Server"
+  "server": "Server",
+  "signInAlert": "New sign-in"
 }

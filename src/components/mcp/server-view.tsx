@@ -228,6 +228,51 @@ function ToolRow({
   );
 }
 
+/** The tools, each with its switch, and one switch for all of them. */
+function ToolsSection({
+  tools,
+  onAllow,
+  onAllowAll,
+}: Pick<McpServerDetail, "tools"> &
+  Pick<ServerViewProps, "onAllow" | "onAllowAll">) {
+  const t = useTranslations("connections.servers.page");
+  return (
+    <SettingsSection
+      id="mcp-tools"
+      title={t("tools")}
+      action={
+        tools.length > 0 ? (
+          <div className="flex items-center gap-3">
+            <span
+              aria-hidden
+              className="text-xs font-normal text-muted-foreground"
+            >
+              {t(tools.length > 1 ? "allowAll" : "allowColumn")}
+            </span>
+            {tools.length > 1 ? (
+              <SavedSwitch
+                checked={tools.every((tool) => tool.allowed)}
+                label={t("allowAll")}
+                onSave={onAllowAll}
+              />
+            ) : null}
+          </div>
+        ) : null
+      }
+    >
+      {tools.length === 0 ? (
+        <p className="text-sm text-muted-foreground">{t("noTools")}</p>
+      ) : (
+        <ul className="flex flex-col divide-y divide-separator">
+          {tools.map((tool) => (
+            <ToolRow key={tool.name} tool={tool} onAllow={onAllow} />
+          ))}
+        </ul>
+      )}
+    </SettingsSection>
+  );
+}
+
 function ServerMenu({
   server,
   onEdit,
@@ -396,39 +441,11 @@ export function ServerView({
         onEdit={() => setEditing(true)}
       />
       {server.status === "ready" || server.tools.length > 0 ? (
-        <SettingsSection
-          id="mcp-tools"
-          title={t("tools")}
-          action={
-            server.tools.length > 0 ? (
-              <div className="flex items-center gap-3">
-                <span
-                  aria-hidden
-                  className="text-xs font-normal text-muted-foreground"
-                >
-                  {t(server.tools.length > 1 ? "allowAll" : "allowColumn")}
-                </span>
-                {server.tools.length > 1 ? (
-                  <SavedSwitch
-                    checked={server.tools.every((tool) => tool.allowed)}
-                    label={t("allowAll")}
-                    onSave={onAllowAll}
-                  />
-                ) : null}
-              </div>
-            ) : null
-          }
-        >
-          {server.tools.length === 0 ? (
-            <p className="text-sm text-muted-foreground">{t("noTools")}</p>
-          ) : (
-            <ul className="flex flex-col divide-y divide-separator">
-              {server.tools.map((tool) => (
-                <ToolRow key={tool.name} tool={tool} onAllow={onAllow} />
-              ))}
-            </ul>
-          )}
-        </SettingsSection>
+        <ToolsSection
+          tools={server.tools}
+          onAllow={onAllow}
+          onAllowAll={onAllowAll}
+        />
       ) : null}
       {server.prompts.length > 0 ? (
         <SettingsSection id="mcp-prompts" title={t("prompts")}>

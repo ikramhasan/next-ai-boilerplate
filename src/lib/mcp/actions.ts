@@ -258,7 +258,7 @@ export async function allowAllToolsAction(
     async ({ id, ...rule }, user) => {
       const refusal = await setAllToolsAllowed(user.id, id, rule);
       if (refusal === "changed") {
-        throw new ActionError(409, "connections.servers.errors.toolsChanged");
+        throw new ActionError(400, "connections.servers.errors.toolsChanged");
       }
       if (refusal) {
         throw missing();
