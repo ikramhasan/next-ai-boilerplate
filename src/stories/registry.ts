@@ -149,6 +149,7 @@ import { stories as settingsSecurityStories } from "@/stories/pages/settings-sec
 import { stories as settingsUsageStories } from "@/stories/pages/settings-usage.stories";
 import { stories as sharedChatStories } from "@/stories/pages/shared-chat.stories";
 import { stories as signInStories } from "@/stories/pages/sign-in.stories";
+import { stories as signInAlertStories } from "@/stories/pages/sign-in-alert.stories";
 import { stories as signUpStories } from "@/stories/pages/sign-up.stories";
 import { stories as twoFactorStories } from "@/stories/pages/two-factor.stories";
 import { stories as usageStories } from "@/stories/pages/usage.stories";
@@ -310,6 +311,7 @@ export const storyFiles: Record<StorySlug, StoryFile> = {
   "sign-up": signUpStories,
   invite: inviteStories,
   "two-factor": twoFactorStories,
+  "sign-in-alert": signInAlertStories,
   "verify-email": verifyEmailStories,
   usage: usageStories,
   admin: adminStories,

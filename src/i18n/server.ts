@@ -1,6 +1,10 @@
 import "server-only";
 import { cookies, headers } from "next/headers";
-import { createTranslator } from "next-intl";
+import {
+  createTranslator,
+  type NamespaceKeys,
+  type NestedKeyOf,
+} from "next-intl";
 import {
   isLocale,
   LOCALE_COOKIE,
@@ -18,10 +22,9 @@ import { MESSAGES, type Messages } from "./messages";
  */
 
 /** A translator for one namespace in one language, like `useTranslations`. */
-export function getServerTranslator<Namespace extends keyof Messages>(
-  locale: Locale,
-  namespace: Namespace,
-) {
+export function getServerTranslator<
+  Namespace extends NamespaceKeys<Messages, NestedKeyOf<Messages>>,
+>(locale: Locale, namespace: Namespace) {
   return createTranslator({
     locale,
     messages: MESSAGES[locale],
