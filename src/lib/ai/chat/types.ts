@@ -139,6 +139,13 @@ export interface ChatMessageMetadata {
   effort?: Effort;
   /** Set when the turn ends; absent while streaming. */
   status?: ChatMessageStatus;
+  /**
+   * When the user sent the message, or the answer ended (milliseconds since
+   * 1970). Shown as "5 minutes ago". Stored with answers only: `loadChat`
+   * fills in the rest from the row's `created_at`. Until then a message this
+   * tab sent has the browser's time of pressing Send, also while it queues.
+   */
+  sentAt?: number;
   /** The last model call's finish reason ("stop", "tool-calls", "length", ...). */
   finishReason?: string;
   /**

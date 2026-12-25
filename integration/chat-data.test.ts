@@ -512,6 +512,30 @@ describe("loadChat", () => {
     expect(loaded?.activeRunId).toBeNull();
   });
 
+  it("dates a message by its metadata, else by its row", async () => {
+    const [question, answer] = (await loadChat(alice.id, main.chatId, FULL))
+      ?.messages ?? [undefined, undefined];
+    expect(question?.message.metadata?.sentAt).toBe(
+      question?.createdAt.getTime(),
+    );
+    const sentAt = 1_766_000_000_000;
+    const [before] = await db
+      .select({ metadata: message.metadata })
+      .from(message)
+      .where(eq(message.id, main.answer2));
+    await db
+      .update(message)
+      .set({ metadata: { ...before?.metadata, sentAt } })
+      .where(eq(message.id, main.answer2));
+    const again = await loadChat(alice.id, main.chatId, FULL);
+    expect(again?.messages[1]?.message.metadata?.sentAt).toBe(sentAt);
+    expect(answer?.message.id).toBe(main.answer2);
+    await db
+      .update(message)
+      .set({ metadata: before?.metadata })
+      .where(eq(message.id, main.answer2));
+  });
+
   it("is null for another user's chat and for garbage ids", async () => {
     expect(await loadChat(bob.id, main.chatId, FULL)).toBeNull();
     expect(await loadChat(alice.id, "not-a-uuid", FULL)).toBeNull();

@@ -193,6 +193,32 @@ describe("toUIChunkStream", () => {
     ).toEqual([1839, 2208]);
   });
 
+  it("dates the answer when its run ended, a continued one again", async () => {
+    const finishedAt = 1_766_000_000_000;
+    const parts = raw.map((part) =>
+      part.type === "custom"
+        ? {
+            ...part,
+            providerMetadata: {
+              app: {
+                ...(part.providerMetadata as { app: object }).app,
+                finishedAt,
+              },
+            },
+          }
+        : part,
+    );
+    const first = await assembleMessage(source(parts), decoration);
+    expect(first?.metadata?.sentAt).toBe(finishedAt);
+    const continued = await assembleMessage(source(parts), decoration, {
+      id: decoration.messageId,
+      role: "assistant",
+      parts: [],
+      metadata: { sentAt: finishedAt - 60_000 },
+    });
+    expect(continued?.metadata?.sentAt).toBe(finishedAt);
+  });
+
   it("ends with the run's context size and reasoning durations", async () => {
     const parts = raw.map((part) => {
       if (part.type !== "custom") {

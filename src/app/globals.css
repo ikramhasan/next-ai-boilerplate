@@ -862,39 +862,76 @@
   }
 }
 
-/* markdown.tsx: HeroUI Pro Markdown typography with a vertical rhythm.
+/* markdown.tsx: an answer's text, set for reading, not for scanning like the
+ * rest of the interface.
+ *
+ * Three variables set the rhythm and everything else follows from them:
+ * `--markdown-size` (16px), `--markdown-leading` (1.7, which Bengali needs
+ * too) and `--markdown-flow` (18px, the space between two blocks). They are
+ * absolute lengths, so a heading's spacing does not grow with its own size.
+ * The fourth part of it is the line's length: the column (`CONTENT_WIDTH`)
+ * holds about 95 characters. No `text-wrap: pretty` and no letter-spacing:
+ * the first moves words already read while an answer streams, the second
+ * pulls Bengali letters apart.
  *
  * Streamdown wraps each top-level element in its own `.markdown__block`
  * (plain block boxes), so spacing comes from the elements' own vertical
  * margins, which collapse through the wrappers: the gap between two blocks
- * is the larger of the two margins. Paragraphs and lists are 12px apart;
- * code, tables and quotes 16px; a rule 24px; headings 24px (h1, h2) or 20px
- * above and 8px below. Only the first and last element of the whole answer,
- * and of a list item, quote or table cell, drop their outer margin, so the
- * answer never adds space around itself. */
+ * is the larger of the two margins. A heading sits closer to what follows it
+ * than to what came before. Only the first and last element of the whole
+ * answer, and of a list item, quote or table cell, drop their outer margin,
+ * so the answer never adds space around itself. */
 @layer components {
   .markdown {
-    @apply w-full text-sm leading-relaxed text-foreground;
+    --markdown-size: 1rem;
+    --markdown-leading: 1.7;
+    --markdown-flow: calc(var(--markdown-size) * 1.125);
+    --markdown-body: var(--foreground);
 
-    & p {
-      @apply my-3;
+    @apply w-full;
+    font-size: var(--markdown-size);
+    line-height: var(--markdown-leading);
+    color: var(--markdown-body);
+
+    /* White on near-black glares over a long text: the body steps back, and
+     * headings and bold words keep the full foreground. */
+    .dark & {
+      --markdown-body: oklch(0.9 0.003 286);
+    }
+
+    /* `:where`: a class here would outweigh the list and quote rules below. */
+    &
+      :where(
+        p,
+        ul,
+        ol,
+        blockquote,
+        .markdown__table,
+        [data-slot="code-block"]
+      ) {
+      margin-block: var(--markdown-flow);
     }
     & :is(h1, h2, h3, h4, h5, h6) {
-      @apply mt-5 mb-2 font-semibold text-balance text-foreground;
+      @apply font-semibold text-balance text-foreground;
+      font-size: 1em;
+      line-height: 1.4;
+      margin-block: calc(var(--markdown-flow) * 1.25)
+        calc(var(--markdown-flow) * 0.5);
     }
     & :is(h1, h2) {
-      @apply mt-6;
+      margin-block-start: calc(var(--markdown-flow) * 1.75);
     }
     & h1 {
-      @apply text-xl;
+      font-size: 1.5em;
     }
     & h2 {
-      @apply text-lg;
+      font-size: 1.3125em;
     }
-    & :is(h3, h4, h5, h6) {
-      @apply text-sm;
+    & h3 {
+      font-size: 1.125em;
+      margin-block-start: calc(var(--markdown-flow) * 1.5);
     }
-    /* The element after a heading sits 8px under it, not 12px. */
+    /* The heading alone sets the space under it. */
     & :is(h1, h2, h3, h4, h5, h6) + *,
     &
       .markdown__block:has(> :is(h1, h2, h3, h4, h5, h6):last-child)
@@ -902,11 +939,17 @@
       > :first-child {
       @apply mt-0;
     }
+    & strong {
+      @apply font-semibold text-foreground;
+    }
+    & a strong {
+      color: inherit;
+    }
 
     /* Outside markers, so wrapped lines and multi-paragraph items hang
      * under the text instead of the bullet. */
     & :is(ul, ol) {
-      @apply my-3 list-outside ps-5;
+      @apply list-outside ps-6;
     }
     & ul {
       @apply list-disc;
@@ -920,59 +963,65 @@
     & li::marker {
       @apply text-muted-foreground;
     }
-    & ul > li::marker {
-      @apply text-muted-foreground/40;
-    }
     & li {
-      @apply ps-1 leading-relaxed;
+      @apply ps-1;
     }
     & li + li {
-      @apply mt-1;
+      margin-block-start: calc(var(--markdown-flow) * 0.45);
     }
     /* Loose lists (an item with paragraphs) get more air between items. */
     & :is(ul, ol):has(> li > p) > li + li {
-      @apply mt-2;
+      margin-block-start: calc(var(--markdown-flow) * 0.65);
     }
     & li > * {
       @apply my-0;
     }
     & li > * + * {
-      @apply mt-2;
+      margin-block-start: calc(var(--markdown-flow) * 0.5);
     }
     & li > :is(ul, ol) {
-      @apply mt-1;
+      margin-block-start: calc(var(--markdown-flow) * 0.45);
     }
 
     & a {
-      @apply text-link underline underline-offset-2;
+      @apply text-link underline decoration-current/35 underline-offset-[0.2em] transition-[text-decoration-color] duration-150 ease-out hover:decoration-current;
     }
     & blockquote {
-      @apply my-4 border-s-2 border-border ps-4 text-muted-foreground italic;
+      @apply border-s-2 border-border ps-4 text-muted-foreground;
     }
     & blockquote > * {
-      @apply my-2;
+      margin-block: calc(var(--markdown-flow) * 0.5);
     }
     & hr {
-      @apply my-6 border-border;
-    }
-    & [data-slot="code-block"] {
-      @apply my-4;
+      @apply border-border;
+      margin-block: calc(var(--markdown-flow) * 1.75);
     }
     & .markdown__table {
-      @apply my-4 max-w-full overflow-x-auto overscroll-x-contain rounded-sm scrollbar-thin outline-none focus-visible:focus-ring;
+      @apply max-w-full overflow-x-auto overscroll-x-contain rounded-sm scrollbar-thin outline-none focus-visible:focus-ring;
     }
     & table {
-      @apply w-full border-collapse text-sm;
+      @apply w-full border-collapse tabular-nums;
+      font-size: 0.9375em;
+      line-height: 1.5;
     }
+    /* Lines between rows only, on top of each row, so a row that streams in
+     * leaves the ones above it as they were. */
     & :is(th, td) {
-      @apply min-w-24 border border-border px-3 py-2 text-start;
+      @apply min-w-20 py-2.5 ps-0 pe-4 text-start align-top;
+    }
+    & :is(th, td):last-child {
+      @apply pe-0;
+    }
+    & td {
+      @apply border-t border-border;
     }
     & th {
-      @apply bg-surface-secondary font-medium;
+      @apply font-medium text-foreground;
     }
     /* KaTeX: a wide equation scrolls inside its own line, never the page. */
     & .katex-display {
-      @apply my-4 overflow-x-auto overflow-y-hidden overscroll-x-contain py-1 scrollbar-thin;
+      margin-block: var(--markdown-flow);
+      @apply overflow-x-auto overflow-y-hidden overscroll-x-contain py-1 scrollbar-thin;
     }
     /* Pele diagrams (`mermaid-diagram.tsx`) in the page's tokens: nodes on
        the surface, like cards on the code block's fill. */

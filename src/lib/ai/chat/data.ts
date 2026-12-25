@@ -305,6 +305,15 @@ async function branchedFromOf(row: ChatRow): Promise<BranchedFrom | null> {
     : null;
 }
 
+/** A stored message with its time (`ChatMessageMetadata.sentAt`). */
+function withSentAt(stored: MessageRow): ChatUIMessage {
+  const loaded = toUIMessage(stored);
+  return {
+    ...loaded,
+    metadata: { sentAt: stored.createdAt.getTime(), ...loaded.metadata },
+  };
+}
+
 function loadedChatOf(
   row: ChatRow,
   sharing: ChatSharing,
@@ -316,7 +325,7 @@ function loadedChatOf(
   const messages = path.map((stored): LoadedMessage => {
     const siblingIds = children.get(stored.parentId) ?? [stored.id];
     return {
-      message: redactMessage(toUIMessage(stored), viewer),
+      message: redactMessage(withSentAt(stored), viewer),
       parentId: stored.parentId,
       status: stored.status,
       createdAt: stored.createdAt,

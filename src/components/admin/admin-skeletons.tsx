@@ -355,7 +355,7 @@ export function AdminUserChatsSkeleton() {
 export function AdminChatSkeleton() {
   return (
     <PageFrame>
-      <div className="mx-auto flex w-full max-w-3xl flex-col gap-6">
+      <div className="mx-auto flex w-full max-w-[45rem] flex-col gap-6">
         <Line className="h-12 w-full rounded-2xl" />
         {[0, 1, 2].map((turn) => (
           <div key={turn} className="flex flex-col gap-6">

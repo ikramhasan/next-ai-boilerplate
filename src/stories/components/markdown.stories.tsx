@@ -56,6 +56,58 @@ pnpm add ai @ai-sdk/openai
 > Keys stay on the server. Never expose them in client components.
 `;
 
+const LONG_READ = `Short answer: **keep Postgres and add a read replica**. Sharding solves a problem you don't have yet, and it would make every later feature harder to build.
+
+## Why the database feels slow
+
+Your slowest queries all read the same three tables, and most of them come from the dashboard rather than from customers. When a report runs, it holds connections for several seconds, and the requests behind it wait. That looks like a capacity problem, but it is a scheduling one: the machine is busy for short bursts and idle the rest of the time.
+
+Moving those reports to a replica removes the queue without touching the code that writes. See the [replication guide](https://www.postgresql.org/docs/current/high-availability.html) for how lag behaves, and set \`hot_standby_feedback\` if long reports get cancelled.
+
+### What to do first
+
+1. **Measure before you change anything.** Turn on \`pg_stat_statements\` and let it collect a full working day, including the morning peak.
+2. **Move the reports.** Point the dashboard at the replica.
+   - Keep everything a customer sees on the primary.
+   - Label the dashboard with the replica's lag.
+3. **Look again in two weeks.** If the primary is still busy, the numbers will tell you which table to fix.
+
+\`\`\`sql
+select query, calls, mean_exec_time
+from pg_stat_statements
+order by total_exec_time desc
+limit 10;
+\`\`\`
+
+> A replica is a copy that is slightly behind. Never read your own write from it.
+
+### What it costs
+
+| Option | Work | Risk | Monthly |
+| --- | --- | --- | ---: |
+| Read replica | Two days | Low | $180 |
+| Bigger primary | One hour | Low | $420 |
+| Sharding | Three months | High | $1,900 |
+
+#### If you still outgrow it
+
+Partition the events table by month. It is the only one that grows with time rather than with customers.
+`;
+
+const LONG_READ_BENGALI = `সংক্ষেপে: **Postgres রাখুন, একটি রিড রেপ্লিকা যোগ করুন**। শার্ডিং এমন সমস্যার সমাধান, যা আপনার এখনও নেই।
+
+## ডাটাবেস ধীর মনে হয় কেন
+
+সবচেয়ে ধীর কোয়েরিগুলো একই তিনটি টেবিল পড়ে, আর তার বেশির ভাগই আসে ড্যাশবোর্ড থেকে, গ্রাহকদের কাছ থেকে নয়। একটি রিপোর্ট চলার সময় কয়েক সেকেন্ড ধরে সংযোগ আটকে রাখে, আর পেছনের অনুরোধগুলো অপেক্ষা করে। দেখতে ক্ষমতার সমস্যা মনে হলেও এটি আসলে সময় ভাগ করার সমস্যা।
+
+### আগে যা করবেন
+
+- **বদলানোর আগে মাপুন।** \`pg_stat_statements\` চালু করে পুরো একটি কর্মদিবসের তথ্য নিন।
+- **রিপোর্টগুলো সরান।** ড্যাশবোর্ড রেপ্লিকা থেকে পড়ুক, গ্রাহকেরা যা দেখেন তা মূল ডাটাবেসেই থাকুক।
+
+> রেপ্লিকা সব সময় একটু পিছিয়ে থাকে। নিজের সদ্য লেখা তথ্য সেখান থেকে পড়বেন না।
+`;
+
 const STREAM = `# Streaming demo
 
 Each token update only re-renders changed markdown blocks.
@@ -242,6 +294,24 @@ export const stories: StoryFile = {
       render: () => (
         <div className="w-160 max-w-full">
           <Markdown>{RESPONSE}</Markdown>
+        </div>
+      ),
+    },
+    {
+      name: "Long read",
+      description:
+        "A long answer at the chat column's width, where a line holds about 95 characters.",
+      render: () => (
+        <div className="w-180 max-w-full">
+          <Markdown>{LONG_READ}</Markdown>
+        </div>
+      ),
+    },
+    {
+      name: "Long read, Bengali",
+      render: () => (
+        <div className="w-180 max-w-full">
+          <Markdown>{LONG_READ_BENGALI}</Markdown>
         </div>
       ),
     },

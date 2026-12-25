@@ -36,6 +36,7 @@ import {
   MessageFooter,
 } from "@/components/ui/message";
 import { MessageCredits } from "@/components/ui/message-credits";
+import { MessageTime } from "@/components/ui/message-time";
 import {
   MessageUsage,
   MessageUsageContent,
@@ -382,6 +383,12 @@ function FooterUsage({ metadata }: { metadata: ChatUIMessage["metadata"] }) {
   return <MessageCredits micros={usage.creditMicros} />;
 }
 
+function FooterTime({ metadata }: { metadata: ChatUIMessage["metadata"] }) {
+  return metadata?.sentAt === undefined ? null : (
+    <MessageTime sentAt={metadata.sentAt} />
+  );
+}
+
 function BranchOffAction({
   messageId,
   onBranchOff,
@@ -461,6 +468,7 @@ function AssistantFooter({
         ) : null}
         <MessageSourcesAction sources={sourcesOf(message.parts)} />
         <FooterUsage metadata={message.metadata} />
+        <FooterTime metadata={message.metadata} />
       </ChatMessageActions>
     </MessageFooter>
   );

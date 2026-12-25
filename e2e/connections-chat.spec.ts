@@ -236,7 +236,9 @@ test("connect from the chat: the tray, a new tab, Allow, connected in place, Con
   await expect(proceed).toBeVisible();
   await expect(tray(page)).toContainText("Google Docs is connected");
   await proceed.click();
-  await expect(user(page).last()).toHaveText("I've connected Google Docs.");
+  await expect(user(page).last().locator("[data-quotable]")).toHaveText(
+    "I've connected Google Docs.",
+  );
   await answered(page);
   // Once the conversation moved on, the tray is gone and the row stays.
   await expect(tray(page)).toHaveCount(0);

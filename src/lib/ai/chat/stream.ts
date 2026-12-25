@@ -285,6 +285,9 @@ function runEndMetadata(
       end.contextTokens,
     ),
   };
+  if (end.finishedAt !== undefined) {
+    metadata.sentAt = end.finishedAt;
+  }
   if (end.reasoningMs) {
     metadata.reasoningMs = end.reasoningMs;
   }

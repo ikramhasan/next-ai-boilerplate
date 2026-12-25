@@ -31,21 +31,17 @@ import { MermaidDiagram } from "@/components/ui/mermaid-diagram";
 import { useHighlightedCode } from "@/hooks/use-highlighted-code";
 import { normalizeMathBlocks } from "@/lib/markdown-math";
 
-// HeroUI Pro Markdown on Streamdown: 14px relaxed (22.75px) foreground text.
-// Headings are semibold with 24px (h1 20/28, h2 18/28) or 20px (h3-h6
-// 14/20) above and 8px below; paragraphs and lists are 12px apart, list
-// items 4px (8px in loose lists), with outside markers so wrapped lines hang
-// (bullets in muted at 40%). Code blocks, tables and blockquotes take 16px
-// around them, a rule 24px. Blockquotes have a 2px border, a 16px indent,
-// and muted italic text; tables are full-width with 1px borders, 12px/8px
-// cells, and a `surface-secondary` medium header. Inline code is 0.875em
-// mono on `default` with a 4px radius; fenced code renders our CodeBlock
-// (uppercase 12px language label, copy button) highlighted with Shiki.
+// Markdown on Streamdown, set for reading: 16px text on 27px lines, 18px
+// between blocks, headings of 24, 21 and 18px, tables with lines between
+// rows only. The rhythm and its reasons are in the `markdown.tsx` block in
+// `globals.css`. Inline code is 0.875em mono on `default` with a 4px radius;
+// fenced code renders our CodeBlock (uppercase 12px language label, copy
+// button) highlighted with Shiki.
 //
 // Streamdown splits the content into memoized blocks (only the block that
 // changed re-renders while tokens stream), repairs unterminated markdown, and
 // sanitizes raw HTML and URLs. Every element is overridden with a plain one so
-// HeroUI's typography (the `markdown.tsx` block in `globals.css`) applies
+// our typography (the `markdown.tsx` block in `globals.css`) applies
 // instead of Streamdown's Tailwind defaults. Each block sits in its own
 // `.markdown__block`; the wrappers add no spacing, the elements' margins
 // collapse through them, and only the answer's own first and last element
@@ -310,7 +306,7 @@ function Markdown({
 > & {
   /** Markdown source. Pass the growing string while a response streams. */
   children: string;
-  /** Element overrides, merged over the HeroUI defaults. */
+  /** Element overrides, merged over the defaults. */
   components?: Components;
   /** Caret shown after the last block while `isAnimating`. */
   caret?: "block" | "circle";

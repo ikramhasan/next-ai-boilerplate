@@ -1074,6 +1074,7 @@ describe("usage stays with admins", () => {
     });
     // Credits and the context as a percentage; no tokens or cost.
     const visible = {
+      sentAt: expect.any(Number),
       usage: { creditMicros: 3, contextPercent: 1, model: "claude-opus-5-6" },
     };
     expect(loaded?.uiMessages[0]?.metadata).toEqual(visible);
