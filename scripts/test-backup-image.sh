@@ -335,26 +335,33 @@ grep -q 'plaintext-canary' "$scratch/plain.sql" || fail "decrypt did not give a 
 # The command the compose service runs, killed and stopped as Docker does it.
 schedule() {
 output=$scratch/schedule
-# shellcheck disable=SC2329 # Called through `await`.
-in_schedule() { docker logs "$scheduler" >"$output" 2>&1; grep -qF -- "$1" "$output"; }
-await() {
+in_schedule() {
+  docker logs "$scheduler" >"$output" 2>&1
+  grep -qF -- "$1" "$output"
+}
+await_log() {
   for _ in $(seq 1 300); do
-    if "$@"; then return; fi
+    if in_schedule "$1"; then return; fi
     sleep 0.2
   done
-  fail "Timed out: $*"
+  fail "The schedule never said \"$1\""
+}
+await_test_restore() {
+  for _ in $(seq 1 300); do
+    if docker exec "$scheduler" sh -c 'ls /work/*/data/postmaster.pid' >/dev/null 2>&1; then return; fi
+    sleep 0.2
+  done
+  fail "The scheduled run never began its test restore"
 }
 service "$scheduler" --env BACKUP_S3_PREFIX=scheduled -- node scripts/backup.mts schedule
 # Killed in the middle of its test restore: its readable copy goes.
-# shellcheck disable=SC2329 # Called through `await`.
-testing() { docker exec "$scheduler" sh -c 'ls /work/*/data/postmaster.pid' >/dev/null 2>&1; }
-await testing
+await_test_restore
 docker exec "$scheduler" pkill -KILL -f 'backup.mts run'
-await in_schedule "Next try in 1 h"
+await_log "Next try in 1 h"
 [[ -z $(docker exec "$scheduler" ls -A /work) ]] || fail "A killed run's copy is still there"
 # Started again, it runs at once, as there is no good backup, and then waits.
 docker restart "$scheduler" >/dev/null
-await in_schedule ": done"
+await_log ": done"
 [[ -z $(docker exec "$scheduler" ls -A /work) ]] || fail "The scheduled run left something"
 docker restart "$scheduler" >/dev/null
 sleep 3
