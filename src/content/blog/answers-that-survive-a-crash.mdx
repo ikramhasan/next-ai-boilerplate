@@ -1,0 +1,68 @@
+Most chat apps tie an answer to the request that asked for it. The browser opens a connection, the server streams the model's words down it, and if either side goes away, so does the answer.
+
+That is fine for a two-second reply. It is not fine for one that searches the web, reads a contract and takes three minutes. People close laptops. Phones change networks. Servers get deployed. We wanted none of that to matter.
+
+## The answer is not the request
+
+When you send a message, the request does very little. It checks that you may send it, records the turn, and starts a **durable run**: a job whose progress is written to Postgres as it goes. The request then only reads along.
+
+| What happens               | Tied to the request | As a durable run       |
+| -------------------------- | ------------------- | ---------------------- |
+| You close the tab          | The answer is lost  | It finishes without you |
+| Your connection drops      | The answer is cut   | You reconnect to it    |
+| The server restarts        | The answer is lost  | It picks up again      |
+| You open a second device   | Nothing to see      | It follows along       |
+
+Because the stream itself is stored, a browser that comes back asks for it from the start, skips what it already shows, and carries on. A second tab does exactly the same thing. There is no special reconnect protocol, only a reader that can start anywhere.
+
+## Steps, and what a replay means
+
+A run is an ordinary function that calls **steps**. The function decides what happens next. The steps do the work: call the model, run a tool, save the result. Each step's result is stored when it finishes.
+
+```ts title="A turn, simplified" {5,9}
+export async function chatTurn(input: ChatTurnInput) {
+  "use workflow";
+
+  // Stored when it finishes: a replay reads the result, not the model.
+  const answer = await callModel(input.messages);
+
+  for (const call of answer.toolCalls) {
+    // Each tool call is a step of its own.
+    await runTool(call);
+  }
+
+  await saveMessage(answer);
+}
+```
+
+After a crash, another process runs the same function again from the top. Every step that had finished returns its stored result at once, so the function quickly arrives where it was. Only the step that was interrupted runs again.
+
+<Callout type="warning" title="A step can run twice">
+  If the process dies after a step did its work but before the result was
+  stored, the step runs again. For reading a page, that is harmless. For sending
+  an email, it is not.
+</Callout>
+
+So every step with a side effect first claims its tool call in the database, under an id that is the same on every attempt. The second attempt finds the claim and does not send again. If it cannot tell whether the first one succeeded, it says so instead of guessing.[^1]
+
+## How long recovery takes
+
+<Steps>
+
+1. The process dies in the middle of a step. Its lock on the job stops being renewed.
+2. After 30 seconds the lock counts as abandoned. The next check, at most 15 seconds later, hands the run to a live process.
+3. Finished steps are replayed from storage, and the interrupted one starts over.
+
+</Steps>
+
+A planned restart is quicker: the server gives its jobs back before it exits, so there is no lock to wait for.
+
+We test this by doing it. A script starts a production server, sends a message, kills the server with `kill -9` in the middle of the answer, and checks that the answer still arrives complete.
+
+## What it costs
+
+Writing progress down is not free. There is a database write for every step and for the stream itself, and the code that decides what happens next has to be careful: it cannot read the clock, a random number or the database directly, because a replay would see something else. Those all belong inside steps.
+
+In return, "what if the connection drops here?" stops being a question we ask about each feature. The answer is the same everywhere: it carries on.
+
+[^1]: "The outcome is unknown" is an honest answer. Quietly sending a second email is not.
