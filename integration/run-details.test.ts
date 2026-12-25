@@ -1,3 +1,4 @@
+import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { closeDb, db } from "@/db/client";
 import { attachment } from "@/db/schema/attachment";
@@ -266,7 +267,9 @@ async function seedCalls() {
       attempt: 2,
       latencyMs: 1000,
     }),
-    model(ids.runs.approved, 3801),
+    model(ids.runs.approved, 3801, { stepId: "k" }),
+    // The step ran twice at once; the run kept the first.
+    model(ids.runs.approved, 3801.5, { kept: false, stepId: "k" }),
     model(ids.runs.compact, 4000, { purpose: "compaction" }),
     model(null, -60, {
       callKey: `transcription:${job?.id}`,
@@ -375,7 +378,13 @@ async function seedTools() {
     }),
     tool(ids.runs.compact, ids.answer2, {
       ...app("toolu_partly"),
-      output: { results: [{ error: "No such label" }, { error: null }] },
+      output: {
+        results: [
+          { error: { message: "No such label" } },
+          { error: null },
+          { error: "" },
+        ],
+      },
     }),
     tool(ids.runs.compact, ids.answer2, {
       ...app("toolu_dead"),
@@ -508,7 +517,8 @@ describe("getChatRunDetails", () => {
       // Before the model answered to it, though its last row came after.
       { status: "skipped", note: "Denied by the user.", offsetMs: 2000 },
       // Four seconds of the first run, then the second one's own time.
-      { type: "model", offsetMs: 5000 },
+      { type: "model", status: "success", offsetMs: 5000 },
+      { type: "model", status: "retried", offsetMs: 5500 },
       {
         target: "Linear · create_issue",
         // The step went through; the server said the call failed.
@@ -519,7 +529,24 @@ describe("getChatRunDetails", () => {
         durationMs: 3000,
       },
     ]);
-    expect(ticket?.steps).toHaveLength(5);
+    expect(ticket?.steps).toHaveLength(6);
+  });
+
+  it("does not say a call waits once the answer goes on", async () => {
+    const running = (status: "running" | "completed") =>
+      db.update(run).set({ status }).where(eq(run.id, ids.runs.approved));
+    const [denied] = await db
+      .delete(toolCall)
+      .where(and(eq(toolCall.userId, alice), eq(toolCall.status, "denied")))
+      .returning();
+    await running("running");
+    const call = (await turns())[2]?.steps.find(
+      (step) => step.type === "tool" && step.name === "sendNoteToSelf",
+    );
+    // Its last row is written when the run ends.
+    expect(call).toMatchObject({ status: "skipped" });
+    await running("completed");
+    await db.insert(toolCall).values(denied ? [denied] : []);
   });
 
   it("does not call unknown, partly failed or dead calls succeeded", async () => {

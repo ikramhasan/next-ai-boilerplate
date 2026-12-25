@@ -106,7 +106,8 @@ const failedActions = sql<string | null>`case
   when jsonb_typeof(${toolCall.output} -> 'error_count') = 'number'
     then ${toolCall.output} ->> 'error_count'
   else (select count(*)::text from jsonb_path_query(${toolCall.output},
-    '$.results[*].error ? (@ != null && @ != "")'))
+    '$.results[*].error') as error
+    where error not in ('null'::jsonb, '""'::jsonb))
 end`;
 
 function loadToolCalls(runIds: string[]) {
@@ -237,14 +238,18 @@ type TranscriptionRow = Awaited<ReturnType<typeof loadTranscriptions>>[number];
  * `kept`: one whose step paused for an approval is not flagged either.
  */
 function repeatedCalls(calls: ModelCallRow[]): Set<string> {
-  const last = new Map(
-    calls.map((call) => [`${call.runId}:${call.stepId}`, call.id]),
-  );
+  // The one the run kept, else the last.
+  const used = new Map<string, ModelCallRow>();
+  for (const call of calls) {
+    const step = `${call.runId}:${call.stepId}`;
+    if (!used.get(step)?.kept) {
+      used.set(step, call);
+    }
+  }
   return new Set(
     calls
       .filter(
-        (call) =>
-          !call.kept && last.get(`${call.runId}:${call.stepId}`) !== call.id,
+        (call) => used.get(`${call.runId}:${call.stepId}`)?.id !== call.id,
       )
       .map((call) => call.id),
   );
@@ -368,7 +373,8 @@ function finishedState(call: ToolRow, t: ChatTranslator): ToolState {
 /** A request still open in its row (which keeps what the asking run knew). */
 function askedState(context: CallContext): ToolState {
   const { t } = context;
-  if (!context.settled) {
+  // A run that goes on after it means the user answered.
+  if (!(context.settled || context.continued)) {
     return { status: "waiting", note: t("trace.awaitingApproval") };
   }
   if (context.approved === false) {

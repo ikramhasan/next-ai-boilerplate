@@ -282,6 +282,8 @@ function RunInspectorTurn({
   const t = useTranslations("usage.runInspector");
   const format = useUsageFormat();
   const locale = useLocale();
+  // The last turn may no longer be the last when the chat is read again.
+  const [initiallyOpen] = useState(defaultOpen);
   const errors = turn.steps.filter((step) => step.status === "error").length;
   const facts = [
     turn.trigger === "regenerate" ? t("regenerated") : null,
@@ -299,7 +301,7 @@ function RunInspectorTurn({
       data-slot="run-inspector-turn"
       className="min-w-0 rounded-2xl border border-separator"
     >
-      <Collapsible defaultOpen={defaultOpen}>
+      <Collapsible defaultOpen={initiallyOpen}>
         <CollapsibleTrigger className="flex w-full min-w-0 cursor-pointer items-center gap-3 rounded-2xl px-3.5 py-2.5 text-start [transition:background-color_150ms_var(--ease-out-quint)] hover:bg-default/60 motion-reduce:transition-none">
           <span className="flex min-w-0 flex-1 flex-col gap-0.5">
             <span
