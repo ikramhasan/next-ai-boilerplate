@@ -159,7 +159,7 @@ Users see credits only, never dollars, prices or token counts. 1 credit = $0.01 
 - **Charge** = `ceil((cost_nano_usd + estimated_cost_nano_usd) × (10000 + markup bps) / 10000 / 10)`, integer maths, rounded up. `startModelCall` freezes the current markup (`app_setting`, read per call) on the row; every write of a call's cost columns writes `credit_micros` in the same statement, recomputed from the row, never incremented.
 - Nothing is free: an unpriced call is charged at the requested model's price, else the dearest offered model (`estimated_cost_nano_usd`); a stopped call is charged an estimated output: the larger of its streamed characters (ASCII at 3.5 a token, other code points 1) and its streaming time at `ESTIMATED_OUTPUT_TOKENS_PER_SECOND` (for a call that timed out, only up to the last part received), capped at `max_tokens` (`estimateStoppedOutputTokens`). A call that died with its process keeps only its input-side charge.
 - **Usage page** (`/settings/usage`, `src/lib/credits/usage.ts`): the user's own credits over the last 30 days, by day in their time zone and by chat, read from `charge` (its `purpose` tells dictation from a deleted chat). Credits only, like every surface a non-admin reaches.
-- `credit_grant` is append-only (corrections are new rows). Only admin code adds `admin` grants, only `src/lib/billing/allowance.ts` the `subscription*` kinds, only `src/lib/billing/packs-store.ts` the `credit_pack*` kinds, only `src/lib/referrals/rewards.ts` the `referral*` kinds; nothing updates or deletes a grant.
+- `credit_grant` is append-only (corrections are new rows). Only admin code adds `admin` grants, only `src/lib/billing/allowance.ts` the `subscription*` kinds, only `src/lib/billing/packs-store.ts` the `credit_pack*` kinds, only `src/lib/referrals/rewards.ts` the `referral*` kinds, only `src/lib/gifts/store.ts` the `gift` kind; nothing updates or deletes a grant.
 - **Enforcement:** `startChatTurn` refuses a non-admin with no credits left (`out-of-credits`, 402). `startModelCall` (via `waitForActiveRun(..., { needsCredits })`) fails an answer's next model call with a `FatalError` of kind `out-of-credits` once the balance is gone; the title call is charged but not blocked. Both checks only need a balance above zero, so overdraft is not bounded by one call: each of the user's running turns (`MAX_CONCURRENT_RUNS_PER_USER`) may complete one call after the balance is gone, and one call on a large context can cost more than a whole sign-up grant. Admins are metered, never blocked: the exemption is `SessionUser.isAdmin` at turn start, stored as `run.credit_exempt`; never decide it anywhere else.
 
 ## Billing
@@ -329,6 +329,19 @@ A user's code and link bring someone in; when that person first pays for a plan,
 - **Inviting by email** (`invites.ts`): the inviter sees "Invited" whatever the address; never say it has an account. Limits in `limits.ts`. Joined people show as a first name and a masked address. Names go through `firstNameOf` wherever the other side or a stranger reads them: our emails must not carry a link someone put in their name.
 - **Admins**: `/admin/referrals` (`src/lib/admin/referrals.ts`), the switch and the terms in Settings, `approveReferral` / `rejectReferral` / `setReferralTerms` (sudo; events `referral.*`, `settings.referral*`). An approval is recorded in the transaction that pays, so only if it paid. Nobody decides about their own.
 - **Text:** the page in `referrals`, the landing page in `auth.referral`, its title (which names nobody) in `metadata.invited`, emails in `email.referralInvite` and `email.referralReward`.
+
+## Gift codes
+
+Credits an admin gives to whoever enters a code: one code many people share, or a batch of single-use ones. Read "Gift codes" in `docs/architecture.md` first.
+
+- **A code is money.** Random (`GIFT_CODE_LENGTH`), never chosen by an admin, stored only as its SHA-256 and returned once, by `createGift`. Never store, log, audit or show a code again: a list shows the last four characters, and a code field gets `data-replay="hide"` (`InlineForm`'s `secret`).
+- **Redeeming is `redeemGift`** (`src/lib/gifts/store.ts`) and nothing else, for the session's user, in one transaction: user locked, gift share-locked, mailbox claimed, use counted, grant written. The database refuses a second claim, a second grant and one use too many on its own: keep the three constraints.
+- **Once per person and gift**, whichever of its codes: `gift_claim` is keyed by the mailbox (`mailboxOf`, an HMAC) and outlives the account. A change of address claims the new one (`claimMovedGifts`).
+- **One answer** (`unusable`) for a code that is unknown, ended, expired or used up. Limits per account and per client address (`limits.ts`).
+- **Opening a link never redeems**; the button does. The link survives signing up as `next`, and as the `app.gift` cookie the proxy turns into a `next` on the sign-in and sign-up pages.
+- **Admins** (`/admin/gifts`, `src/lib/admin/gifts.ts`): `createGift` and `endGift`, sudo, events `gift.create` and `gift.end`. `MAX_GIFT_CREDITS` a person, `MAX_GIFT_TOTAL_CREDITS` a gift. Nobody redeems a gift they made. A gift is never deleted or edited: end it and make another.
+- It does not depend on billing. The field on `/settings/usage` shows once a gift was ever made (`giftsExist`).
+- **Text:** the user's side in `gifts`, the admin's in `admin.gifts`, the page's fixed title in `metadata.gift`.
 
 ## Waitlist
 

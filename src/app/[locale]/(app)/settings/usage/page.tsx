@@ -8,6 +8,8 @@ import { requireUser } from "@/lib/auth/session";
 import { isTimeZone } from "@/lib/chat-ui/group-chats";
 import { TIME_ZONE_COOKIE } from "@/lib/chat-ui/preferences";
 import { getCreditUsage } from "@/lib/credits/usage";
+import { giftsExist } from "@/lib/gifts/store";
+import { RedeemForm } from "./redeem-form";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("settings.creditUsage");
@@ -30,8 +32,16 @@ export default function UsagePage() {
 async function Usage() {
   const user = await requireUser("/settings/usage");
   const zone = safeDecode((await cookies()).get(TIME_ZONE_COOKIE)?.value);
-  const usage = await getCreditUsage(user.id, databaseZone(zone));
-  return <UsageView usage={usage} />;
+  const [usage, gifts] = await Promise.all([
+    getCreditUsage(user.id, databaseZone(zone)),
+    giftsExist(),
+  ]);
+  return (
+    <>
+      <UsageView usage={usage} />
+      {gifts ? <RedeemForm /> : null}
+    </>
+  );
 }
 
 /**

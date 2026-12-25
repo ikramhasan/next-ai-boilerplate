@@ -28,6 +28,7 @@ import { mailboxOf } from "@/lib/auth/mailbox";
 import { notifyPasswordChanged } from "@/lib/auth/notices";
 import { consumeRateLimit, emailKey } from "@/lib/auth/rate-limit";
 import { isSessionFresh } from "@/lib/auth/sudo";
+import { GIFT_COOKIE } from "@/lib/gifts/code";
 import { REFERRAL_COOKIE, referralCodeOfCookies } from "@/lib/referrals/code";
 import { mayCreateAccount } from "@/lib/waitlist/store";
 
@@ -516,12 +517,19 @@ async function settleLocale(ctx: HookContext) {
 /**
  * Whoever signs in has an account, so the invite this browser carries is
  * used up: the next account made here is not the same friend's. Not at
- * sign-up: someone who mistyped their address signs up again.
+ * sign-up: someone who mistyped their address signs up again. A gift link's
+ * code goes too: this sign-in was already on its way there (`proxy.ts`).
  */
 function forgetInvite(ctx: HookContext) {
+  if (!ctx.context.newSession) {
+    return;
+  }
   const cookies = requestHeaders(ctx)?.get("cookie") ?? null;
-  if (ctx.context.newSession && referralCodeOfCookies(cookies)) {
+  if (referralCodeOfCookies(cookies)) {
     ctx.setCookie(REFERRAL_COOKIE, "", { path: "/", maxAge: 0 });
+  }
+  if (cookies?.includes(`${GIFT_COOKIE}=`)) {
+    ctx.setCookie(GIFT_COOKIE, "", { path: "/", maxAge: 0 });
   }
 }
 

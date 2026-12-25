@@ -19,6 +19,12 @@ import {
 import { type ActionResult, runAdminAction } from "@/lib/auth/action";
 import { normalizeEmailDomain } from "@/lib/auth/email-domain-name";
 import {
+  MAX_GIFT_CODES,
+  MAX_GIFT_CREDITS,
+  MAX_GIFT_NAME_CHARS,
+  MAX_GIFT_PEOPLE,
+} from "@/lib/gifts/limits";
+import {
   MAX_REFERRAL_CREDITS,
   MAX_REFERRAL_HOLD_DAYS,
   MAX_REFERRAL_MONTHLY_CAP,
@@ -27,6 +33,7 @@ import {
 import { waitlistEmailSchema } from "@/lib/waitlist/email";
 import * as announcements from "./announcements";
 import * as emailDomains from "./email-domains";
+import * as gifts from "./gifts";
 import * as mutations from "./mutations";
 import * as referrals from "./referrals";
 
@@ -470,6 +477,73 @@ export async function endAnnouncement(
     z.object({}),
     input,
     (_data, admin) => announcements.endAnnouncement(admin),
+    { sudo: true },
+  );
+}
+
+/** A whole number of people from 1 to `max`. */
+function giftPeople(max: number) {
+  const message = messageKey("admin.errors.giftPeople");
+  return z.number(message).int(message).min(1, message).max(max, message);
+}
+
+const giftCredits = messageKey("admin.errors.giftCredits");
+const giftBase = {
+  name: z
+    .string()
+    .trim()
+    .min(1, messageKey("admin.errors.giftName"))
+    .max(MAX_GIFT_NAME_CHARS, messageKey("admin.errors.giftName")),
+  credits: z
+    .number(giftCredits)
+    .int(giftCredits)
+    .min(1, giftCredits)
+    .max(MAX_GIFT_CREDITS, giftCredits),
+  /** The last day (UTC, `YYYY-MM-DD`) it can be redeemed; null: no end. */
+  lastDay: z.iso.date(messageKey("admin.errors.giftExpiry")).nullable(),
+};
+
+const createGiftSchema = z.discriminatedUnion("kind", [
+  z.object({
+    ...giftBase,
+    kind: z.literal("shared"),
+    people: giftPeople(MAX_GIFT_PEOPLE),
+  }),
+  z.object({
+    ...giftBase,
+    kind: z.literal("single"),
+    people: giftPeople(MAX_GIFT_CODES),
+  }),
+]);
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** Make a gift; the answer is the only time its codes are shown (sudo). */
+export async function createGift(
+  input: unknown,
+): Promise<ActionResult<{ id: string; codes: string[] }>> {
+  return runAdminAction(
+    createGiftSchema,
+    input,
+    ({ lastDay, ...data }, admin) =>
+      gifts.createGift(admin, {
+        ...data,
+        expiresAt: lastDay
+          ? new Date(new Date(`${lastDay}T00:00:00Z`).getTime() + DAY_MS)
+          : null,
+      }),
+    { sudo: true },
+  );
+}
+
+/** Stop a gift's codes (sudo). */
+export async function endGift(
+  input: unknown,
+): Promise<ActionResult<{ ended: boolean }>> {
+  return runAdminAction(
+    z.object({ id: z.uuid(messageKey("admin.errors.giftMissing")) }),
+    input,
+    (data, admin) => gifts.endGift(admin, data),
     { sudo: true },
   );
 }

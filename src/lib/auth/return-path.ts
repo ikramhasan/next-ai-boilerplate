@@ -45,3 +45,8 @@ export function withReturnPath(
 export function isSharedChatReturn(returnPath: string | null): boolean {
   return returnPath?.startsWith("/share/") ?? false;
 }
+
+/** The visitor came from a gift link (`/redeem/<code>`). */
+export function isGiftReturn(returnPath: string | null): boolean {
+  return returnPath?.startsWith("/redeem/") ?? false;
+}

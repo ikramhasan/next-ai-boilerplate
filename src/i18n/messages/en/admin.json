@@ -11,7 +11,8 @@
       "settings": "Settings",
       "feedback": "Feedback",
       "waitlist": "Waitlist",
-      "referrals": "Referrals"
+      "referrals": "Referrals",
+      "gifts": "Gift codes"
     },
     "backToChat": "Back to chat",
     "signedInAs": "Signed in as {name}",
@@ -138,6 +139,9 @@
     },
     "referrals": {
       "title": "Referrals"
+    },
+    "gifts": {
+      "title": "Gift codes"
     }
   },
   "overview": {
@@ -363,7 +367,9 @@
       "settingsReferralsEnabled": "Referrals",
       "settingsReferralTerms": "Referral rewards",
       "referralApprove": "Referral approved",
-      "referralReject": "Referral rejected"
+      "referralReject": "Referral rejected",
+      "giftCreate": "Gift code created",
+      "giftEnd": "Gift code ended"
     },
     "sentences": {
       "ban": "<actor>{name}</actor> banned <target>{email}</target>",
@@ -400,7 +406,9 @@
       "referralsOn": "<actor>{name}</actor> turned on referrals",
       "referralTerms": "<actor>{name}</actor> changed the referral rewards",
       "referralApproved": "<actor>{name}</actor> approved {amount} referral credits for <target>{email}</target>",
-      "referralRejected": "<actor>{name}</actor> rejected a referral by <target>{email}</target>"
+      "referralRejected": "<actor>{name}</actor> rejected a referral by <target>{email}</target>",
+      "giftCreated": "<actor>{name}</actor> created the gift code {gift}",
+      "giftEnded": "<actor>{name}</actor> ended the gift code {gift}"
     },
     "facts": {
       "change": "{before} → {after}",
@@ -428,7 +436,10 @@
       "invitedCredits": "Invited: {change}",
       "holdDays": "Hold days: {change}",
       "monthlyCap": "Monthly limit: {change}",
-      "invited": "Invited {email}"
+      "invited": "Invited {email}",
+      "giftCodes": "{count, plural, one {# code} other {# codes}}",
+      "giftPeople": "{count, plural, one {# person} other {# people}}",
+      "giftUsed": "{used} of {total} used"
     }
   },
   "audit": {
@@ -698,7 +709,8 @@
     "submitAddAny": "Add credits",
     "submitRemoveAny": "Remove credits",
     "referralGrant": "Referral reward",
-    "referralRefund": "Referral reward taken back"
+    "referralRefund": "Referral reward taken back",
+    "giftGrant": "Gift code"
   },
   "runs": {
     "emptyTitle": "No runs yet",
@@ -957,7 +969,13 @@
     "domainInvalid": "Enter a domain, like example.com.",
     "domainMissing": "That domain is no longer listed.",
     "referralSettled": "That referral is already settled.",
-    "referralTerms": "Use a whole number within the limit."
+    "referralTerms": "Use a whole number within the limit.",
+    "giftName": "Give it a name.",
+    "giftCredits": "That number of credits isn’t allowed.",
+    "giftPeople": "That number of people or codes isn’t allowed.",
+    "giftTotal": "One gift can give at most {max, number} credits in all.",
+    "giftExpiry": "Pick a last day that is still to come.",
+    "giftMissing": "That gift code no longer exists."
   },
   "accountMenu": {
     "link": "Admin"
@@ -1215,5 +1233,64 @@
     },
     "effect": "Applies to people who join from now on. The limit applies at once.",
     "done": "Referral rewards saved"
+  },
+  "gifts": {
+    "search": "Search by name or code",
+    "new": "New gift code",
+    "listLabel": "Gift codes",
+    "empty": "No gift codes yet",
+    "noMatch": "No gift codes match",
+    "credits": "{amount} credits",
+    "codes": "{count, plural, one {# code} other {# codes}}",
+    "until": "Until {date}",
+    "expiredOn": "Expired {date}",
+    "used": "{used} of {total} used",
+    "statuses": {
+      "active": "Active",
+      "usedUp": "Used up",
+      "expired": "Expired",
+      "ended": "Ended"
+    },
+    "more": "More for {name}",
+    "end": "End",
+    "ended": "Ended {name}",
+    "confirmEnd": {
+      "title": "End {name}?",
+      "body": "{codes, plural, one {The code stops} other {The codes stop}} working for good. Credits already added stay."
+    },
+    "match": {
+      "unused": "•••• {hint} hasn’t been used up.",
+      "used": "•••• {hint} has been used up.",
+      "usedBy": "•••• {hint} was used by <person>{email}</person> on {date}."
+    },
+    "form": {
+      "name": "Name",
+      "namePlaceholder": "Spring launch",
+      "kind": "Kind of code",
+      "shared": "One shared code",
+      "single": "Single-use codes",
+      "credits": "Credits each",
+      "people": "How many people",
+      "codes": "How many codes",
+      "lastDay": "Last day (optional)",
+      "cost": "Up to {credits} credits in all, about {cost} in model costs.",
+      "create": "Create"
+    },
+    "invalid": {
+      "name": "Give it a name.",
+      "credits": "Enter 1 to {max} credits.",
+      "people": "Enter a number from 1 to {max}.",
+      "total": "One gift can give at most {max} credits in all."
+    },
+    "made": {
+      "title": "{count, plural, one {Your gift code} other {Your # gift codes}}",
+      "once": "{count, plural, one {Copy it now. It isn’t shown again.} other {Save them now. They aren’t shown again.}}",
+      "link": "Link",
+      "code": "Code",
+      "codes": "Codes",
+      "copyLink": "Copy link",
+      "copyCode": "Copy code",
+      "download": "Download CSV"
+    }
   }
 }

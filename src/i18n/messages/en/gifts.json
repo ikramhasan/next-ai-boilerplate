@@ -1,0 +1,25 @@
+{
+  "title": "You’ve got {amount} credits",
+  "add": "Add to my account",
+  "added": "{amount} credits added",
+  "start": "Start chatting",
+  "signUp": "Create account",
+  "open": "Open the app",
+  "footer": "Already have an account? <link>Sign in</link>",
+  "refused": {
+    "unusable": "This code can’t be used",
+    "unusableWhy": "It may be mistyped, expired or used up.",
+    "already": "You’ve already used this gift",
+    "own": "You made this gift"
+  },
+  "field": {
+    "open": "Have a gift code?",
+    "label": "Gift code",
+    "submit": "Redeem"
+  },
+  "errors": {
+    "unusable": "This code can’t be used. It may be mistyped, expired or used up.",
+    "already": "You’ve already used this gift.",
+    "own": "You made this gift, so you can’t use it."
+  }
+}

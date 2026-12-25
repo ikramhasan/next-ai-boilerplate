@@ -10,6 +10,13 @@ import {
   connectionsMocked,
 } from "@/lib/connections/config";
 import { isDictationEnabled } from "@/lib/dictation/config";
+import {
+  GIFT_COOKIE,
+  GIFT_COOKIE_MAX_AGE,
+  giftCodeOfPath,
+  giftPath,
+  normalizeGiftCode,
+} from "@/lib/gifts/code";
 import { log } from "@/lib/log";
 import {
   REFERRAL_COOKIE,
@@ -19,7 +26,7 @@ import {
 import { HIDDEN_NOT_FOUND_PATH } from "@/request-guard/guard";
 
 /*
- * Five jobs, none of them the security boundary:
+ * Six jobs, none of them the security boundary:
  *
  * 1. Language: every page lives under `app/[locale]/`, while URLs never
  *    carry the language. Each page request is rewritten to its locale
@@ -53,6 +60,10 @@ import { HIDDEN_NOT_FOUND_PATH } from "@/request-guard/guard";
  * 5. Invite links (`/i/<code>`): the code is remembered in a cookie for the
  *    sign-up, which may be days later (a page cannot set one). Whose code
  *    it is, if anyone's, is looked up when the account is created.
+ *
+ * 6. Gift links (`/redeem/<code>`): a signed-out visitor's code is
+ *    remembered the same way, and signing in or up without a destination
+ *    of its own goes back to it.
  *
  * The matcher leaves out API routes, Next.js's assets and the durable
  * workflow routes under `/.well-known/` (consuming their request bodies
@@ -127,22 +138,52 @@ function inLocale(request: NextRequest, locale: string): NextResponse {
   return NextResponse.rewrite(url);
 }
 
-/** The invite page, its code remembered; the last link opened wins. */
-function withReferral(
-  request: NextRequest,
-  response: NextResponse,
-): NextResponse {
-  const code = referralCodeOfPath(request.nextUrl.pathname);
-  if (code) {
-    response.cookies.set(REFERRAL_COOKIE, code, {
-      path: "/",
-      maxAge: REFERRAL_COOKIE_MAX_AGE,
-      sameSite: "lax",
-      httpOnly: true,
-      secure: env.BETTER_AUTH_URL.startsWith("https:"),
-    });
+/** The page a code's link opens, the code remembered; the last one wins. */
+function withCodes(request: NextRequest, response: NextResponse): NextResponse {
+  const { pathname } = request.nextUrl;
+  const remember = (name: string, code: string | null, maxAge: number) => {
+    if (code) {
+      response.cookies.set(name, code, {
+        path: "/",
+        maxAge,
+        sameSite: "lax",
+        httpOnly: true,
+        secure: env.BETTER_AUTH_URL.startsWith("https:"),
+      });
+    }
+  };
+  remember(
+    REFERRAL_COOKIE,
+    referralCodeOfPath(pathname),
+    REFERRAL_COOKIE_MAX_AGE,
+  );
+  // Someone signed in redeems it on the spot.
+  if (!getSessionCookie(request, SESSION_COOKIE)) {
+    remember(GIFT_COOKIE, giftCodeOfPath(pathname), GIFT_COOKIE_MAX_AGE);
   }
   return response;
+}
+
+/**
+ * Where a visitor who opened a gift link earlier signs in or up, so that
+ * they end at the gift; null when they have none, or are on their way
+ * somewhere already.
+ */
+function towardsGift(request: NextRequest): URL | null {
+  const { pathname, searchParams } = request.nextUrl;
+  if (
+    !(pathname === "/sign-up" || pathname === "/sign-in") ||
+    searchParams.has("next")
+  ) {
+    return null;
+  }
+  const code = normalizeGiftCode(request.cookies.get(GIFT_COOKIE)?.value);
+  if (!code) {
+    return null;
+  }
+  const url = request.nextUrl.clone();
+  url.searchParams.set("next", giftPath(code));
+  return url;
 }
 
 async function mayEnterAdminArea(request: NextRequest): Promise<boolean> {
@@ -176,7 +217,11 @@ export async function proxy(request: NextRequest) {
     url.search = next === "/" ? "" : `?next=${encodeURIComponent(next)}`;
     return NextResponse.redirect(url);
   }
-  return withReferral(request, inLocale(request, locale));
+  const gift = towardsGift(request);
+  if (gift) {
+    return NextResponse.redirect(gift);
+  }
+  return withCodes(request, inLocale(request, locale));
 }
 
 export const config = {

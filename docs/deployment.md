@@ -336,6 +336,9 @@ on every change.
   that had sign-up credits, never the address) are kept forever, so a
   deleted and re-created account gets no second grant. Rotating
   `BETTER_AUTH_SECRET` forgets them.
+- **Gift codes** (`gift`, `gift_code`, `gift_claim`) are kept forever, as
+  hashes: neither a code nor an address can be read from them. The same
+  rotation forgets who had which gift; the codes keep working.
 - **Admin audit rows** (`admin_event`) are kept forever; the target's email
   is copied into the row, so it outlives a deleted account.
 

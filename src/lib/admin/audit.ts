@@ -33,7 +33,9 @@ export type AdminAction =
   | "settings.referrals_enabled"
   | "settings.referral_terms"
   | "referral.approve"
-  | "referral.reject";
+  | "referral.reject"
+  | "gift.create"
+  | "gift.end";
 
 type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 

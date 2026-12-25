@@ -45,6 +45,7 @@ export interface ServerEvents {
       | "connection"
       | "dictation"
       | "export"
+      | "gift_code"
       | "memory"
       | "referral_invite"
       | "search"

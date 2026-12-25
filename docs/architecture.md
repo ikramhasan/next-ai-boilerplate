@@ -42,7 +42,8 @@ user ─┬─ chat ─┬─ message (a tree: parent_id; branches are siblings)
       │              │               and with user_id null when the account is)
       │              ├─ tool_call   (one per tool call id)
       │              └─ trace_event (telemetry, metadata only)
-      ├─ credit_grant (credits in: one `signup`, any `admin`; append-only)
+      ├─ credit_grant (credits in: one `signup`, any `admin`, one `gift` per
+      │               gift, …; append-only)
       ├─ tool_effect (idempotency record of a tool's side effect)
       ├─ attachment  (files in S3/R2: the object the model reads, the upload
       │               when that differs, a thumbnail; page count; linked to
@@ -66,6 +67,10 @@ referral     (who invited whom, on what terms, and what became of it; either
               side null once deleted)
 referral_invite (an address a user invited by email)
 referral_day (invite links opened, a number a day)
+gift         (credits an admin gives away by code; `ended_at` ends it)
+  ├─ gift_code  (a code's SHA-256, its last four characters, uses of max_uses)
+  └─ gift_claim (HMAC of each mailbox that had it; outlives the account; no
+              reference to user)
 email_domain_rule (domains an admin allowed or blocked for sign-ups, over
               the bundled disposable list)
 announcement (what admins published; at most one live, ended_at null)
@@ -1595,6 +1600,53 @@ does not use up their plan would gain nothing from inviting someone.
 
 The terms (credits for each side, the hold) are frozen on the row when someone
 joins, so an admin's change is never retroactive; the cap applies at once.
+
+## Gift codes
+
+An admin makes a gift: so many credits, for so many people. It is either one
+code many people share (a launch) or a batch of codes for one person each
+(partners, support). The code is in `src/lib/gifts/`, the admin's side in
+`src/lib/admin/gifts.ts`. It works with billing off: credits exist without it.
+
+1. **The code.** 16 characters of a 30-letter alphabet, 78 random bits, always
+   made by the server: a code an admin could choose would be a code someone
+   could guess. Only its SHA-256 is stored, and the codes are shown once, when
+   they are made. A shared code is published anyway and an unused one can be
+   replaced, so reading them again would mostly serve whoever holds a stolen
+   admin session, or a copy of the database. Support questions do not need it:
+   pasting a customer's code into the list's search finds its gift, and says
+   whether it was used and by whom.
+2. **Redeeming.** `redeemGift` is one transaction: it locks the user, share-locks
+   the gift (so ending one waits for redemptions under way, and none follows),
+   claims the gift for the mailbox, counts the use with
+   `uses < max_uses` in the update, and writes the `gift` grant. When the code
+   turns out to be used up, all of it is taken back, the claim included.
+   Without any of that code the database still refuses: the claim's primary
+   key (one per mailbox), a unique index on the grant (one per account), and a
+   check on the code's uses.
+3. **Once per person.** Per gift, not per code: someone holding a whole batch
+   gets one of it. `gift_claim` is keyed by an HMAC of `mailboxOf(email)` and
+   does not reference `user`, so deleting the account and signing up again, or
+   a `+tag`, gives nothing; moving to another address claims that one too
+   (`claimMovedGifts`). People with several real mailboxes get several, up to
+   the gift's limit. Rotating `BETTER_AUTH_SECRET` forgets the claims.
+4. **Answers.** An unknown code, one that ended, expired or was used up all get
+   the same answer. Someone who already had the gift is told so. Ten tries an
+   hour per account, 60 a minute per client address.
+5. **The link**, `/redeem/<code>`, shows what the code is worth and redeems
+   nothing until a button is pressed (link previews open links too). Signing up
+   carries it as `next`, through the confirmation email and Google. The proxy
+   also keeps it in a cookie (`app.gift`, 30 days), so someone who comes back
+   later, or whom the waitlist lets in weeks after in that browser, still ends
+   there. In another browser they open the link again.
+6. **What it can cost.** At most 10,000 credits a person and 1,000,000 a gift
+   (`limits.ts`); the form says what that is in model costs at today's markup.
+   Every gift made and ended is in the audit log, which never holds a code. The
+   admin who made one cannot redeem it.
+
+Like referral credits, gifts never expire and are spent after a plan's month.
+Ending a gift stops its codes and leaves what was given; an admin takes credits
+back from one account under Users.
 
 ## Waitlist
 

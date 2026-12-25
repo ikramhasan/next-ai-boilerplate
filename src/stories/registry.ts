@@ -3,6 +3,7 @@ import { stories as accordionStories } from "@/stories/components/accordion.stor
 import { stories as adminAuditLogStories } from "@/stories/components/admin-audit-log.stories";
 import { stories as adminChatViewStories } from "@/stories/components/admin-chat-view.stories";
 import { stories as adminFeedbackStories } from "@/stories/components/admin-feedback.stories";
+import { stories as adminGiftsStories } from "@/stories/components/admin-gifts.stories";
 import { stories as adminReferralsStories } from "@/stories/components/admin-referrals.stories";
 import { stories as adminRevenueStories } from "@/stories/components/admin-revenue.stories";
 import { stories as adminSettingsStories } from "@/stories/components/admin-settings.stories";
@@ -134,6 +135,7 @@ import { stories as chatStories } from "@/stories/pages/chat.stories";
 import { stories as checkEmailStories } from "@/stories/pages/check-email.stories";
 import { stories as connectionsStories } from "@/stories/pages/connections.stories";
 import { stories as forgotPasswordStories } from "@/stories/pages/forgot-password.stories";
+import { stories as giftStories } from "@/stories/pages/gift.stories";
 import { stories as inviteStories } from "@/stories/pages/invite.stories";
 import { stories as resetPasswordStories } from "@/stories/pages/reset-password.stories";
 import { stories as settingsBillingStories } from "@/stories/pages/settings-billing.stories";
@@ -170,6 +172,7 @@ export const storyFiles: Record<StorySlug, StoryFile> = {
   "admin-chat-view": adminChatViewStories,
   "admin-feedback": adminFeedbackStories,
   "admin-revenue": adminRevenueStories,
+  "admin-gifts": adminGiftsStories,
   "admin-referrals": adminReferralsStories,
   "admin-waitlist": adminWaitlistStories,
   "admin-audit-log": adminAuditLogStories,
@@ -300,6 +303,7 @@ export const storyFiles: Record<StorySlug, StoryFile> = {
   chat: chatStories,
   "shared-chat": sharedChatStories,
   "sign-up": signUpStories,
+  gift: giftStories,
   invite: inviteStories,
   "two-factor": twoFactorStories,
   "verify-email": verifyEmailStories,
