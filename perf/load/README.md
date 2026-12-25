@@ -43,7 +43,10 @@ server more per answer.
   was busy with other things.
 - **Jobs running / waiting**: turns and steps that hold a worker, and those
   waiting for a free one (`WORKFLOW_POSTGRES_WORKER_CONCURRENCY`).
-- **App CPU** of about 1.0 is a full JavaScript thread.
+- **CPU** and the health check are from the middle of the level, while everybody
+  was streaming; memory, connections and jobs are the highest seen. The app can
+  use a little over one core: JavaScript has one, and encryption, compression
+  and garbage collection run beside it.
 - **Verdict**: a level holds when nothing failed, 95% of answers began at
   most a second later than for one person alone, and at most 5% had a pause
   of over a second (`LIMITS` in `report.mts`).

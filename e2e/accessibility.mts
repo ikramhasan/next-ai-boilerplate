@@ -42,7 +42,10 @@ async function hydrated(page: Page) {
   }
 }
 
-/** Colours halfway through a fade have the contrast of no design. */
+/**
+ * Colours halfway through a fade have the contrast of no design. Animations
+ * that repeat, wait or follow the scroll position never finish.
+ */
 async function settled(page: Page) {
   for (const frame of page.frames()) {
     await frame.evaluate(() =>
@@ -50,7 +53,9 @@ async function settled(page: Page) {
         document
           .getAnimations()
           .filter(
-            ({ effect }) =>
+            ({ effect, playState, timeline }) =>
+              playState === "running" &&
+              timeline === document.timeline &&
               effect?.getComputedTiming().endTime !== Number.POSITIVE_INFINITY,
           )
           .map((animation) => animation.finished.catch(() => undefined)),

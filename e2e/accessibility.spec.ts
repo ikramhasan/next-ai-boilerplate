@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { type BrowserContext, expect, test } from "@playwright/test";
 import type { Client } from "pg";
 import { expectAccessible } from "./accessibility.mts";
 import { addCookies } from "./admin-helpers.mts";
@@ -46,21 +46,21 @@ for (const { locale, colorScheme, share, email } of LOOKS) {
   test.describe(`${locale}, ${colorScheme}`, () => {
     test.use({ colorScheme, contextOptions: { reducedMotion: "reduce" } });
 
-    test.beforeEach(async ({ context, baseURL }) => {
-      await context.addCookies([
-        { name: "app_locale", value: locale, url: baseURL ?? "" },
-      ]);
-    });
+    const speak = (context: BrowserContext, url = "") =>
+      context.addCookies([{ name: "app_locale", value: locale, url }]);
 
-    test("signing in", async ({ page }) => {
+    test("signing in", async ({ page, baseURL }) => {
+      await speak(page.context(), baseURL);
       await page.goto("/sign-in");
       await expect(page.locator("html")).toHaveAttribute("lang", locale);
       await expect(page.getByLabel(email)).toBeVisible();
       await expectAccessible(page);
     });
 
-    test("a chat, its share dialog and settings", async ({ page }) => {
+    test("a chat, its share dialog and settings", async ({ page, baseURL }) => {
       await addCookies(page.context(), session);
+      // After the session's cookies, which name the language it began in.
+      await speak(page.context(), baseURL);
       await page.goto(`/chat/${chatId}`);
       await expect(page.locator("html")).toHaveAttribute("lang", locale);
       await expect(

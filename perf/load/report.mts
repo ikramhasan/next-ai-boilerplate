@@ -60,15 +60,26 @@ const sorted = (values: number[]) =>
 const at = (values: number[], q: number) => quantile(sorted(values), q);
 const most = (values: number[]) => Math.max(0, ...values);
 
+/**
+ * The samples from while everybody was streaming. People start spread over
+ * one answer's length and ask twice, so the first third is still filling up
+ * and the last one emptying.
+ */
+function whileFull(machine: MachineSample[]): MachineSample[] {
+  const third = Math.floor(machine.length / 3);
+  return machine.length < 3 ? machine : machine.slice(third, -third);
+}
+
 export function summarizeLevel(level: Level): LevelSummary {
   const { answers, machine } = level;
+  const full = whileFull(machine);
   const longest = answers.map((answer) => most(answer.gapsMs));
   const gaps = answers.flatMap((answer) => answer.gapsMs);
   const firstText = answers.map((answer) => answer.firstTextMs);
-  const health = machine.map((sample) => sample.healthMs);
+  const health = full.map((sample) => sample.healthMs);
   const median = (key: keyof MachineSample) =>
     at(
-      machine.map((sample) => sample[key]),
+      full.map((sample) => sample[key]),
       0.5,
     );
   const peak = (key: keyof MachineSample) =>
