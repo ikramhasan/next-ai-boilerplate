@@ -4,6 +4,7 @@ import { z } from "zod";
 import { track } from "@/lib/analytics/server";
 import { ActionError, type ActionResult, runAction } from "@/lib/auth/action";
 import { log } from "@/lib/log";
+import { cancelAnswerSchema } from "./cancel-answer";
 import { billingEnabled, billingMocked } from "./config";
 import {
   BillingCatalogueError,
@@ -201,14 +202,17 @@ export async function keepCurrentPlanAction(): Promise<ActionResult> {
   );
 }
 
-/** End the plan when its paid period ends. */
-export async function cancelPlanAction(): Promise<ActionResult> {
+/**
+ * End the plan when its paid period ends. The input is why, if they said;
+ * no input is refused, so a bad one cannot keep anyone from cancelling.
+ */
+export async function cancelPlanAction(input: unknown): Promise<ActionResult> {
   return runAction(
-    nothing,
-    undefined,
-    (_, user) =>
+    cancelAnswerSchema,
+    input,
+    (why, user) =>
       answer(async () => {
-        await cancelPlan(user.id);
+        await cancelPlan(user.id, why);
         return null;
       }),
     { rateLimit: { name: "billing-change", ...BILLING_CHANGE_RATE_LIMIT } },

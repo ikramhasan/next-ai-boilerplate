@@ -80,7 +80,8 @@
     "queueMessage": "Queue message",
     "stop": "Stop",
     "stopping": "Stopping…",
-    "send": "Send message"
+    "send": "Send message",
+    "compactFailed": "Couldn't summarize the conversation. Try again."
   },
   "reply": {
     "reply": "Reply",
@@ -408,7 +409,8 @@
     "serverProblem": "The server had a problem. Try again.",
     "requestRefused": "The request was refused. Try again.",
     "connectionLost": "The connection was lost. Check your network and try again.",
-    "generic": "Something went wrong. Try again."
+    "generic": "Something went wrong. Try again.",
+    "cannotCompact": "This conversation can't be summarized right now."
   },
   "trace": {
     "denied": "Denied by the user.",

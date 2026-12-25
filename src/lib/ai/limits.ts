@@ -261,6 +261,13 @@ export const COMPACTION_TIMEOUT_MS = 10 * 60 * 1000;
 export const COMPACTION_RETRY_GROWTH_TOKENS = 50_000;
 
 /**
+ * Tokens of context below which "Compact now" is not offered: the system
+ * prompt and tools stay whatever is summarized, so a short chat would pay
+ * for a summary that saves next to nothing.
+ */
+export const COMPACT_NOW_MIN_TOKENS = 30_000;
+
+/**
  * A conversation's prompt cache counts as alive this long after its last
  * answer was saved (Anthropic's default lifetime is 5 minutes from a
  * request's start). Only then does a summary call read and extend it.

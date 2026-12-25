@@ -1,14 +1,19 @@
 import { expect, type Page, test } from "@playwright/test";
 import type { Client } from "pg";
 import { addCookies } from "./admin-helpers.mts";
-import { database, type Session, signIn } from "./chat-helpers.mts";
+import {
+  database,
+  type Session,
+  signIn,
+  signInAdmin,
+} from "./chat-helpers.mts";
 
 /*
  * Billing against the in-process mock provider (CREEM_MOCK=true in
  * playwright.config.ts), in a real browser: choosing a plan goes through
  * the mock's stand-in checkout and back, and the plan and its credits are
  * there on return; a plan is changed (now for an upgrade, at the period's
- * end otherwise), cancelled and resumed; a failed payment, a renewal and a
+ * end otherwise), cancelled (an admin reads why) and resumed; a failed payment, a renewal and a
  * refund show as they would over weeks (the mock's lifecycle route stands
  * in for time). A subscriber buys a credit pack the same way and a refund
  * takes it back. The sidebar offers the plans on the Free plan only, "out
@@ -247,6 +252,62 @@ test("a plan is cancelled at the period's end and resumed before it", async ({
   await page.getByRole("button", { name: "Resume" }).click();
   await expect(status(page)).toContainText("Renews");
   await expect(page.getByRole("button", { name: "Change plan" })).toBeVisible();
+});
+
+test("why a plan was cancelled is optional, kept, and read by an admin", async ({
+  page,
+  browser,
+  baseURL,
+}) => {
+  const problems = watchConsole(page);
+  const session = await signedIn(page, baseURL, "billing-why");
+  await subscribe(page, "plus");
+  const words = `No folders ${crypto.randomUUID().slice(0, 8)}`;
+
+  await page.getByRole("button", { name: "More" }).click();
+  await page.getByRole("menuitem", { name: "Cancel plan" }).click();
+  const dialog = page.getByRole("alertdialog");
+  const why = dialog.getByRole("group", { name: "Why are you cancelling?" });
+  await why.getByRole("button", { name: "Too expensive" }).click();
+  await why.getByRole("button", { name: "Missing features" }).click();
+  await why.getByRole("button", { name: "Hard to use" }).click();
+  await why.getByRole("button", { name: "Hard to use" }).click();
+  await dialog.getByRole("textbox").fill(words);
+  await dialog.getByRole("button", { name: "Cancel plan" }).click();
+  await expect(status(page)).toContainText("Ends");
+  const { rows } = await db.query(
+    "select reasons, comment, resumed_at from plan_cancellation where user_id = $1",
+    [session.userId],
+  );
+  expect(rows).toEqual([
+    { reasons: ["price", "features"], comment: words, resumed_at: null },
+  ]);
+
+  await page.getByRole("button", { name: "Resume" }).click();
+  await expect(status(page)).toContainText("Renews");
+  // The answer went with that cancellation: the next starts empty.
+  await page.getByRole("button", { name: "More" }).click();
+  await page.getByRole("menuitem", { name: "Cancel plan" }).click();
+  await expect(dialog.getByRole("textbox")).toHaveValue("");
+  await expect(why.locator('[aria-pressed="true"]')).toHaveCount(0);
+
+  const admin = await signInAdmin(db, baseURL ?? "", "billing-why-admin");
+  const context = await browser.newContext();
+  await addCookies(context, admin);
+  const adminPage = await context.newPage();
+  const adminProblems = watchConsole(adminPage);
+  await adminPage.goto("/admin/revenue?range=30d", HYDRATED);
+  const answer = adminPage
+    .locator('[data-slot="admin-cancellation"]')
+    .filter({ visible: true, hasText: words });
+  await expect(answer).toContainText(session.email);
+  await expect(answer).toContainText("Plus · Monthly");
+  await expect(answer).toContainText("Too expensive");
+  await expect(answer).toContainText("Missing features");
+  await expect(answer).toContainText("Resumed");
+  await context.close();
+  expect(problems).toEqual([]);
+  expect(adminProblems).toEqual([]);
 });
 
 test("a failed payment, a renewal, a refund and the end show as they happen", async ({
