@@ -47,6 +47,9 @@ export async function generateMetadata(): Promise<Metadata> {
       template: `%s · ${siteConfig.name}`,
     },
     description: t("description"),
+    // The app is not for search engines; the public site is
+    // (`app/(marketing)/`), and the pages where one signs in or up.
+    robots: { index: false },
   };
 }
 
