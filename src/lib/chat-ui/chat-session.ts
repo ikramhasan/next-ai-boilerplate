@@ -64,6 +64,7 @@ interface SentEdit {
   /** What the session showed, for when the server refuses. */
   before: ChatUIMessage[];
   partialHead: string | null;
+  unsentId: string | null;
 }
 
 export interface ChatSessionEvents {
@@ -118,8 +119,8 @@ export class ChatSession {
   private unsentId: string | null = null;
   /**
    * Messages that came with another version of the conversation (a switch,
-   * a refused edit taken back): history, never a scroll anchor. Replaced,
-   * never changed.
+   * a refused edit taken back) or joined above its end: history, never a
+   * scroll anchor. Replaced, never changed.
    */
   private switchedIn: ReadonlySet<string> = new Set();
 
@@ -227,6 +228,7 @@ export class ChatSession {
       first: this.isUnsent(editOf),
       before,
       partialHead: this.partialHead,
+      unsentId: this.unsentId,
     };
     if (this.partialHead === editOf) {
       // Still the end only: the new version is its first message now.
@@ -258,8 +260,9 @@ export class ChatSession {
       return;
     }
     this.refusedEdit.set(null);
-    // A message still not sent keeps its error, and the retry under it.
-    if (!this.isUnsent(refused.messageId)) {
+    // A message still not sent keeps an error, and the retry under it.
+    const last = this.chat.messages.at(-1);
+    if (!(last && this.isUnsent(last.id))) {
       this.chat.clearError();
     }
   }
@@ -274,28 +277,35 @@ export class ChatSession {
     if (!edit) {
       return;
     }
-    this.unsentId = edit.first ? edit.editOf : null;
+    this.unsentId = edit.unsentId;
     this.partialHead = edit.partialHead;
-    this.noteSwitch(edit.before);
+    this.noteHistory(edit.before);
     this.chat.messages = edit.before;
     this.refusedEdit.set({ messageId: edit.editOf, text: edit.text });
   }
 
-  /** `next` replaces what is shown: note what another version brings. */
-  private noteSwitch(next: readonly ChatUIMessage[]) {
+  /**
+   * `next` replaces what is shown: note what is history in it. All that is
+   * new in another version; else only what joins above (a message added at
+   * the end was asked just now, maybe on another device).
+   */
+  private noteHistory(next: readonly ChatUIMessage[]) {
     const shown = new Set(this.chat.messages.map((message) => message.id));
-    const ids = new Set(next.map((message) => message.id));
-    if ([...shown].every((id) => ids.has(id))) {
-      return;
+    const ids = next.map((message) => message.id);
+    const kept = new Set(ids);
+    const switched = [...shown].some((id) => !kept.has(id));
+    const end = switched ? ids.length : ids.findIndex((id) => shown.has(id));
+    const history = ids.slice(0, Math.max(end, 0));
+    if (history.some((id) => !shown.has(id))) {
+      this.switchedIn = new Set([
+        ...this.switchedIn,
+        ...history.filter((id) => !shown.has(id)),
+      ]);
     }
-    this.switchedIn = new Set([
-      ...this.switchedIn,
-      ...[...ids].filter((id) => !shown.has(id)),
-    ]);
   }
 
   /**
-   * The messages that came by switching versions. Like `holdsAll`, pure in
+   * The messages that came as history (`switchedIn`). Like `holdsAll`, pure in
    * `messages` for a render: they change whenever this does.
    */
   switchedInWith(_messages: readonly ChatUIMessage[]): ReadonlySet<string> {
@@ -304,7 +314,7 @@ export class ChatSession {
 
   /** Show what `adoption` decided (it says whether that is everything). */
   adopt(next: Adoption) {
-    this.noteSwitch(next.messages);
+    this.noteHistory(next.messages);
     const refused = this.refusedEdit.get();
     if (refused && !next.messages.some(({ id }) => id === refused.messageId)) {
       // Another version took its message's place.

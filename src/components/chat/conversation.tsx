@@ -109,7 +109,10 @@ export interface ConversationProps {
    * is a scroll anchor (see `isScrollAnchor`).
    */
   openedWith?: ReadonlySet<string>;
-  /** Messages that came by switching versions: history too. */
+  /**
+   * Messages that came by switching versions, or joined above: history too,
+   * by id (`openedFrom` can leave the list when it is edited).
+   */
   switchedIn?: ReadonlySet<string>;
   /**
    * The first message the chat opened with: anything above it is history

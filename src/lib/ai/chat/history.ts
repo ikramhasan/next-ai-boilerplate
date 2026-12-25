@@ -65,6 +65,36 @@ function hasSignature(part: LoosePart): boolean {
 
 const UNANSWERED = "The user did not respond to the approval request.";
 
+/** A request or questions the user moved on from, as they ended. */
+function settledPart(part: LoosePart): LoosePart {
+  if (part.state === "approval-requested") {
+    const approval = (part.approval ?? {}) as Record<string, unknown>;
+    return {
+      ...part,
+      state: "output-denied",
+      approval: { ...approval, approved: false, reason: UNANSWERED },
+    };
+  }
+  return isPendingQuestion(part)
+    ? { ...part, state: "output-available", output: DISMISSED_OUTPUT }
+    : part;
+}
+
+/**
+ * A message the user moved on from instead of answering, for the chat: its
+ * requests are over, as the model is told. The stored message still says
+ * they wait, and switching versions can make it the latest one again, with
+ * an answer the server would refuse. Nothing stored changes.
+ */
+export function settleUnanswered(message: ChatUIMessage): ChatUIMessage {
+  return {
+    ...message,
+    parts: (message.parts as unknown as LoosePart[]).map(
+      settledPart,
+    ) as unknown as ChatUIMessagePart[],
+  };
+}
+
 function cleanToolPart(
   part: LoosePart,
   keepApprovals: boolean,
@@ -76,23 +106,11 @@ function cleanToolPart(
       return part;
     case "approval-responded":
       return keepApprovals ? part : null;
-    case "approval-requested": {
-      if (keepApprovals) {
-        return part;
-      }
-      const approval = (part.approval ?? {}) as Record<string, unknown>;
-      return {
-        ...part,
-        state: "output-denied",
-        approval: { ...approval, approved: false, reason: UNANSWERED },
-      };
-    }
+    case "approval-requested":
+      return keepApprovals ? part : settledPart(part);
     default:
-      if (isPendingQuestion(part)) {
-        return { ...part, state: "output-available", output: DISMISSED_OUTPUT };
-      }
       // input-streaming / input-available: the call never got a result.
-      return null;
+      return isPendingQuestion(part) ? settledPart(part) : null;
   }
 }
 

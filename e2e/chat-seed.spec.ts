@@ -412,6 +412,18 @@ test("editing the first message here before the rest arrived keeps the chat whol
   expect(ids.slice(0, at)).toEqual(thread.ids.slice(0, at));
   expect(ids).toHaveLength(at + 2);
   expect(ids).not.toContain(head);
+
+  // Editing the page's own first message once the rest is in: the view
+  // goes to the new version, never to a question that joined above.
+  const last = page.locator('[data-role="user"]').filter({ visible: true });
+  await last.last().getByRole("button", { name: "Edit", exact: true }).click();
+  await field.fill("Edited again");
+  await field.press("Enter");
+  await expect(last.last()).toContainText("Edited again");
+  await expect(answers.last()).toHaveAttribute("data-status", "completed", {
+    timeout: 60_000,
+  });
+  await expect(last.last()).toBeInViewport();
   await expect
     .poll(
       async () =>

@@ -257,6 +257,27 @@ describe("editing a sent message", () => {
     expect(chat.chat.error).toBeDefined();
   });
 
+  it("keeps an unsent message unsent through another edit's refusal", async () => {
+    const server = api();
+    const chat = session();
+    const first = chat.chat.sendMessage({ id: "u3", role: "user", parts: [] });
+    await vi.waitFor(() => expect(server.bodies).toHaveLength(1));
+    server.reply(refusal());
+    await first;
+    const other = chat.edit("new", "u1", "Other words");
+    await vi.waitFor(() => expect(server.bodies).toHaveLength(2));
+    server.reply(refusal());
+    await other;
+    chat.dismissRefusedEdit();
+    expect(ids(chat).at(-1)).toBe("u3");
+    expect(chat.chat.error).toBeDefined();
+    const sent = chat.edit("newer", "u3", "Shorter");
+    await vi.waitFor(() => expect(server.bodies).toHaveLength(3));
+    expect(server.bodies[2]).not.toHaveProperty("editOf");
+    server.reply(refusal());
+    await sent;
+  });
+
   it("forgets a refused edit once its message is gone", async () => {
     const server = api();
     const chat = session();
@@ -279,7 +300,7 @@ describe("editing a sent message", () => {
 });
 
 describe("switching versions", () => {
-  it("notes what another version brings, not what a turn adds", () => {
+  it("notes what another version or the rest brings, not what a turn adds", () => {
     const shown = [message("u1"), message("a1", "completed")];
     const chat = new ChatSession(
       "chat",
@@ -294,7 +315,13 @@ describe("switching versions", () => {
     const came = () => [...chat.switchedInWith(chat.chat.messages)];
     chat.adopt({ messages: [...shown, message("u2")], whole: true });
     expect(came()).toEqual([]);
+    const above = [message("u0"), message("a0", "completed")];
+    chat.adopt({
+      messages: [...above, ...shown, message("u2")],
+      whole: true,
+    });
+    expect(came()).toEqual(["u0", "a0"]);
     chat.adopt({ messages: [message("v1"), message("a9")], whole: true });
-    expect(came()).toEqual(["v1", "a9"]);
+    expect(came()).toEqual(["u0", "a0", "v1", "a9"]);
   });
 });
