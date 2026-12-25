@@ -17,8 +17,9 @@ import {
  * only: nothing here returns dollars, prices, token counts or models.
  *
  * A charge whose run was deleted with its chat has no chat any more: those
- * are summed as one "deleted chats" source. A dictation session never had
- * one, and is told apart by the call's purpose.
+ * are summed as one "deleted chats" source. A dictation session and a
+ * recording's transcription never had one, and are told apart by the
+ * call's purpose.
  */
 
 /**
@@ -91,7 +92,7 @@ async function readCreditUsage(
     }>(sql`
       select
         case
-          when ${charge.purpose} = 'dictation' then 'dictation'
+          when ${charge.purpose} in ('dictation', 'transcription') then ${charge.purpose}
           when ${chat.id} is null then 'deleted'
           else 'chat'
         end as kind,
@@ -121,7 +122,10 @@ async function readCreditUsage(
           creditMicros: Number(row.micros),
         }
       : {
-          kind: row.kind === "dictation" ? "dictation" : "deleted",
+          kind:
+            row.kind === "dictation" || row.kind === "transcription"
+              ? row.kind
+              : "deleted",
           creditMicros: Number(row.micros),
         },
   );

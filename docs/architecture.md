@@ -1179,6 +1179,7 @@ result is stored and its SHA-256 is checked each time it is loaded
 | Word (.docx), PowerPoint (.pptx) | ZIP holding the format's main part (`sniff.ts`, `zip.ts`)          | A PDF made by the document converter                                | The upload                                                     |
 | Excel (.xlsx)                    | ZIP holding a workbook                                             | Text: one CSV block per sheet (`spreadsheet.ts`)                    | The upload                                                     |
 | CSV, TSV, text, Markdown         | The name's extension, and content that decodes as text (`text.ts`) | UTF-8 text, cut at a line to `MAX_TEXT_BYTES` with a line saying so | The upload when the text differs from it, else the same object |
+| Audio and video                  | Signature (`recording.ts`)                                         | Its transcript as text ("Recordings" below)                         | The upload                                                     |
 
 - **Detection** is from the bytes (`detectFileType`). The client's media
   type is never read, and the filename only chooses among the text formats,
@@ -1262,6 +1263,93 @@ are refused with "Files can't be opened right now. Try again in a moment."
 (503). Images, Excel and text files do not need it, and attachments already
 stored keep working: the model reads the stored objects, never the
 converter. `/api/health/ready` does not check it.
+
+### Recordings
+
+Audio and video files (`src/lib/transcription/`), offered where dictation is
+(a Soniox key, or `AI_MOCK`): MP3, M4A, WAV, AAC, FLAC, Ogg/Opus, AIFF, AMR,
+MP4, MOV and WebM. The model reads a transcript, never the sound or the
+picture. Soniox's file API (`stt-async-v6`) takes the audio out of a video and
+finds the language by itself; it is asked to tell speakers apart. (Its docs
+list every one of these formats but MOV, which is MP4's container.)
+
+**Uploading, in parts** (`/api/attachments/recordings`, `recordings.ts`). A
+recording may be 500 MB: more than Cloudflare lets through in one request
+(100 MB) and than a server should hold.
+
+1. `POST` `{ filename, size }`: transcription is on and not paused, the user
+   has credits, the size fits the limit and the quota. An `attachment` row is
+   inserted `pending` and an S3 multipart upload opened (`upload_id`).
+2. `PUT .../<id>/parts/<n>`: 8 MB each, passed on to storage; the first one is
+   checked for a recording's signature, so a wrong file is refused at once.
+   Sent again, a part is replaced: the browser retries one that got lost.
+3. `POST .../<id>`: the parts become one object, a few ranges of it are read
+   for the format and the length it states (`recording.ts`: bounded reads of
+   headers, nothing decoded), one openly longer than three hours is refused,
+   the charge is reserved and the work starts. The same request tries a failed
+   transcription again, without a new upload.
+4. `GET .../<id>`: `transcribing`, `failed` with a reason, or `ready` with what
+   an upload answers.
+
+The row stays `pending` until the transcript is stored, and everything that
+sends, serves or links attachments asks for `ready`. **The message waits for
+the transcript**, as it does for every other upload: Send is disabled while a
+card says "Transcribing…". The recording is kept with the chat's draft
+(`chat-draft:<chat>:recordings` in `localStorage`, ids and names only), so the
+user can leave, reload or write in another chat meanwhile.
+
+**The work** (`worker.ts`) is the `transcription` row's state machine:
+`queued` → `sending` → `transcribing` → `completed` or `failed`. The route
+starts it in its own process and answers; the process holds a lease (90 s,
+renewed every 30) and streams the file from storage to Soniox, polls the job,
+stores the transcript and deletes the file and the job there. The scheduler
+(`transcriptions`, every minute) carries on with rows whose lease ran out, so
+a killed server costs a minute or two; an orderly shutdown gives its rows back
+at once. Every step can be repeated. A process that died after sending
+something, before noting its id, left it at Soniox under our reference
+(`client_reference_id`, the row's id): it is looked for there before anything
+is sent again, so a job is never paid for twice.
+
+**Nothing stays at the provider.** `cleanup_due` is set before the first byte
+is sent and cleared when the file and the job are confirmed deleted, whatever
+became of the transcription, the attachment or the account (the row outlives
+both). A job still being worked on cannot be deleted: it is tried again every
+minute. Soniox deletes what is left after 30 days by itself. It is sent a file
+called `recording.<extension>` and the row's id, nothing about the user.
+
+**Metering.** Soniox bills a finished job by its audio's length, about $0.10
+an hour (`TRANSCRIPTION_PRICE_NANO_USD_PER_HOUR`), and reports the length, not
+the cost. One `model_call` row of purpose `transcription` per attempt,
+reserve-then-settle like dictation: the length the file states is charged
+before it is sent (a file that does not state one: the five hours Soniox takes
+at most), then the length Soniox reports replaces it. The client's word is
+never used.
+
+- A file that states a length costing more than the user has is refused; one
+  that does not needs credits left. Admins are metered, never blocked.
+- Removing the file, the chat or the account while Soniox works does not stop
+  the charge: the job is followed to its end and settled, and its transcript
+  is not fetched. Before the job exists, removing it is free.
+- A failure gives the reserve back: Soniox bills finished jobs only.
+- Trying again after a success does nothing; attaching the same file again is
+  a new transcription.
+
+**The transcript** (`transcript.ts`): a line saying what it is, then a
+paragraph per turn of speech with its time, and the speaker's number when there
+is more than one voice; cut to `MAX_TEXT_BYTES` like any text. A recording
+without speech says so to the model, and to the user on the card.
+
+**Limits**: 500 MB (`MAX_RECORDING_BYTES`), three hours
+(`MAX_RECORDING_SECONDS`: at speaking pace even Bengali, three bytes a letter,
+fits the 400 KB the model reads), 100 uploads an hour with every other
+attachment. A recording counts against the 1 GB of storage like any file. At
+most two files are on their way to Soniox at once per server process
+(`MAX_SENDING`), each streamed; one part in flight holds 8 MB.
+
+With `AI_MOCK=true` the provider is `mock-provider.ts`: a scripted
+conversation after 2.5 seconds, metered the same. A file whose first 64 KB
+hold `mock:slow` (20 s), `mock:silent`, `mock:unreadable` or
+`mock:unavailable` plays that part.
 
 ## Sharing
 
@@ -2214,6 +2302,9 @@ answers in the language the user writes in.
 
 ## Dictation
 
+(Audio and video files are another thing, with other rules: "Recordings" under
+"Attachments".)
+
 The mic button in the composer turns speech into text in the message field
 as the user speaks, in any of Soniox's 60+ languages (model `stt-rt-v6`).
 
@@ -2392,6 +2483,18 @@ caught.
 
 ## Known limits
 
+- Recordings: Soniox's file API has never been called. The client is written
+  from its API reference (2026-12-25) and tested against a local server that
+  answers in those shapes. Not known: whether MOV is taken (its docs list MP4,
+  the same container, not MOV; if not, the card says no sound could be read,
+  and nothing is charged), how long a job takes, the largest file it accepts
+  (its docs name a per-file limit without the number), and that a failed job
+  is not billed (inferred: its usage logs list finished requests only). Check
+  these with the first key: attach a voice note, a phone video and a long
+  meeting, and compare the charge with Soniox's usage page.
+- Recordings: an upload does not survive a reload, only its transcription
+  does: the browser cannot reach the file again. The parts left behind are
+  deleted by the hourly cleanup after a day.
 - Billing: a real renewal, a real failed renewal and a real dispute have
   never been observed (Creem has no test clock, and a test card that pays
   cannot be made to fail later). `past_due`, `unpaid` and

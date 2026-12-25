@@ -868,7 +868,7 @@ const sums = {
   unpricedCalls: sql<string>`count(*) filter (where ${modelCall.costNanoUsd} is null)`,
   // A dictation session settled by the next one is `interrupted` too, but
   // its cost is fully known (stream time), so it is no call of unknown usage.
-  interruptedCalls: sql<string>`count(*) filter (where ${modelCall.status} = 'interrupted' and ${modelCall.purpose} <> 'dictation')`,
+  interruptedCalls: sql<string>`count(*) filter (where ${modelCall.status} = 'interrupted' and ${modelCall.purpose} not in ('dictation', 'transcription'))`,
 };
 
 function totalsOf(

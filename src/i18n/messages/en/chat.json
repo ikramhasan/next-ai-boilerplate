@@ -149,10 +149,12 @@
     "uploading": "Uploading… {progress, number, percent}",
     "converting": "Converting…",
     "processing": "Processing…",
+    "transcribing": "Transcribing…",
     "uploadFailed": "Upload failed",
     "pages": "{count, plural, one {# page} other {# pages}}",
     "truncated": "Only the first part is read",
     "truncatedDetail": "{facts}. Too long to read in full: only the first part is read. You can still send it.",
+    "noSpeech": "No speech found",
     "retry": "Retry {name}",
     "cancel": "Cancel {name}",
     "remove": "Remove {name}",
@@ -166,7 +168,9 @@
       "csv": "CSV",
       "tsv": "TSV",
       "txt": "Text",
-      "md": "Markdown"
+      "md": "Markdown",
+      "audio": "Audio",
+      "video": "Video"
     }
   },
   "uploadErrors": {
@@ -191,7 +195,14 @@
     "tooManyUploads": "Too many uploads at once. Wait a moment.",
     "failed": "The upload failed.",
     "failedTryAgain": "The upload failed. Try again.",
-    "connectionLost": "The connection was lost. Try again."
+    "connectionLost": "The connection was lost. Try again.",
+    "unsupportedWithRecordings": "Only images, audio, video, PDFs, Word, PowerPoint, Excel, CSV and text files.",
+    "recordingTooLong": "Longer than {hours, number} hours.",
+    "recordingUnreadable": "No sound could be read from this file.",
+    "transcriptionFailed": "It couldn't be transcribed. Try again.",
+    "transcriptionUnavailable": "Recordings can't be transcribed right now. Try again later.",
+    "outOfCredits": "You've used all your credits.",
+    "notEnoughCredits": "Not enough credits for a recording this long."
   },
   "models": {
     "title": "Models",

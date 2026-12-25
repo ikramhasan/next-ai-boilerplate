@@ -19,6 +19,7 @@ import { connectionsEnabled } from "@/lib/connections/config";
 import { settleDueMeters } from "@/lib/connections/metering";
 import { settleDueReferrals } from "@/lib/referrals/due";
 import { pruneSyncTombstones } from "@/lib/sync/server/prune";
+import { resumeTranscriptions } from "@/lib/transcription/worker";
 import type { ScheduledTaskDefinition } from "./scheduler";
 
 const MINUTE = 60_000;
@@ -34,6 +35,19 @@ export const TASKS: readonly ScheduledTaskDefinition[] = [
     run: async () => {
       const removed = await cleanupUnattachedAttachments();
       return `removed ${removed} unattached attachment(s)`;
+    },
+  },
+  {
+    // Attached recordings whose transcription no server works on: one that
+    // died or stopped mid-way, or a file the provider still has
+    // (src/lib/transcription/worker.ts). Starts the work, never waits.
+    name: "transcriptions",
+    intervalMs: MINUTE,
+    leaseMs: 5 * MINUTE,
+    retryMs: MINUTE,
+    run: async () => {
+      const started = await resumeTranscriptions();
+      return started === 0 ? "" : `carried on with ${started} transcription(s)`;
     },
   },
   {

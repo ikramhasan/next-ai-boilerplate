@@ -537,11 +537,11 @@ const fileKinds: Array<[RegExp, FileKind]> = [
     { label: "Code", labelKey: "code", icon: FileCodeIcon, tone: "primary" },
   ],
   [
-    /audio/,
+    /audio|\b(mp3|m4[ab]|wav|aac|flac|og[ga]|opus|aiff?|amr)\b/,
     { label: "Audio", labelKey: "audio", icon: FileAudioIcon, tone: "primary" },
   ],
   [
-    /video/,
+    /video|\b(mp4|m4v|mov|qt|webm)\b/,
     { label: "Video", labelKey: "video", icon: FileVideoIcon, tone: "primary" },
   ],
   [

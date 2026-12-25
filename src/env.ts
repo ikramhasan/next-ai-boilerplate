@@ -197,10 +197,12 @@ export const env = createEnv({
     TINYFISH_API_KEY: z.string().min(1).optional(),
 
     /**
-     * Soniox project API key for voice dictation (`src/lib/dictation/`).
-     * Optional: without it the composer has no microphone button. The
-     * server only mints short-lived keys with it; the browser streams the
-     * audio to Soniox itself.
+     * Soniox project API key for voice dictation (`src/lib/dictation/`) and
+     * for transcribing attached audio and video (`src/lib/transcription/`).
+     * Optional: without it the composer has no microphone button and takes
+     * no recordings. For dictation the server only mints short-lived keys
+     * with it (the browser streams the audio to Soniox itself); recordings
+     * are sent by the server.
      */
     SONIOX_API_KEY: z.string().min(1).optional(),
     /**

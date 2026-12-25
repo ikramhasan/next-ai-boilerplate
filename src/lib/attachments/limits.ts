@@ -6,6 +6,26 @@
 /** Largest request body `POST /api/attachments` accepts (any type). */
 export const MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
 
+/**
+ * Largest audio or video file. It goes up in parts and is streamed on from
+ * storage, so no request and no buffer ever holds it whole.
+ */
+export const MAX_RECORDING_BYTES = 500 * 1024 * 1024;
+
+/**
+ * Bytes of one part of a recording's upload (the last may be shorter):
+ * above S3's 5 MiB minimum, far below Cloudflare's 100 MB request limit,
+ * and what the server holds in memory per part in flight.
+ */
+export const RECORDING_PART_BYTES = 8 * 1024 * 1024;
+
+/**
+ * Longest recording, in seconds (3 hours). At speaking pace its transcript
+ * still fits `MAX_TEXT_BYTES` in scripts that take three bytes a letter, so
+ * the model reads all of it; the provider's own limit is 5 hours.
+ */
+export const MAX_RECORDING_SECONDS = 3 * 60 * 60;
+
 /** Largest PDF (stored as uploaded). */
 export const MAX_PDF_BYTES = 20 * 1024 * 1024;
 

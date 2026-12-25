@@ -113,7 +113,10 @@ export interface ChatScreenProps {
    * only to admins from the server; nothing to hide here.)
    */
   showUsage: boolean;
-  /** The server offers dictation (`isDictationEnabled()`): a microphone. */
+  /**
+   * The server offers speech to text (`isDictationEnabled()`): a microphone,
+   * and audio and video files as attachments.
+   */
   dictation?: boolean;
   /** The user's ratings of this chat's answers (none for a new chat). */
   initialFeedback?: ChatFeedback;
@@ -732,7 +735,14 @@ export function ChatScreen(props: ChatScreenProps) {
   const draft = useDraft(draftKey);
   const replies = useReplies(draftKey);
   const rootRef = useRef<HTMLDivElement>(null);
-  const attachments = useDraftAttachments(rootRef);
+  const attachments = useDraftAttachments(rootRef, {
+    chatKey: draftKey,
+    recordings: props.dictation,
+    onCharged: () => {
+      app.credits.refresh();
+      app.broadcast({ type: "credits-changed" });
+    },
+  });
   const [selection, setSelection] = useState({
     model: props.model,
     effort: props.effort,
@@ -1051,6 +1061,7 @@ export function ChatScreen(props: ChatScreenProps) {
               stopping={stopping}
               attachments={attachments.items}
               onAddFiles={attachments.add}
+              recordings={props.dictation}
               onRemoveAttachment={attachments.remove}
               onRetryAttachment={attachments.retry}
               queue={queueOf(queued)}

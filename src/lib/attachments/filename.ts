@@ -48,6 +48,23 @@ const KNOWN_EXTENSIONS = new Set([
   "text",
   "md",
   "markdown",
+  "mp3",
+  "m4a",
+  "m4b",
+  "wav",
+  "aac",
+  "flac",
+  "ogg",
+  "oga",
+  "opus",
+  "aiff",
+  "aif",
+  "amr",
+  "mp4",
+  "m4v",
+  "mov",
+  "qt",
+  "webm",
 ]);
 
 function stripExtension(name: string): string {

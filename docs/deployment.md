@@ -98,7 +98,7 @@ Generate every secret separately.
 | `ANTHROPIC_API_KEY`                                                    | From console.anthropic.com. `AI_MOCK=false`.                                                                                                                                                                                                                                                                                              |
 | `TINYFISH_API_KEY`                                                     | From agent.tinyfish.ai/api-keys: the chat's web search and page reading                                                                                                                                                                                                                                                                   |
 | `APP_ANTHROPIC_BASE_URL`                                               | Optional, e.g. a Cloudflare AI Gateway URL ending in `/v1`                                                                                                                                                                                                                                                                                |
-| `SONIOX_API_KEY`                                                       | Optional: voice dictation (section 14). Without it (and without `AI_MOCK`) there is no microphone button.                                                                                                                                                                                                                                 |
+| `SONIOX_API_KEY`                                                       | Optional: voice dictation, and audio and video attachments (section 14). Without it (and without `AI_MOCK`) neither is offered.                                                                                                                                                                                                                                |
 | `SONIOX_REGION`                                                        | `us` (default), `eu`, `jp` or `in`: the region of the Soniox project the key belongs to (section 14)                                                                                                                                                                                                                                      |
 | `WORKFLOW_TARGET_WORLD`                                                | `@workflow/world-postgres`                                                                                                                                                                                                                                                                                                                |
 | `WORKFLOW_POSTGRES_ENCRYPTION_KEYS`                                    | `[{"id":"k1","from":"<deploy time, UTC>","key":"<openssl rand -base64 32>"}]`. Required in production. Rotate by adding an entry with a later `from`; keep old entries while their runs may still be read (until metadata retention removed them). Losing a key makes its runs unreadable, not the chats: those live in the app's tables. |
@@ -202,14 +202,18 @@ Managed. The site key is a build argument
 With real keys the server also checks that the token was issued for your
 hostname.
 
-**Uploads.** Attachments go through the app (20 MB per file). Cloudflare's
-request body limit (100 MB on the Free plan) is above that.
+**Uploads.** Attachments go through the app (20 MB per file). Audio and video
+may be 500 MB, but go up in requests of 8 MB (`RECORDING_PART_BYTES`), so
+Cloudflare's request body limit (100 MB on the Free plan) is above everything
+the app sends. A proxy of your own in front needs to let 20 MB through.
 
 ## 5. Cloudflare R2
 
 Create a bucket (private; no public access, no custom domain: the app serves
 files itself after checking ownership). R2 > Manage API tokens > Create, with
-Object Read & Write on that bucket only.
+Object Read & Write on that bucket only (it covers the multipart uploads that
+audio and video files use; the app aborts the ones left unfinished, and R2
+drops any it missed after 7 days).
 
 ```
 S3_ENDPOINT=https://<account-id>.r2.cloudflarestorage.com
@@ -411,8 +415,9 @@ group by 1, 2 order by 1, 2;
 ```
 
 Differences should be explained by interrupted calls' output and unpriced
-calls. Rows with `served_model_id = 'soniox/stt-rt-v6'` are dictation
-sessions, not Anthropic calls: compare them with Soniox's usage page instead
+calls. Rows whose `served_model_id` starts with `soniox/` are dictation
+sessions (`stt-rt-v6`) and attached recordings (`stt-async-v6`), not Anthropic
+calls: compare them with Soniox's usage page instead
 (section 14). Individual calls match on `provider_request_id` (Anthropic's
 `request-id`) and `provider_response_id` (`msg_...`).
 
@@ -495,7 +500,10 @@ some software keys) is refused at sign-in; its owner signs in with their
 password and adds it again from Settings > Security (setting a PIN on the
 key first).
 
-## 14. Voice dictation (Soniox)
+## 14. Voice dictation and recordings (Soniox)
+
+The key turns two things on: dictation, and audio and video files as
+attachments ("Recordings", at the end of this section).
 
 Dictation is optional. Set `SONIOX_API_KEY` to a project API key from
 console.soniox.com and the composer gets a microphone button; leave it unset
@@ -529,6 +537,25 @@ settled to the measured time when it ends (docs/architecture.md,
 Soniox console too; if Soniox refuses a key (bad key, limit reached) the
 log says `[dictation] Soniox refused a temporary key: <status> <body>` and
 users see "Dictation isn't available right now."
+
+**Recordings.** Unlike dictation, an attached audio or video file goes through
+the app and is stored like any attachment, with its transcript. The server
+streams it to Soniox's file API, and deletes the file and the transcript there
+as soon as it has the result (Soniox deletes anything left after 30 days). Say
+so in the privacy policy next to dictation. A key with restricted permissions
+needs Write on the Files and Transcriptions of Speech-to-Text.
+
+- **Cost**: about $0.10 an hour of audio at list price, charged in credits
+  (docs/architecture.md, "Recordings").
+- **Traffic and storage**: a file comes in once and goes out twice (to storage
+  and to Soniox). It takes space in the bucket until its chat is deleted,
+  within each user's 1 GB (`ATTACHMENT_QUOTA_BYTES`).
+- **Memory**: 8 MB for each part being received; files are streamed on.
+- **Soniox's limits**: 10 GB and 1,000 files stored at once, 100 jobs waiting.
+  A refused file is tried three times, then the user can try again.
+- **When it fails**, the log says `[transcription] Soniox answered <status> to
+  ...`. Rows of `transcription` with `cleanup_due` still have something at
+  Soniox; the scheduler's `transcriptions` task deletes it.
 
 ## 15. Connections (Composio)
 
@@ -753,7 +780,7 @@ private one, CI and the deploy count against the account's Actions minutes.
 - [ ] `TINYFISH_API_KEY` set; ask something recent: the thinking block shows the searches and the answer lists its sources.
 - [ ] The first admin granted (`node scripts/admin.mts grant <email>` in the migrate image, section 13), with two-step verification on and a passkey added; `/admin` opens for them after the passkey check and is a "Page not found" for a normal account.
 - [ ] Work through "Never run against real Claude" in docs/architecture.md.
-- [ ] Dictation (if `SONIOX_API_KEY` is set): `SONIOX_REGION` matches the project's region; dictate a sentence and see the text appear; `/admin/usage` shows a `soniox/stt-rt-v6` call; Soniox is in the privacy policy.
+- [ ] Dictation (if `SONIOX_API_KEY` is set): `SONIOX_REGION` matches the project's region; dictate a sentence and see the text appear; attach a voice note and a phone video and ask about them, then check that Soniox's console lists no files or transcriptions; `/admin/usage` shows a `soniox/stt-rt-v6` call; Soniox is in the privacy policy.
 - [ ] Billing (if `CREEM_API_KEY` is set): the key is the live store's, `pnpm billing:provision` says `exists` six times, the webhook endpoint is registered and its secret set; buy the cheapest plan with a real card, see the plan and its credits, then `pnpm billing:drift` reports no drift; refund and cancel that purchase in Creem's dashboard and see the plan end.
 - [ ] Analytics (if `NEXT_PUBLIC_POSTHOG_KEY` is set): the region is the one you chose; sign in and see your person, a recording (readable, passwords masked) and an AI trace; delete a test account and see its person go within two hours; an error's stack trace names our source files; billing limits and alerts set.
 - [ ] Anthropic console: monthly spend limit and an alert below it set (the app has no cap of its own).

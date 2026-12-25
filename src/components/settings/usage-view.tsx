@@ -182,6 +182,8 @@ function UsageSourceList({
         return source.title ?? t("untitled");
       case "dictation":
         return t("dictation");
+      case "transcription":
+        return t("transcription");
       case "deleted":
         return t("deleted");
       case "more":

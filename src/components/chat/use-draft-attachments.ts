@@ -1,18 +1,36 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { type RefObject, useEffect, useRef, useState } from "react";
+import {
+  type RefObject,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+} from "react";
+import { isRecordingUpload } from "@/lib/attachments/file-types";
 import { MAX_CONCURRENT_UPLOADS } from "@/lib/attachments/limits";
 import {
   deleteUpload,
   MAX_FILES,
+  readRecording,
   rejectReason,
   TOO_MANY_FILES,
+  transcribeRecording,
+  transcriptionProblem,
   UploadError,
   type UploadedAttachment,
+  type UploadProblem,
   uploadAttachment,
   uploadProblemText,
+  uploadRecording,
 } from "@/lib/chat-ui/uploads";
+import type { RecordingState } from "@/lib/transcription/protocol";
+import {
+  forgetRecordings,
+  keepRecording,
+  keptRecordings,
+} from "./draft-recordings";
 import { attachmentDimensions } from "./message-parts";
 
 /*
@@ -26,9 +44,17 @@ import { attachmentDimensions } from "./message-parts";
  * At most `MAX_CONCURRENT_UPLOADS` are in flight at once and the rest wait
  * their turn: the server refuses more than that per user, and ten files
  * picked together would otherwise lose some to "Too many uploads at once".
+ *
+ * An audio or video file is uploaded, then transcribed, which takes seconds
+ * to minutes: its card stays `processing` and the server is asked how it is
+ * going. The message waits for it like for any upload. It is kept with the
+ * chat's draft (`draft-recordings.ts`), so a reload, another chat or a closed
+ * tab does not lose it, and a failed one is tried again without uploading.
  */
 
 const PROCESSING_DELAY_MS = 500;
+/** How often the server is asked about recordings being transcribed. */
+const RECORDING_POLL_MS = 2000;
 
 export interface DraftAttachment {
   localId: string;
@@ -46,6 +72,10 @@ export interface DraftAttachment {
   /** Rejected before upload (type, size, count): retrying can't help. */
   rejected?: boolean;
   uploaded?: UploadedAttachment;
+  /** A recording the server has whole; `processing` is its transcription. */
+  recordingId?: string;
+  /** The server said it is working on the transcript: ask until it is done. */
+  transcribing?: boolean;
 }
 
 interface Pending {
@@ -57,7 +87,21 @@ interface Pending {
  * `alive` is an element of the composer's screen: its uploads are stopped
  * when the screen unmounts, not while the chat area keeps it hidden.
  */
-export function useDraftAttachments(alive: RefObject<HTMLElement | null>) {
+export function useDraftAttachments(
+  alive: RefObject<HTMLElement | null>,
+  {
+    chatKey,
+    recordings = false,
+    onCharged,
+  }: {
+    /** Whose draft this is, as in `useDraft`. */
+    chatKey: string;
+    /** The server transcribes audio and video. */
+    recordings?: boolean;
+    /** A transcription was charged, or settled. */
+    onCharged?: () => void;
+  },
+) {
   const t = useTranslations("chat");
   const tErrors = useTranslations("chat.uploadErrors");
   const [items, setItems] = useState<DraftAttachment[]>([]);
@@ -83,6 +127,156 @@ export function useDraftAttachments(alive: RefObject<HTMLElement | null>) {
       }, 0);
     };
   }, [alive]);
+
+  // The recordings of this chat's draft that an earlier page left.
+  const restore = useEffectEvent((key: string) => {
+    const kept = keptRecordings(key);
+    if (kept.length === 0) {
+      return;
+    }
+    setItems((current) => [
+      ...current,
+      ...kept
+        .filter(({ id }) => !current.some((item) => item.recordingId === id))
+        .map(
+          ({ id, name, size, mediaType }): DraftAttachment => ({
+            localId: id,
+            name,
+            size,
+            mediaType,
+            previewUrl: null,
+            state: "processing",
+            progress: 1,
+            recordingId: id,
+            transcribing: true,
+          }),
+        ),
+    ]);
+  });
+  useEffect(() => {
+    restore(chatKey);
+  }, [chatKey]);
+
+  const ask = useEffectEvent(async (ids: readonly string[]) => {
+    await Promise.all(
+      ids.map(async (id) => {
+        const state = await readRecording(id).catch(() => null);
+        // Not reachable just now: the next question may be.
+        if (state) {
+          show(id, state);
+        }
+      }),
+    );
+  });
+  const asking = items
+    .flatMap((item) =>
+      item.transcribing && item.recordingId ? [item.recordingId] : [],
+    )
+    .join(" ");
+  useEffect(() => {
+    if (!asking) {
+      return;
+    }
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let stopped = false;
+    const next = () => {
+      ask(asking.split(" ")).finally(() => {
+        if (!stopped) {
+          timer = setTimeout(next, RECORDING_POLL_MS);
+        }
+      });
+    };
+    next();
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, [asking]);
+
+  /** Put what the server says about a recording on its card. */
+  function show(id: string, answer: RecordingState | { state: "gone" }) {
+    if (answer.state === "transcribing") {
+      return;
+    }
+    if (answer.state === "gone") {
+      forgetRecordings(chatKey, [id]);
+      setItems((current) => current.filter((item) => item.recordingId !== id));
+      return;
+    }
+    if (answer.state === "ready") {
+      const { attachment } = answer;
+      setItems((current) =>
+        current.map((item) => {
+          if (item.recordingId !== id) {
+            return item;
+          }
+          // The recording's own size, which the download gives back.
+          attachmentDimensions.set(attachment.url, { size: item.size });
+          return {
+            ...item,
+            state: "done",
+            transcribing: false,
+            uploaded: attachment,
+          };
+        }),
+      );
+    } else {
+      failRecording(id, transcriptionProblem(answer.error), {
+        final: answer.error === "unreadable",
+      });
+    }
+    onCharged?.();
+  }
+
+  function failRecording(
+    id: string,
+    problem: UploadProblem,
+    { final }: { final: boolean },
+  ) {
+    setItems((current) =>
+      current.map((item) =>
+        item.recordingId === id
+          ? {
+              ...item,
+              state: "error",
+              transcribing: false,
+              error: uploadProblemText(tErrors, problem),
+              rejected: final,
+            }
+          : item,
+      ),
+    );
+  }
+
+  /** Have an uploaded recording transcribed, the first time or again. */
+  function transcribe(localId: string, id: string) {
+    update(localId, {
+      state: "processing",
+      progress: 1,
+      error: undefined,
+      recordingId: id,
+    });
+    transcribeRecording(id)
+      .then((answer) => {
+        if (answer.state === "transcribing") {
+          update(localId, { transcribing: true });
+          onCharged?.();
+        } else {
+          show(id, answer);
+        }
+      })
+      .catch((error: unknown) => {
+        const problem: UploadProblem =
+          error instanceof UploadError
+            ? error.problem
+            : { key: "failedTryAgain" };
+        failRecording(id, problem, {
+          // The server has looked at the file and dropped it.
+          final:
+            problem.key === "invalidFile" || problem.key === "recordingTooLong",
+        });
+      });
+  }
 
   function update(localId: string, patch: Partial<DraftAttachment>) {
     setItems((current) =>
@@ -117,33 +311,23 @@ export function useDraftAttachments(alive: RefObject<HTMLElement | null>) {
   }
 
   function send(localId: string, { file, controller }: Pending) {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    controller.signal.addEventListener("abort", () => clearTimeout(timer), {
-      once: true,
-    });
-    uploadAttachment(file, {
-      signal: controller.signal,
-      onProgress: (progress) => update(localId, { progress }),
-      onSent: () => {
-        timer = setTimeout(
-          () => update(localId, { state: "processing", progress: 1 }),
-          PROCESSING_DELAY_MS,
-        );
-      },
-    })
-      .then((uploaded) => {
-        clearTimeout(timer);
-        attachmentDimensions.set(uploaded.url, {
-          width: uploaded.width ?? undefined,
-          height: uploaded.height ?? undefined,
-          // The picked file's size, which the download gives back; the
-          // server's `size` is what the model reads (a converted PDF).
-          size: file.size,
-        });
-        update(localId, { state: "done", progress: 1, uploaded });
-      })
+    const recording = recordings && isRecordingUpload(file);
+    const sent = recording
+      ? uploadRecording(file, {
+          signal: controller.signal,
+          onProgress: (progress) => update(localId, { progress }),
+        }).then((id) => {
+          keepRecording(chatKey, {
+            id,
+            name: file.name,
+            size: file.size,
+            mediaType: file.type,
+          });
+          transcribe(localId, id);
+        })
+      : sendFile(localId, file, controller.signal);
+    sent
       .catch((error: unknown) => {
-        clearTimeout(timer);
         if (controller.signal.aborted) {
           return;
         }
@@ -163,10 +347,39 @@ export function useDraftAttachments(alive: RefObject<HTMLElement | null>) {
       });
   }
 
+  function sendFile(localId: string, file: File, signal: AbortSignal) {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    signal.addEventListener("abort", () => clearTimeout(timer), {
+      once: true,
+    });
+    return uploadAttachment(file, {
+      signal,
+      onProgress: (progress) => update(localId, { progress }),
+      onSent: () => {
+        timer = setTimeout(
+          () => update(localId, { state: "processing", progress: 1 }),
+          PROCESSING_DELAY_MS,
+        );
+      },
+    })
+      .then((uploaded) => {
+        attachmentDimensions.set(uploaded.url, {
+          width: uploaded.width ?? undefined,
+          height: uploaded.height ?? undefined,
+          // The picked file's size, which the download gives back; the
+          // server's `size` is what the model reads (a converted PDF).
+          size: file.size,
+        });
+        update(localId, { state: "done", progress: 1, uploaded });
+      })
+      .finally(() => clearTimeout(timer));
+  }
+
   function add(files: readonly File[]) {
     const room = Math.max(0, MAX_FILES - items.length);
     const added: DraftAttachment[] = files.map((file, index) => {
-      const problem = index >= room ? TOO_MANY_FILES : rejectReason(file);
+      const problem =
+        index >= room ? TOO_MANY_FILES : rejectReason(file, { recordings });
       const reason = problem ? uploadProblemText(tErrors, problem) : null;
       return {
         localId: crypto.randomUUID(),
@@ -196,8 +409,12 @@ export function useDraftAttachments(alive: RefObject<HTMLElement | null>) {
     const item = items.find((entry) => entry.localId === localId);
     pending.current.get(localId)?.controller.abort();
     pending.current.delete(localId);
-    if (item?.uploaded) {
-      deleteUpload(item.uploaded.id);
+    if (item?.recordingId) {
+      forgetRecordings(chatKey, [item.recordingId]);
+    }
+    const stored = item?.uploaded?.id ?? item?.recordingId;
+    if (stored) {
+      deleteUpload(stored);
     }
     if (item?.previewUrl) {
       URL.revokeObjectURL(item.previewUrl);
@@ -206,6 +423,11 @@ export function useDraftAttachments(alive: RefObject<HTMLElement | null>) {
   }
 
   function retry(localId: string) {
+    const stored = items.find((item) => item.localId === localId)?.recordingId;
+    if (stored) {
+      transcribe(localId, stored);
+      return;
+    }
     const file = pending.current.get(localId)?.file;
     if (file) {
       start(localId, file);
@@ -222,6 +444,10 @@ export function useDraftAttachments(alive: RefObject<HTMLElement | null>) {
         URL.revokeObjectURL(item.previewUrl);
       }
     }
+    forgetRecordings(
+      chatKey,
+      items.flatMap((item) => item.recordingId ?? []),
+    );
     pending.current.clear();
     setItems([]);
     return uploaded;
