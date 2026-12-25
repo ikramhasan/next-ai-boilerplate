@@ -51,6 +51,7 @@ const LISTED = [
   "/shared",
   "/shared/by-me",
   "/sign-in",
+  "/sign-in-alert",
   "/sign-in/two-factor",
   "/sign-up",
   "/storyboard",

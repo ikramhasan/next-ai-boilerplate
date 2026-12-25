@@ -1,6 +1,7 @@
 import { siteConfig } from "@/config/site";
 import { intlLocale, type Locale } from "@/i18n/config";
 import { getServerTranslator } from "@/i18n/server";
+import { type DeviceName, deviceLabel } from "@/lib/auth/device-name";
 import { formatCredits } from "@/lib/credits/format";
 import { firstNameOf } from "@/lib/referrals/names";
 
@@ -211,6 +212,63 @@ export function passwordChangedTemplate(input: {
       "",
       t("passwordChanged.adviceText"),
       input.recoverUrl,
+      "",
+      footnote,
+    ].join("\n"),
+  };
+}
+
+/** Devices one email names; the rest are counted. */
+const MAX_LISTED_DEVICES = 10;
+
+/**
+ * The account was opened on a new device (`src/lib/auth/sign-in-devices.ts`).
+ * No name: see `sendAlert` there. The link only leads to a page that asks.
+ */
+export function newSignInTemplate(input: {
+  locale: Locale;
+  devices: (DeviceName & { at: Date })[];
+  url: string;
+}): EmailContent {
+  const { locale, devices, url } = input;
+  const t = getServerTranslator(locale, "email");
+  const tDevice = getServerTranslator(locale, "settings.sessions");
+  const total = devices.length;
+  const listed = devices.slice(0, MAX_LISTED_DEVICES).map((device) => ({
+    label: deviceLabel(device, tDevice),
+    when: formatWhen(device.at, locale, t),
+  }));
+  const more = total - listed.length;
+  const intro = t("newSignIn.intro", { count: total });
+  const advice = t("newSignIn.advice", { count: total });
+  const footnote = t("newSignIn.footnote");
+  return {
+    subject: t("newSignIn.subject", { appName }),
+    html: layout({
+      locale,
+      t,
+      preheader: listed.map(({ label }) => label).join(", "),
+      heading: t("newSignIn.heading"),
+      paragraphs: [
+        escapeHtml(intro),
+        ...listed.map(
+          ({ label, when }) =>
+            `<strong style="color:#18181b">${escapeHtml(label)}</strong><br>${escapeHtml(when)}`,
+        ),
+        ...(more > 0 ? [escapeHtml(t("newSignIn.more", { count: more }))] : []),
+        escapeHtml(advice),
+      ],
+      action: { label: t("newSignIn.action"), url },
+      footnote,
+    }),
+    text: [
+      intro,
+      "",
+      ...listed.map(({ label, when }) => `${label}, ${when}`),
+      ...(more > 0 ? [t("newSignIn.more", { count: more })] : []),
+      "",
+      advice,
+      url,
       "",
       footnote,
     ].join("\n"),

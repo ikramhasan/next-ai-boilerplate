@@ -1628,6 +1628,77 @@ an `announcement_dismissal` row through `dismissAnnouncementAction`, so it
 stays closed on every device. A new announcement shows to everyone again.
 A change reaches open tabs on their next full load; nothing polls.
 
+## Sign-in alerts
+
+When an account is opened on a new device, its owner gets an email with a link
+that signs that device out. The code is `src/lib/auth/sign-in-devices.ts`, the
+table `sign_in_device`.
+
+**What "new" means.** A device is a browser that holds our cookie: 256 random
+bits, `HttpOnly`, 400 days (the longest browsers allow), renewed at each
+sign-in, and named `__Host-…` over https so no other subdomain can plant one.
+The table keeps a hash of it together with the user's id, so two people
+sharing a browser each have their own row and the rows do not show it. User
+agents and addresses decide nothing: they change by themselves, and a thief
+with a password can send any user agent. The price is that a private window or
+cleared cookies look new, because nothing tells them from a stranger; the
+email says so. A row goes 400 days after the last sign-in, when its cookie is
+gone as well.
+
+**Who gets none.** An account's first sign-in is noted quietly
+(`user.devices_known_since`). That covers signing up, and the first sign-in of
+every account that existed before this. It happens once: the mark stays when
+all devices are gone, so an account left alone for years still sends an email.
+
+**Every way in.** `noteDevice` runs after Better Auth's own hooks for every
+request that ends with a new session, whichever endpoint made it: password,
+second factor, passkey, Google. (Confirming an email address does not sign
+anyone in here; were `autoSignInAfterVerification` turned on, it would be
+covered.) A password sign-in waiting for its second factor has no session yet
+and sends nothing. A password change and turning two-factor on or off replace
+the session of the request; that is not a sign-in, and the new session keeps
+the device of the old one.
+
+**Sending.** The device row is written in the request, the email is not
+waited for, and none of it can fail the sign-in. It runs only after a complete
+sign-in, so it tells nobody whether an account exists. A device is recognized
+only when its email was accepted by the mail server: until then the row is
+unsettled, and the scheduler (`sign-in-alerts`, every minute) sends it if the
+process died, and retries a refusal after 15 minutes, then ever less often (at
+least every six hours), for 30 days; a new sign-in retries it as well. An account gets at most three emails an hour, and none while an earlier
+one is unsent (a mail outage would otherwise end in dozens); devices past that wait, and the next email
+names all of them, with one link for all. The email leaves out the account's
+name and uses the language it had before the sign-in, since whoever got in can
+change both.
+
+**The link.** `<alert id>.<HMAC>` under `BETTER_AUTH_SECRET`, so nothing in the
+database opens it and an email sent twice carries the same one. It works signed
+out, because the owner may read it on any device, and for 30 days. The page
+only shows the devices; the button posts the token and ends every session
+started on them, replacements included (`session.device_id`), and the devices
+are new again. A session that replaces one in that very moment is ended by
+`carryDevice`. The page then points to what the link cannot do: whoever has
+the password can sign in again, so it leads to the password reset, which signs
+out everywhere (accounts without a password go to Settings → Security), and when
+the account has passkeys it says they outlive a reset, since one may be the
+intruder's. Someone else holding the
+email can only sign that one device out.
+
+**Forgetting.** Signing a device out in Settings makes it new again. Signing out
+all the others (the user, an email change, an admin's sign-out or ban) does so for every device but
+the browser it was done from. A password change or reset does it only for devices
+first seen in the last 30 days: people reset passwords because they forget them,
+and an email for each device they have had for years would teach them to ignore
+these.
+
+**What it does not cover.** Someone who copies a browser's cookies (malware on
+the device) has its session, and with the password as well can sign in later as
+that device without an email, until it is forgotten. Rotating the cookie would
+expose that only when both sides sign in again, and would cost false alerts
+whenever a response is lost. Someone who controls the mailbox reads the
+email. The first sign-in after this shipped is quiet even if it was not the
+owner's.
+
 ## Who may have an account
 
 Free credits, and later rewards for inviting people, are worth making extra

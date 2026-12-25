@@ -9,6 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { intlLocale } from "@/i18n/config";
+import { deviceLabel, deviceOf, isHandheld } from "@/lib/auth/device-name";
 
 export type SessionItem = {
   id: string;
@@ -23,48 +24,6 @@ export type SessionsSectionProps = {
   onRevoke: (id: string) => Promise<SubmitResult>;
   onRevokeOthers: () => Promise<SubmitResult>;
 };
-
-// Product names: never translated ("Browser" when none matches is).
-const BROWSERS: [RegExp, string][] = [
-  [/Edg\//, "Edge"],
-  [/OPR\//, "Opera"],
-  [/Firefox\//, "Firefox"],
-  [/Chrome\//, "Chrome"],
-  [/Safari\//, "Safari"],
-];
-
-const SYSTEMS: [RegExp, string][] = [
-  [/iPhone|iPad|iPod/, "iOS"],
-  [/Android/, "Android"],
-  [/Mac OS X/, "macOS"],
-  [/Windows/, "Windows"],
-  [/CrOS/, "ChromeOS"],
-  [/Linux/, "Linux"],
-];
-
-type SessionsTranslator = ReturnType<
-  typeof useTranslations<"settings.sessions">
->;
-
-/** "Chrome on macOS" from a user agent, without a parsing library. */
-function describeDevice(
-  userAgent: string | null,
-  t: SessionsTranslator,
-): {
-  label: string;
-  mobile: boolean;
-} {
-  if (!userAgent) {
-    return { label: t("unknownDevice"), mobile: false };
-  }
-  const browser =
-    BROWSERS.find(([pattern]) => pattern.test(userAgent))?.[1] ?? t("browser");
-  const os = SYSTEMS.find(([pattern]) => pattern.test(userAgent))?.[1];
-  return {
-    label: os ? t("browserOn", { browser, os }) : browser,
-    mobile: /Mobi|iPhone|Android/.test(userAgent),
-  };
-}
 
 export function SessionsSection({
   sessions,
@@ -129,9 +88,10 @@ export function SessionsSection({
       ) : null}
       <ul className="flex flex-col divide-y divide-separator">
         {sessions.map((item) => {
-          const device = describeDevice(item.userAgent, t);
+          const device = deviceOf(item.userAgent);
+          const label = deviceLabel(device, t);
           const active = timeFormat.format(item.lastActiveAt);
-          const Icon = device.mobile ? SmartphoneIcon : MonitorIcon;
+          const Icon = isHandheld(device) ? SmartphoneIcon : MonitorIcon;
           return (
             <li
               key={item.id}
@@ -142,7 +102,7 @@ export function SessionsSection({
               </span>
               <div className="flex min-w-0 flex-1 flex-col">
                 <span className="flex items-center gap-2 font-medium text-sm">
-                  <span className="truncate">{device.label}</span>
+                  <span className="truncate">{label}</span>
                   {item.current ? (
                     <Badge variant="soft" color="success" size="sm">
                       {t("thisDevice")}
@@ -167,7 +127,7 @@ export function SessionsSection({
                       t("signedOutOne"),
                     )
                   }
-                  aria-label={t("signOutDevice", { device: device.label })}
+                  aria-label={t("signOutDevice", { device: label })}
                 >
                   {pending === item.id ? <Spinner /> : null}
                   {t("signOut")}

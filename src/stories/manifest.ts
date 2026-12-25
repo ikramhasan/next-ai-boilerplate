@@ -160,6 +160,7 @@ export const storyManifest = [
   { slug: "invite", title: "Invite link", group: "Pages" },
   { slug: "two-factor", title: "Two-factor sign-in", group: "Pages" },
   { slug: "check-email", title: "Check your inbox", group: "Pages" },
+  { slug: "sign-in-alert", title: "Sign-in alert", group: "Pages" },
   { slug: "verify-email", title: "Verify email", group: "Pages" },
   { slug: "forgot-password", title: "Forgot password", group: "Pages" },
   { slug: "reset-password", title: "Reset password", group: "Pages" },

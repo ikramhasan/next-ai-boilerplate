@@ -113,5 +113,14 @@
     "kept": "The chat itself is still in your account.",
     "footnote": "If you think this is a mistake, contact support.",
     "branches": "Links to chats you branched off it are closed too."
+  },
+  "newSignIn": {
+    "subject": "New sign-in to {appName}",
+    "heading": "New sign-in to your account",
+    "intro": "Your account was opened on {count, plural, one {a new device} other {# new devices}}:",
+    "more": "and {count} more",
+    "advice": "If this wasn’t you, sign {count, plural, one {it} other {them}} out now.",
+    "action": "This wasn’t me",
+    "footnote": "If this was you, ignore this email. A private window or cleared cookies count as a new device."
   }
 }
