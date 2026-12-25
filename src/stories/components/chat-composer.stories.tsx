@@ -131,6 +131,59 @@ const WAITING: DraftAttachment[] = [
   }),
 ];
 
+const recording = (
+  name: string,
+  mediaType: string,
+  size: number,
+  patch: Partial<DraftAttachment> = {},
+): DraftAttachment => ({
+  ...draft(name, "pdf", size),
+  mediaType,
+  recordingId: name,
+  ...patch,
+});
+
+const RECORDINGS: DraftAttachment[] = [
+  recording("Interview with Nadia.m4a", "audio/mp4", 24_100_000, {
+    uploaded: {
+      ...(draft("x", "pdf", 1).uploaded as NonNullable<
+        DraftAttachment["uploaded"]
+      >),
+      mediaType: "audio/mp4",
+    },
+  }),
+  recording("Weekly sync.mp4", "video/mp4", 312_000_000, {
+    state: "processing",
+    uploaded: undefined,
+  }),
+  recording("Site visit.mov", "video/quicktime", 486_000_000, {
+    state: "uploading",
+    progress: 0.38,
+    recordingId: undefined,
+    uploaded: undefined,
+  }),
+  recording("rain.wav", "audio/wav", 3_900_000, {
+    uploaded: {
+      ...(draft("x", "pdf", 1).uploaded as NonNullable<
+        DraftAttachment["uploaded"]
+      >),
+      mediaType: "audio/wav",
+      silent: true,
+    },
+  }),
+  recording("Voice note.ogg", "audio/ogg", 410_000, {
+    state: "error",
+    error: "It couldn't be transcribed. Try again.",
+    uploaded: undefined,
+  }),
+  recording("screen capture.webm", "video/webm", 9_200_000, {
+    state: "error",
+    rejected: true,
+    error: "No sound could be read from this file.",
+    uploaded: undefined,
+  }),
+];
+
 const TRUNCATED: DraftAttachment[] = [
   draft("transactions-2019-2026.csv", "csv", 18_400_000, {
     truncated: true,
@@ -384,6 +437,14 @@ export const stories: StoryFile = {
       description:
         "Sent, and the server is still working: Word and PowerPoint say Converting…, the rest Processing…. Send waits; each card can be cancelled.",
       render: () => <Story value="Summarise these." attachments={WAITING} />,
+    },
+    {
+      name: "Recordings",
+      description:
+        "Audio and video: transcribed, being transcribed (Send waits), uploading, without speech, failed (retry) and without sound.",
+      render: () => (
+        <Story value="What was decided?" attachments={RECORDINGS} />
+      ),
     },
     {
       name: "Upload lifecycle",

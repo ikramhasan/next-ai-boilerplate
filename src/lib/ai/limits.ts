@@ -204,6 +204,33 @@ export const DICTATION_MODEL = "stt-rt-v6";
 export const DICTATION_MODEL_ID = `soniox/${DICTATION_MODEL}`;
 
 /*
+ * Transcription of attached audio and video (`src/lib/transcription/`):
+ * Soniox's file API, one `model_call` row (purpose `transcription`) per
+ * recording, charged by its length.
+ */
+
+/** The Soniox model for files. */
+export const TRANSCRIPTION_MODEL = "stt-async-v6";
+
+/** The model id a transcription's row records, like `DICTATION_MODEL_ID`. */
+export const TRANSCRIPTION_MODEL_ID = `soniox/${TRANSCRIPTION_MODEL}`;
+
+/**
+ * Soniox's list price for file transcription, in nano-dollars per hour of
+ * audio ($0.10: about $0.045 of audio tokens and $0.05 of text tokens;
+ * soniox.com/pricing, checked 2026-12-25). A finished job reports its
+ * audio's length and no cost, so this is what `cost_nano_usd` is computed
+ * from.
+ */
+export const TRANSCRIPTION_PRICE_NANO_USD_PER_HOUR = (10 * USD) / 100;
+
+/**
+ * The longest file Soniox takes, in seconds (300 minutes, fixed): what is
+ * reserved for a recording that does not say how long it is.
+ */
+export const TRANSCRIPTION_PROVIDER_MAX_SECONDS = 300 * 60;
+
+/*
  * Compaction (`src/lib/ai/chat/compaction.ts`): when a conversation grows
  * past the threshold, the turn first has Claude summarize everything before
  * the new message, and the model reads the summary in its place from then

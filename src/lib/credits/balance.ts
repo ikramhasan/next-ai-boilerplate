@@ -49,10 +49,13 @@ interface LedgerSums {
   monthStartUsed: number | null;
 }
 
-async function ledgerSums(userId: string): Promise<LedgerSums> {
+async function ledgerSums(
+  userId: string,
+  executor: Pick<typeof db, "execute"> = db,
+): Promise<LedgerSums> {
   // Without billing there are no months to look for.
   const source = billingEnabled() ? billingSource() : null;
-  const result = await db.execute<{
+  const result = await executor.execute<{
     granted: string;
     used: string;
     signup: boolean;
@@ -201,10 +204,12 @@ export async function getCreditBalance(userId: string): Promise<CreditBalance> {
 /**
  * The user's credits as recorded, never issuing anything (for admin
  * screens: looking at an account must not change it). A user who has not
- * had a balance read yet shows no sign-up grant.
+ * had a balance read yet shows no sign-up grant. `executor`: read inside a
+ * transaction (one that holds a lock and is about to add a charge).
  */
 export async function readCreditBalance(
   userId: string,
+  executor?: Pick<typeof db, "execute">,
 ): Promise<CreditBalance> {
-  return lifetimeBalance(await ledgerSums(userId));
+  return lifetimeBalance(await ledgerSums(userId, executor));
 }

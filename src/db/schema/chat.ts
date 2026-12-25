@@ -85,6 +85,7 @@ const MODEL_CALL_PURPOSES = [
   "compaction",
   "title",
   "dictation",
+  "transcription",
 ] as const;
 export const RUN_TRIGGERS = [
   "submit",
@@ -444,6 +445,12 @@ export const turnStart = pgTable(
  *
  * A session whose temporary key could not be minted is deleted (nothing
  * was used), like a request the provider refused.
+ *
+ * The transcription of an audio or video file (`src/lib/transcription/`) is
+ * one row of purpose `transcription`, the same way: `started` charged a
+ * reserve (the length the server read from the file, else the longest the
+ * provider takes), then `completed` with the length the provider reports.
+ * One that failed is deleted: the provider bills finished ones only.
  */
 export const modelCall = pgTable(
   "model_call",
@@ -455,15 +462,17 @@ export const modelCall = pgTable(
     userId: uuid().references(() => user.id, { onDelete: "set null" }),
     /**
      * `<runId>:<stepId>:<attempt>`: one row per step execution
-     * (`dictation:<id>` for a dictation session).
+     * (`dictation:<id>` for a dictation session, `transcription:<id>` for a
+     * recording).
      */
     callKey: text().notNull(),
     stepId: text().notNull(),
     attempt: integer().notNull(),
     /**
      * `chat` (the answer), `compaction` (summarizing the conversation before
-     * the answer, part of it), `title` (naming the chat) or `dictation` (one
-     * voice dictation session, no run).
+     * the answer, part of it), `title` (naming the chat), `dictation` (one
+     * voice dictation session, no run) or `transcription` (one attached
+     * recording, no run).
      */
     purpose: text({ enum: MODEL_CALL_PURPOSES }).notNull().default("chat"),
     status: text({ enum: MODEL_CALL_STATUSES }).notNull().default("completed"),
@@ -649,7 +658,7 @@ export const charge = pgView("charge", {
   source: text({ enum: ["model", "tool"] }).notNull(),
   /**
    * What the credits paid for: a model call's purpose (`chat`,
-   * `compaction`, `title`, `dictation`), `chat` for a tool request (part of an answer). Tells a
+   * `compaction`, `title`, `dictation`, `transcription`), `chat` for a tool request (part of an answer). Tells a
    * dictation session from a deleted chat's call, which both have no run.
    */
   purpose: text({ enum: MODEL_CALL_PURPOSES }).notNull(),

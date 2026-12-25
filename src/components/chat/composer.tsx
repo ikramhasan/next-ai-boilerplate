@@ -69,6 +69,7 @@ import type { Effort, ModelId } from "@/lib/ai/models";
 import {
   isConvertedUpload,
   UPLOAD_ACCEPT,
+  UPLOAD_ACCEPT_WITH_RECORDINGS,
   uploadTypeOf,
 } from "@/lib/attachments/file-types";
 import type { ConnectionState } from "@/lib/chat-ui/chat-session";
@@ -99,7 +100,7 @@ import {
 
 /*
  * The composer: PromptInput with attachment cards (progress, then
- * "Converting…" while the server works on a sent file, failure with the
+ * "Converting…" or "Transcribing…" while the server works on a sent file, failure with the
  * reason and retry, removal or cancel), the queue of messages typed while an
  * answer streams, the model and effort picker (which also holds the
  * permission mode: ask before acting, or not), the context meter, send and
@@ -147,6 +148,8 @@ export interface ComposerProps {
   stopping?: boolean;
   attachments: readonly DraftAttachment[];
   onAddFiles: (files: File[]) => void;
+  /** The server transcribes audio and video: offer them too. */
+  recordings?: boolean;
   onRemoveAttachment: (localId: string) => void;
   onRetryAttachment: (localId: string) => void;
   /** Text was pasted: true when it was attached instead (a long one). */
@@ -198,6 +201,9 @@ export interface ComposerProps {
   dictation?: ComposerDictation;
 }
 
+const acceptedFiles = (recordings = false) =>
+  recordings ? UPLOAD_ACCEPT_WITH_RECORDINGS : UPLOAD_ACCEPT;
+
 type AttachmentTranslator = ReturnType<
   typeof useTranslations<"chat.attachment">
 >;
@@ -224,6 +230,9 @@ function attachmentDetail(
         }),
       };
     case "processing":
+      if (item.recordingId) {
+        return { text: t("transcribing") };
+      }
       return {
         text: isConvertedUpload(file) ? t("converting") : t("processing"),
       };
@@ -248,6 +257,9 @@ function attachmentDetail(
           title: t("truncatedDetail", { facts }),
           tone: "warning",
         };
+      }
+      if (item.uploaded?.silent) {
+        return { text: t("noSpeech"), title: facts, tone: "warning" };
       }
       return { text: facts, title: facts };
     }
@@ -744,7 +756,7 @@ function ComposerBody(
           allowSubmitWhileRunning
           disabled={disabled}
           onFilesAdded={props.onAddFiles}
-          accept={UPLOAD_ACCEPT}
+          accept={acceptedFiles(props.recordings)}
           maxHeight="min(240px, 30dvh)"
         >
           {props.queue.length > 0 ? (

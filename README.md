@@ -86,11 +86,13 @@ does not appear anywhere.
 
 ### Attachments
 
-Images, PDFs, Word, PowerPoint, Excel, CSV, and text files (JSON, HTML,
-code and the like). Each file is identified from its bytes, not its name,
-and is converted once at upload into what the model reads: WebP, PDF or
-text. Word and PowerPoint files are converted in an isolated document
-converter. Files are stored privately in S3 or R2 and cleaned up hourly.
+Images, PDFs, Word, PowerPoint, Excel, CSV, text files (JSON, HTML, code
+and the like), and audio and video. Each file is identified from its bytes,
+not its name, and is converted once at upload into what the model reads:
+WebP, PDF or text. Word and PowerPoint files are converted in an isolated
+document converter. Recordings are transcribed with Soniox, metered by their
+length and charged in credits. Files are stored privately in S3 or R2 and
+cleaned up hourly.
 
 ### Voice dictation
 
@@ -270,7 +272,7 @@ switch on with their keys:
 | --------------- | -------------------------------------------------------------- | ------------------------------------------ |
 | Claude          | `ANTHROPIC_API_KEY`, `APP_ANTHROPIC_BASE_URL`                  | Required unless `AI_MOCK=true`             |
 | Web search      | `TINYFISH_API_KEY`                                             | Required unless `AI_MOCK=true`             |
-| Voice dictation | `SONIOX_API_KEY`, `SONIOX_REGION`                              | No microphone button                       |
+| Speech to text  | `SONIOX_API_KEY`, `SONIOX_REGION`                              | No microphone button, no audio or video    |
 | Connections     | `COMPOSIO_API_KEY` (or `COMPOSIO_MOCK=true`)                   | No apps to connect                         |
 | Own MCP servers | `MCP_SERVERS_ENABLED` (on unless `false`)                      | On                                         |
 | Plans           | `CREEM_API_KEY`, `CREEM_WEBHOOK_SECRET` (or `CREEM_MOCK=true`) | Everyone on the Free plan, no billing page |
@@ -327,6 +329,7 @@ src/
 │  ├─ attachments/      Detection, conversion, limits
 │  ├─ connections/      Composio backend and catalogue
 │  ├─ dictation/        Soniox sessions and metering
+│  ├─ transcription/    Audio and video attachments: upload, worker, transcript
 │  ├─ sync/             The browser's copy of the chats: change feed, queued edits, client engine
 │  └─ feedback/         Ratings store and actions
 ├─ components/          UI (ui/ is the design system), chat, admin, settings, …

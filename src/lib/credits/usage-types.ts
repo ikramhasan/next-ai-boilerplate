@@ -27,6 +27,8 @@ export type CreditUsageSource =
     }
   /** Voice dictation sessions. */
   | { kind: "dictation"; creditMicros: number }
+  /** Attached audio and video, transcribed. */
+  | { kind: "transcription"; creditMicros: number }
   /** Chats deleted since. */
   | { kind: "deleted"; creditMicros: number }
   /** The chats after the first `USAGE_TOP_CHATS`. */
@@ -41,8 +43,8 @@ export interface CreditUsage {
 }
 
 /**
- * The `USAGE_TOP_CHATS` chats that used the most, with dictation and
- * deleted chats where there are any, largest first, then the remaining
+ * The `USAGE_TOP_CHATS` chats that used the most, with dictation,
+ * transcriptions and deleted chats where there are any, largest first, then the remaining
  * chats as one row. Input is sorted by credits, largest first.
  */
 export function topSources(

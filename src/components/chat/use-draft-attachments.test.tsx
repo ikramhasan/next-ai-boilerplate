@@ -2,11 +2,17 @@
 import { act, renderHook } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import type { ReactNode } from "react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MESSAGES } from "@/i18n/messages";
 import { MAX_CONCURRENT_UPLOADS } from "@/lib/attachments/limits";
 import { forgetPastes } from "@/lib/chat-ui/pasted-text";
-import { MAX_FILES, type UploadedAttachment } from "@/lib/chat-ui/uploads";
+import {
+  MAX_FILES,
+  RecordingGoneError,
+  UploadError,
+  type UploadedAttachment,
+} from "@/lib/chat-ui/uploads";
+import type { RecordingState } from "@/lib/transcription/protocol";
 import type { DraftAttachment } from "./use-draft-attachments";
 
 type Options = { onSent?: () => void; signal?: AbortSignal };
@@ -19,6 +25,10 @@ type Started = {
 
 const started: Started[] = [];
 const deleted: string[] = [];
+/** What the server says about recordings, by id. */
+const answers = new Map<string, RecordingState | { state: "gone" }>();
+const transcribed: string[] = [];
+let refusal: Error | null = null;
 
 vi.mock("@/lib/chat-ui/uploads", async (original) => ({
   ...(await original<typeof import("@/lib/chat-ui/uploads")>()),
@@ -29,6 +39,16 @@ vi.mock("@/lib/chat-ui/uploads", async (original) => ({
         reject(new DOMException("cancelled", "AbortError")),
       );
     }),
+  uploadRecording: async (file: File) => `rec-${file.name}`,
+  transcribeRecording: async (id: string) => {
+    transcribed.push(id);
+    if (refusal) {
+      throw refusal;
+    }
+    return { state: "transcribing" };
+  },
+  readRecording: async (id: string) =>
+    answers.get(id) ?? { state: "transcribing" },
   deleteUpload: (id: string) => {
     deleted.push(id);
   },
@@ -51,8 +71,17 @@ function screenElement() {
   return { current: element };
 }
 
+const charged = vi.fn();
 const renderDraft = (alive = screenElement(), chatKey = "new") =>
-  renderHook(() => useDraftAttachments(alive, chatKey), { wrapper: Messages });
+  renderHook(
+    () =>
+      useDraftAttachments(alive, {
+        chatKey,
+        recordings: true,
+        onCharged: charged,
+      }),
+    { wrapper: Messages },
+  );
 
 const file = (name: string) =>
   new File(["x"], name, { type: "application/pdf" });
@@ -489,5 +518,210 @@ describe("useDraftAttachments", () => {
     expect(result.current.items.at(-1)?.state).toBe("error");
     act(() => result.current.remove(result.current.items[0]?.localId ?? ""));
     expect(result.current.items.at(-1)?.state).toBe("done");
+  });
+});
+
+describe("recordings in a draft", () => {
+  const KEY = "chat-draft:new:recordings";
+  const song = (name: string) => new File(["x"], name, { type: "audio/mpeg" });
+  const ready = (id: string): RecordingState => ({
+    state: "ready",
+    attachment: { ...uploaded(id), id, mediaType: "audio/mpeg", pages: null },
+  });
+  const tick = () =>
+    act(async () => {
+      await vi.advanceTimersByTimeAsync(2100);
+    });
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    localStorage.clear();
+    answers.clear();
+    transcribed.length = 0;
+    deleted.length = 0;
+    refusal = null;
+    charged.mockClear();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("holds the message until the transcript is there, then sends it", async () => {
+    const { result, unmount } = renderDraft();
+    await act(async () => result.current.add([song("a.mp3")]));
+    await tick();
+    expect(result.current.items[0]).toMatchObject({
+      state: "processing",
+      recordingId: "rec-a.mp3",
+    });
+    expect(result.current.held).toBe(true);
+    answers.set("rec-a.mp3", ready("rec-a.mp3"));
+    await tick();
+    expect(result.current.held).toBe(false);
+    expect(result.current.ready).toBe(1);
+    // Charged when it started and again when it settled.
+    expect(charged).toHaveBeenCalledTimes(2);
+    let taken: UploadedAttachment[] = [];
+    act(() => {
+      taken = result.current.take();
+    });
+    expect(taken.map(({ id }) => id)).toEqual(["rec-a.mp3"]);
+    expect(localStorage.getItem(KEY)).toBeNull();
+    unmount();
+  });
+
+  it("is still there after a reload, in the same chat only", async () => {
+    const first = renderDraft();
+    await act(async () => first.result.current.add([song("a.mp3")]));
+    first.unmount();
+
+    const other = renderDraft(screenElement(), "another-chat");
+    await tick();
+    expect(other.result.current.items).toHaveLength(0);
+    other.unmount();
+
+    const again = renderDraft();
+    expect(again.result.current.items[0]).toMatchObject({
+      name: "a.mp3",
+      state: "processing",
+    });
+    answers.set("rec-a.mp3", ready("rec-a.mp3"));
+    await tick();
+    expect(again.result.current.ready).toBe(1);
+    // It was not uploaded or started a second time.
+    expect(transcribed).toEqual(["rec-a.mp3"]);
+    again.unmount();
+  });
+
+  it("drops one the server no longer has", async () => {
+    localStorage.setItem(
+      KEY,
+      JSON.stringify([
+        { id: "old", name: "old.mp3", size: 1, mediaType: "audio/mpeg" },
+        { nonsense: true },
+      ]),
+    );
+    answers.set("old", { state: "gone" });
+    const { result, unmount } = renderDraft();
+    await tick();
+    expect(result.current.items).toHaveLength(0);
+    expect(localStorage.getItem(KEY)).toBeNull();
+    unmount();
+  });
+
+  it("tries a failed one again without uploading, unless it is the file", async () => {
+    const { result, unmount } = renderDraft();
+    await act(async () => result.current.add([song("a.mp3")]));
+    answers.set("rec-a.mp3", { state: "failed", error: "unavailable" });
+    await tick();
+    const [item] = result.current.items;
+    expect(item).toMatchObject({ state: "error", rejected: false });
+    expect(item?.error).toBe("It couldn't be transcribed. Try again.");
+    answers.clear();
+    await act(async () => result.current.retry(item?.localId ?? ""));
+    expect(transcribed).toEqual(["rec-a.mp3", "rec-a.mp3"]);
+    expect(result.current.items[0]?.state).toBe("processing");
+    answers.set("rec-a.mp3", { state: "failed", error: "unreadable" });
+    await tick();
+    expect(result.current.items[0]).toMatchObject({
+      state: "error",
+      rejected: true,
+    });
+    unmount();
+  });
+
+  it("says why it was not started, and removes it from the server", async () => {
+    refusal = new UploadError({ key: "notEnoughCredits" }, false);
+    const { result, unmount } = renderDraft();
+    await act(async () => result.current.add([song("a.mp3")]));
+    const [item] = result.current.items;
+    expect(item).toMatchObject({
+      state: "error",
+      error: "Not enough credits for a recording this long.",
+    });
+    act(() => result.current.remove(item?.localId ?? ""));
+    expect(deleted).toEqual(["rec-a.mp3"]);
+    expect(localStorage.getItem(KEY)).toBeNull();
+    unmount();
+  });
+
+  it("starts one that a reload left before it started", async () => {
+    localStorage.setItem(
+      KEY,
+      JSON.stringify([
+        { id: "left", name: "a.mp3", size: 1, mediaType: "audio/mpeg" },
+      ]),
+    );
+    answers.set("left", { state: "failed", error: "not_started" });
+    const { unmount } = renderDraft();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10);
+    });
+    expect(transcribed).toEqual(["left"]);
+    unmount();
+  });
+
+  it("uploads again when the server no longer has it", async () => {
+    refusal = new RecordingGoneError();
+    const { result, unmount } = renderDraft();
+    await act(async () => result.current.add([song("a.mp3")]));
+    const [item] = result.current.items;
+    expect(item).toMatchObject({ state: "error", rejected: false });
+    expect(item?.recordingId).toBeUndefined();
+    expect(localStorage.getItem(KEY)).toBeNull();
+    refusal = null;
+    await act(async () => result.current.retry(item?.localId ?? ""));
+    expect(result.current.items[0]).toMatchObject({
+      state: "processing",
+      recordingId: "rec-a.mp3",
+    });
+    unmount();
+  });
+
+  it("stops waiting for a turn when removed", async () => {
+    refusal = new UploadError({ key: "tooManyTranscriptions" }, true);
+    const { result, unmount } = renderDraft();
+    await act(async () => result.current.add([song("a.mp3")]));
+    act(() => result.current.remove(result.current.items[0]?.localId ?? ""));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(31_000);
+    });
+    expect(transcribed).toHaveLength(1);
+    unmount();
+  });
+
+  it("waits its turn while others are transcribed", async () => {
+    refusal = new UploadError({ key: "tooManyTranscriptions" }, true);
+    const { result, unmount } = renderDraft();
+    await act(async () => result.current.add([song("a.mp3")]));
+    expect(result.current.items[0]?.state).toBe("processing");
+    refusal = null;
+    // An earlier try failed: asking how it is going would say so again.
+    answers.set("rec-a.mp3", { state: "failed", error: "unavailable" });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(29_000);
+    });
+    expect(result.current.items[0]?.state).toBe("processing");
+    answers.clear();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1100);
+    });
+    expect(transcribed).toHaveLength(2);
+    answers.set("rec-a.mp3", ready("rec-a.mp3"));
+    await tick();
+    expect(result.current.ready).toBe(1);
+    unmount();
+  });
+
+  it("removes a failed one when the message goes without it", async () => {
+    const { result, unmount } = renderDraft();
+    await act(async () => result.current.add([song("a.mp3")]));
+    answers.set("rec-a.mp3", { state: "failed", error: "unavailable" });
+    await tick();
+    act(() => {
+      result.current.take();
+    });
+    expect(deleted).toEqual(["rec-a.mp3"]);
+    unmount();
   });
 });

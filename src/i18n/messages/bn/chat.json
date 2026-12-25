@@ -154,10 +154,12 @@
     "uploading": "আপলোড হচ্ছে… {progress, number, percent}",
     "converting": "রূপান্তর হচ্ছে…",
     "processing": "প্রক্রিয়া করা হচ্ছে…",
+    "transcribing": "কথা থেকে লেখা হচ্ছে…",
     "uploadFailed": "আপলোড ব্যর্থ হয়েছে",
     "pages": "{count, plural, one {# পৃষ্ঠা} other {# পৃষ্ঠা}}",
     "truncated": "শুধু প্রথম অংশটি পড়া হবে",
     "truncatedDetail": "{facts}। পুরোটা পড়ার জন্য অনেক বড়: শুধু প্রথম অংশটি পড়া হবে। তবুও আপনি এটি পাঠাতে পারেন।",
+    "noSpeech": "কোনো কথা পাওয়া যায়নি",
     "retry": "{name} আবার চেষ্টা করুন",
     "cancel": "{name} বাতিল করুন",
     "remove": "{name} সরিয়ে দিন",
@@ -179,7 +181,9 @@
       "json": "JSON",
       "html": "HTML",
       "xml": "XML",
-      "yaml": "YAML"
+      "yaml": "YAML",
+      "audio": "অডিও",
+      "video": "ভিডিও"
     }
   },
   "uploadErrors": {
@@ -204,7 +208,15 @@
     "tooManyUploads": "একসাথে অনেক বেশি আপলোড। একটু অপেক্ষা করুন।",
     "failed": "আপলোড ব্যর্থ হয়েছে।",
     "failedTryAgain": "আপলোড ব্যর্থ হয়েছে। আবার চেষ্টা করুন।",
-    "connectionLost": "সংযোগ বিচ্ছিন্ন হয়ে গেছে। আবার চেষ্টা করুন।"
+    "connectionLost": "সংযোগ বিচ্ছিন্ন হয়ে গেছে। আবার চেষ্টা করুন।",
+    "unsupportedWithRecordings": "শুধু ছবি, অডিও, ভিডিও, PDF, Word, PowerPoint, Excel, CSV ও টেক্সট ফাইল।",
+    "recordingTooLong": "{hours, number} ঘণ্টার চেয়ে বড়।",
+    "recordingUnreadable": "এই ফাইল থেকে কোনো শব্দ পড়া যায়নি।",
+    "transcriptionFailed": "রেকর্ডিংটি লেখায় রূপ দেওয়া যায়নি। আবার চেষ্টা করুন।",
+    "transcriptionUnavailable": "এখন রেকর্ডিং লেখায় রূপ দেওয়া যাচ্ছে না। পরে আবার চেষ্টা করুন।",
+    "outOfCredits": "আপনার সব ক্রেডিট শেষ।",
+    "notEnoughCredits": "এত বড় রেকর্ডিংয়ের জন্য যথেষ্ট ক্রেডিট নেই।",
+    "tooManyTranscriptions": "অন্য রেকর্ডিং এখনো লেখায় রূপ দেওয়া হচ্ছে। একটু পরে আবার চেষ্টা করুন।"
   },
   "models": {
     "title": "মডেল",

@@ -68,7 +68,7 @@ async function charge(
   runId: string | null,
   credits: number,
   at: Date,
-  purpose: "chat" | "title" | "dictation" = "chat",
+  purpose: "chat" | "title" | "dictation" | "transcription" = "chat",
 ) {
   seq += 1;
   await db.insert(modelCall).values({

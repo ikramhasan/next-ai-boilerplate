@@ -168,6 +168,7 @@
     "byChat": "By chat",
     "empty": "No credits used yet.",
     "dictation": "Dictation",
+    "transcription": "Transcribed recordings",
     "deleted": "Deleted chats",
     "more": "{count, plural, one {# more chat} other {# more chats}}",
     "untitled": "New chat"

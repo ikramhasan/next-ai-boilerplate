@@ -6,6 +6,39 @@
 /** Largest request body `POST /api/attachments` accepts (any type). */
 export const MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
 
+/**
+ * Largest audio or video file. It goes up in parts and is streamed on from
+ * storage, so no request and no buffer ever holds it whole.
+ */
+export const MAX_RECORDING_BYTES = 500 * 1024 * 1024;
+
+/**
+ * Bytes of one part of a recording's upload (the last may be shorter):
+ * above S3's 5 MiB minimum, far below Cloudflare's 100 MB request limit,
+ * and what the server holds in memory per part in flight.
+ */
+export const RECORDING_PART_BYTES = 8 * 1024 * 1024;
+
+/**
+ * Longest recording, in seconds (3 hours). At speaking pace its transcript
+ * still fits `MAX_TEXT_BYTES` in scripts that take three bytes a letter, so
+ * the model reads all of it; the provider's own limit is 5 hours.
+ */
+export const MAX_RECORDING_SECONDS = 3 * 60 * 60;
+
+/**
+ * Recordings of one user being transcribed at once. The browser holds the
+ * rest back until one is done.
+ */
+export const MAX_ACTIVE_TRANSCRIPTIONS = 4;
+
+/**
+ * A recording's upload that got no part for this long was given up: it is
+ * dropped when the user opens another one. Four parts sharing 1 Mbit/s take
+ * under five minutes each.
+ */
+export const RECORDING_IDLE_MS = 15 * 60 * 1000;
+
 /** Largest PDF (stored as uploaded). */
 export const MAX_PDF_BYTES = 20 * 1024 * 1024;
 
@@ -105,6 +138,12 @@ export const ATTACHMENT_QUOTA_BYTES = 1024 * 1024 * 1024;
 
 /** Uploads per user per hour. */
 export const UPLOAD_RATE_LIMIT = { window: 60 * 60, max: 100 } as const;
+
+/**
+ * Requests per user per hour to start transcribing: a recording that waits
+ * for its turn asks every 30 seconds.
+ */
+export const TRANSCRIBE_RATE_LIMIT = { window: 60 * 60, max: 1200 } as const;
 
 /** Uploads one user may have in flight at once (per server process). */
 export const MAX_CONCURRENT_UPLOADS = 4;
