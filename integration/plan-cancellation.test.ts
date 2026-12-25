@@ -7,6 +7,7 @@ import { planCancellation } from "@/db/schema/plan-cancellation";
 import { getAdminCancellations } from "@/lib/admin/cancellations";
 import * as analytics from "@/lib/analytics/server";
 import type { AdminContext } from "@/lib/auth/session";
+import { getBackend } from "@/lib/billing/backend";
 import type { CancelAnswer } from "@/lib/billing/cancel-answer";
 import { BillingUpstreamError } from "@/lib/billing/errors";
 import {
@@ -134,6 +135,7 @@ describe("the answer to why a plan was cancelled", () => {
     // Nothing said the second time takes nothing back.
     await cancelPlan(who, NONE);
     expect(await answers(who)).toMatchObject([SLOW]);
+    expect(track).toHaveBeenCalledTimes(1);
     expect(
       mockCalls().filter((call) => call.startsWith("cancel:")),
     ).toHaveLength(1);
@@ -153,6 +155,33 @@ describe("the answer to why a plan was cancelled", () => {
     expect(await state(who)).toBe("active");
     expect(await answers(who)).toEqual([]);
   });
+
+  it.each([
+    ["at the period's end", false],
+    ["at once", true],
+  ])(
+    "is kept when the provider ended the plan %s but its answer was lost",
+    async (_, failed) => {
+      const who = await subscriber("timeout");
+      if (failed) {
+        await stepMockSubscription(who, "fail-payment");
+      }
+      const backend = getBackend();
+      const cancel = backend.cancel.bind(backend);
+      const lost = vi
+        .spyOn(backend, "cancel")
+        .mockImplementationOnce(async (...args) => {
+          await cancel(...args);
+          throw new BillingUpstreamError("Creem (mock) timed out.", {
+            retryable: true,
+          });
+        });
+      await cancelPlan(who, DEAR);
+      lost.mockRestore();
+      expect(await state(who)).toBe(failed ? undefined : "ending");
+      expect(await answers(who)).toMatchObject([DEAR]);
+    },
+  );
 
   it("does not stop the cancellation when it cannot be saved, nor reach the log", async () => {
     const who = await subscriber("unsaved");

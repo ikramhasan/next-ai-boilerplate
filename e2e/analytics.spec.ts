@@ -281,6 +281,8 @@ test("why a plan was cancelled is an event, its words are nowhere", async ({
   await openRecorded(page, "/settings/billing");
   await page.getByRole("button", { name: "Choose Plus" }).click();
   await page.getByRole("button", { name: /^Pay / }).click();
+  // The page cleans its URL once its handlers are attached.
+  await expect(page).toHaveURL(/\/settings\/billing$/);
   await page.getByRole("button", { name: "More" }).click();
   await page.getByRole("menuitem", { name: "Cancel plan" }).click();
   const dialog = page.getByRole("alertdialog");
@@ -299,15 +301,18 @@ test("why a plan was cancelled is an event, its words are nowhere", async ({
       { timeout: 30_000 },
     )
     .toMatchObject({ product: "plus", reasons: ["price"], commented: true });
-  // The recording has the dialog, without what was typed into it.
+  // The recording has reached what came after the typing, without the words.
   await expect
     .poll(
-      async () => (await seen("Why are you cancelling?", "recordings")).count,
-      {
-        timeout: 30_000,
-      },
+      async () =>
+        JSON.stringify(
+          (await eventsOf(session.userId)).filter(
+            ({ event }) => event === "$snapshot",
+          ),
+        ),
+      { timeout: 30_000 },
     )
-    .toBeGreaterThan(0);
+    .toContain('"Ends ');
   expect((await seen(words)).samples).toEqual([]);
 });
 

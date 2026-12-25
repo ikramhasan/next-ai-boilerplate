@@ -6,7 +6,6 @@ import { planCancellation } from "@/db/schema/plan-cancellation";
 import { track } from "@/lib/analytics/server";
 import { log } from "@/lib/log";
 import type { CancelAnswer } from "./cancel-answer";
-import { isLiveStatus } from "./state";
 
 /*
  * Why people cancel (`plan_cancellation`; AGENTS.md "Billing"). Saved after
@@ -40,15 +39,19 @@ export async function saveCancelAnswer(
     return;
   }
   const { id, userId, plan, interval } = subscription;
+  let first: boolean;
   try {
-    await db
+    const [saved] = await db
       .insert(planCancellation)
       .values({ userId, subscriptionId: id, plan, interval, reasons, comment })
       .onConflictDoUpdate({
         target: planCancellation.subscriptionId,
         targetWhere: sql`${planCancellation.resumedAt} is null`,
         set: { plan, interval, reasons, comment, updatedAt: new Date() },
-      });
+      })
+      // Postgres's own mark of a row just inserted, not updated.
+      .returning({ inserted: sql<boolean>`xmax = 0` });
+    first = saved?.inserted === true;
   } catch (error) {
     // Not the error itself: a failed query's message lists its values.
     log.error(
@@ -56,13 +59,17 @@ export async function saveCancelAnswer(
     );
     return;
   }
-  track(userId, "cancel_reason_given", {
-    product: plan,
-    interval,
-    reasons,
-    commented: comment !== null,
-  });
+  if (first) {
+    track(userId, "cancel_reason_given", {
+      product: plan,
+      interval,
+      reasons,
+      commented: comment !== null,
+    });
+  }
 }
+
+const renews = (status: string) => status === "active" || status === "trialing";
 
 /**
  * The subscription as it was and as it is now written: when that takes back
@@ -74,11 +81,7 @@ export async function markCancellationResumed(
   before: Pick<BillingSubscriptionRow, "status"> | undefined,
   after: Pick<BillingSubscriptionRow, "id" | "status">,
 ): Promise<void> {
-  if (
-    before?.status !== "scheduled_cancel" ||
-    after.status === "scheduled_cancel" ||
-    !isLiveStatus(after.status)
-  ) {
+  if (!before || renews(before.status) || !renews(after.status)) {
     return;
   }
   await tx

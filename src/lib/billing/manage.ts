@@ -166,6 +166,15 @@ export async function keepCurrentPlan(userId: string): Promise<void> {
   await setPending(row.id, null);
 }
 
+/** Whether the subscription, as last fetched, ends or has ended. */
+async function isEnding(rowId: string): Promise<boolean> {
+  const [row] = await db
+    .select({ status: billingSubscription.status })
+    .from(billingSubscription)
+    .where(eq(billingSubscription.id, rowId));
+  return row?.status === "scheduled_cancel" || row?.status === "canceled";
+}
+
 /**
  * End the plan. A paid one runs until its period ends (and can be resumed
  * until then); one whose payment failed has nothing left to run and ends
@@ -186,12 +195,19 @@ export async function cancelPlan(
     return;
   }
   const paid = row.status === "active" || row.status === "trialing";
+  let failure: { error: unknown } | null = null;
   try {
     await getBackend().cancel(row.subscriptionId, paid ? "period-end" : "now");
-  } finally {
-    await syncSubscription(row.subscriptionId).catch((error: unknown) => {
-      log.error("[billing] sync after a cancellation failed", error);
-    });
+  } catch (error) {
+    failure = { error };
+  }
+  await syncSubscription(row.subscriptionId).catch((error: unknown) => {
+    log.error("[billing] sync after a cancellation failed", error);
+  });
+  // A call that timed out may have been taken: what the provider says now
+  // decides, not the call.
+  if (failure && !(await isEnding(row.id))) {
+    throw failure.error;
   }
   await setPending(row.id, null);
   await saveCancelAnswer(row, answer);

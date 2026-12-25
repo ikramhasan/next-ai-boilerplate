@@ -860,11 +860,11 @@ balance), and from the scheduler for users who are not looking.
   field, all optional. The answer is saved (`saveCancelAnswer`) after Creem
   took the cancellation, so there is none for one that failed, and a
   failure to save is a log line and nothing else. There is one row per
-  cancellation: sent again, it replaces the answer; resumed, the row gets
-  `resumed_at` in the transaction that writes the subscription, whoever
-  resumed it, and stays (almost leaving is worth knowing about); cancelled
-  once more, that cancellation has its own row or none. Deleting the account
-  deletes them. The options also go to analytics as `cancel_reason_given`;
+  cancellation: sent again, it replaces the answer (and sends no second
+  event); resumed, the row gets `resumed_at` in the transaction that writes
+  the subscription, whoever resumed it, and stays (almost leaving is worth
+  knowing about); cancelled once more, that cancellation has its own row or
+  none. Deleting the account deletes them. The options also go to analytics as `cancel_reason_given`;
   the text goes nowhere but the table, and is masked in session recordings.
   Admins read both at the end of `/admin/revenue`, over its date range.
 - **Card and invoices** are Creem's portal, opened with a link made for

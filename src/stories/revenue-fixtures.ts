@@ -538,10 +538,10 @@ export const worstCancellations: AdminCancellations = {
       resumed: false,
     },
   ],
-  total: 279_000,
-  page: 14_000,
+  total: 2790,
+  page: 140,
   pageSize: 10,
-  pageCount: 27_900,
+  pageCount: 279,
 };
 
 export const emptyCancellations: AdminCancellations = {
