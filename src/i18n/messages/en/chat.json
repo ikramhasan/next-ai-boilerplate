@@ -54,6 +54,10 @@
     "continue": "Continue",
     "traceFailed": "The details of this run couldn't be loaded.",
     "regenerate": "Regenerate",
+    "edit": "Edit",
+    "editLabel": "Edit message",
+    "editSend": "Send",
+    "versions": "Message version",
     "branch": "Branch in new chat",
     "attachedImage": "Attached image",
     "document": "Document"

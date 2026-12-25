@@ -114,6 +114,7 @@ export const storyManifest = [
   { slug: "message-time", title: "Message Time", group: "AI" },
   { slug: "run-inspector", title: "Run Inspector", group: "AI" },
   { slug: "chat-message", title: "Chat Message", group: "AI" },
+  { slug: "user-turn", title: "User Message", group: "AI" },
   { slug: "feedback-dialog", title: "Feedback Dialog", group: "AI" },
   {
     slug: "email-change-dialog",
@@ -149,6 +150,9 @@ export const storyManifest = [
   { slug: "speech-input", title: "Speech Input", group: "Voice" },
   { slug: "mic-selector", title: "Mic Selector", group: "Voice" },
   { slug: "voice-visualizer", title: "Voice Visualizer", group: "Voice" },
+  { slug: "landing", title: "Landing page", group: "Pages" },
+  { slug: "blog", title: "Blog", group: "Pages" },
+  { slug: "article", title: "Article", group: "Pages" },
   { slug: "sign-in", title: "Sign in", group: "Pages" },
   { slug: "sign-up", title: "Sign up", group: "Pages" },
   { slug: "invite", title: "Invite link", group: "Pages" },
