@@ -5,6 +5,8 @@ import { db } from "@/db/client";
 import { billingSubscription } from "@/db/schema/billing";
 import { appOrigin } from "@/lib/auth/route";
 import { getBackend } from "./backend";
+import type { CancelAnswer } from "./cancel-answer";
+import { saveCancelAnswer } from "./cancellations";
 import { billingEnabled, billingMocked, billingSource } from "./config";
 import { BillingRefusal, BillingUpstreamError } from "./errors";
 import { CREEM_LINK_HOSTS } from "./limits";
@@ -167,14 +169,20 @@ export async function keepCurrentPlan(userId: string): Promise<void> {
 /**
  * End the plan. A paid one runs until its period ends (and can be resumed
  * until then); one whose payment failed has nothing left to run and ends
- * now.
+ * now. Why, if they said, is kept once the provider has taken it; that
+ * can fail without the cancellation failing.
  */
-export async function cancelPlan(userId: string): Promise<void> {
+export async function cancelPlan(
+  userId: string,
+  answer: CancelAnswer,
+): Promise<void> {
   const row = await findLiveSubscription(userId);
   if (!row) {
     throw new BillingRefusal("noSubscription");
   }
   if (row.status === "scheduled_cancel") {
+    // Sent again (the first try seemed to fail, or another tab).
+    await saveCancelAnswer(row, answer);
     return;
   }
   const paid = row.status === "active" || row.status === "trialing";
@@ -186,6 +194,7 @@ export async function cancelPlan(userId: string): Promise<void> {
     });
   }
   await setPending(row.id, null);
+  await saveCancelAnswer(row, answer);
 }
 
 /** Take back a cancellation that has not taken effect yet. */

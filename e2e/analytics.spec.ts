@@ -271,6 +271,46 @@ test("code the model runs and files it saves are in the recording only", async (
   }
 });
 
+test("why a plan was cancelled is an event, its words are nowhere", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const session = await signIn(db, baseURL ?? "", "analytics-cancel");
+  await addCookies(context, session);
+  await openRecorded(page, "/settings/billing");
+  await page.getByRole("button", { name: "Choose Plus" }).click();
+  await page.getByRole("button", { name: /^Pay / }).click();
+  await page.getByRole("button", { name: "More" }).click();
+  await page.getByRole("menuitem", { name: "Cancel plan" }).click();
+  const dialog = page.getByRole("alertdialog");
+  const words = `leaving${Date.now()}`;
+  await dialog.getByRole("button", { name: "Too expensive" }).click();
+  await dialog.getByRole("textbox").fill(words);
+  await dialog.getByRole("button", { name: "Cancel plan" }).click();
+  await expect(page.locator('[data-state="ending"]').first()).toBeVisible();
+  await page.goto("/settings/usage");
+  await expect
+    .poll(
+      async () =>
+        (await eventsOf(session.userId)).find(
+          ({ event }) => event === "cancel_reason_given",
+        )?.properties,
+      { timeout: 30_000 },
+    )
+    .toMatchObject({ product: "plus", reasons: ["price"], commented: true });
+  // The recording has the dialog, without what was typed into it.
+  await expect
+    .poll(
+      async () => (await seen("Why are you cancelling?", "recordings")).count,
+      {
+        timeout: 30_000,
+      },
+    )
+    .toBeGreaterThan(0);
+  expect((await seen(words)).samples).toEqual([]);
+});
+
 test("link tokens stay in the browser, typed addresses in the recording", async ({
   page,
 }) => {

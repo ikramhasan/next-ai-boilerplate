@@ -1,3 +1,4 @@
+import type { AdminCancellations } from "@/lib/admin/cancellations";
 import type {
   AdminRevenue,
   RetentionCohort,
@@ -444,3 +445,110 @@ export const pastQuarterRevenue: AdminRevenue = (() => {
     atRisk: null,
   };
 })();
+
+const person = (id: number, name: string, email: string) => ({
+  id: `01a27465-0000-7000-8000-${String(id).padStart(12, "0")}`,
+  name,
+  email,
+});
+
+export const demoCancellations: AdminCancellations = {
+  reasons: [
+    { reason: "price", count: 7 },
+    { reason: "features", count: 4 },
+    { reason: "unused", count: 2 },
+  ],
+  rows: [
+    {
+      id: "c1",
+      user: person(901, "Ada Lovelace", "ada@engine.example"),
+      plan: "pro",
+      interval: "month",
+      reasons: ["price", "features"],
+      comment: "I need shared folders for my team before I can justify this.",
+      createdAt: new Date("2026-12-12T09:00:00Z"),
+      resumed: false,
+    },
+    {
+      id: "c2",
+      user: person(902, "Alan Turing", "alan@bletchley.example"),
+      plan: "plus",
+      interval: "year",
+      reasons: ["unused"],
+      comment: null,
+      createdAt: new Date("2026-12-08T09:00:00Z"),
+      resumed: true,
+    },
+    {
+      id: "c3",
+      user: person(903, "Mary Shelley", "mary@geneva.example"),
+      plan: "plus",
+      interval: "month",
+      reasons: [],
+      comment: "Only needed it for one project. Thanks!",
+      createdAt: new Date("2026-12-01T09:00:00Z"),
+      resumed: false,
+    },
+  ],
+  total: 13,
+  page: 1,
+  pageSize: 10,
+  pageCount: 2,
+};
+
+export const worstCancellations: AdminCancellations = {
+  reasons: [
+    { reason: "price", count: 128_400 },
+    { reason: "unused", count: 96_310 },
+    { reason: "quality", count: 41_007 },
+    { reason: "features", count: 12_034 },
+    { reason: "reliability", count: 908 },
+    { reason: "usability", count: 1 },
+  ],
+  rows: [
+    {
+      id: "w1",
+      user: person(
+        911,
+        "Hubert Blaine Wolfeschlegelsteinhausenbergerdorff Senior of Philadelphia",
+        "hubert.blaine.wolfeschlegelsteinhausenbergerdorff.senior@a-very-long-company-name.example",
+      ),
+      plan: "max",
+      interval: "year",
+      reasons: [
+        "price",
+        "unused",
+        "quality",
+        "features",
+        "reliability",
+        "usability",
+      ],
+      comment: `${"Pneumonoultramicroscopicsilicovolcanoconiosis".repeat(6)}\n\nদাম অনেক বেশি 😤\n${"It never remembers what I said. ".repeat(20)}`,
+      createdAt: new Date("2026-12-12T09:00:00Z"),
+      resumed: true,
+    },
+    {
+      id: "w2",
+      user: person(912, "", "x@y.example"),
+      plan: "plus",
+      interval: "month",
+      reasons: [],
+      comment: "k",
+      createdAt: new Date("2026-12-01T09:00:00Z"),
+      resumed: false,
+    },
+  ],
+  total: 279_000,
+  page: 14_000,
+  pageSize: 10,
+  pageCount: 27_900,
+};
+
+export const emptyCancellations: AdminCancellations = {
+  reasons: [],
+  rows: [],
+  total: 0,
+  page: 1,
+  pageSize: 10,
+  pageCount: 1,
+};

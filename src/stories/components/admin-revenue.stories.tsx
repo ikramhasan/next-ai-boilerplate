@@ -1,16 +1,20 @@
+import { AdminCancellationsView } from "@/components/admin/admin-cancellations";
 import { AdminRevenueView } from "@/components/admin/admin-revenue";
 import { AdminRevenueRange } from "@/components/admin/admin-revenue-range";
 import type { StoryFile } from "@/components/storyboard/types";
 import {
+  demoCancellations,
   demoRevenue,
+  emptyCancellations,
   emptyRevenue,
   pastQuarterRevenue,
+  worstCancellations,
   worstRevenue,
 } from "@/stories/revenue-fixtures";
 
 export const stories: StoryFile = {
   description:
-    "The admin revenue page's body for a date range: key figures, MRR over the range (toggle to its movements), plans with their AI cost, what is at risk (a range that reaches today), and the conversion and retention cohorts. The range control sits beside the page title.",
+    "The admin revenue page's body for a date range: key figures, MRR over the range (toggle to its movements), plans with their AI cost, what is at risk (a range that reaches today), the conversion and retention cohorts, and why people cancelled. The range control sits beside the page title.",
   layout: "padded",
   stories: [
     {
@@ -48,6 +52,24 @@ export const stories: StoryFile = {
     {
       name: "Nobody paying yet",
       render: () => <AdminRevenueView revenue={emptyRevenue} />,
+    },
+    {
+      name: "Why people cancel",
+      render: () => (
+        <AdminCancellationsView cancellations={demoCancellations} />
+      ),
+    },
+    {
+      name: "Why people cancel, worst case",
+      render: () => (
+        <AdminCancellationsView cancellations={worstCancellations} />
+      ),
+    },
+    {
+      name: "Why people cancel, no answers",
+      render: () => (
+        <AdminCancellationsView cancellations={emptyCancellations} />
+      ),
     },
   ],
 };
