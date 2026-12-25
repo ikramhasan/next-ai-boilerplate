@@ -70,7 +70,7 @@ export interface AdminFeedbackList {
   pageCount: number;
 }
 
-/** The served model of the rated message's latest run (metadata only). */
+/** The served model of the rated message's latest answering run (metadata only). */
 const MODEL_OF_MESSAGE = sql<string | null>`(
   select coalesce(
     (select mc.served_model_id from model_call mc
@@ -79,6 +79,7 @@ const MODEL_OF_MESSAGE = sql<string | null>`(
     r.requested_model_id)
   from run r
   where r.assistant_message_id = ${messageFeedback.messageId}
+    and r.trigger <> 'compact'
   order by r.started_at desc limit 1)`;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

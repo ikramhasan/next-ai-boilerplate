@@ -294,7 +294,8 @@ function StatusNotices({
 
 /**
  * The line above an answer that started from a summary of the messages
- * before it (`src/lib/ai/chat/compaction.ts`). The messages stay on screen;
+ * before it (`src/lib/ai/chat/compaction.ts`), or under the answer the user
+ * had it made at. The messages stay on screen;
  * only the model reads the summary in their place.
  */
 function CompactedNotice() {
@@ -507,6 +508,8 @@ export function AssistantMessage(props: AssistantMessageProps) {
           />
         ) : null}
         <AssistantFooter {...props} />
+        {/* Summarized through this answer ("Compact now"). */}
+        {message.metadata?.compactedAfter ? <CompactedNotice /> : null}
       </MessageContent>
     </Message>
   );

@@ -1,7 +1,7 @@
 import { log } from "@/lib/log";
 import "server-only";
 import type { AnthropicProviderOptions } from "@ai-sdk/anthropic";
-import { type ModelMessage, streamText, type ToolSet } from "ai";
+import { asSchema, type ModelMessage, streamText, type ToolSet } from "ai";
 import { COMPACTION_TIMEOUT_MS, MAX_OUTPUT_TOKENS } from "@/lib/ai/limits";
 import type { Effort } from "@/lib/ai/models";
 import { chatTools } from "@/lib/ai/tools/registry";
@@ -11,11 +11,13 @@ import { compactionFor, saveCompaction } from "./compaction-store";
 import type { ChatModelSpec } from "./model";
 import { chatModel } from "./model-factory";
 import { systemInstructions } from "./system-prompt";
+import { estimatePromptTokens } from "./usage-iterations";
 import { waitForRun } from "./usage-store";
 
 /*
  * The summarization call of a turn that compacts (`compaction.ts`), run by
- * the `compactConversation` step. Same model, system prompt, tools and
+ * the `compactConversation` step, and of "Compact now" (`compact-now.ts`),
+ * run by `summarizeChat`. Same model, system prompt, tools and
  * thinking settings as the answer that follows (the API asks for that,
  * and it keeps the conversation's cached prefix), plus
  * `compaction: { type: "summarize" }`: the response is one signed
@@ -36,8 +38,31 @@ function toolDefinitions(): ToolSet {
 }
 
 /**
- * Summarize `messages` (every message before the turn's user message) and
- * store the block for `messageId`. Returns the block, or null when no
+ * Roughly what the context holds right after a summary: the system prompt,
+ * the tools and the block. An estimate (nothing has read it yet), until the
+ * next answer reports the real figure.
+ */
+export async function estimateCompactedContext(
+  summary: string,
+  features: ChatToolFeatures,
+): Promise<number> {
+  const active = new Set<string>(activeToolNames(features));
+  const tools = await Promise.all(
+    Object.entries(toolDefinitions())
+      .filter(([name]) => active.has(name))
+      .map(async ([name, tool]) => [
+        name,
+        tool.description,
+        JSON.stringify(await asSchema(tool.inputSchema).jsonSchema),
+      ]),
+  );
+  return estimatePromptTokens([systemInstructions(features), tools, summary]);
+}
+
+/**
+ * Summarize `messages` (every message before the turn's user message, or
+ * through the answer it was asked for at) and store the block for
+ * `messageId`. Returns the block, or null when no
  * summary came back: the turn then goes on with the whole history, and a
  * later turn tries again. A re-run finds the summary it already stored.
  */
@@ -57,6 +82,10 @@ export async function runCompaction(input: {
    * never read.
    */
   warmCache: boolean;
+  /** Asked for by the user: `messageId` is the answer it goes through. */
+  atAnswer?: boolean;
+  /** The user stopped it: the call is cut off and nothing is stored. */
+  abortSignal?: AbortSignal;
 }): Promise<CompactionBlock | null> {
   await waitForRun(input.runId, {
     userId: input.spec.userId,
@@ -89,6 +118,7 @@ export async function runCompaction(input: {
       // (no first-chunk or between-chunk deadline can apply), after reading
       // the whole conversation: one deadline for the call.
       timeout: { totalMs: COMPACTION_TIMEOUT_MS },
+      abortSignal: input.abortSignal,
       providerOptions: { anthropic },
     });
     const summary = compactionOf(await result.content);
@@ -103,8 +133,12 @@ export async function runCompaction(input: {
       runId: input.runId,
       modelId: input.spec.modelId,
       block: { messageId: input.messageId, ...summary },
+      atAnswer: input.atAnswer,
     });
   } catch (error) {
+    if (input.abortSignal?.aborted) {
+      return null;
+    }
     // The error's name only: a failed insert's message would carry the
     // summary (conversation content) into the server log.
     log.error(

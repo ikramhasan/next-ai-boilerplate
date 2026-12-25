@@ -140,6 +140,7 @@ export function decorationOf(row: RunRow): StreamDecoration {
     requestedModel: row.requestedModelId,
     effort: row.effort,
     base: (row.messageUsageBase as UsageSums | null) ?? null,
+    compacting: row.trigger === "compact",
   };
 }
 
