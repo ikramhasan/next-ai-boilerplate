@@ -10,6 +10,7 @@ import {
   SettingsShell,
 } from "@/components/settings/settings-shell";
 import type { StoryFile } from "@/components/storyboard/types";
+import type { AutoTopUpView } from "@/lib/billing/auto-top-up";
 import { isUpgrade } from "@/lib/billing/plans";
 import { AppStoryFrame } from "@/stories/fixtures/app-story-frame";
 import { later } from "@/stories/pages/auth-story-helpers";
@@ -51,6 +52,14 @@ function Fake({
   failing?: boolean;
 }) {
   const [subscription, setSubscription] = useState(initial);
+  const [autoTopUp, setAutoTopUp] = useState<AutoTopUpView>({
+    on: false,
+    choice: null,
+    hasCard: false,
+    offReason: null,
+    waiting: null,
+    canChange: true,
+  });
   const attempt = async (change: () => void): Promise<BillingResult> => {
     if (failing) {
       return later(
@@ -111,7 +120,31 @@ function Fake({
           // checkout.
           {...(subscription?.state === "active" ||
           subscription?.state === "ending"
-            ? { onBuyPack: () => attempt(() => undefined) }
+            ? {
+                onBuyPack: () => attempt(() => undefined),
+                autoTopUp: {
+                  view: autoTopUp,
+                  onSave: (choice) =>
+                    attempt(() =>
+                      setAutoTopUp({
+                        on: true,
+                        choice,
+                        hasCard: true,
+                        offReason: null,
+                        waiting: null,
+                        canChange: true,
+                      }),
+                    ),
+                  onTurnOff: () =>
+                    attempt(() =>
+                      setAutoTopUp((current) => ({
+                        ...current,
+                        on: false,
+                        offReason: "user",
+                      })),
+                    ),
+                },
+              }
             : {})}
         />
       </SettingsShell>

@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import {
   bigint,
+  boolean,
   check,
   index,
   integer,
@@ -10,6 +11,7 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 // Relative, not `@/`: drizzle-kit loads schema files without tsconfig paths.
+import { TOP_UP_OFF_REASONS } from "../../lib/billing/auto-top-up";
 import { BILLING_INTERVALS, PLAN_IDS } from "../../lib/billing/plans";
 import { BILLING_SOURCES, LIVE_STATUSES } from "../../lib/billing/types";
 import { primaryId, timestamps, timestamptz } from "../columns";
@@ -26,6 +28,9 @@ import { user } from "./auth";
  * - `billing_event`: the webhook inbox (`events.ts`).
  * - `credit_pack_order`: a credit pack checkout and, once paid, its order
  *   (`packs-store.ts`).
+ * - `auto_top_up`: a user's standing order for packs, and
+ *   `auto_top_up_charge`: each time their card was asked for one
+ *   (`auto-top-up-store.ts`).
  *
  * Every row carries `source` (live store, test store, mock): each backend
  * reads and writes only its own.
@@ -307,6 +312,178 @@ export const billingEvent = pgTable(
   ],
 );
 
+/**
+ * A user's auto top-up: buy `pack` when the balance is below
+ * `threshold_micros`, up to `monthly_limit_cents` a calendar month (UTC).
+ * Off until they pay for the first pack at a checkout, which saves their
+ * card at the provider; no card detail is ever here.
+ */
+export const autoTopUp = pgTable(
+  "auto_top_up",
+  {
+    id: primaryId(),
+    userId: uuid()
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    source: text({ enum: BILLING_SOURCES }).notNull(),
+    enabled: boolean().notNull(),
+    /** Why it is off; null while on. */
+    offReason: text({ enum: TOP_UP_OFF_REASONS }),
+    /** What they agreed to: this pack, at this price, for these credits. */
+    pack: text().notNull(),
+    priceCents: integer().notNull(),
+    creditMicros: bigint({ mode: "number" }).notNull(),
+    thresholdMicros: bigint({ mode: "number" }).notNull(),
+    /** Tax included. Automatic purchases only. */
+    monthlyLimitCents: integer().notNull(),
+    /**
+     * The provider's customer whose saved card is charged, from the
+     * checkout that saved it; null: no card to charge, so a checkout is
+     * needed to turn it on.
+     */
+    customerId: text(),
+    /**
+     * New each time a card is saved, and copied onto every purchase made
+     * with it: the provider keeps one customer when the card changes, so
+     * this is what tells an old card's purchase from the new one's.
+     */
+    cardKey: uuid(),
+    /**
+     * The permission the provider charged under last. Sent with later
+     * charges, so a card someone else saved for the same customer is
+     * refused, never charged.
+     */
+    consentId: text(),
+    /** The last payment before and after tax: the rate to expect. */
+    lastPriceCents: integer().notNull().default(0),
+    lastPaidCents: integer().notNull().default(0),
+    /** Not looked at before this; null: at any time. */
+    holdUntil: timestamptz(),
+    /** When to email that it was switched off; null: nothing to say. */
+    noticeDueAt: timestamptz(),
+    /** When it was last switched on or off. */
+    switchedAt: timestamptz().notNull().defaultNow(),
+    ...timestamps(),
+  },
+  (table) => [
+    uniqueIndex("auto_top_up_source_user_id_key").on(
+      table.source,
+      table.userId,
+    ),
+    // The provider holds one card per customer: one user charges it.
+    uniqueIndex("auto_top_up_source_customer_id_key").on(
+      table.source,
+      table.customerId,
+    ),
+    index("auto_top_up_user_id_idx").on(table.userId),
+    index("auto_top_up_notice_due_idx")
+      .on(table.noticeDueAt)
+      .where(sql`${table.noticeDueAt} is not null`),
+    check(
+      "auto_top_up_source_check",
+      sql`${table.source} in (${quoted(BILLING_SOURCES)})`,
+    ),
+    check(
+      "auto_top_up_off_reason_check",
+      sql`${table.offReason} in (${quoted(TOP_UP_OFF_REASONS)}) and not ${table.enabled} or ${table.offReason} is null and ${table.enabled}`,
+    ),
+    check(
+      "auto_top_up_card_check",
+      sql`(not ${table.enabled} or ${table.customerId} is not null) and (${table.customerId} is null) = (${table.cardKey} is null)`,
+    ),
+    check(
+      "auto_top_up_amounts_check",
+      sql`${table.priceCents} > 0 and ${table.creditMicros} > 0 and ${table.thresholdMicros} > 0 and ${table.monthlyLimitCents} >= ${table.priceCents}`,
+    ),
+  ],
+);
+
+const TOP_UP_CHARGE_STATUSES = ["open", "paid", "failed", "unknown"] as const;
+
+/**
+ * One automatic purchase, written before the provider is asked. Its id is
+ * the idempotency key, and the columns that make up the request never
+ * change, so asking again after a timeout is the same request and can
+ * never charge twice. While one is `open` the user has no other (a partial
+ * unique index), on any server.
+ */
+export const autoTopUpCharge = pgTable(
+  "auto_top_up_charge",
+  {
+    id: primaryId(),
+    userId: uuid()
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    source: text({ enum: BILLING_SOURCES }).notNull(),
+    /** The card it was asked of (`auto_top_up.card_key`). */
+    cardKey: uuid().notNull(),
+    // The request, frozen.
+    customerId: text().notNull(),
+    productId: text().notNull(),
+    consentId: text(),
+    pack: text().notNull(),
+    priceCents: integer().notNull(),
+    creditMicros: bigint({ mode: "number" }).notNull(),
+    /** What it should come to with tax; counts against the month's limit. */
+    expectedCents: integer().notNull(),
+    /**
+     * `open`: asked for, not settled. `paid`: the credits are granted.
+     * `failed`: no money was taken. `unknown`: the provider never said; it
+     * counts against the month, and a payment heard of later still grants.
+     */
+    status: text({ enum: TOP_UP_CHARGE_STATUSES }).notNull().default("open"),
+    /** How often the provider was asked to charge (with the same key). */
+    sends: integer().notNull().default(1),
+    /** The provider's charge and its checkout, once it said. */
+    chargeId: text(),
+    checkoutId: text(),
+    /** What was taken, tax included. */
+    paidCents: integer(),
+    /** The provider's code when no money was taken. Never shown to users. */
+    failure: text(),
+    /** When to ask about it again; null once settled. */
+    nextCheckAt: timestamptz(),
+    settledAt: timestamptz(),
+    /** When to email the receipt of it; null: nothing to say. */
+    noticeDueAt: timestamptz(),
+    ...timestamps(),
+  },
+  (table) => [
+    uniqueIndex("auto_top_up_charge_open_key")
+      .on(table.source, table.userId)
+      .where(sql`${table.status} = 'open'`),
+    // The month's total.
+    index("auto_top_up_charge_user_settled_idx").on(
+      table.userId,
+      table.settledAt,
+    ),
+    // Whose a checkout without our metadata is.
+    index("auto_top_up_charge_customer_idx").on(table.customerId),
+    index("auto_top_up_charge_next_check_idx")
+      .on(table.nextCheckAt)
+      .where(sql`${table.nextCheckAt} is not null`),
+    index("auto_top_up_charge_notice_due_idx")
+      .on(table.noticeDueAt)
+      .where(sql`${table.noticeDueAt} is not null`),
+    check(
+      "auto_top_up_charge_source_check",
+      sql`${table.source} in (${quoted(BILLING_SOURCES)})`,
+    ),
+    check(
+      "auto_top_up_charge_status_check",
+      sql`${table.status} in (${quoted(TOP_UP_CHARGE_STATUSES)})`,
+    ),
+    check(
+      "auto_top_up_charge_settled_check",
+      sql`(${table.status} = 'open') = (${table.settledAt} is null) and (${table.status} = 'open') = (${table.nextCheckAt} is not null) and (${table.status} = 'paid') = (${table.paidCents} is not null)`,
+    ),
+    check(
+      "auto_top_up_charge_amounts_check",
+      sql`${table.priceCents} > 0 and ${table.creditMicros} > 0 and ${table.expectedCents} >= ${table.priceCents} and ${table.sends} > 0`,
+    ),
+  ],
+);
+
 const PACK_ORDER_STATUSES = ["pending", "paid", "abandoned"] as const;
 
 /**
@@ -362,6 +539,16 @@ export const creditPackOrder = pgTable(
      * pack in the window is read again in turn, however many there are.
      */
     refundCheckedAt: timestamptz(),
+    /**
+     * Set on the checkout that turns auto top-up on: what the user chose,
+     * put in force when it is paid. Null on every other order.
+     */
+    topUpThresholdMicros: bigint({ mode: "number" }),
+    topUpMonthlyLimitCents: integer(),
+    /** The automatic purchase this order is; null: bought at a checkout. */
+    autoChargeId: uuid().references(() => autoTopUpCharge.id, {
+      onDelete: "set null",
+    }),
     ...timestamps(),
   },
   (table) => [
@@ -370,6 +557,8 @@ export const creditPackOrder = pgTable(
       table.checkoutId,
     ),
     index("credit_pack_order_user_id_idx").on(table.userId),
+    // One order per automatic purchase.
+    uniqueIndex("credit_pack_order_auto_charge_id_key").on(table.autoChargeId),
     // The scheduler's due rows.
     index("credit_pack_order_next_check_idx")
       .on(table.nextCheckAt)
@@ -386,6 +575,10 @@ export const creditPackOrder = pgTable(
       "credit_pack_order_status_check",
       sql`${table.status} in (${quoted(PACK_ORDER_STATUSES)})`,
     ),
+    check(
+      "credit_pack_order_top_up_check",
+      sql`(${table.topUpThresholdMicros} is null) = (${table.topUpMonthlyLimitCents} is null)`,
+    ),
     check("credit_pack_order_credits_check", sql`${table.creditMicros} > 0`),
     check(
       "credit_pack_order_price_check",
@@ -401,4 +594,6 @@ export const creditPackOrder = pgTable(
 export type BillingSubscriptionRow = typeof billingSubscription.$inferSelect;
 export type BillingAllowanceRow = typeof billingAllowance.$inferSelect;
 export type BillingEventRow = typeof billingEvent.$inferSelect;
+export type AutoTopUpRow = typeof autoTopUp.$inferSelect;
+export type AutoTopUpChargeRow = typeof autoTopUpCharge.$inferSelect;
 export type CreditPackOrderRow = typeof creditPackOrder.$inferSelect;

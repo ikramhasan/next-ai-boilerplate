@@ -336,3 +336,119 @@ describe("when it fails", () => {
     ).rejects.toBeInstanceOf(BillingUpstreamError);
   });
 });
+
+describe("charging a saved card", () => {
+  const request = {
+    key: "0190-key",
+    customerId: "cust_1",
+    productId: "prod_auto",
+    amountCents: 1000,
+    consentId: null,
+  };
+  const charge = {
+    id: "scc_1",
+    object: "saved_card_charge",
+    state: "charged",
+    consent_id: "consent_1",
+    checkout_id: "ch_1",
+    amount: 1200,
+    decline_category: null,
+  };
+
+  it("sends the key, the amount before tax, and the consent once known", async () => {
+    const { fetchImpl, calls } = scripted(json(charge, 201), json(charge, 201));
+    const backend = createCreemBackend({ apiKey: TEST_KEY, fetchImpl });
+    expect(await backend.chargeSavedCard(request)).toEqual({
+      charge: {
+        id: "scc_1",
+        state: "charged",
+        consentId: "consent_1",
+        checkoutId: "ch_1",
+        declineCode: null,
+      },
+    });
+    expect(calls[0]?.method).toBe("POST");
+    expect(calls[0]?.url.pathname).toBe("/v1/customers/cust_1/charge");
+    expect(calls[0]?.headers["Idempotency-Key"]).toBe("0190-key");
+    expect(calls[0]?.body).toEqual({
+      product_id: "prod_auto",
+      currency: "USD",
+      amount: 1000,
+    });
+    await backend.chargeSavedCard({ ...request, consentId: "consent_1" });
+    expect(calls[1]?.body).toMatchObject({ consent_id: "consent_1" });
+  });
+
+  it("looks up a customer's payments for a product, only those that went through", async () => {
+    const { fetchImpl, calls } = scripted(
+      json({
+        items: [
+          { id: "tran_1", status: "paid", amount: 1000 },
+          { id: "tran_2", status: "declined", amount: 1000 },
+          { id: "tran_3", status: "refunded", amount: 1000 },
+        ],
+      }),
+    );
+    expect(
+      await createCreemBackend({ apiKey: TEST_KEY, fetchImpl }).listPaymentIds({
+        customerId: "cust_1",
+        productId: "prod_auto",
+        since: new Date("2026-12-25T10:00:00.000Z"),
+      }),
+    ).toEqual(["tran_1", "tran_3"]);
+    expect(calls[0]?.method).toBe("GET");
+    expect(calls[0]?.url.pathname).toBe("/v1/transactions/search");
+    expect(Object.fromEntries(calls[0]?.url.searchParams ?? [])).toMatchObject({
+      customer_id: "cust_1",
+      product_id: "prod_auto",
+      created_after: "2026-12-25T10:00:00.000Z",
+    });
+  });
+
+  it("tells a decline and a refusal from an answer that settles nothing", async () => {
+    const ask = (answer: Response | Error) =>
+      createCreemBackend({
+        apiKey: TEST_KEY,
+        fetchImpl: scripted(answer).fetchImpl,
+      }).chargeSavedCard(request);
+
+    await expect(
+      ask(
+        json(
+          { ...charge, state: "declined", decline_category: "card_declined" },
+          402,
+        ),
+      ),
+    ).resolves.toMatchObject({
+      charge: { state: "declined", declineCode: "card_declined" },
+    });
+    await expect(
+      ask(json({ ...charge, state: "charging", checkout_id: null }, 202)),
+    ).resolves.toMatchObject({
+      charge: { state: "charging", checkoutId: null },
+    });
+    await expect(ask(json({ code: "consent_revoked" }, 422))).resolves.toEqual({
+      refused: "consent_revoked",
+    });
+    // Never repeated by the client itself, whatever went wrong.
+    for (const answer of [
+      json({ code: "saved_card_charge_busy" }, 503),
+      new TypeError("socket closed"),
+    ]) {
+      const { fetchImpl, calls } = scripted(answer);
+      await expect(
+        createCreemBackend({ apiKey: TEST_KEY, fetchImpl }).chargeSavedCard(
+          request,
+        ),
+      ).rejects.toMatchObject({ retryable: true });
+      expect(calls).toHaveLength(1);
+    }
+    await expect(
+      ask(json({ code: "saved_card_charges_unavailable" }, 403)),
+    ).rejects.toMatchObject({
+      retryable: false,
+      status: 403,
+      code: "saved_card_charges_unavailable",
+    });
+  });
+});

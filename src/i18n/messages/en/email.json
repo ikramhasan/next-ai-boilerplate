@@ -104,5 +104,18 @@
     "action": "Invite someone else",
     "footnote": "You are receiving this because you invited someone to {appName}.",
     "friend": "a friend"
+  },
+  "autoTopUpPaid": {
+    "subject": "{amount} credits added",
+    "body": "Hi {name}, your balance ran low, so we bought {amount} credits. Your card was charged {price}.",
+    "action": "View billing",
+    "footnote": "You turned on auto top-up in {appName}. Turn it off anytime in Settings, Billing."
+  },
+  "autoTopUpOff": {
+    "subject": "{appName} auto top-up is off",
+    "heading": "Auto top-up is off",
+    "body": "Hi {name}, {reason, select, declined {your card was declined, so we turned off auto top-up. You weren’t charged.} card {your saved card can no longer be charged, so we turned off auto top-up.} price {the credits you chose are no longer sold at that price, so we turned off auto top-up.} refunded {credits you bought were refunded, so we turned off auto top-up.} disputed {a payment was disputed, so we turned off auto top-up.} other {we couldn’t confirm your last payment, so we turned off auto top-up. If you were charged, the credits will be added.}}",
+    "action": "Turn it back on",
+    "footnote": "You are receiving this because auto top-up was on in {appName}."
   }
 }

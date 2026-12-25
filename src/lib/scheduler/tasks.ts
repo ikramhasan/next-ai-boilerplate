@@ -2,6 +2,7 @@ import "server-only";
 import { deliverOutbox } from "@/lib/analytics/outbox";
 import { cleanupUnattachedAttachments } from "@/lib/attachments/cleanup";
 import { settleDueAllowances } from "@/lib/billing/allowance";
+import { runAutoTopUps } from "@/lib/billing/auto-top-up-store";
 import { billingEnabled } from "@/lib/billing/config";
 import { processDueEvents, pruneEvents } from "@/lib/billing/events";
 import {
@@ -90,6 +91,24 @@ export const TASKS: readonly ScheduledTaskDefinition[] = [
       return events + overdue + settled + changes + packs + referrals === 0
         ? ""
         : `${events} event(s), ${overdue} overdue subscription(s) asked about, ${settled} user(s) settled, ${changes} plan change(s) sent, ${packs} pack checkout(s) asked about, ${referrals} referral(s) settled`;
+    },
+  },
+  {
+    // Credit packs bought on saved cards when a balance runs low, and the
+    // ones a bank or a timeout left open (src/lib/billing/auto-top-up-store.ts).
+    // Apart from `billing-work`: a slow bank must not hold that up.
+    name: "auto-top-up",
+    intervalMs: MINUTE,
+    leaseMs: 15 * MINUTE,
+    retryMs: MINUTE,
+    run: async () => {
+      if (!billingEnabled()) {
+        return "";
+      }
+      const { followed, looked } = await runAutoTopUps();
+      return followed + looked === 0
+        ? ""
+        : `${followed} open purchase(s) asked about, ${looked} low balance(s) looked at`;
     },
   },
   {

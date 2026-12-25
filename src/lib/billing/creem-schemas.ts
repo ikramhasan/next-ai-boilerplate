@@ -32,6 +32,8 @@ const productSchema = z.object({
   billing_period: z.string(),
   status: z.string().optional(),
   external_id: z.string().nullish(),
+  // Undocumented on an answer; read when it is there.
+  top_ups_enabled: z.boolean().optional(),
 });
 export type CreemProduct = z.infer<typeof productSchema>;
 
@@ -132,6 +134,7 @@ const checkoutSchema = z.object({
   checkout_url: z.string().optional(),
   metadata,
   subscription: idOrObject.nullish(),
+  customer: idOrObject.nullish(),
   // Expanded on a fetched checkout (an id on the answer to creating one).
   product: z.union([z.string().min(1), productSchema]).nullish(),
   units: z.number().int().positive().nullish(),
@@ -144,6 +147,8 @@ export interface CreemCheckout {
   url: string | null;
   /** `metadata.userId`: who the checkout was made for. */
   userId: string | null;
+  /** Who paid, at the provider; null before, or when it does not say. */
+  customerId: string | null;
   /** Set once the payment went through. */
   subscriptionId: string | null;
   /** `completed` once paid; `pending` before. */
@@ -162,6 +167,7 @@ export function parseCheckout(raw: unknown): CreemCheckout {
     id: data.id,
     url: data.checkout_url ?? null,
     userId: userIdOf(data.metadata),
+    customerId: data.customer ? idOf(data.customer) : null,
     subscriptionId: data.subscription ? idOf(data.subscription) : null,
     status: data.status ?? null,
     productExternalId:
@@ -210,6 +216,38 @@ export function parsePayment(raw: unknown): CreemPayment {
     amountPaidCents: data.amount_paid ?? data.amount ?? 0,
     refundedCents: data.refunded_amount ?? 0,
     orderId: data.order ? idOf(data.order) : null,
+  };
+}
+
+const savedCardChargeSchema = z.object({
+  id: z.string().min(1),
+  state: z.string().min(1),
+  consent_id: z.string().nullish(),
+  checkout_id: z.string().nullish(),
+  decline_category: z.string().nullish(),
+});
+
+/** A charge on a saved card, as the provider has it now. */
+export interface SavedCardCharge {
+  id: string;
+  /** `charged`, `declined`, `expired`, or a state it still moves on from. */
+  state: string;
+  /** The permission it was charged under. */
+  consentId: string | null;
+  /** The checkout the provider made for it: how the pack is granted. */
+  checkoutId: string | null;
+  /** Why no money was taken. */
+  declineCode: string | null;
+}
+
+export function parseSavedCardCharge(raw: unknown): SavedCardCharge {
+  const data = savedCardChargeSchema.parse(raw);
+  return {
+    id: data.id,
+    state: data.state,
+    consentId: data.consent_id ?? null,
+    checkoutId: data.checkout_id ?? null,
+    declineCode: data.decline_category ?? null,
   };
 }
 

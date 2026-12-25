@@ -240,6 +240,13 @@ export const env = createEnv({
      * Creem (tests, e2e). Wins over CREEM_API_KEY when both are set.
      */
     CREEM_MOCK: z.stringbool().default(false),
+    /**
+     * Offer auto top-up (`src/lib/billing/auto-top-up.ts`). Only once Creem
+     * has enabled card-on-file charges for the store (on request: until
+     * then it refuses every charge) and `pnpm billing:provision` has run
+     * with this set. The mock always offers it.
+     */
+    CREEM_AUTO_TOP_UP: z.stringbool().default(false),
 
     /**
      * PostHog's API, used only to delete a person when their account is

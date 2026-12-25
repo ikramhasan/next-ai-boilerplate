@@ -4,6 +4,8 @@ import { siteConfig } from "@/config/site";
 vi.mock("server-only", () => ({}));
 
 const {
+  autoTopUpOffTemplate,
+  autoTopUpPaidTemplate,
   chatSharedTemplate,
   emailChangeCodeTemplate,
   emailChangedTemplate,
@@ -347,5 +349,47 @@ describe("referral emails", () => {
       url,
     });
     expect(text).not.toContain("credits");
+  });
+
+  it("says what a purchase took, and words every reason auto top-up stopped", () => {
+    for (const locale of ["en", "bn"] as const) {
+      const paid = autoTopUpPaidTemplate({
+        locale,
+        name: hostile,
+        creditMicros: 1_000_000_000,
+        paidCents: 1250,
+        url: "https://app.test/settings/billing",
+      });
+      expect(paid.html).not.toContain("<img src=x");
+      expect(paid.text).toContain("https://app.test/settings/billing");
+      const bodies = (
+        [
+          "declined",
+          "card",
+          "price",
+          "refunded",
+          "disputed",
+          "unknown",
+        ] as const
+      ).map(
+        (reason) =>
+          autoTopUpOffTemplate({
+            locale,
+            name: "Ada",
+            reason,
+            url: "https://app.test/settings/billing",
+          }).text,
+      );
+      expect(new Set(bodies).size).toBe(6);
+    }
+    expect(
+      autoTopUpPaidTemplate({
+        locale: "en",
+        name: "Ada",
+        creditMicros: 1_000_000_000,
+        paidCents: 1250,
+        url: "https://app.test/b",
+      }).text,
+    ).toContain("$12.50");
   });
 });

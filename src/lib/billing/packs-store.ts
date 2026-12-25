@@ -8,6 +8,7 @@ import {
   gt,
   inArray,
   isNotNull,
+  isNull,
   lte,
   sql,
 } from "drizzle-orm";
@@ -18,6 +19,12 @@ import { MICRO_CREDITS_PER_CREDIT } from "@/lib/ai/limits";
 import { queueBillingEvent } from "@/lib/analytics/outbox";
 import { appOrigin } from "@/lib/auth/route";
 import { databaseNow, lockUser } from "./allowance";
+import {
+  chargeBehindCheckout,
+  settlePaidCharge,
+  switchOff,
+  turnOnFromOrder,
+} from "./auto-top-up-state";
 import { getBackend } from "./backend";
 import { billingEnabled, billingSource } from "./config";
 import type { CreemCheckout, CreemPayment } from "./creem-schemas";
@@ -36,7 +43,7 @@ import { providerLink } from "./manage";
 import {
   CREDIT_PACKS,
   type CreditPack,
-  externalIdOfPack,
+  isAutoPackProduct,
   type PackId,
   packOfExternalId,
   packRefundMicros,
@@ -98,7 +105,7 @@ const msFromNow = (ms: number) =>
  * Stop watching the user's oldest open checkouts beyond the newest few.
  * They stay `pending`: a webhook or the buyer's return still grants them.
  */
-async function unwatchOldCheckouts(userId: string): Promise<void> {
+export async function unwatchOldCheckouts(userId: string): Promise<void> {
   const watched = await db
     .select({ id: creditPackOrder.id })
     .from(creditPackOrder)
@@ -108,6 +115,8 @@ async function unwatchOldCheckouts(userId: string): Promise<void> {
         eq(creditPackOrder.userId, userId),
         eq(creditPackOrder.status, "pending"),
         isNotNull(creditPackOrder.nextCheckAt),
+        // An automatic purchase is money taken already: always watched.
+        isNull(creditPackOrder.autoChargeId),
       ),
     )
     .orderBy(desc(creditPackOrder.createdAt))
@@ -182,7 +191,12 @@ export type PackSyncResult =
   | { outcome: "ignored"; reason: string };
 
 /** Payment statuses a pack is first granted on (a refund is applied after). */
-const PAID_PAYMENT_STATUSES = ["paid", "refunded", "partially_refunded"];
+const PAID_PAYMENT_STATUSES = [
+  "paid",
+  "refunded",
+  "partialRefund",
+  "partially_refunded",
+];
 
 function orderRow(tx: Transaction | typeof db, checkoutId: string) {
   return tx
@@ -247,6 +261,8 @@ async function applyRefunds(
       ),
       currency: PLAN_CURRENCY,
     });
+    // The balance just dropped: buying a pack for it would undo the refund.
+    await switchOff(tx, order.userId, "refunded");
   }
   return Math.max(due, taken);
 }
@@ -281,7 +297,7 @@ function judgePaidCheckout(
     // more than this app). Not ours, nothing to say.
     return { outcome: "ignored", reason: "not a credit pack's product" };
   }
-  if (row && externalIdOfPack(row.pack) !== checkout.productExternalId) {
+  if (row && row.pack !== pack.id) {
     log.error(
       `[billing] pack checkout ${checkout.id} is for ${checkout.productExternalId}, our row for ${row.pack}`,
     );
@@ -306,6 +322,8 @@ function writePaidPack(input: {
   transactionId: string;
   pack: CreditPack;
   hadRow: boolean;
+  /** The automatic purchase this is, when it has no row yet. */
+  autoChargeId: string | null;
   payment: CreemPayment;
 }): Promise<PackSyncResult> {
   const { userId, checkout, transactionId, pack, payment } = input;
@@ -325,6 +343,7 @@ function writePaidPack(input: {
           checkoutId: checkout.id,
           pack: pack.id,
           creditMicros: pack.credits * MICRO_CREDITS_PER_CREDIT,
+          autoChargeId: input.autoChargeId,
         })
         .onConflictDoNothing();
     }
@@ -371,6 +390,8 @@ function writePaidPack(input: {
         revenue: listCents(order),
         currency: PLAN_CURRENCY,
       });
+      await settlePaidCharge(tx, order, payment);
+      await turnOnFromOrder(tx, order, checkout, payment);
     }
     const takenBackMicros = await applyRefunds(tx, order, payment);
     return {
@@ -382,6 +403,37 @@ function writePaidPack(input: {
       paymentRefunded: showsRefund(payment),
     };
   });
+}
+
+/**
+ * Whose a paid checkout is. Our row says so; a checkout we have no row for
+ * (the row's write failed after the checkout was made) says so in the
+ * metadata our checkout put there. Never an email. The checkout of an
+ * automatic purchase is the provider's own and says nothing: until its
+ * row is written, the purchase we asked for does.
+ */
+async function ownerOf(
+  checkout: CreemCheckout,
+  row: CreditPackOrderRow | undefined,
+  pack: CreditPack,
+): Promise<{ userId: string | null; autoChargeId: string | null }> {
+  if (row) {
+    return { userId: row.userId, autoChargeId: row.autoChargeId };
+  }
+  if (isAutoPackProduct(checkout.productExternalId)) {
+    const purchase = await chargeBehindCheckout(db, checkout, pack.id);
+    const named = checkout.userId;
+    if (purchase && (named === null || named === purchase.userId)) {
+      return { userId: purchase.userId, autoChargeId: purchase.id };
+    }
+    // Our own answer may have written the row, and settled the purchase,
+    // since this began.
+    const [written] = await orderRow(db, checkout.id);
+    if (written) {
+      return { userId: written.userId, autoChargeId: written.autoChargeId };
+    }
+  }
+  return { userId: checkout.userId, autoChargeId: null };
 }
 
 /**
@@ -424,10 +476,7 @@ export async function syncPackCheckout(
   ) {
     return { outcome: "pending" };
   }
-  // Our row says whose it is; a checkout we have no row for (the row's
-  // write failed after the checkout was made) says so in the metadata our
-  // checkout put there. Never an email.
-  const userId = row?.userId ?? checkout.userId;
+  const { userId, autoChargeId } = await ownerOf(checkout, row, judged.pack);
   if (!userId) {
     log.error(
       "[billing] pack checkout %s was paid with no user of ours in it: refund it at the provider",
@@ -441,6 +490,7 @@ export async function syncPackCheckout(
     transactionId,
     pack: judged.pack,
     hadRow: row !== undefined,
+    autoChargeId,
     payment,
   });
 }

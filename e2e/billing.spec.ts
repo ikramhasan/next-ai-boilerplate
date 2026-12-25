@@ -539,3 +539,88 @@ test("the billing page speaks Bengali", async ({ page, baseURL }) => {
   ).toBeVisible();
   expect(problems).toEqual([]);
 });
+
+const topUp = (page: Page) =>
+  page.locator("#auto-top-up").filter({ visible: true });
+
+/** Spend the user's credits down to `left`, as answers would. */
+async function spendDownTo(userId: string, left: number) {
+  await db.query(
+    `insert into tool_charge (user_id, charge_key, tool_name, operation, units,
+       price_per_thousand_nano_usd, cost_nano_usd, credit_markup_bps, credit_micros)
+     select $1::uuid, 'e2e:' || gen_random_uuid(), 'test', 'test', 1, 0, 0, 0,
+       (select coalesce(sum(amount_micros), 0) from credit_grant where user_id = $1::uuid)
+       - (select coalesce(sum(credit_micros), 0) from charge where user_id = $1::uuid)
+       - $2::bigint * 1000000`,
+    [userId, left],
+  );
+}
+
+async function packsOf(userId: string): Promise<number> {
+  const result = await db.query<{ packs: string }>(
+    "select count(*) as packs from credit_grant where user_id = $1 and kind = 'credit_pack'",
+    [userId],
+  );
+  return Number(result.rows[0]?.packs);
+}
+
+test("auto top-up: on by buying a pack, buys the next by itself, stops at a decline, and off in one click", async ({
+  page,
+  baseURL,
+}) => {
+  const problems = watchConsole(page);
+  const session = await signedIn(page, baseURL, "billing-top-up");
+  await subscribe(page, "plus");
+
+  const toggle = topUp(page).getByRole("switch", { name: "Auto top-up" });
+  await expect(toggle).not.toBeChecked();
+  await toggle.click();
+  const dialog = page.getByRole("dialog", { name: "Auto top-up" });
+  await expect(dialog).toContainText("You buy the first 1,000 credits now.");
+  // A bigger pack brings a level and a limit that fit it.
+  await dialog.getByLabel("Buy").click();
+  await page.getByRole("option", { name: "5,000 credits for $50" }).click();
+  await expect(dialog.getByLabel("Monthly limit, tax included")).toContainText(
+    "$100",
+  );
+  await dialog.getByLabel("Buy").click();
+  await page.getByRole("option", { name: "1,000 credits for $10" }).click();
+  await dialog.getByRole("button", { name: "Continue to payment" }).click();
+  await expect(page).toHaveURL(/\/mock-checkout\?checkout=/);
+  await page.getByRole("button", { name: "Pay $10" }).click();
+
+  await expect(page).toHaveURL(/\/settings\/billing$/);
+  await expect(toggle).toBeChecked();
+  await expect(topUp(page)).toContainText(
+    "1,000 credits for $10 when below 250",
+  );
+  expect(await packsOf(session.userId)).toBe(1);
+
+  await spendDownTo(session.userId, 100);
+  await step(page, baseURL, "run-auto-top-ups");
+  expect(await packsOf(session.userId)).toBe(2);
+
+  await step(page, baseURL, "card-declines");
+  await spendDownTo(session.userId, 100);
+  await step(page, baseURL, "run-auto-top-ups");
+  expect(await packsOf(session.userId)).toBe(2);
+  await page.reload(HYDRATED);
+  await expect(topUp(page)).toContainText("Your card was declined");
+  await expect(toggle).not.toBeChecked();
+
+  // The card is still saved: no checkout to turn it on again.
+  await step(page, baseURL, "card-pays");
+  await toggle.click();
+  await expect(dialog).toContainText("Your saved card is charged $10");
+  await dialog.getByRole("button", { name: "Turn on" }).click();
+  await expect(toggle).toBeChecked();
+  await expect.poll(() => packsOf(session.userId)).toBe(3);
+
+  await toggle.click();
+  await expect(toggle).not.toBeChecked();
+  await expect(topUp(page)).toContainText("Off");
+  await spendDownTo(session.userId, 100);
+  await step(page, baseURL, "run-auto-top-ups");
+  expect(await packsOf(session.userId)).toBe(3);
+  expect(problems).toEqual([]);
+});

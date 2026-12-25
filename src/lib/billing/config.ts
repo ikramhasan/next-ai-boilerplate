@@ -37,3 +37,12 @@ const MOCK_WEBHOOK_SECRET = "whsec_mock_billing";
 export function webhookSecret(): string | undefined {
   return billingMocked() ? MOCK_WEBHOOK_SECRET : env.CREEM_WEBHOOK_SECRET;
 }
+
+/**
+ * Whether auto top-up is offered and runs. The provider enables charging a
+ * saved card per store, on request, and there is no way to ask it: the
+ * operator says so (`CREEM_AUTO_TOP_UP`).
+ */
+export function autoTopUpEnabled(): boolean {
+  return billingMocked() || (billingEnabled() && env.CREEM_AUTO_TOP_UP);
+}

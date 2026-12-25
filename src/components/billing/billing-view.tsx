@@ -45,6 +45,7 @@ import { isUpgrade, PLANS, type PlanChoice } from "@/lib/billing/plans";
 import type { BillingSubscriptionView } from "@/lib/billing/types";
 import { formatCredits } from "@/lib/credits/format";
 import type { ReferralTerms } from "@/lib/referrals/limits";
+import { AutoTopUpCard, type AutoTopUpCardProps } from "./auto-top-up-card";
 import { PackPicker } from "./pack-picker";
 import { PlanPicker } from "./plan-picker";
 
@@ -53,7 +54,8 @@ import { PlanPicker } from "./plan-picker";
  * With one: the plan, its price, when it renews (or ends, or that the
  * payment failed), and what can be done about it (one button for the
  * thing that matters now, the rest in a menu); and, while the plan is
- * paid, a second card of credit packs to top it up with.
+ * paid, a second card of credit packs to top it up with and one to buy
+ * them automatically (`auto-top-up-card.tsx`).
  *
  * Every change goes to the server through the handlers (server actions on
  * the page, fakes in stories) and shows once the page has the new state;
@@ -84,6 +86,8 @@ export interface BillingViewProps {
    * Absent: no packs are offered (no plan, or one that is not paid).
    */
   onBuyPack?: (pack: PackId) => Promise<BillingResult>;
+  /** Auto top-up; absent: not offered, and not on. */
+  autoTopUp?: AutoTopUpCardProps;
   /** Credits an invited user gets for subscribing; 0 when none. */
   rewardMicros?: number;
   /** What inviting someone is worth; absent while referrals are off. */
@@ -124,6 +128,7 @@ export function BillingView(props: BillingViewProps) {
       {props.subscription && props.onBuyPack ? (
         <BuyCredits onBuyPack={props.onBuyPack} />
       ) : null}
+      {props.autoTopUp ? <AutoTopUpCard {...props.autoTopUp} /> : null}
       {props.referralTerms ? <InviteFriends {...props.referralTerms} /> : null}
     </>
   );

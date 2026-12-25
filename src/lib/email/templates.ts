@@ -1,6 +1,8 @@
 import { siteConfig } from "@/config/site";
 import { intlLocale, type Locale } from "@/i18n/config";
 import { getServerTranslator } from "@/i18n/server";
+import type { TopUpOffReason } from "@/lib/billing/auto-top-up";
+import { formatPrice } from "@/lib/billing/format";
 import { formatCredits } from "@/lib/credits/format";
 import { firstNameOf } from "@/lib/referrals/names";
 
@@ -372,6 +374,69 @@ export function referralRewardTemplate(input: {
       heading: t("referralReward.subject", { amount }),
       paragraphs: [escapeHtml(body)],
       action: { label: t("referralReward.action"), url },
+      footnote,
+    }),
+    text: [body, "", url, "", footnote].join("\n"),
+  };
+}
+
+/** A pack was bought on the user's saved card (`auto-top-up-store.ts`). */
+export function autoTopUpPaidTemplate(input: {
+  locale: Locale;
+  name: string;
+  creditMicros: number;
+  /** What the card was charged, tax included. */
+  paidCents: number;
+  /** The billing page, where it is turned off. */
+  url: string;
+}): EmailContent {
+  const { locale, url } = input;
+  const t = getServerTranslator(locale, "email");
+  const amount = formatCredits(input.creditMicros, locale);
+  const body = t("autoTopUpPaid.body", {
+    name: displayName(input.name),
+    amount,
+    price: formatPrice(input.paidCents, locale),
+  });
+  const footnote = t("autoTopUpPaid.footnote", { appName });
+  return {
+    subject: t("autoTopUpPaid.subject", { amount }),
+    html: layout({
+      locale,
+      t,
+      preheader: body,
+      heading: t("autoTopUpPaid.subject", { amount }),
+      paragraphs: [escapeHtml(body)],
+      action: { label: t("autoTopUpPaid.action"), url },
+      footnote,
+    }),
+    text: [body, "", url, "", footnote].join("\n"),
+  };
+}
+
+/** Auto top-up was switched off without the user asking. */
+export function autoTopUpOffTemplate(input: {
+  locale: Locale;
+  name: string;
+  reason: TopUpOffReason;
+  url: string;
+}): EmailContent {
+  const { locale, url } = input;
+  const t = getServerTranslator(locale, "email");
+  const body = t("autoTopUpOff.body", {
+    name: displayName(input.name),
+    reason: input.reason,
+  });
+  const footnote = t("autoTopUpOff.footnote", { appName });
+  return {
+    subject: t("autoTopUpOff.subject", { appName }),
+    html: layout({
+      locale,
+      t,
+      preheader: body,
+      heading: t("autoTopUpOff.heading"),
+      paragraphs: [escapeHtml(body)],
+      action: { label: t("autoTopUpOff.action"), url },
       footnote,
     }),
     text: [body, "", url, "", footnote].join("\n"),

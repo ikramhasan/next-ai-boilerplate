@@ -47,6 +47,7 @@ interface StoreProduct {
   billing_type: string;
   billing_period: string;
   status?: string | undefined;
+  top_ups_enabled?: boolean | undefined;
 }
 
 interface ExpectedProduct {
@@ -100,4 +101,17 @@ export function packProductProblems(
   pack: PackId,
 ): string[] {
   return mismatches(product, expectedPackProduct(pack));
+}
+
+/** And for a pack's auto top-up product, which must save the card. */
+export function autoPackProductProblems(
+  product: StoreProduct,
+  pack: PackId,
+): string[] {
+  const problems = mismatches(product, expectedPackProduct(pack));
+  // The provider may leave the field out: only a plain "no" is a problem.
+  if (product.top_ups_enabled === false) {
+    problems.push("Auto top-ups is off");
+  }
+  return problems;
 }

@@ -22,9 +22,12 @@ import {
   keepCurrentPlanAction,
   openPortalAction,
   resumePlanAction,
+  setAutoTopUpAction,
   startCheckoutAction,
   startPackCheckoutAction,
+  turnOffAutoTopUpAction,
 } from "@/lib/billing/actions";
+import type { AutoTopUpView } from "@/lib/billing/auto-top-up";
 import { formatCredits } from "@/lib/credits/format";
 import type { ReferralTerms } from "@/lib/referrals/limits";
 
@@ -46,6 +49,7 @@ export function BillingForm({
   checkoutId,
   purchase,
   packs,
+  autoTopUp,
   rewardMicros,
   referralTerms,
 }: {
@@ -56,6 +60,8 @@ export function BillingForm({
   purchase: "plan" | "credits";
   /** Credit packs are offered (a paid plan). */
   packs: boolean;
+  /** Auto top-up as it stands; null: not offered. */
+  autoTopUp: AutoTopUpView | null;
   /** Credits an invited user gets for subscribing; 0 when none. */
   rewardMicros: number;
   /** What inviting someone is worth; null while referrals are off. */
@@ -103,6 +109,22 @@ export function BillingForm({
           ? {
               onBuyPack: async (pack) =>
                 leaveFor(await startPackCheckoutAction({ pack })),
+            }
+          : {})}
+        {...(autoTopUp
+          ? {
+              autoTopUp: {
+                view: autoTopUp,
+                onSave: async (choice) => {
+                  const result = await setAutoTopUpAction(choice);
+                  if (result.ok && result.data.url) {
+                    window.location.assign(result.data.url);
+                    return { ok: true, leaving: true };
+                  }
+                  return changed(result);
+                },
+                onTurnOff: async () => changed(await turnOffAutoTopUpAction()),
+              },
             }
           : {})}
       />
