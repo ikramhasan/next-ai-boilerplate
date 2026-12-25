@@ -196,7 +196,7 @@ export function UserMenu({
               render={<Link href="/shared" onNavigate={onNavigate} />}
             >
               <UsersIcon />
-              {t("sharedWithMe")}
+              {t("sharedChats")}
               {badge ? (
                 <Badge
                   variant="soft"

@@ -341,6 +341,7 @@ function Settings() {
           <AdminSwitches
             signupsEnabled
             chatEnabled={false}
+            publicLinksEnabled
             updatedAt={ADMIN_NOW}
           />
         </AdminSection>

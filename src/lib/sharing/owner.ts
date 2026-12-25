@@ -1,19 +1,24 @@
 import { localOnly, log } from "@/lib/log";
 import "server-only";
-import { and, asc, eq, inArray, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { db } from "@/db/client";
 import { user } from "@/db/schema/auth";
 import { chat } from "@/db/schema/chat";
 import { chatShare, chatShareRecipient } from "@/db/schema/share";
 import { DEFAULT_LOCALE, isLocale, type Locale } from "@/i18n/config";
 import type { MessageKey } from "@/i18n/keys";
+import { readAppSettings } from "@/lib/admin/enforcement";
 import { consumeRateLimit } from "@/lib/auth/rate-limit";
 import { sendEmail } from "@/lib/email/send";
 import { chatSharedTemplate } from "@/lib/email/templates";
 import { normalizeShareEmail, normalizeShareEmails } from "./emails";
 import { MAX_SHARE_RECIPIENTS, SHARE_INVITES_PER_DAY } from "./limits";
 import { shareUrl } from "./links";
-import type { ChatShareState } from "./types";
+import type {
+  ChatShareSettings,
+  ChatShareState,
+  SharedByMeItem,
+} from "./types";
 
 /*
  * The owner's side of sharing: the share dialog's data and every change to
@@ -27,6 +32,9 @@ import type { ChatShareState } from "./types";
  * for a chat with nothing on screen. Changes that may create the share
  * lock the chat row first, so concurrent requests for one chat run one
  * after another and end with one share.
+ *
+ * A link an admin took down (`taken_down_at`) stays the chat's share: every
+ * change that would share the chat again, and stopping, is refused.
  */
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -40,6 +48,10 @@ export type ShareErrorCode =
   | "busy"
   /** Nothing to share: the chat shows no messages. */
   | "empty"
+  /** An admin took this chat's link down (or that of one it branched off). */
+  | "removed"
+  /** "Anyone with the link" while an admin has public links switched off. */
+  | "public-off"
   /** More than `MAX_SHARE_RECIPIENTS` addresses. */
   | "too-many-recipients"
   /** More than `SHARE_INVITES_PER_DAY` invitation emails. */
@@ -54,6 +66,8 @@ const MESSAGES: Record<
   "not-shared": { key: "sharing.errors.notShared" },
   busy: { key: "sharing.errors.busy" },
   empty: { key: "sharing.errors.empty" },
+  removed: { key: "sharing.errors.removed" },
+  "public-off": { key: "sharing.errors.publicOff" },
   "too-many-recipients": {
     key: "sharing.errors.tooManyRecipients",
     values: { max: MAX_SHARE_RECIPIENTS },
@@ -117,12 +131,37 @@ function currentLeaf(row: {
   return row.selectedLeafId;
 }
 
+/**
+ * Throws `removed` when this chat's link was taken down, or that of a chat
+ * it was branched off (a branch holds the same messages, one click away).
+ */
+async function refuseRemoved(tx: Tx, chatId: string): Promise<void> {
+  const found = await tx.execute(sql`
+    with recursive origin as (
+      select ${chat.id} as id, ${chat.branchedFromChatId} as parent_id, 0 as depth
+      from ${chat} where ${chat.id} = ${chatId}
+      union all
+      select c.id, c.branched_from_chat_id, origin.depth + 1
+      from ${chat} c join origin on c.id = origin.parent_id
+      where origin.depth < 100
+    )
+    select 1 from origin
+    join ${chatShare} on ${chatShare.chatId} = origin.id
+    where ${chatShare.takenDownAt} is not null
+    limit 1
+  `);
+  if (found.rows.length > 0) {
+    throw new ShareError("removed");
+  }
+}
+
 /** The chat's share, created (snapshot = the current leaf) if it has none. */
 async function ensureShare(
   tx: Tx,
   owned: Awaited<ReturnType<typeof lockOwnedChat>>,
   userId: string,
 ) {
+  await refuseRemoved(tx, owned.id);
   const [existing] = await tx
     .select({ id: chatShare.id })
     .from(chatShare)
@@ -136,6 +175,8 @@ async function ensureShare(
     .onConflictDoNothing({ target: chatShare.chatId })
     .returning({ id: chatShare.id });
   if (created) {
+    // The insert waits for an admin's decision about this user: look again.
+    await refuseRemoved(tx, owned.id);
     return created;
   }
   // Unreachable while the chat row is locked; kept for safety.
@@ -150,13 +191,13 @@ async function ensureShare(
 }
 
 /**
- * The share dialog's data: `{ share: null }` when the chat is not shared,
- * null when the chat is missing or someone else's.
+ * The chat's share as its owner sees it: `{ share: null }` when the chat is
+ * not shared, null when the chat is missing or someone else's.
  */
 export async function getChatShare(
   userId: string,
   chatId: string,
-): Promise<{ share: ChatShareState | null } | null> {
+): Promise<Pick<ChatShareSettings, "share"> | null> {
   const id = chatIdOf(chatId);
   if (!id) {
     return null;
@@ -168,6 +209,7 @@ export async function getChatShare(
       isPublic: chatShare.isPublic,
       leafMessageId: chatShare.leafMessageId,
       snapshotAt: chatShare.snapshotAt,
+      takenDownAt: chatShare.takenDownAt,
     })
     .from(chat)
     .leftJoin(chatShare, eq(chatShare.chatId, chat.id))
@@ -204,7 +246,61 @@ export async function getChatShare(
         invitedAt: recipient.createdAt.toISOString(),
         emailed: recipient.emailedAt !== null,
       })),
+      removed: row.takenDownAt !== null,
     },
+  };
+}
+
+/** The share dialog's data; null when the chat is missing or not theirs. */
+export async function getChatShareSettings(
+  userId: string,
+  chatId: string,
+): Promise<ChatShareSettings | null> {
+  const [state, settings] = await Promise.all([
+    getChatShare(userId, chatId),
+    readAppSettings(),
+  ]);
+  return state && { ...state, publicLinks: settings.publicLinksEnabled };
+}
+
+/**
+ * "Shared by me": the user's shares, newest first, at most `limit`; `more`
+ * when there are others. Who was invited is a count: the dialog names them.
+ */
+export async function listSharedByMe(
+  userId: string,
+  limit: number,
+): Promise<{ items: SharedByMeItem[]; more: boolean }> {
+  const rows = await db
+    .select({
+      shareId: chatShare.id,
+      chatId: chatShare.chatId,
+      title: chat.title,
+      isPublic: chatShare.isPublic,
+      sharedAt: chatShare.createdAt,
+      takenDownAt: chatShare.takenDownAt,
+      people: sql<number>`(
+        select count(*)::int from ${chatShareRecipient}
+        where ${chatShareRecipient.shareId} = ${chatShare.id}
+      )`,
+    })
+    .from(chatShare)
+    .innerJoin(chat, eq(chat.id, chatShare.chatId))
+    .where(eq(chatShare.userId, userId))
+    .orderBy(desc(chatShare.createdAt), desc(chatShare.id))
+    .limit(limit + 1);
+  return {
+    items: rows.slice(0, limit).map((row) => ({
+      shareId: row.shareId,
+      chatId: row.chatId,
+      title: row.title,
+      url: shareUrl(row.shareId),
+      isPublic: row.isPublic,
+      people: row.people,
+      sharedAt: row.sharedAt.toISOString(),
+      removed: row.takenDownAt !== null,
+    })),
+    more: rows.length > limit,
   };
 }
 
@@ -433,6 +529,7 @@ export async function removeShareRecipient(
  * Open the share to anyone with the link, or back to invited people only.
  * Turning it on creates the share if needed (a snapshot of the current
  * branch); turning it off when the chat is not shared changes nothing.
+ * Refused while public links are switched off (turning it off never is).
  */
 export async function setSharePublic(
   userId: string,
@@ -444,6 +541,9 @@ export async function setSharePublic(
     throw new ShareError("not-found");
   }
   if (isPublic) {
+    if (!(await readAppSettings()).publicLinksEnabled) {
+      throw new ShareError("public-off");
+    }
     await db.transaction(async (tx) => {
       const owned = await lockOwnedChat(tx, userId, id);
       const share = await ensureShare(tx, owned, userId);
@@ -478,6 +578,7 @@ export async function updateShareSnapshot(
     if (!share) {
       throw new ShareError("not-shared");
     }
+    await refuseRemoved(tx, owned.id);
     await tx
       .update(chatShare)
       .set({ leafMessageId: currentLeaf(owned), snapshotAt: sql`now()` })
@@ -489,7 +590,8 @@ export async function updateShareSnapshot(
 /**
  * Stop sharing: the share and its recipients are deleted, so the link stops
  * working at once and sharing again makes a new link. False when the chat
- * is missing or someone else's.
+ * is missing or someone else's. A link that was taken down is refused
+ * (`removed`): stopping it would let the chat be shared again.
  */
 export async function stopSharing(
   userId: string,
@@ -508,6 +610,15 @@ export async function stopSharing(
   }
   await db
     .delete(chatShare)
-    .where(and(eq(chatShare.chatId, owned.id), eq(chatShare.userId, userId)));
+    .where(
+      and(
+        eq(chatShare.chatId, owned.id),
+        eq(chatShare.userId, userId),
+        isNull(chatShare.takenDownAt),
+      ),
+    );
+  if ((await getChatShare(userId, owned.id))?.share?.removed) {
+    throw new ShareError("removed");
+  }
   return true;
 }

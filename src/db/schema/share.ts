@@ -10,6 +10,10 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 // Relative, not `@/`: drizzle-kit loads schema files without tsconfig paths.
+import {
+  MAX_REPORT_NOTE_CHARS,
+  SHARE_REPORT_REASONS,
+} from "../../lib/sharing/limits";
 import { primaryId, timestamps, timestamptz } from "../columns";
 import { user } from "./auth";
 import { chat, message } from "./chat";
@@ -32,6 +36,11 @@ import { chat, message } from "./chat";
  * - Stopping sharing deletes the row (recipients cascade); sharing again
  *   makes a new id, so an old link stays dead. Deleting the chat, its
  *   messages or the account deletes the share too.
+ * - An admin's takedown keeps the row and sets `taken_down_at`: the link is
+ *   dead for everyone and, while the row is there, the chat cannot be
+ *   shared again.
+ *
+ *   chat ── share_report (what viewers of a public link reported)
  */
 
 export const chatShare = pgTable(
@@ -47,6 +56,11 @@ export const chatShare = pgTable(
     isPublic: boolean().notNull().default(false),
     /** When `leaf_message_id` was last set. */
     snapshotAt: timestamptz().notNull().defaultNow(),
+    /**
+     * An admin took the link down (`src/lib/admin/share-reports.ts`): it
+     * opens for nobody, and the owner can neither stop nor share again.
+     */
+    takenDownAt: timestamptz(),
     ...timestamps(),
   },
   (table) => [
@@ -106,6 +120,58 @@ export const chatShareRecipient = pgTable(
     check(
       "chat_share_recipient_email_lower_check",
       sql`${table.email} = lower(${table.email})`,
+    ),
+  ],
+);
+
+const SHARE_REPORT_RESOLUTIONS = ["removed", "dismissed"] as const;
+
+/**
+ * A viewer's report of a public link (`src/lib/sharing/reports.ts`). It
+ * says what was reported and why, and nothing about who reported it: no
+ * account, address or browser is stored, so there is nothing to leak to the
+ * owner. It belongs to the chat, not the share, so it stays readable when
+ * the owner stops sharing. All of a chat's open reports are settled together.
+ */
+export const shareReport = pgTable(
+  "share_report",
+  {
+    id: primaryId(),
+    chatId: uuid().notNull(),
+    /**
+     * The last message the viewer saw (the snapshot then). No foreign key:
+     * messages only go with their chat.
+     */
+    leafMessageId: uuid().notNull(),
+    reason: text({ enum: SHARE_REPORT_REASONS }).notNull(),
+    /** The reporter's own words, for admins only. */
+    note: text(),
+    createdAt: timestamptz().notNull().defaultNow(),
+    /** Null while open. */
+    resolvedAt: timestamptz(),
+    resolution: text({ enum: SHARE_REPORT_RESOLUTIONS }),
+  },
+  (table) => [
+    index("share_report_chat_id_idx").on(table.chatId),
+    index("share_report_open_idx")
+      .on(table.chatId, table.createdAt)
+      .where(sql`${table.resolvedAt} is null`),
+    foreignKey({
+      name: "share_report_chat_id_fkey",
+      columns: [table.chatId],
+      foreignColumns: [chat.id],
+    }).onDelete("cascade"),
+    check(
+      "share_report_reason_check",
+      sql`${table.reason} in (${sql.raw(SHARE_REPORT_REASONS.map((reason) => `'${reason}'`).join(", "))})`,
+    ),
+    check(
+      "share_report_note_check",
+      sql`length(${table.note}) between 1 and ${sql.raw(String(MAX_REPORT_NOTE_CHARS))}`,
+    ),
+    check(
+      "share_report_resolved_check",
+      sql`(${table.resolvedAt} is null) = (${table.resolution} is null) and (${table.resolution} is null or ${table.resolution} in ('removed', 'dismissed'))`,
     ),
   ],
 );

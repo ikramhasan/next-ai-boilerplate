@@ -537,10 +537,10 @@ test("an invited address without an account signs up from the email and lands on
     await visitor.goto("/", { waitUntil: "networkidle" });
     await hydrated(visitor.getByRole("textbox", { name: "Message" }));
     await visitor.getByRole("button", { name: /^Account:/ }).click();
-    await visitor.getByRole("menuitem", { name: /^Shared with me/ }).click();
+    await visitor.getByRole("menuitem", { name: /^Shared chats/ }).click();
     await expect(visitor).toHaveURL(/\/shared$/);
     await expect(
-      visitor.getByRole("heading", { level: 1, name: "Shared with me" }),
+      visitor.getByRole("heading", { level: 1, name: "Shared chats" }),
     ).toBeVisible();
     const list = visitor.locator('[data-slot="shared-with-me"]');
     await expect(
@@ -582,7 +582,7 @@ test("shared with me: a count until the chat is opened, then no marker", async (
     const account = home.getByRole("button", { name: /^Account:/ });
     await expect(account).toHaveAccessibleName(/, 1 new shared chat$/);
     await account.click();
-    const item = home.getByRole("menuitem", { name: /^Shared with me/ });
+    const item = home.getByRole("menuitem", { name: /^Shared chats/ });
     await expect(item).toContainText("1");
     await item.click();
 
@@ -607,6 +607,71 @@ test("shared with me: a count until the chat is opened, then no marker", async (
   } finally {
     await readerContext.close();
   }
+
+  expect(watcher.problems).toEqual([]);
+});
+
+test("shared by me: every link, told apart, to open, copy and stop", async ({
+  page,
+  baseURL: configuredBase,
+}) => {
+  const base = configuredBase ?? "";
+  const watcher = consoleWatcher();
+  watcher.watch(page);
+  const tag = crypto.randomUUID().slice(0, 8);
+  const owner = await person(base, "share-mine", `Owner ${tag}`);
+  const openChat = await chatWith(owner, `Public one ${tag}`);
+  const closedChat = await chatWith(owner, `Private one ${tag}`);
+  await addCookies(page.context(), owner);
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"], {
+    origin: new URL(base).origin,
+  });
+
+  await openOwnChat(page, openChat);
+  let dialog = await openShareDialog(page, openChat);
+  const link = await makePublic(page, openChat, dialog);
+  await closeDialog(dialog);
+  dialog = await openShareDialog(page, closedChat);
+  await invite(dialog, `friend-${tag}@example.com`);
+  await closeDialog(dialog);
+
+  await page.goto("/shared", { waitUntil: "networkidle" });
+  await expect(page.getByText("Nothing shared with you yet.")).toBeVisible();
+  const tabs = page.getByRole("navigation", { name: "Shared chats" });
+  await tabs.getByRole("link", { name: "Shared by me" }).click();
+  await expect(page).toHaveURL(/\/shared\/by-me$/);
+  await expect(
+    tabs.getByRole("link", { name: "Shared by me" }),
+  ).toHaveAttribute("aria-current", "page");
+
+  const rows = page.locator('[data-slot="shared-by-me"] > li');
+  const open = rows.filter({ hasText: "Anyone with the link" });
+  const closed = rows.filter({ hasText: "1 person" });
+  await expect(rows).toHaveCount(2);
+  await expect(open).toHaveCount(1);
+  await expect(closed).toHaveCount(1);
+  // Nothing about whether the invited person looked.
+  await expect(closed).not.toContainText(/opened|viewed|seen/i);
+
+  await open.getByRole("button", { name: /^Copy link to / }).click();
+  await expect(open.getByRole("status")).toHaveText("Copied");
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(link);
+
+  await open.getByRole("button", { name: /^Stop sharing / }).click();
+  await page
+    .getByRole("alertdialog", { name: "Stop sharing?" })
+    .getByRole("button", { name: "Stop sharing" })
+    .click();
+  await expect(open).toHaveCount(0);
+  await expect(closed).toHaveCount(1);
+  await expect(sharingMarker(page, openChat)).toHaveCount(0);
+  await expect(sharingMarker(page, closedChat)).toHaveCount(1);
+  const gone = await page.request.get(`/api/chats/${openChat}/share`);
+  expect(await gone.json()).toEqual({ share: null, publicLinks: true });
+
+  await closed.getByRole("link").click();
+  await expect(page).toHaveURL(SHARE_PATH);
+  await expect(conversation(page)).toContainText(`Private one ${tag}`);
 
   expect(watcher.problems).toEqual([]);
 });
@@ -1095,13 +1160,13 @@ test("in Bengali: the share dialog, the invitation, the shared page and Shared w
     await expect(account).toHaveAccessibleName(/১টি নতুন শেয়ার করা চ্যাট$/);
     await account.click();
     const item = home.getByRole("menuitem", {
-      name: /^আমার সঙ্গে শেয়ার করা/,
+      name: /^শেয়ার করা চ্যাট/,
     });
     await expect(item).toContainText("১");
     await item.click();
     await expect(home).toHaveURL(/\/shared$/);
     await expect(
-      home.getByRole("heading", { level: 1, name: "আমার সঙ্গে শেয়ার করা" }),
+      home.getByRole("heading", { level: 1, name: "শেয়ার করা চ্যাট" }),
     ).toBeVisible();
     const list = home.locator('[data-slot="shared-with-me"]');
     const row = list.getByRole("link", { name: new RegExp(ownerName) });

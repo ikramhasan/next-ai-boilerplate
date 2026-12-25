@@ -45,6 +45,7 @@ function fakeHandlers(): AdminSwitchHandlers {
   return {
     setSignupsEnabled: flip,
     setChatEnabled: flip,
+    setPublicLinksEnabled: flip,
     setReferralsEnabled: flip,
     confirmPassword: async ({ password }) => {
       if (password !== "admin") {
@@ -107,6 +108,7 @@ export const stories: StoryFile = {
           <AdminSwitches
             signupsEnabled
             chatEnabled
+            publicLinksEnabled
             referralsEnabled
             updatedAt={null}
             handlers={fakeHandlers()}
@@ -121,6 +123,7 @@ export const stories: StoryFile = {
           <AdminSwitches
             signupsEnabled={false}
             chatEnabled={false}
+            publicLinksEnabled={false}
             referralsEnabled={false}
             updatedAt={ADMIN_NOW}
             handlers={fakeHandlers()}

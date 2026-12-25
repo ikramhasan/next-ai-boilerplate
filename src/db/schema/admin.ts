@@ -124,6 +124,12 @@ export const appSetting = pgTable(
      * (`DEFAULT_SIGNUP_CREDIT_MICROS`). Read when the grant is issued.
      */
     signupCreditMicros: bigint({ mode: "number" }),
+    /**
+     * Whether "anyone with the link" works (`src/lib/sharing/access.ts`).
+     * Off, public links open for invited people only; the shares keep their
+     * setting, so turning it back on opens the same links again.
+     */
+    publicLinksEnabled: boolean().notNull().default(true),
     /** Whether invite links and codes work (`src/lib/referrals/`). */
     referralsEnabled: boolean().notNull().default(true),
     /**

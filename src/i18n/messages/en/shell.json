@@ -103,7 +103,7 @@
     "signOut": "Sign out",
     "connections": "Connections",
     "accountWithNew": "Account: {name}, {count, plural, one {# new shared chat} other {# new shared chats}}",
-    "sharedWithMe": "Shared with me",
+    "sharedChats": "Shared chats",
     "newBadge": "{count, number}",
     "newBadgeOverflow": "{max, number}+",
     "newCount": "{count, plural, one {# new} other {# new}}",

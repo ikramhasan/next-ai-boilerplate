@@ -1,5 +1,5 @@
 {
-  "id": "b4a3dd35-027e-4e3c-84b0-6977fbceddca",
+  "id": "c8f22b5f-5e05-4613-baac-f589ae1db632",
   "prevId": "f9ffac8c-a7e9-4110-93b4-10c50d845fd5",
   "version": "7",
   "dialect": "postgresql",
@@ -359,6 +359,13 @@
           "type": "bigint",
           "primaryKey": false,
           "notNull": false
+        },
+        "public_links_enabled": {
+          "name": "public_links_enabled",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
         },
         "referrals_enabled": {
           "name": "referrals_enabled",
@@ -6516,578 +6523,6 @@
       },
       "isRLSEnabled": false
     },
-    "public.mcp_call": {
-      "name": "mcp_call",
-      "schema": "",
-      "columns": {
-        "tool_call_id": {
-          "name": "tool_call_id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "chat_id": {
-          "name": "chat_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "server_id": {
-          "name": "server_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "percent": {
-          "name": "percent",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "requests": {
-          "name": "requests",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'[]'::jsonb"
-        },
-        "sealed_answers": {
-          "name": "sealed_answers",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "sealed_state": {
-          "name": "sealed_state",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "task_id": {
-          "name": "task_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "mcp_call_user_id_idx": {
-          "name": "mcp_call_user_id_idx",
-          "columns": [
-            {
-              "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "mcp_call_chat_id_idx": {
-          "name": "mcp_call_chat_id_idx",
-          "columns": [
-            {
-              "expression": "chat_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "mcp_call_server_id_idx": {
-          "name": "mcp_call_server_id_idx",
-          "columns": [
-            {
-              "expression": "server_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "mcp_call_user_id_user_id_fk": {
-          "name": "mcp_call_user_id_user_id_fk",
-          "tableFrom": "mcp_call",
-          "tableTo": "user",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "mcp_call_chat_id_chat_id_fk": {
-          "name": "mcp_call_chat_id_chat_id_fk",
-          "tableFrom": "mcp_call",
-          "tableTo": "chat",
-          "columnsFrom": [
-            "chat_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "mcp_call_server_id_mcp_server_id_fk": {
-          "name": "mcp_call_server_id_mcp_server_id_fk",
-          "tableFrom": "mcp_call",
-          "tableTo": "mcp_server",
-          "columnsFrom": [
-            "server_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.mcp_server": {
-      "name": "mcp_server",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "uuidv7()"
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "name": {
-          "name": "name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "url": {
-          "name": "url",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "enabled": {
-          "name": "enabled",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": true
-        },
-        "header_names": {
-          "name": "header_names",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'[]'::jsonb"
-        },
-        "sealed_headers": {
-          "name": "sealed_headers",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "auth_mode": {
-          "name": "auth_mode",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'user'"
-        },
-        "client_id": {
-          "name": "client_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "sealed_client_secret": {
-          "name": "sealed_client_secret",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "sealed_oauth": {
-          "name": "sealed_oauth",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "signed_in": {
-          "name": "signed_in",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "refreshing_until": {
-          "name": "refreshing_until",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "wanted_scope": {
-          "name": "wanted_scope",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "status": {
-          "name": "status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "problem": {
-          "name": "problem",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "transport": {
-          "name": "transport",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "protocol": {
-          "name": "protocol",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "catalogue": {
-          "name": "catalogue",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "tool_count": {
-          "name": "tool_count",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "stale_at": {
-          "name": "stale_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "mcp_server_user_id_name_key": {
-          "name": "mcp_server_user_id_name_key",
-          "columns": [
-            {
-              "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "lower(\"name\")",
-              "asc": true,
-              "isExpression": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "mcp_server_user_id_user_id_fk": {
-          "name": "mcp_server_user_id_user_id_fk",
-          "tableFrom": "mcp_server",
-          "tableTo": "user",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "mcp_server_name_length_check": {
-          "name": "mcp_server_name_length_check",
-          "value": "char_length(\"mcp_server\".\"name\") between 1 and 40"
-        },
-        "mcp_server_status_check": {
-          "name": "mcp_server_status_check",
-          "value": "\"mcp_server\".\"status\" in ('ready', 'needs-sign-in', 'needs-client', 'failed')"
-        },
-        "mcp_server_auth_mode_check": {
-          "name": "mcp_server_auth_mode_check",
-          "value": "\"mcp_server\".\"auth_mode\" in ('user', 'client')"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.mcp_sign_in": {
-      "name": "mcp_sign_in",
-      "schema": "",
-      "columns": {
-        "state_hash": {
-          "name": "state_hash",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "server_id": {
-          "name": "server_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "session_id": {
-          "name": "session_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "sealed": {
-          "name": "sealed",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "expires_at": {
-          "name": "expires_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {
-        "mcp_sign_in_server_id_idx": {
-          "name": "mcp_sign_in_server_id_idx",
-          "columns": [
-            {
-              "expression": "server_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "mcp_sign_in_user_id_idx": {
-          "name": "mcp_sign_in_user_id_idx",
-          "columns": [
-            {
-              "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "mcp_sign_in_session_id_idx": {
-          "name": "mcp_sign_in_session_id_idx",
-          "columns": [
-            {
-              "expression": "session_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "mcp_sign_in_server_id_mcp_server_id_fk": {
-          "name": "mcp_sign_in_server_id_mcp_server_id_fk",
-          "tableFrom": "mcp_sign_in",
-          "tableTo": "mcp_server",
-          "columnsFrom": [
-            "server_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "mcp_sign_in_user_id_user_id_fk": {
-          "name": "mcp_sign_in_user_id_user_id_fk",
-          "tableFrom": "mcp_sign_in",
-          "tableTo": "user",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "mcp_sign_in_session_id_session_id_fk": {
-          "name": "mcp_sign_in_session_id_session_id_fk",
-          "tableFrom": "mcp_sign_in",
-          "tableTo": "session",
-          "columnsFrom": [
-            "session_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.mcp_tool_rule": {
-      "name": "mcp_tool_rule",
-      "schema": "",
-      "columns": {
-        "server_id": {
-          "name": "server_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "tool_name": {
-          "name": "tool_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "fingerprint": {
-          "name": "fingerprint",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "mcp_tool_rule_server_id_mcp_server_id_fk": {
-          "name": "mcp_tool_rule_server_id_mcp_server_id_fk",
-          "tableFrom": "mcp_tool_rule",
-          "tableTo": "mcp_server",
-          "columnsFrom": [
-            "server_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "mcp_tool_rule_pkey": {
-          "name": "mcp_tool_rule_pkey",
-          "columns": [
-            "server_id",
-            "tool_name"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
     "public.memory": {
       "name": "memory",
       "schema": "",
@@ -8445,6 +7880,12 @@
           "notNull": true,
           "default": "now()"
         },
+        "taken_down_at": {
+          "name": "taken_down_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -8657,6 +8098,134 @@
         "chat_share_recipient_email_lower_check": {
           "name": "chat_share_recipient_email_lower_check",
           "value": "\"chat_share_recipient\".\"email\" = lower(\"chat_share_recipient\".\"email\")"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.share_report": {
+      "name": "share_report",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "uuidv7()"
+        },
+        "chat_id": {
+          "name": "chat_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "leaf_message_id": {
+          "name": "leaf_message_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "reason": {
+          "name": "reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "note": {
+          "name": "note",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "resolved_at": {
+          "name": "resolved_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "resolution": {
+          "name": "resolution",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "share_report_chat_id_idx": {
+          "name": "share_report_chat_id_idx",
+          "columns": [
+            {
+              "expression": "chat_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "share_report_open_idx": {
+          "name": "share_report_open_idx",
+          "columns": [
+            {
+              "expression": "chat_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"share_report\".\"resolved_at\" is null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "share_report_chat_id_fkey": {
+          "name": "share_report_chat_id_fkey",
+          "tableFrom": "share_report",
+          "tableTo": "chat",
+          "columnsFrom": [
+            "chat_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "share_report_reason_check": {
+          "name": "share_report_reason_check",
+          "value": "\"share_report\".\"reason\" in ('harmful', 'harassment', 'sexual', 'private', 'scam', 'other')"
+        },
+        "share_report_note_check": {
+          "name": "share_report_note_check",
+          "value": "length(\"share_report\".\"note\") between 1 and 500"
+        },
+        "share_report_resolved_check": {
+          "name": "share_report_resolved_check",
+          "value": "(\"share_report\".\"resolved_at\" is null) = (\"share_report\".\"resolution\" is null) and (\"share_report\".\"resolution\" is null or \"share_report\".\"resolution\" in ('removed', 'dismissed'))"
         }
       },
       "isRLSEnabled": false

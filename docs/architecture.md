@@ -35,6 +35,8 @@ user ─┬─ chat ─┬─ message (a tree: parent_id; branches are siblings)
       │        ├─ chat_share (at most one: the link's id, the snapshot's last
       │        │    │         message, public or invited only)
       │        │    └─ chat_share_recipient (an invited email address)
+      │        ├─ share_report (what viewers of its public link reported;
+      │        │                nothing about who; settled by an admin)
       │        ├─ message_feedback (the owner's thumbs up/down on an answer,
       │        │                    optional note; one per message)
       │        └─ run (one workflow run = one assistant turn, or the continuation after an approval or answers)
@@ -65,7 +67,8 @@ admin_event  (audit log of admin changes, CLI grants and admins' reads of
               users' chats; append-only)
 signup_credit_claim (HMAC of each email that had sign-up credits; outlives
               the account; no reference to user)
-app_setting  (one row: signups_enabled, chat_enabled, credit markup, sign-up
+app_setting  (one row: signups_enabled, chat_enabled, public_links_enabled,
+              referrals_enabled, credit markup, sign-up
               credits; missing = on, defaults from limits.ts)
 referral_code (a user's invite code)
 referral     (who invited whom, on what terms, and what became of it; either
@@ -407,7 +410,7 @@ What admins change reaches the chat like this:
   (`refuseBannedSession` in `security-plugin.ts`; `get-session` answers as
   signed out), and lifting the ban deletes the user's sessions too
   (`integration/admin-security.test.ts` races sign-ins against bans).
-- **Switches.** `startChatTurn` refuses with `chat-paused` (kind `paused`,
+- **Switches** (public links: "Sharing"). `startChatTurn` refuses with `chat-paused` (kind `paused`,
   503) for everyone, admins included; sign-up is refused in `/api/sign-up`,
   in the security plugin (`/sign-up/email`, before the email is looked at)
   and in `databaseHooks.user.create.before` (any other way of creating a
@@ -506,6 +509,21 @@ owner's components with `readOnly`: "The user stopped this response", and
 the latest turn's pending approval or questions say they wait for the user,
 with no controls (an older unanswered one keeps "Declined" / "Not
 answered", which is what the model was told).
+
+**Reports.** `/admin/reports` (`src/lib/admin/share-reports.ts`) lists the
+chats whose public link somebody reported ("Sharing"), one entry per chat
+and decision: the owner, each report's reason and note, and whether the
+link is public, invited only, taken down or gone. It is the only place an
+admin learns anything about a share, and only of a reported chat; there is
+no list of shares and nobody's recipients. Reading it writes no audit row
+(reports are addressed to the people running the app); "Open chat" is the
+audited chat view at the message the reporter saw. Taking down, restoring
+and dismissing are sudo, each in one transaction with its `admin_event`
+(`share.take_down`, `share.restore`, `share.dismiss_reports`: chat and share
+ids and counts, no title and no note). A takedown follows the rule for
+mutations (never one's own link nor another admin's); a dismissal changes
+nothing about the account, so only one's own live link is refused. The
+navigation shows how many chats wait.
 
 **Revenue.** `/admin/revenue` (`src/lib/admin/revenue.ts`, the arithmetic
 in `revenue-math.ts`) shows the business: MRR and ARR, subscribers and
@@ -1483,8 +1501,9 @@ read it, nothing more. Rules for changing it are in AGENTS.md ("Sharing").
   working the moment that address signs up. Public (`is_public`): anyone
   with the link, signed out included.
 - **One predicate.** `resolveShareAccess` (`access.ts`) answers owner,
-  invited or public in one query that also joins the owner's ban; a banned
-  owner's shares do not exist. The page, the image route and "Shared with
+  invited or public in one query that also reads the owner's ban, an admin's
+  takedown and the app-wide switch; a banned owner's shares and a link that
+  was taken down do not exist, for the owner either. The page, the image route and "Shared with
   me" all go through it (the lists through the same SQL fragments).
 - **A snapshot, not a copy.** The share stores `leaf_message_id`, the last
   message of the owner's selected branch when it was shared, and viewers get
@@ -1550,10 +1569,51 @@ read it, nothing more. Rules for changing it are in AGENTS.md ("Sharing").
   never says whether an address has one. The owner is not told who opened the chat; `viewed_at`
   only clears the recipient's own "new" dot and the badge on their
   account menu.
-- **Shared with me** is a page, `/shared` (signed-in, in the app shell),
-  linked from the account menu: the chats shared with the user's verified
-  address (`listSharedWithMe`), newest first, read per request. Public
-  shares the user merely opened are not listed.
+- **Shared chats** is a page in the app shell, linked from the account menu,
+  with two tabs that are pages of their own, both read per request, newest
+  first. `/shared`, "Shared with me": the chats shared with the user's
+  verified address (`listSharedWithMe`); public shares the user merely
+  opened are not listed. `/shared/by-me`, "Shared by me": every link the
+  user has (`listSharedByMe`, 50 at a time, `?show=`), public ones and ones
+  for invited people told apart, to open, copy and stop. It counts who was
+  invited and never says whether anyone looked.
+- **Reports.** The page of a public link has "Report" for everyone who can
+  open it but the owner, signed out included
+  (`POST /api/share/<id>/report`): same origin, a bounded body, a limit on
+  attempts, Turnstile, then limits per client and overall (`limits.ts`), and
+  one 404 whatever makes a share unreportable. A `share_report` row holds
+  the chat, the last message the viewer saw, a reason and an optional note.
+  Nothing about the reporter is stored, signed in or not; the limits count
+  a keyed hash of the client's address, apart from the report. Past 20 open
+  reports a chat takes no more (the answer is the same). A report belongs
+  to the chat, so it outlives the link and goes with the chat.
+- **Takedown.** An admin settles a reported chat's open reports together on
+  `/admin/reports` ("Admin"): dismiss the ones on
+  screen (one that arrived meanwhile stays open), or take the link down, which
+  sets `chat_share.taken_down_at`. From the next request the page, its
+  images and "Shared with me" treat it as missing (a shared chat has no
+  export of its own; one would have to pass `resolveShareAccess`). The row
+  stays, and that is what stops the owner: while it is there, `owner.ts`
+  refuses to publish, invite, update or stop (`refuseRemoved`), in a chat
+  branched off it too. Links that branches already have go down with it (the
+  same `taken_down_at`, by which a restore brings back exactly those, even
+  when a chat in between was deleted). A branch reported itself can be taken
+  down again for itself, and then stays down when its source comes back. If
+  the owner deletes the chat that was taken down, its reports go too and
+  its branches' links stay down for good. This
+  follows `branched_from_chat_id` downwards only, so it is a hurdle and not
+  a wall: the chat a removed branch came from can still be shared (what was
+  wrong may have come after they parted), deleting the original frees its
+  unshared branches, and nothing stops someone pasting the text into a new
+  chat; a ban is the answer to that. The owner is told by email (`notices.ts`), in "Shared by me" and in
+  the share dialog, never that anyone reported it. An admin can restore the
+  link: the same address opens for the same people.
+- **The switch** (`app_setting.public_links_enabled`, Admin → Settings)
+  turns "Anyone with the link" off for the whole app. Invited people keep
+  their access: the owner named each of them. The shares keep `is_public`,
+  so turning it back on opens the same links (not the ones taken down).
+  Meanwhile the owner sees "Anyone with the link (turned off)", cannot
+  choose it, and can make a chat invited-only so that it stays closed.
 - **Coming back after sign-up.** The invited address may have no account.
   `next` is carried from sign-in to sign-up, into `POST /api/sign-up`, into
   the verification link (`callbackURL=/verify-email?status=ok&next=…`,
