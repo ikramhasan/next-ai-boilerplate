@@ -190,9 +190,10 @@ step "Backing up while the database keeps changing"
 background+=("$!")
 (while docker top "$runner" -eo pid,args >>"$top"; do sleep 0.2; done) &
 watcher=$!
-before=$(sql 'select count(*) from message')
+# Grants are only ever added; messages also go with their chats.
+before=$(sql 'select count(*) from credit_grant')
 backup run || fail "The backup failed"
-after=$(sql 'select count(*) from message')
+after=$(sql 'select count(*) from credit_grant')
 kill "${background[@]}"
 wait "${background[@]}" 2>/dev/null || true
 background=()
