@@ -1,4 +1,3 @@
-import { forgetDevices } from "@/lib/auth/sign-in-devices";
 import { localOnly, log } from "@/lib/log";
 import "server-only";
 import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
@@ -32,6 +31,7 @@ import {
   assertAdmin,
   authRequestHeaders,
 } from "@/lib/auth/session";
+import { forgetDevices } from "@/lib/auth/sign-in-devices";
 import { sendEmail } from "@/lib/email/send";
 import { waitlistInviteTemplate } from "@/lib/email/templates";
 import { normalizeWaitlistEmail } from "@/lib/waitlist/email";
