@@ -169,6 +169,16 @@ export interface ChatMessageMetadata {
    */
   compaction?: "running" | "done" | "skipped";
   /**
+   * The user had the conversation summarized for the model through this
+   * answer ("Compact now", `compact-now.ts`): the divider comes after it.
+   */
+  compactedAfter?: true;
+  /**
+   * On the row a "Compact now" run streams, never stored: the answer the
+   * summary goes through.
+   */
+  summaryOf?: string;
+  /**
    * A copy made when the chat was branched off (`branch-chat.ts`): its run
    * and what it cost belong to the original.
    */

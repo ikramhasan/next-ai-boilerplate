@@ -2,17 +2,18 @@
 
 import { cn } from "cn";
 import { useLocale, useTranslations } from "next-intl";
-import type { ComponentProps, ReactNode } from "react";
+import { type ComponentProps, type ReactNode, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   formatCompactTokenCount,
   formatTokenCount,
 } from "@/components/ui/message-usage";
 import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
+  Popover,
+  PopoverContent,
+  PopoverTitle,
+  PopoverTrigger,
+} from "@/components/ui/popover";
 import { intlLocale, type Locale } from "@/i18n/config";
 
 // Context meter: a tiny ring for the composer toolbar showing how much of the
@@ -21,16 +22,17 @@ import { intlLocale, type Locale } from "@/i18n/config";
 // `warnAt` (80%), `warning` from there and `danger` from `dangerAt` (95%).
 // From the warning state the percentage shows beside the ring in 12px
 // tabular figures so the change isn't carried by color alone. The arc eases
-// over 300ms (ease-out-quint) as the count grows. The tooltip gives the exact
-// figures; the button's accessible name carries them too, for touch and
-// screen readers.
+// over 300ms (ease-out-quint) as the count grows. A popover gives the exact
+// figures, on hover and on press (touch, keyboard), and holds "Compact now"
+// when the conversation can be summarized (`onCompact`); the button's
+// accessible name carries the figures too.
 //
 // Two modes: token figures (`used` and `limit`, for admins) or a whole
 // percentage only (`percent`, for everyone else: no token count anywhere in
-// the tooltip, the accessible name or the DOM).
+// the popover, the accessible name or the DOM).
 //
 //   <ContextMeter used={42180} limit={200000} />
-//   <ContextMeter percent={21} />
+//   <ContextMeter percent={21} onCompact={compact} />
 
 type ContextMeterLevel = "normal" | "warning" | "danger";
 
@@ -133,9 +135,9 @@ interface ContextMeterReading {
   known: boolean;
   ratio: number;
   percent: string;
-  /** Second tooltip line (token figures), absent in percent mode. */
+  /** Second popover line (token figures), absent in percent mode. */
   figures?: string;
-  /** Third tooltip line: what is left. */
+  /** Third popover line: what is left. */
   left: string;
   ariaLabel: string;
 }
@@ -204,6 +206,7 @@ function ContextMeter({
   dangerAt = 0.95,
   label: labelProp,
   details,
+  onCompact,
   className,
   ...props
 }: Omit<ComponentProps<typeof Button>, "children"> &
@@ -212,11 +215,16 @@ function ContextMeter({
     warnAt?: number;
     /** Ratio where the danger state starts. */
     dangerAt?: number;
-    /** First word of the tooltip and accessible name. */
+    /** First word of the popover and accessible name. */
     label?: string;
-    /** Extra tooltip content under the figures (a hint, a model name). */
+    /** Extra popover content under the figures (a hint, a model name). */
     details?: ReactNode;
+    /** Offers "Compact now"; pressing it closes the popover. */
+    onCompact?: () => void;
   }) {
+  const [open, setOpen] = useState(false);
+  // Hovering opened it: a press then keeps it open instead of closing it.
+  const [hovered, setHovered] = useState(false);
   const locale = useLocale();
   const t = useTranslations("ui.contextMeter");
   const tFigures = useTranslations("usage.contextMeter");
@@ -229,9 +237,23 @@ function ContextMeter({
   const level: ContextMeterLevel = levelFor(ratio, warnAt, dangerAt);
 
   return (
-    <Tooltip>
-      <TooltipTrigger
+    <Popover
+      open={open}
+      onOpenChange={(next, details) => {
+        if (!next && hovered && details.reason === "trigger-press") {
+          details.cancel();
+          setHovered(false);
+          return;
+        }
+        setHovered(next && details.reason === "trigger-hover");
+        setOpen(next);
+      }}
+    >
+      <PopoverTrigger
+        openOnHover
         delay={0}
+        // Long enough to cross the gap to the button.
+        closeDelay={150}
         render={
           <Button
             data-slot="context-meter"
@@ -253,11 +275,15 @@ function ContextMeter({
             {percent}
           </span>
         )}
-      </TooltipTrigger>
-      <TooltipContent className="flex-col items-start gap-0.5">
-        <span className="font-medium text-foreground">
+      </PopoverTrigger>
+      <PopoverContent
+        side="top"
+        sideOffset={4}
+        className="w-auto max-w-xs min-w-36 gap-0.5 rounded-2xl p-3 text-xs"
+      >
+        <PopoverTitle className="text-foreground">
           {known ? t("heading", { label, percent }) : label}
-        </span>
+        </PopoverTitle>
         {reading.figures ? (
           <span className="text-muted-foreground tabular-nums">
             {reading.figures}
@@ -269,8 +295,21 @@ function ContextMeter({
         {details ? (
           <span className="pt-1 text-muted-foreground">{details}</span>
         ) : null}
-      </TooltipContent>
-    </Tooltip>
+        {onCompact ? (
+          <Button
+            variant="tertiary"
+            size="xs"
+            className="mt-2 w-full"
+            onClick={() => {
+              setOpen(false);
+              onCompact();
+            }}
+          >
+            {t("compact")}
+          </Button>
+        ) : null}
+      </PopoverContent>
+    </Popover>
   );
 }
 

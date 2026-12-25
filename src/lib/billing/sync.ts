@@ -11,6 +11,7 @@ import { settleReferral } from "@/lib/referrals/rewards";
 import { databaseNow, lockUser, settleAllowance } from "./allowance";
 import { personPlan, subscriptionEvents } from "./analytics";
 import { getBackend } from "./backend";
+import { markCancellationResumed } from "./cancellations";
 import { billingSource } from "./config";
 import { type PlanChoice, planOfExternalId, sameChoice } from "./plans";
 import {
@@ -232,6 +233,7 @@ export async function applySnapshot(
       throw new Error("The subscription row was not written.");
     }
     await queueSubscriptionEvents(tx, row, written);
+    await markCancellationResumed(tx, row, written);
     await settleCredits(tx, written, snapshot, at ?? clock);
     return { outcome: "synced", userId };
   });

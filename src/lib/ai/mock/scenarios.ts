@@ -23,6 +23,7 @@ import { MOCK_WEB_RESULTS } from "./web-fixtures.ts";
  *                        answers citing it (the web tools answer from
  *                        fixtures under AI_MOCK)
  *   mock:slow            a slow stream (~20 s), for stop and reload tests
+ *                        (and a slow summary, ~20 s, for "Compact now")
  *   mock:realistic       a long answer at the pace of a real one (~20 s,
  *                        `REALISTIC_PACE`), for the load test
  *                        (perf/load/README.md)

@@ -208,6 +208,18 @@
     "cancelTitle": "Cancel {plan}?",
     "cancelBody": "Your plan ends on {date}. Unused plan credits don't carry over.",
     "cancelNowBody": "Your plan ends now.",
+    "cancelWhy": {
+      "label": "Why are you cancelling?",
+      "comment": "Tell us more (optional)",
+      "reasons": {
+        "price": "Too expensive",
+        "unused": "Not using it enough",
+        "quality": "Answer quality",
+        "features": "Missing features",
+        "reliability": "Slow or unreliable",
+        "usability": "Hard to use"
+      }
+    },
     "keep": "Keep plan",
     "confirming": "Finishing up",
     "stillProcessing": "Your payment is still being processed.",

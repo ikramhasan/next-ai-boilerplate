@@ -1,13 +1,18 @@
 import "server-only";
 import { and, eq, inArray, max, sql } from "drizzle-orm";
 import { db } from "@/db/client";
-import { chat, chatCompaction, modelCall, run } from "@/db/schema/chat";
+import {
+  chat,
+  chatCompaction,
+  message,
+  modelCall,
+  run,
+} from "@/db/schema/chat";
 import type { CompactionBlock } from "./compaction";
 
 /*
- * `chat_compaction` (`compaction.ts`). A summary belongs to one user
- * message of one chat; callers pass the chat they already checked the
- * owner of.
+ * `chat_compaction` (`compaction.ts`). A summary belongs to one message of
+ * one chat; callers pass the chat they already checked the owner of.
  */
 
 /**
@@ -73,25 +78,44 @@ export async function compactionFor(
 
 /**
  * Store a summary. The first one for a message wins: a step that ran twice
- * returns the summary already stored.
+ * returns the summary already stored. One asked for at an answer
+ * (`atAnswer`) marks that answer in the same transaction
+ * (`metadata.compactedAfter`): the chat shows where the summary ends.
  */
 export async function saveCompaction(input: {
   chatId: string;
   runId: string;
   modelId: string;
   block: CompactionBlock;
+  atAnswer?: boolean;
 }): Promise<CompactionBlock> {
-  await db
-    .insert(chatCompaction)
-    .values({
-      chatId: input.chatId,
-      messageId: input.block.messageId,
-      runId: input.runId,
-      modelId: input.modelId,
-      summary: input.block.summary,
-      signature: input.block.signature,
-    })
-    .onConflictDoNothing({ target: chatCompaction.messageId });
+  await db.transaction(async (tx) => {
+    await tx
+      .insert(chatCompaction)
+      .values({
+        chatId: input.chatId,
+        messageId: input.block.messageId,
+        runId: input.runId,
+        modelId: input.modelId,
+        summary: input.block.summary,
+        signature: input.block.signature,
+      })
+      .onConflictDoNothing({ target: chatCompaction.messageId });
+    if (input.atAnswer) {
+      await tx
+        .update(message)
+        .set({
+          metadata: sql`coalesce(${message.metadata}, '{}'::jsonb) || '{"compactedAfter": true}'::jsonb`,
+          updatedAt: new Date(),
+        })
+        .where(
+          and(
+            eq(message.id, input.block.messageId),
+            eq(message.chatId, input.chatId),
+          ),
+        );
+    }
+  });
   return (
     (await compactionFor(input.chatId, input.block.messageId)) ?? input.block
   );

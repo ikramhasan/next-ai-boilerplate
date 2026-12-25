@@ -81,6 +81,9 @@ const C = MICRO_CREDITS_PER_CREDIT;
 const MINUTE = 60 * 1000;
 const DAY = 24 * 60 * MINUTE;
 
+/** Cancelling without saying why. */
+const SILENT = { reasons: [], comment: null };
+
 const PLUS: PlanChoice = { plan: "plus", interval: "month" };
 const PRO: PlanChoice = { plan: "pro", interval: "month" };
 const PLUS_YEARLY: PlanChoice = { plan: "plus", interval: "year" };
@@ -1345,7 +1348,7 @@ describe("what the user does with their plan", () => {
     await subscribe(who, PRO);
     await changePlan(who.id, PLUS);
 
-    await cancelPlan(who.id);
+    await cancelPlan(who.id, SILENT);
     expect(mockCalls()).toContain("cancel:period-end");
     expect(await getSubscriptionView(who.id)).toMatchObject({
       state: "ending",
@@ -1359,7 +1362,7 @@ describe("what the user does with their plan", () => {
       code: "ending",
     });
     // Cancelling again is nothing.
-    await cancelPlan(who.id);
+    await cancelPlan(who.id, SILENT);
     expect(
       mockCalls().filter((call) => call.startsWith("cancel:")),
     ).toHaveLength(1);
@@ -1383,7 +1386,7 @@ describe("what the user does with their plan", () => {
     await expect(changePlan(who.id, PRO)).rejects.toMatchObject({
       code: "paymentFailed",
     });
-    await cancelPlan(who.id);
+    await cancelPlan(who.id, SILENT);
     expect(mockCalls().at(-1)).toBe("cancel:now");
     expect(await getSubscriptionView(who.id)).toBeNull();
     expect((await getUserPlan(who.id, { isAdmin: false })).plan).toEqual({
@@ -1413,7 +1416,7 @@ describe("what the user does with their plan", () => {
     for (const act of [
       () => changePlan(who.id, PRO),
       () => keepCurrentPlan(who.id),
-      () => cancelPlan(who.id),
+      () => cancelPlan(who.id, SILENT),
       () => resumePlan(who.id),
       () => portalUrl(who.id),
     ]) {
@@ -1455,7 +1458,7 @@ describe("what the user does with their plan", () => {
     });
     expect(await remaining(who.id)).toBe(0);
 
-    await cancelPlan(who.id);
+    await cancelPlan(who.id, SILENT);
     await stepMockSubscription(who.id, "renew");
     expect(await getSubscriptionView(who.id)).toBeNull();
   });

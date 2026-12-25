@@ -90,18 +90,22 @@ function fromBody(status: number, raw: string): RequestErrorInfo | null {
   return result;
 }
 
+/** A refused chat request, from its status and body. */
+export function parseRefusal(status: number, body: string): RequestErrorInfo {
+  const parsed = fromBody(status, body);
+  if (parsed) {
+    return parsed;
+  }
+  return status >= 500
+    ? { kind: "overloaded", reason: "serverProblem", status }
+    : { kind: "generic", reason: "requestRefused", status };
+}
+
 export function parseRequestError(error: unknown): RequestErrorInfo {
   const text = error instanceof Error ? error.message : String(error ?? "");
   const match = /Failed to fetch chat: (\d{3}) ([\s\S]*)$/.exec(text);
   if (match) {
-    const status = Number(match[1]);
-    const parsed = fromBody(status, match[2] ?? "");
-    if (parsed) {
-      return parsed;
-    }
-    return status >= 500
-      ? { kind: "overloaded", reason: "serverProblem", status }
-      : { kind: "generic", reason: "requestRefused", status };
+    return parseRefusal(Number(match[1]), match[2] ?? "");
   }
   if (NETWORK.test(text) || error instanceof TypeError) {
     return { kind: "network", reason: "connectionLost" };

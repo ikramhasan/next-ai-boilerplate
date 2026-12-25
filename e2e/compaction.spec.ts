@@ -21,6 +21,11 @@ import { database, signIn } from "./chat-helpers.mts";
  *   the chat for the next message;
  * - the next turn starts from the summary (no second call), and so does a
  *   regeneration of the compacted answer, which keeps the divider.
+ *
+ * "Compact now", in the composer's context ring: offered on a long chat
+ * only, it writes no message, shows the divider under the latest answer,
+ * and the next message starts from the summary; it survives a reload, can
+ * be stopped, and messages sent meanwhile wait for it.
  */
 
 test.setTimeout(120_000);
@@ -252,4 +257,173 @@ test("a stop while the summary is written ends the turn at once", async ({
       return rows.length;
     })
     .toBe(1);
+});
+
+/** Signed in, with one finished answer; the chat's id. */
+async function chatWithAnswer(page: Page, baseURL: string, label: string) {
+  const session = await signIn(db, baseURL, label);
+  await page.context().addCookies(
+    session.cookie.split("; ").map((pair) => {
+      const index = pair.indexOf("=");
+      return {
+        name: pair.slice(0, index),
+        value: pair.slice(index + 1),
+        url: session.baseURL,
+      };
+    }),
+  );
+  await page.goto("/", { waitUntil: "networkidle" });
+  await composer(page).fill("We are going to Kyoto.");
+  await composer(page).press("Enter");
+  await expect(page).toHaveURL(/\/chat\/[0-9a-f-]{36}$/);
+  await answered(page);
+  const chatId = page.url().split("/").at(-1) ?? "";
+  await expect
+    .poll(async () => {
+      const { rows } = await db.query(
+        "select 1 from chat where id = $1 and active_run_id is null",
+        [chatId],
+      );
+      return rows.length;
+    })
+    .toBe(1);
+  return chatId;
+}
+
+/**
+ * Make the chat as long as `tokens` for the context ring (the mock's own
+ * figures are tiny); `slow` makes its summary slow too. Then load it.
+ */
+async function makeLong(page: Page, chatId: string, { slow = false } = {}) {
+  await db.query(
+    `update message set metadata =
+       jsonb_set(metadata, '{usage,contextTokens}', '300000')
+     where chat_id = $1 and role = 'assistant'`,
+    [chatId],
+  );
+  if (slow) {
+    await db.query(
+      `update message set parts = '[{"type":"text","text":"mock:slow Kyoto"}]'
+       where chat_id = $1 and role = 'user'`,
+      [chatId],
+    );
+  }
+  await page.reload({ waitUntil: "networkidle" });
+}
+
+const ring = (page: Page) =>
+  page.locator('[data-slot="context-meter"]').filter({ visible: true });
+const compactButton = (page: Page) =>
+  page.getByRole("button", { name: "Compact now" });
+const summarizing = (page: Page) =>
+  page.getByText("Summarizing earlier messages").filter({ visible: true });
+
+async function compactNow(page: Page) {
+  await ring(page).click();
+  await compactButton(page).click();
+  await expect(summarizing(page)).toBeVisible();
+}
+
+test("Compact now summarizes the chat, and the next message starts from it", async ({
+  page,
+  baseURL,
+}) => {
+  const problems: string[] = [];
+  page.on("console", (message) => {
+    if (message.type() === "error") {
+      problems.push(message.text());
+    }
+  });
+  const chatId = await chatWithAnswer(page, baseURL ?? "", "compact-now");
+
+  // A short chat: the ring's figures, and nothing to press.
+  await ring(page).click();
+  await expect(page.getByText(/^Context · /)).toBeVisible();
+  await expect(compactButton(page)).toHaveCount(0);
+
+  await makeLong(page, chatId);
+  await expect(ring(page)).toHaveAttribute("aria-label", "Context: 30% used");
+  await compactNow(page);
+  await expect(divider(page)).toHaveCount(1);
+  await expect(summarizing(page)).toHaveCount(0);
+  // No message of its own, and the ring says what is left.
+  await expect(assistant(page)).toHaveCount(1);
+  await expect(user(page)).toHaveCount(1);
+  await expect(ring(page)).toHaveAttribute("aria-label", "Context: 1% used");
+  expect(await callsOf(chatId)).toEqual(["chat", "compaction"]);
+
+  // Its cost is on the answer it goes through.
+  const { rows: cost } = await db.query<{ shown: string; charged: string }>(
+    `select m.metadata -> 'usage' ->> 'creditMicros' as shown,
+       (select sum(mc.credit_micros) from model_call mc
+        join run r on r.id = mc.run_id
+        where r.chat_id = $1 and mc.purpose <> 'title') as charged
+     from message m where m.chat_id = $1 and m.role = 'assistant'`,
+    [chatId],
+  );
+  expect(Number(cost[0]?.shown)).toBe(Number(cost[0]?.charged));
+
+  // Once is enough, also after a reload.
+  await page.reload({ waitUntil: "networkidle" });
+  await expect(divider(page)).toHaveCount(1);
+  await ring(page).click();
+  await expect(page.getByText(/^Context · /)).toBeVisible();
+  await expect(compactButton(page)).toHaveCount(0);
+
+  // (`mock:compact` answers with the summary it read; nothing is left to
+  // summarize, so it makes no second one.)
+  await send(page, "mock:compact Where are we going?");
+  await answered(page);
+  await expect(assistant(page).last()).toContainText(
+    'The user last said: "We are going to Kyoto."',
+  );
+  expect(await callsOf(chatId)).toEqual(["chat", "compaction", "chat"]);
+  expect(problems).toEqual([]);
+});
+
+test("a summary asked for survives a reload and can be stopped", async ({
+  page,
+  baseURL,
+}) => {
+  const chatId = await chatWithAnswer(page, baseURL ?? "", "compact-now-stop");
+  await makeLong(page, chatId, { slow: true });
+  await compactNow(page);
+
+  await page.reload();
+  await expect(summarizing(page)).toBeVisible();
+  await page.getByRole("button", { name: "Stop" }).click();
+  await expect(summarizing(page)).toHaveCount(0);
+  await expect(divider(page)).toHaveCount(0);
+  await expect(assistant(page)).toHaveCount(1);
+  const { rows } = await db.query(
+    "select 1 from chat_compaction where chat_id = $1",
+    [chatId],
+  );
+  expect(rows).toHaveLength(0);
+
+  // Nothing was lost: it is offered again, and the chat goes on.
+  await ring(page).click();
+  await expect(compactButton(page)).toBeVisible();
+  await send(page, "And Nara?");
+  await answered(page);
+});
+
+test("a message sent while the summary is written waits for it", async ({
+  page,
+  baseURL,
+}) => {
+  const chatId = await chatWithAnswer(page, baseURL ?? "", "compact-now-queue");
+  await makeLong(page, chatId, { slow: true });
+  await compactNow(page);
+  await composer(page).fill("mock:compact Where are we going?");
+  await composer(page).press("Enter");
+  await expect(page.getByLabel("Queued messages")).toBeVisible();
+
+  await expect(divider(page)).toHaveCount(1, { timeout: 60_000 });
+  await expect(assistant(page)).toHaveCount(2);
+  await answered(page);
+  await expect(assistant(page).last()).toContainText(
+    "I'm working from a summary",
+  );
+  expect(await callsOf(chatId)).toEqual(["chat", "compaction", "chat"]);
 });

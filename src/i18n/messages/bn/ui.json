@@ -118,7 +118,8 @@
     "heading": "{label} · {percent} ব্যবহৃত",
     "ariaLabel": "{label}: {percent} ব্যবহৃত, {figures}",
     "ariaLabelNoLimit": "{label}: {figures} ব্যবহৃত, সীমা জানা নেই",
-    "ariaLabelPercent": "{label}: {percent} ব্যবহৃত"
+    "ariaLabelPercent": "{label}: {percent} ব্যবহৃত",
+    "compact": "এখনই সংক্ষিপ্ত করুন"
   },
   "combobox": {
     "open": "অপশনগুলো দেখান",

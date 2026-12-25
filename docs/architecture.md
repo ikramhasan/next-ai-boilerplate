@@ -191,7 +191,8 @@ it.
 - **Stop** while the summary is written ends the turn at once (`stopped`,
   no answer) and releases the chat's hook, so the next message can start;
   the summary finishes in the background and is kept for that message.
-- **Stored** in `chat_compaction`, keyed to the user message: summary and
+- **Stored** in `chat_compaction`, keyed to the user message (or to an
+  answer, see "Compact now"): summary and
   signature exactly as returned. Stored messages never change, and the
   chat still shows every message. `toModelHistory` sends, from the
   branch's latest summary on, the block first (an assistant message of its
@@ -203,6 +204,45 @@ it.
   empty memory as `(none)` when the branch had one), and
   the attachment budget counts only files after the latest summary (the
   ones before it are no longer sent).
+- **Compact now**: the composer's context ring opens a popover with the
+  figures and, on a long chat, a "Compact now" button
+  (`POST /api/chat/<id>/compact`, `src/lib/ai/chat/compact-now.ts`). It is a
+  run of its own (`src/workflows/compact-chat.ts`, trigger `compact`) with
+  the chat's hook token: an answer and a summary exclude each other, stop,
+  reconnect and crash recovery work as for an answer, and a message sent
+  meanwhile waits in the browser's queue. It writes no message.
+  - The summary is made at once and stored for the chat's latest answer,
+    covering everything through it (`afterCompaction` tells the two kinds
+    apart by the message's role). The next message starts from it: the
+    block, then that message, with the memory snapshot attached again. A
+    regeneration of the answer itself is another branch and reads the
+    history as before.
+  - Offered (`canCompactAfter`, asked again by the server) after an answer
+    that completed or was stopped, with at least `COMPACT_NOW_MIN_TOKENS` of
+    context, not compacted yet: not while an answer is written, not while one
+    waits for the user, not offline, and never in a read-only view (no
+    composer). The browser and the server compare the same rounded
+    percentage.
+  - It uses the model and effort of the chat's latest turn, not the picker's,
+    since that model's prompt cache holds the conversation.
+  - A turn and a summary asked for at the same moment: the one that finds
+    the chat taken waits up to 10 seconds for the other and is planned again
+    from what it saved (`withFreshPlan`), never started with a history
+    planned before. After that it is refused (`run-active`).
+  - Limits are a turn's (rate, credits, concurrency). Its cost is added to
+    the answer it goes through (`endCompaction`, recomputed from the run's
+    calls and `run.message_usage_base`), a stopped or failed one's too; on a
+    branch's copied answer, which shows no cost, only the ledger has it. A
+    stop cuts the call off and stores nothing, unlike a stop during a turn's
+    own summary: there is no message to keep it for.
+  - The ring then shows an estimate of what is left (system prompt, tools,
+    summary) until the next answer reports the real figure.
+  - The browser follows the run as a row that is never stored
+    (`compactionRowId`), then marks the answer (`metadata.compactedAfter`):
+    the divider stands under it.
+- **Outside content**: a summary may retell a web page or a file, so once a
+  chat is compacted the memory tools ask in `ask` mode
+  (`hasOutsideContent`).
 - **On screen**: the answer waits on "Summarizing earlier messages", then
   starts under a divider, "Earlier messages summarized" (message metadata
   `compaction`, from an `app.compaction` stream part). A shared chat's
@@ -211,7 +251,9 @@ it.
   (`admin-content.test.ts`).
 - **Testing**: `mock:compact` under `AI_MOCK` compacts like a real
   threshold, and the mock answers with the summary it read
-  (`e2e/compaction.spec.ts`).
+  (`e2e/compaction.spec.ts`). "Compact now" needs a long chat: the test
+  raises the stored `contextTokens`. After a `mock:slow` message its summary
+  takes 20 s.
 
 ## Editing a sent message
 
@@ -467,8 +509,9 @@ gross margin after AI cost, credit pack sales, MRR over time with its
 movements (new, expansion, reactivation, contraction, churn), the plans
 with what their people cost a month, what is at risk (cancelling, payment
 failing, changes due that lower MRR), and the conversion and retention
-cohorts. The overview shows MRR and subscribers against 30 days ago, with a
-link to it.
+cohorts. Last come the answers people gave when they cancelled
+(`cancellations.ts`; "Billing"), paged by `?cancellations=`. The overview
+shows MRR and subscribers against 30 days ago, with a link to it.
 
 The page covers a date range chosen beside its title: a preset (the last
 30 or 90 days, 12 months (the default), year to date, all time) or any
@@ -792,6 +835,8 @@ daily sweep ──────┘         │
 - `credit_pack_order`: one row per credit pack checkout, and two more
   kinds written by `packs-store.ts` only: `credit_pack`, `credit_pack_refund`
   ("Credit packs" below).
+- `plan_cancellation`: why someone cancelled, when they said ("Why people
+  cancel" below). Ours alone: nothing of it comes from Creem or goes there.
 
 ### Credits: a month at a time, nothing rolls over
 
@@ -877,6 +922,17 @@ balance), and from the scheduler for users who are not looking.
   that hour) stays on the row and goes out before the next renewal.
 - **Cancelling** is at the period's end and can be resumed until then. A
   plan whose payment failed ends at once: it has nothing left to run.
+- **Why people cancel.** The cancel dialog offers a few options and a text
+  field, all optional. The answer is saved (`saveCancelAnswer`) after Creem
+  took the cancellation, so there is none for one that failed, and a
+  failure to save is a log line and nothing else. There is one row per
+  cancellation: sent again, it replaces the answer (and sends no second
+  event); resumed, the row gets `resumed_at` in the transaction that writes
+  the subscription, whoever resumed it, and stays (almost leaving is worth
+  knowing about); cancelled once more, that cancellation has its own row or
+  none. Deleting the account deletes them. The options also go to analytics as `cancel_reason_given`;
+  the text goes nowhere but the table, and is masked in session recordings.
+  Admins read both at the end of `/admin/revenue`, over its date range.
 - **Card and invoices** are Creem's portal, opened with a link made for
   that click. We build no payment form.
 - **Deleting an account** ends the subscription at Creem first; if Creem
@@ -2438,7 +2494,7 @@ addresses and keys. URLs lose their ids and tokens. A recording
 leaves out, in the browser, passwords, one-time codes, what is shaped like a
 key, link addresses, images and files, and what is marked
 `data-replay="hide"` or `"block"` (the two-factor setup key, its QR code, the
-backup codes). Keys are known by common formats, so an unusual one pasted
+backup codes, what someone writes when they cancel their plan). Keys are known by common formats, so an unusual one pasted
 into a chat is recorded. The project's own settings cannot loosen that.
 `e2e/analytics.spec.ts` runs a real browser and server against a stand-in
 provider (`e2e/analytics-server.mts`), unpacks everything it receives and
@@ -2601,8 +2657,9 @@ caught.
 - Compaction: the time a real summary of ~400K tokens takes, and whether
   a prompt fingerprint mismatch between the summary call and the answer
   ever happens, have not been measured on real Claude.
-- Compaction: there is no "compact now" and no user setting for the
-  threshold yet.
+- Compaction: there is no user setting for the threshold. "Compact now" has
+  never run against real Claude (its request is the automatic one's), and
+  its estimate of the context left has not been compared with a real count.
 
 ## Never run against real Claude
 
