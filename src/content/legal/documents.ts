@@ -14,7 +14,7 @@ export const LEGAL_DOCUMENTS: Record<LegalDocument["slug"], LegalDocument> = {
     title: "Privacy policy",
     description:
       "What we collect, why, who processes it for us, how long we keep it, and how to have it deleted.",
-    updatedAt: "2026-12-24",
+    updatedAt: "2026-12-25",
   },
   terms: {
     slug: "terms",
