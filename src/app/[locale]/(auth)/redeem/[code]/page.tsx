@@ -45,7 +45,8 @@ async function Gift({
   const gift = await previewGift(code, user, await headers());
   const known = normalizeGiftCode(code);
   // Signing up and confirming the address come back here (`next`).
-  const returnPath = gift.ok && known ? giftPath(known) : null;
+  const worthReturning = gift.ok || gift.reason === "busy";
+  const returnPath = worthReturning && known ? giftPath(known) : null;
   return (
     <GiftForm
       code={known ?? ""}

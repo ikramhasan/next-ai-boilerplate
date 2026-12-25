@@ -170,7 +170,10 @@ async function giftStillWorks(
   request: NextRequest,
 ): Promise<boolean> {
   try {
-    return (await previewGift(code, null, request.headers)).ok;
+    const gift = await previewGift(code, null, request.headers);
+    // Too many looked up from here: not known to be dead, and its page asks
+    // again.
+    return gift.ok || gift.reason === "busy";
   } catch (error) {
     // Signing in must not depend on it.
     log.error("[proxy] gift check failed", error);

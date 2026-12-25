@@ -20,6 +20,7 @@ import { MICRO_CREDITS_PER_CREDIT } from "@/lib/ai/limits";
 import { type AdminContext, requireAdminApi } from "@/lib/auth/session";
 import { readCreditBalance } from "@/lib/credits/balance";
 import { redeemGiftAction } from "@/lib/gifts/actions";
+import { GIFT_LOOKUPS_PER_IP } from "@/lib/gifts/limits";
 import {
   claimMovedGifts,
   giftCodeHash,
@@ -277,6 +278,19 @@ describe("redeeming", () => {
       creditMicros: 500 * C,
     });
     expect(await usesOf(id)).toBe(0);
+  });
+
+  it("says it is busy, not that a good code is bad, past the address's limit", async () => {
+    const { code } = await make();
+    const headers = new Headers({ "x-app-peer-ip": "203.0.113.42" });
+    expect((await previewGift(code, null, headers)).ok).toBe(true);
+    await db.execute(
+      sql`update rate_limit set count = ${GIFT_LOOKUPS_PER_IP.max} where key = 'app:gift-code:203.0.113.42'`,
+    );
+    expect(await previewGift(code, null, headers)).toEqual({
+      ok: false,
+      reason: "busy",
+    });
   });
 
   it("stops an account that keeps guessing, even at a good code", async () => {
