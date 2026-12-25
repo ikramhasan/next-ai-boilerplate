@@ -380,7 +380,12 @@ async function prune(store: Store): Promise<void> {
   const listed = new Set<string>();
   for (const backup of backups) {
     if (!expired.has(backup)) {
-      for (const { name } of (await openList(store, backup.id))?.files ?? []) {
+      const list = await openList(store, backup.id).catch((error: unknown) => {
+        throw new BackupError(
+          `The new backup is good, but no old one was removed, as the list of files of ${backup.id} cannot be read: ${messageOf(error)}`,
+        );
+      });
+      for (const { name } of list?.files ?? []) {
         listed.add(name);
       }
     }

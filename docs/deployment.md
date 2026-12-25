@@ -805,6 +805,9 @@ The app's own container is given none of these values.
 - A failed run says why in `docker compose ... logs backup`, and is tried
   again after 1, 2, 4 and then every 8 hours. It never stops the app, and old backups are removed
   only after a new good one.
+- `the list of files of <id> cannot be read` means a damaged object or a
+  missing old key. Nothing is removed until that is settled: add the key, or,
+  if that one backup is damaged for good, delete its `db/<id>*` objects.
 
 ### What "restored and equal" means
 

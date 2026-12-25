@@ -441,6 +441,11 @@ export async function sweepTestDirectories(): Promise<void> {
       continue;
     }
     const directory = path.join(root, name);
+    // Gone since the listing, or another user's (a shared /tmp).
+    const found = await stat(directory).catch(() => null);
+    if (!found || found.uid !== process.getuid?.()) {
+      continue;
+    }
     const owner = await readFile(path.join(directory, "owner"), "utf8").catch(
       () => null,
     );
@@ -449,7 +454,7 @@ export async function sweepTestDirectories(): Promise<void> {
       pid && started
         ? (await startedAt(Number(pid))) === started
         : // Made this very moment, or a removal that was cut off.
-          Date.now() - (await stat(directory)).mtimeMs < 10 * 60_000;
+          Date.now() - found.mtimeMs < 10 * 60_000;
     if (inUse) {
       continue;
     }
@@ -474,7 +479,12 @@ async function stopOrphan(directory: string): Promise<void> {
   );
   // The pid may be another process's by now.
   if (command.split("\0").includes(data)) {
-    process.kill(pid, "SIGQUIT");
+    try {
+      process.kill(pid, "SIGQUIT");
+    } catch {
+      // It ended by itself.
+      return;
+    }
     for (let tries = 0; tries < 50 && (await startedAt(pid)); tries += 1) {
       await new Promise((resolve) => setTimeout(resolve, 100));
     }

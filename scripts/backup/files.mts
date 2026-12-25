@@ -139,7 +139,8 @@ export interface EarlierList {
  * or a deletion during the backup would look like a loss.
  *
  * `earlier` yields the older lists, newest first, and is read only as far as
- * needed. `newlyLost` counts what the last verified backup did not report.
+ * needed. A key in an older list's `gone` is still searched for: that backup
+ * may have been unable to read the list that names its copy. `newlyLost` counts what the last verified backup did not report.
  */
 export async function fileListOf(
   files: readonly ListedFile[],
@@ -154,7 +155,6 @@ export async function fileListOf(
   }
   const all = [...missing];
   const lost: ListedFile[] = [];
-  const gone: string[] = [];
   let reported: Set<string> | undefined;
   for await (const { list, verified } of earlier) {
     for (const { key, size, name } of list.files) {
@@ -162,8 +162,6 @@ export async function fileListOf(
         lost.push({ key, size, name, lost: true });
       }
     }
-    // That backup looked through the ones before it already.
-    gone.push(...list.gone.filter((key) => missing.delete(key)));
     if (verified && !reported) {
       reported = new Set([
         ...list.gone,
@@ -175,7 +173,7 @@ export async function fileListOf(
     }
   }
   return {
-    list: { files: [...files, ...lost], gone: [...gone, ...missing] },
+    list: { files: [...files, ...lost], gone: [...missing] },
     newlyLost: all.filter((key) => !reported?.has(key)).length,
   };
 }

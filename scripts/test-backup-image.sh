@@ -169,11 +169,11 @@ done
 step "Backing up while the database keeps changing"
 (
   upload=100
-  while true; do
+  while [[ ! -e $scratch/stop ]]; do
     # Files uploaded meanwhile: they are not lost, only newer than the backup.
     upload=$((upload + 1))
     echo "$upload" >"$scratch/uploads"
-    docker exec "$s3" sh -c "echo $upload > /tmp/up && rc object copy /tmp/up t/app/attachments/$upload" >/dev/null 2>&1 || true
+    docker exec "$s3" sh -c "echo $upload > /tmp/up && rc object copy /tmp/up t/app/attachments/$upload" >/dev/null 2>&1 || continue
     sql "insert into attachment (user_id, storage_key, filename, media_type, byte_size, content_hash, status)
            select id, 'attachments/$upload', 'f', 'text/plain', 4, encode(sha256(('$upload' || chr(10))::bytea), 'hex'), 'ready' from \"user\" limit 1;
          insert into message (id, chat_id, role, parts, status)
@@ -194,8 +194,8 @@ watcher=$!
 before=$(sql 'select count(*) from credit_grant')
 backup run || fail "The backup failed"
 after=$(sql 'select count(*) from credit_grant')
-kill "${background[@]}"
-wait "${background[@]}" 2>/dev/null || true
+touch "$scratch/stop"
+wait "${background[@]}" || fail "The writer failed"
 background=()
 [[ $before != "$after" ]] || fail "Nothing was written during the backup"
 grep -q 'restored and equal: .*the credit ledger' "$output" || fail "Nothing was compared"

@@ -71,6 +71,20 @@ describe("the list of a backup's files", () => {
     expect(third.list.files).toEqual([lost("a"), lost("y")]);
   });
 
+  it("finds a copy an earlier backup had given up on", async () => {
+    // The key that opens the older list was missing on that day.
+    const result = await fileListOf(
+      [],
+      ["a"],
+      copies,
+      newestFirst(good({ files: [], gone: ["a"] }), good(listOf("a"))),
+    );
+    expect(result).toEqual({
+      list: { files: [lost("a")], gone: [] },
+      newlyLost: 0,
+    });
+  });
+
   it("reports it again when the backup that found it failed its test", async () => {
     const before = good(listOf("a"));
     const first = await fileListOf([], ["a"], copies, newestFirst(before));
