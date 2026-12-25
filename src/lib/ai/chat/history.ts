@@ -37,8 +37,9 @@ import type { ChatUIMessage, ChatUIMessagePart } from "./types";
  * untouched: the agent needs them to run (or skip) the tool.
  *
  * After a compaction (`compaction.ts`) the model reads the summary first,
- * then the branch from the summary's user message on: the messages before
- * it are left out, exactly as the API expects.
+ * then the branch from the summary's user message on (or what follows the
+ * answer it was asked for at): the messages it covers are left out, exactly
+ * as the API expects.
  */
 
 type LoosePart = Record<string, unknown> & { type: string };
@@ -185,8 +186,8 @@ function convertDataPart(part: {
 
 /**
  * Stored messages -> the `ModelMessage[]` a chat turn starts from: after
- * `compaction` (the branch's latest summary), its block and the messages
- * from its user message on.
+ * `compaction` (the branch's latest summary), its block and the messages it
+ * does not cover (`afterCompaction`).
  */
 export async function toModelHistory(
   messages: readonly ChatUIMessage[],

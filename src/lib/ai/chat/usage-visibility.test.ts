@@ -255,6 +255,12 @@ describe("sharedMetadata", () => {
     });
   });
 
+  it("does not say that the owner had the chat summarized", () => {
+    const compacted = { ...full, compactedAfter: true as const };
+    expect(redactMetadata(compacted).compactedAfter).toBe(true);
+    expect(sharedMetadata(compacted)).toEqual(sharedMetadata(full));
+  });
+
   it("has no usage, run, model, effort or error, not even credits", () => {
     const keys = keysOf(sharedMetadata(full));
     for (const key of [

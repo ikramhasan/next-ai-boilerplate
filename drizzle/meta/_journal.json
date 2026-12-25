@@ -253,6 +253,13 @@
       "when": 1798005736395,
       "tag": "0035_chat-branches",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1798170660745,
+      "tag": "0036_compact-now",
+      "breakpoints": true
     }
   ]
 }

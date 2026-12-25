@@ -35,7 +35,7 @@ import { rememberModelChoice } from "@/lib/chat-ui/preferences";
 import { formatReplies } from "@/lib/chat-ui/reply-format";
 import type { UploadedAttachment } from "@/lib/chat-ui/uploads";
 import { dictationClient } from "@/lib/dictation/client";
-import type { ChatFeedback } from "@/lib/feedback/types";
+import { type ChatFeedback, isRatableStatus } from "@/lib/feedback/types";
 import type { SyncMutation } from "@/lib/sync/protocol";
 import { newListItem, useChatApp } from "./chat-app-provider";
 import { useChatTrayState } from "./chat-tray";
@@ -58,6 +58,7 @@ import { ReplyDockSlot } from "./reply-editor";
 import { ScreenWeightContext } from "./screen-weight";
 import { useBranchOff, useBranchOrigin } from "./use-branch-off";
 import { useChatShortcuts } from "./use-chat-shortcuts";
+import { useCompactNow } from "./use-compact-now";
 import { clearDraft, useDraft } from "./use-draft";
 import { useDraftAttachments } from "./use-draft-attachments";
 import { useMessageFeedback } from "./use-message-feedback";
@@ -234,6 +235,8 @@ function useServerSync(session: ChatSession | null, copy: ServerCopy) {
       }
       if (runId) {
         session.resume(runId);
+      } else {
+        session.sendAfterLoss();
       }
     },
   );
@@ -341,6 +344,10 @@ function useTurnEnd(
   const previous = useRef(status);
   const lastShown = useLastShown();
   function announceEnd() {
+    if (session?.endedSummary) {
+      // Not an answer: `useCompactNow` says how it went.
+      return;
+    }
     const cutShort = cutShortOf(session?.chat.messages.at(-1)?.metadata);
     app.announce(
       cutShort ? tMessage(`cutShort.${cutShort}`) : t("answerComplete"),
@@ -547,8 +554,12 @@ function useRequestErrorRecovery(
   return code === "run-active" || code === "duplicate-message" ? null : info;
 }
 
-/** Send the refused message again (same id: a duplicate is detected). */
-function retryUnsent(session: ChatSession | null) {
+/**
+ * Send the refused message again (same id: a duplicate is detected). After
+ * an answer that had finished there is none, only a connection that was
+ * lost (following a summary): load the chat again.
+ */
+function retryUnsent(session: ChatSession | null, reload: () => Promise<void>) {
   if (!session) {
     return;
   }
@@ -564,9 +575,22 @@ function retryUnsent(session: ChatSession | null) {
         metadata: { sentAt: Date.now() },
       })
       .catch(() => undefined);
+  } else if (isRatableStatus(unsent?.metadata?.status)) {
+    session.resumedRunId = null;
+    reload();
   } else if (unsent) {
     session.chat.regenerate({ messageId: unsent.id }).catch(() => undefined);
   }
+}
+
+/**
+ * The answer being written while the chat is busy: the last message, unless
+ * it had finished (a summary of the chat is about to start).
+ */
+function beingWritten(last: ChatUIMessage | undefined): string | null {
+  return last?.role === "assistant" && !isRatableStatus(last.metadata?.status)
+    ? last.id
+    : null;
 }
 
 /** What came by switching versions (nothing before the first message). */
@@ -603,9 +627,11 @@ function useEditing(
     }
     const id = crypto.randomUUID();
     session.markLive();
-    afterModeSaved(() => {
-      session.edit(id, messageId, text).catch(() => undefined);
-    });
+    afterModeSaved(() =>
+      session.afterCompactStart(() => {
+        session.edit(id, messageId, text).catch(() => undefined);
+      }),
+    );
     onSent(session);
     return id;
   }
@@ -700,7 +726,12 @@ function useSentCheckpoint(
     }
     const row = app.findChat(session.id);
     const index = messages.findLastIndex((message) => message.id === messageId);
-    if (!row || index < 0) {
+    // Answered already ("Compact now" runs after the answer): this copy,
+    // cut at the question, would lose it.
+    const answered = messages
+      .slice(index + 1)
+      .some(({ metadata }) => isRatableStatus(metadata?.status));
+    if (!row || index < 0 || answered) {
       return;
     }
     kept.current = messageId;
@@ -806,7 +837,7 @@ export function ChatScreen(props: ChatScreenProps) {
   const busy = status === "submitted" || status === "streaming";
   const offline = useOfflineComposer(busy, connection);
   const last = messages.at(-1);
-  const streamingId = busy && last?.role === "assistant" ? last.id : null;
+  const streamingId = busy ? beingWritten(last) : null;
 
   const saved = savedOnServer(status, messages);
   // Only a new chat's screen, and only while the URL is still the new
@@ -891,17 +922,19 @@ export function ChatScreen(props: ChatScreenProps) {
       return;
     }
     const target = startSession();
-    target.markLive();
-    afterModeSaved(() => {
-      target.chat.clearError();
-      target.chat
-        .sendMessage({
-          role: "user",
-          parts,
-          metadata: { sentAt: Date.now() },
-        })
-        .catch(() => undefined);
-    });
+    afterModeSaved(() =>
+      target.afterCompactStart(() => {
+        target.markLive();
+        target.chat.clearError();
+        target.chat
+          .sendMessage({
+            role: "user",
+            parts,
+            metadata: { sentAt: Date.now() },
+          })
+          .catch(() => undefined);
+      }),
+    );
     noteSent(target);
   }
 
@@ -1020,6 +1053,13 @@ export function ChatScreen(props: ChatScreenProps) {
 
   const title = listItem?.title ?? copy.title;
   const context = useContextMeter(messages, selection.model);
+  const compactNow = useCompactNow({
+    session,
+    last,
+    busy,
+    offline: offline.sendBlocked,
+    reload,
+  });
   const dictation = useDictationOption(props.dictation);
 
   // Its own element (not inside the welcome's condition): the compiler then
@@ -1034,10 +1074,9 @@ export function ChatScreen(props: ChatScreenProps) {
       onBranchChange={changeBranch}
       onRegenerate={(messageId) => {
         if (session) {
-          session.markLive();
-          afterModeSaved(() => {
-            session.chat.regenerate({ messageId }).catch(() => undefined);
-          });
+          afterModeSaved(() =>
+            session.afterCompactStart(() => session.regenerate(messageId)),
+          );
         }
       }}
       onEdit={editing.edit}
@@ -1050,7 +1089,7 @@ export function ChatScreen(props: ChatScreenProps) {
       feedback={feedback.feedback}
       onRate={feedback.onRate}
       requestError={requestError}
-      onRetryRequest={() => afterModeSaved(() => retryUnsent(session))}
+      onRetryRequest={() => afterModeSaved(() => retryUnsent(session, reload))}
       focusMessageId={focusMessageId}
       onFocusHandled={dropFocusParam}
       onWindowChange={(count) => {
@@ -1149,6 +1188,7 @@ export function ChatScreen(props: ChatScreenProps) {
                 onChange: permission.change,
               }}
               context={context}
+              onCompact={compactNow}
               connection={offline.connection}
               sendBlocked={offline.sendBlocked}
               onReconnect={() => {
