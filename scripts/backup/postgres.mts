@@ -367,7 +367,7 @@ export async function lockMigrations(client: pg.Client): Promise<void> {
 }
 
 /** What a database holds beyond a freshly created one; empty when nothing. */
-export async function contentsOf(client: pg.Client): Promise<string[]> {
+async function contentsOf(client: pg.Client): Promise<string[]> {
   const { rows } = await client.query<{ found: string }>(`
     with ours as (
       select oid, nspname from pg_catalog.pg_namespace
