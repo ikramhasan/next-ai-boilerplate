@@ -31,8 +31,11 @@ describe("useHighlightedCode", () => {
     expect(result.current).toEqual(CODE.slice(0, -1).split("\n"));
     // The load itself, however long a busy machine takes over it.
     await loadHighlighter("ts");
-    await waitFor(() => expect(typeof result.current[0]).not.toBe("string"));
-  });
+    // The first highlighting compiles the grammar: over a second on one.
+    await waitFor(() => expect(typeof result.current[0]).not.toBe("string"), {
+      timeout: 15_000,
+    });
+  }, 30_000);
 
   it("highlights in the first render once loaded, and reuses the lines", async () => {
     await loadHighlighter("python");
