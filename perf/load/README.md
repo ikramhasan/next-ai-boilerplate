@@ -62,5 +62,6 @@ server more per answer.
   `.env.local` and `e2e/chat-helpers.mts` name: the accounts are made there.
 - To go on when the first answer is not the mock's text. With a real model
   behind the target, that one answer is all it costs.
-- A database that is not on this machine, and a pool that would take the last
+- A database or mail server that is not on this machine, a port something else
+  is running on, and a pool that would take the last
   connections of a Postgres others use too.

@@ -129,8 +129,6 @@ function MessageAttachments({ className, ...props }: ComponentProps<"div">) {
 const tileClassName =
   "relative block size-full min-w-0 overflow-hidden bg-surface-secondary after:pointer-events-none after:absolute after:inset-0 after:rounded-[inherit] after:outline after:-outline-offset-1 after:outline-black/10 dark:after:outline-white/10";
 
-// The image inside a tile (or the preview): fades in over 200ms once loaded,
-// with the skeleton under it until then.
 /** Every word on the tile is in its name: speech input finds it by them. */
 function imageLabel(
   t: ReturnType<typeof useTranslations<"ui.messageAttachment">>,
@@ -148,6 +146,8 @@ function imageLabel(
     : t("open", { name: image.alt });
 }
 
+// The image inside a tile (or the preview): fades in over 200ms once loaded,
+// with the skeleton under it until then.
 function GalleryImage({
   image,
   sizes,
@@ -265,6 +265,7 @@ function MessageAttachmentGallery({
               type="button"
               data-slot="message-attachment-image"
               data-status={status}
+              data-more={isLast ? "" : undefined}
               disabled={!openable}
               aria-label={imageLabel(t, image, isLast ? hidden : 0)}
               onClick={() => setOpenIndex(index)}

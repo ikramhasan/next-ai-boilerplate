@@ -278,7 +278,9 @@ the first signed-in browser), so about 55 (measured under load). The migration
 job uses 2 briefly. The compose file sets `max_connections=200`: three
 containers plus admin sessions. Postgres' own default of 100, which many hosted
 databases keep, fits one: raise it there before setting 40 and 42 on two, or
-stay at 20 and 22 (about 35 each). Raising it needs a restart of Postgres. A pooler in
+stay at 20 and 22 (about 35 each). Raising it
+restarts Postgres: the first `compose up` with the new value does, and the app
+reconnects. A pooler in
 transaction mode cannot carry the World's LISTEN; connect directly or through
 a session-mode pool.
 
@@ -371,22 +373,28 @@ not errors. What gives way, in order:
 1. **Worker slots** (`WORKFLOW_POSTGRES_WORKER_CONCURRENCY`). An answer holds
    one from the question to its last word. With all of them taken the next
    person waits for somebody else's answer to end, while the CPU has room.
-2. **The app's one JavaScript thread**, between 40 and 60 answers. Every
-   stream slows down together, so more slots than 40 make it worse for
-   everybody. Add an instance instead.
+2. **The app's one JavaScript thread**, somewhere between 40 and 60 answers.
+   Every stream slows down together. 40 slots is the highest setting that
+   held; with more, extra people get slower answers instead of a place in the
+   queue (60 people on 80 slots waited less than 50 did on 40), until about 80
+   break it for everyone. Past 40, add an instance.
 
-- **Memory, connections and Postgres** were never the limit. Give the app
-  container 1.5 GB, and count one core for it and one for Postgres at 40.
+- **Memory, connections and Postgres** were never the limit. Memory was still
+  growing from level to level, and no level ran longer than two minutes: give
+  the app container 1.5 GB at least and watch it. Count one core for the app
+  and one for Postgres at 40.
 - **Keep the pool at the slots plus 2**, as Graphile Worker asks. One run with
   60 slots on 22 connections froze answers for up to 6 seconds with the CPU
   idle (on a busy machine, not repeated).
-- **40 has little room to spare.** With 2.6 of the 6 cores taken by other work,
-  45 people were already 4.5 s late (not in the table). On a small or shared
-  virtual CPU expect less, and measure there.
+- **Other work on the machine eats into it.** With 60 slots and 2.6 of the 6
+  cores taken by something else, 45 people were 4.5 s late. On a small or
+  shared virtual CPU expect less, and measure there.
 - **The pace is the mock's**, 68 tokens a second in 16 pieces: an assumption.
   Tools, long conversations and attachments were not part of it.
-- Each row is one run of about a minute (`perf/results/load-*.md`); 20 / 22 was run twice, with the same
-  verdict. "Busy": other work took 2 cores meanwhile.
+- **One run a row**, of about a minute, from three commits of the branch that
+  added the test (reports: `perf/results/load-*.md`). Only 20 / 22 ran twice:
+  the second time, with 3 cores busy elsewhere, 25 people were 12.4 s late and
+  6% of answers paused. "Busy": other work took 2 cores meanwhile.
 
 **More than one instance.** The app is ready for it; these must hold:
 

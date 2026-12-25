@@ -66,17 +66,22 @@ async function settled(page: Page) {
 
 interface ContrastData {
   fgColor?: string;
+  bgColor?: string;
   contrastRatio?: number;
 }
 
 /** Text in a colour of the design whose contrast is known and accepted. */
 function isKnownContrast(node: ViolationNode): boolean {
-  const { fgColor, contrastRatio = 0 } = (node.any[0]?.data ??
-    {}) as ContrastData;
+  const {
+    fgColor,
+    bgColor = "",
+    contrastRatio = 0,
+  } = (node.any[0]?.data ?? {}) as ContrastData;
   return CONTRAST_EXCEPTIONS.some(
-    ({ colors, atLeast }) =>
+    ({ colors, on, atLeast }) =>
       fgColor !== undefined &&
       colors.includes(fgColor) &&
+      (on === undefined || on.includes(bgColor)) &&
       contrastRatio >= atLeast,
   );
 }
@@ -105,9 +110,9 @@ async function isKnownElement(
 }
 
 function describe({ id, help }: Violation, node: ViolationNode): string {
-  const { fgColor } = (node.any[0]?.data ?? {}) as ContrastData;
+  const { fgColor, bgColor } = (node.any[0]?.data ?? {}) as ContrastData;
   return [
-    `${id}: ${help}${fgColor ? ` (text ${fgColor})` : ""}`,
+    `${id}: ${help}${fgColor ? ` (text ${fgColor} on ${bgColor})` : ""}`,
     node.target.flat().join(" >>> "),
     node.html.slice(0, 200),
     ...(node.failureSummary ?? "").split("\n"),
@@ -115,10 +120,10 @@ function describe({ id, help }: Violation, node: ViolationNode): string {
 }
 
 /**
- * Fails with every problem's rule, element and explanation. `within`: only
- * this part of the page.
+ * Fails with every problem's rule, element and explanation. `without`: a part
+ * of the page to leave out.
  */
-export async function expectAccessible(page: Page, within?: string) {
+export async function expectAccessible(page: Page, without?: string) {
   await hydrated(page);
   await settled(page);
   const axe = new AxeBuilder({ page }).options({
@@ -126,8 +131,8 @@ export async function expectAccessible(page: Page, within?: string) {
     // Leaves out what passed, which nobody reads: a tenth of the time.
     resultTypes: ["violations"],
   });
-  if (within) {
-    axe.include(within);
+  if (without) {
+    axe.exclude(without);
   }
   const { violations } = await axe.analyze();
   const problems: string[] = [];

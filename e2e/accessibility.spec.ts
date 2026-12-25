@@ -38,11 +38,26 @@ test.afterAll(async () => {
 
 // Both languages and both themes, without every combination of them.
 const LOOKS = [
-  { locale: "en", colorScheme: "light", share: "Share", email: "Email" },
-  { locale: "bn", colorScheme: "dark", share: "শেয়ার করুন", email: "ইমেইল" },
+  {
+    locale: "en",
+    colorScheme: "light",
+    share: "Share",
+    email: "Email",
+    invite: "Email addresses to invite",
+    name: "Name",
+  },
+  {
+    locale: "bn",
+    colorScheme: "dark",
+    share: "শেয়ার করুন",
+    email: "ইমেইল",
+    invite: "যাদের আমন্ত্রণ জানাবেন তাদের ইমেইল ঠিকানা",
+    name: "নাম",
+  },
 ] as const;
 
-for (const { locale, colorScheme, share, email } of LOOKS) {
+for (const look of LOOKS) {
+  const { locale, colorScheme } = look;
   test.describe(`${locale}, ${colorScheme}`, () => {
     test.use({ colorScheme, contextOptions: { reducedMotion: "reduce" } });
 
@@ -53,7 +68,7 @@ for (const { locale, colorScheme, share, email } of LOOKS) {
       await speak(page.context(), baseURL);
       await page.goto("/sign-in");
       await expect(page.locator("html")).toHaveAttribute("lang", locale);
-      await expect(page.getByLabel(email)).toBeVisible();
+      await expect(page.getByLabel(look.email)).toBeVisible();
       await expectAccessible(page);
     });
 
@@ -68,14 +83,21 @@ for (const { locale, colorScheme, share, email } of LOOKS) {
       ).toBeVisible();
       await expectAccessible(page);
 
+      // Until the page has hydrated a click does nothing.
+      const dialog = page.getByRole("dialog");
+      const invite = dialog.getByRole("textbox", { name: look.invite });
       await expect(async () => {
-        await page.getByRole("button", { name: share }).first().click();
-        await expect(page.getByRole("dialog")).toBeVisible({ timeout: 1000 });
+        if (!(await dialog.isVisible())) {
+          await page.getByRole("button", { name: look.share }).first().click();
+        }
+        await expect(invite).toBeVisible({ timeout: 2000 });
       }).toPass();
       await expectAccessible(page);
 
       await page.goto("/settings");
-      await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+      await expect(
+        page.getByRole("textbox", { name: look.name, exact: true }),
+      ).toBeVisible();
       await expectAccessible(page);
     });
   });

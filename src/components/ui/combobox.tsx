@@ -290,6 +290,7 @@ function ComboboxChip({
   showRemove?: boolean;
 }) {
   const t = useTranslations("ui.combobox");
+  const id = React.useId();
   return (
     <ComboboxPrimitive.Chip
       data-slot="combobox-chip"
@@ -299,10 +300,13 @@ function ComboboxChip({
       )}
       {...props}
     >
-      {children}
+      <span id={`${id}-value`}>{children}</span>
       {showRemove && (
         <ComboboxPrimitive.ChipRemove
+          // "Remove Cat": which one, among several.
+          id={`${id}-remove`}
           aria-label={t("removeChip")}
+          aria-labelledby={`${id}-remove ${id}-value`}
           className="relative inline-flex size-3 shrink-0 items-center justify-center text-inherit outline-none touch-target focus-visible:focus-ring"
           data-slot="combobox-chip-remove"
         >

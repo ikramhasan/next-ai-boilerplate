@@ -33,6 +33,12 @@ export const ELEMENT_EXCEPTIONS: readonly ElementException[] = [
   },
   {
     rule: "label-content-name-mismatch",
+    target: '[data-slot="message-attachment-image"][data-more]',
+    reason:
+      "Shows +1 and says 1 more image: in Bengali the counting suffix is written onto the number, which axe reads as another word.",
+  },
+  {
+    rule: "label-content-name-mismatch",
     target: '[data-slot="prompt-suggestion-item"][data-variant="card"]',
     reason:
       "The card's title is its name and the text under it its description, so it is announced once and briefly; speech input finds it by the title.",
@@ -42,6 +48,8 @@ export const ELEMENT_EXCEPTIONS: readonly ElementException[] = [
 interface ContrastException {
   /** The text colours as drawn, light and dark. */
   colors: readonly string[];
+  /** Only on these backgrounds, for colours ordinary text has as well. */
+  on?: readonly string[];
   /** The lowest contrast accepted: the same text on a worse background fails. */
   atLeast: number;
   reason: string;
@@ -61,6 +69,7 @@ export const CONTRAST_EXCEPTIONS: readonly ContrastException[] = [
   },
   {
     colors: ["#fcfcfc"],
+    on: ["#0485f7", "#ff383c", "#db3b3e"],
     atLeast: 3.45,
     reason: "text on the primary colour and on red buttons.",
   },
@@ -151,6 +160,7 @@ export const CONTRAST_EXCEPTIONS: readonly ContrastException[] = [
   },
   {
     colors: ["#ffffff"],
+    on: ["#00c950", "#2b7fff", "#ad46ff", "#fb2c36"],
     atLeast: 2.2,
     reason:
       "Format badges on file icons: white on the colour the format is known by, 8 px high, next to the file name that says the same.",

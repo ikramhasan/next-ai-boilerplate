@@ -25,6 +25,7 @@ import { signedInUsers } from "./users.mts";
  *
  *   --label <name>              the run's name (default: load-<date>)
  *   --levels 1,10,20            people asking at once, one level after another
+ *                               (from 1: what the others are compared with)
  *   --answers 2                 answers each person asks for, in a row
  *   --worker-concurrency <n>    WORKFLOW_POSTGRES_WORKER_CONCURRENCY to test
  *   --pool <n>                  WORKFLOW_POSTGRES_MAX_POOL_SIZE to test
@@ -61,6 +62,12 @@ function count(name: string, fallback: number): number {
 
 const say = (text: string) =>
   console.info(`${new Date().toISOString().slice(11, 19)} ${text}`);
+/** A load test's events belong in nobody's project (empty means unset). */
+const NO_ANALYTICS = {
+  NEXT_PUBLIC_POSTHOG_KEY: "",
+  NEXT_PUBLIC_POSTHOG_HOST: "",
+};
+
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** Refuse rather than take every connection of a shared Postgres. */
@@ -82,6 +89,15 @@ async function startServer(
   concurrency: number,
   poolSize: number,
 ): Promise<ChildProcess> {
+  const taken = await fetch(`${baseURL}/api/health`).then(
+    () => true,
+    () => false,
+  );
+  if (taken) {
+    throw new Error(
+      `Something is running on port ${PORT} already: set PERF_LOAD_PORT to a free one.`,
+    );
+  }
   // What `pnpm start` runs, without the shells around it: its pid is the
   // server's, whose CPU and memory are measured.
   const server = spawn(
@@ -99,6 +115,7 @@ async function startServer(
         AI_MOCK: "true",
         COMPOSIO_MOCK: "true",
         CREEM_MOCK: "true",
+        ...NO_ANALYTICS,
         NODE_ENV: "production",
         NEXT_MANUAL_SIG_HANDLE: "true",
         HOSTNAME: "0.0.0.0",
@@ -119,7 +136,7 @@ async function startServer(
       (response) => response.ok,
       () => false,
     );
-    if (up) {
+    if (up && server.exitCode === null) {
       return server;
     }
     await wait(250);
@@ -212,6 +229,11 @@ function readOptions(): Options {
     throw new Error(`--label: letters, digits, "." "-" "_" only (${label})`);
   }
   const levels = (option("levels") ?? "1,10,20,30").split(",").map(Number);
+  if (levels[0] !== 1) {
+    throw new Error(
+      "--levels: start with 1, which the others are compared with",
+    );
+  }
   if (!levels.every((level) => Number.isSafeInteger(level) && level > 0)) {
     throw new Error("--levels: whole numbers above 0, separated by commas");
   }
@@ -231,19 +253,28 @@ function readOptions(): Options {
   };
 }
 
+/**
+ * Everything the run writes to is on this machine: thousands of rows, and a
+ * confirmation email per person.
+ */
+function checkLocalServices(urls: Record<string, string>) {
+  for (const [name, url] of Object.entries(urls)) {
+    if (!isLoopback(url)) {
+      throw new Error(`${name} is not on this machine: use local services.`);
+    }
+  }
+}
+
 /** Builds (unless told not to) and starts the server to be loaded. */
 async function ownServer(
   db: Client,
-  databaseUrl: string,
   { baseURL, concurrency, poolSize }: Options,
 ): Promise<ChildProcess> {
-  if (!isLoopback(databaseUrl)) {
-    throw new Error(
-      "DATABASE_URL is not on this machine: the load test writes thousands of rows. Use a local database.",
-    );
-  }
   if (!flag("no-build")) {
-    execFileSync("pnpm", ["build"], { stdio: "inherit" });
+    execFileSync("pnpm", ["build"], {
+      stdio: "inherit",
+      env: { ...process.env, ...NO_ANALYTICS },
+    });
   } else if (!existsSync(".next/BUILD_ID")) {
     throw new Error("No production build: leave out --no-build.");
   }
@@ -305,11 +336,24 @@ async function main() {
   const { levels, baseURL } = options;
   const db = await database();
   const { env } = await import("../../src/env.ts");
+  checkLocalServices({
+    DATABASE_URL: env.DATABASE_URL,
+    WORKFLOW_POSTGRES_URL:
+      process.env.WORKFLOW_POSTGRES_URL ?? env.DATABASE_URL,
+    SMTP_HOST: `smtp://${env.SMTP_HOST}`,
+  });
   let server: ChildProcess | undefined;
   let monitor: Monitor | undefined;
   try {
     if (!options.target) {
-      server = await ownServer(db, env.DATABASE_URL, options);
+      server = await ownServer(db, options);
+      // `finally` does not run on a signal, and the server would stay.
+      for (const signal of ["SIGINT", "SIGTERM"] as const) {
+        process.once(signal, () => {
+          server?.kill("SIGKILL");
+          process.exit(1);
+        });
+      }
     }
     const expected = scriptFor({
       scenario: "realistic",

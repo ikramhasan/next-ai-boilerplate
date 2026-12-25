@@ -152,7 +152,7 @@
     "open": "{name} খুলুন",
     "expiredNamed": "{name}: মেয়াদ শেষ",
     "imageErrorNamed": "{name}: ছবি লোড করা যায়নি",
-    "openWithMore": "{name}, এবং আরও {count, plural, one {# টি ছবি} other {# টি ছবি}}",
+    "openWithMore": "{name}, এবং আরও {count, plural, one {#টি ছবি} other {#টি ছবি}}",
     "moreCount": "+{count, number}",
     "position": "{count, number}টির মধ্যে {current, number}",
     "previousImage": "আগের ছবি",

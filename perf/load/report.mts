@@ -40,6 +40,8 @@ export interface LevelSummary {
   answers: number;
   failed: number;
   reasons: string[];
+  /** Tabs whose event stream or pull failed. */
+  tabFailures: number;
   firstText: { p50: number; p95: number };
   gap: { p50: number; p99: number };
   longestPauseMs: number;
@@ -91,6 +93,7 @@ export function summarizeLevel(level: Level): LevelSummary {
     reasons: [
       ...new Set(answers.flatMap(({ reason }) => (reason ? [reason] : []))),
     ],
+    tabFailures: level.pullFailures,
     firstText: { p50: at(firstText, 0.5), p95: at(firstText, 0.95) },
     gap: { p50: at(gaps, 0.5), p99: at(gaps, 0.99) },
     longestPauseMs: most(longest),
@@ -120,6 +123,9 @@ export function problemsOf(
   const problems: string[] = [];
   if (level.failed > 0) {
     problems.push(`${level.failed} failed (${level.reasons.join(", ")})`);
+  }
+  if (level.tabFailures > 0) {
+    problems.push(`${level.tabFailures} open tabs failed to sync`);
   }
   const extra = level.firstText.p95 - (alone?.firstText.p50 ?? 0);
   if (alone && extra > LIMITS.extraFirstTextMs) {
