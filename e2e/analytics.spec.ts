@@ -271,6 +271,53 @@ test("code the model runs and files it saves are in the recording only", async (
   }
 });
 
+test("why a plan was cancelled is an event, its words are nowhere", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const session = await signIn(db, baseURL ?? "", "analytics-cancel");
+  await addCookies(context, session);
+  await openRecorded(page, "/settings/billing");
+  await page.getByRole("button", { name: "Choose Plus" }).click();
+  await page.getByRole("button", { name: /^Pay / }).click();
+  // The page cleans its URL once its handlers are attached.
+  await expect(page).toHaveURL(/\/settings\/billing$/);
+  await page.getByRole("button", { name: "More" }).click();
+  await page.getByRole("menuitem", { name: "Cancel plan" }).click();
+  const dialog = page.getByRole("alertdialog");
+  const recording = async () =>
+    JSON.stringify(
+      (await eventsOf(session.userId)).filter(
+        ({ event }) => event === "$snapshot",
+      ),
+    );
+  // The checkout loaded the page anew: this one is recorded before typing.
+  await expect
+    .poll(recording, { timeout: 30_000 })
+    .toContain("Why are you cancelling?");
+  const words = `leaving${Date.now()}`;
+  await dialog.getByRole("button", { name: "Too expensive" }).click();
+  await dialog.getByRole("textbox").fill(words);
+  await dialog.getByRole("button", { name: "Cancel plan" }).click();
+  await expect(page.locator('[data-state="ending"]').first()).toBeVisible();
+  await page.goto("/settings/usage");
+  await expect
+    .poll(
+      async () =>
+        (await eventsOf(session.userId)).find(
+          ({ event }) => event === "cancel_reason_given",
+        )?.properties,
+      { timeout: 30_000 },
+    )
+    .toMatchObject({ product: "plus", reasons: ["price"], commented: true });
+  // The typing was recorded, as stars.
+  await expect
+    .poll(recording, { timeout: 30_000 })
+    .toContain("*".repeat(words.length));
+  expect((await seen(words)).samples).toEqual([]);
+});
+
 test("link tokens stay in the browser, typed addresses in the recording", async ({
   page,
 }) => {

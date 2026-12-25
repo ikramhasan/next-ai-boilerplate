@@ -96,7 +96,7 @@ export function BillingForm({
         }
         onChangePlan={async (choice) => changed(await changePlanAction(choice))}
         onKeepPlan={async () => changed(await keepCurrentPlanAction())}
-        onCancel={async () => changed(await cancelPlanAction())}
+        onCancel={async (answer) => changed(await cancelPlanAction(answer))}
         onResume={async () => changed(await resumePlanAction())}
         onPortal={async () => leaveFor(await openPortalAction())}
         {...(packs

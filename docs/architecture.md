@@ -509,8 +509,9 @@ gross margin after AI cost, credit pack sales, MRR over time with its
 movements (new, expansion, reactivation, contraction, churn), the plans
 with what their people cost a month, what is at risk (cancelling, payment
 failing, changes due that lower MRR), and the conversion and retention
-cohorts. The overview shows MRR and subscribers against 30 days ago, with a
-link to it.
+cohorts. Last come the answers people gave when they cancelled
+(`cancellations.ts`; "Billing"), paged by `?cancellations=`. The overview
+shows MRR and subscribers against 30 days ago, with a link to it.
 
 The page covers a date range chosen beside its title: a preset (the last
 30 or 90 days, 12 months (the default), year to date, all time) or any
@@ -834,6 +835,8 @@ daily sweep ──────┘         │
 - `credit_pack_order`: one row per credit pack checkout, and two more
   kinds written by `packs-store.ts` only: `credit_pack`, `credit_pack_refund`
   ("Credit packs" below).
+- `plan_cancellation`: why someone cancelled, when they said ("Why people
+  cancel" below). Ours alone: nothing of it comes from Creem or goes there.
 
 ### Credits: a month at a time, nothing rolls over
 
@@ -919,6 +922,17 @@ balance), and from the scheduler for users who are not looking.
   that hour) stays on the row and goes out before the next renewal.
 - **Cancelling** is at the period's end and can be resumed until then. A
   plan whose payment failed ends at once: it has nothing left to run.
+- **Why people cancel.** The cancel dialog offers a few options and a text
+  field, all optional. The answer is saved (`saveCancelAnswer`) after Creem
+  took the cancellation, so there is none for one that failed, and a
+  failure to save is a log line and nothing else. There is one row per
+  cancellation: sent again, it replaces the answer (and sends no second
+  event); resumed, the row gets `resumed_at` in the transaction that writes
+  the subscription, whoever resumed it, and stays (almost leaving is worth
+  knowing about); cancelled once more, that cancellation has its own row or
+  none. Deleting the account deletes them. The options also go to analytics as `cancel_reason_given`;
+  the text goes nowhere but the table, and is masked in session recordings.
+  Admins read both at the end of `/admin/revenue`, over its date range.
 - **Card and invoices** are Creem's portal, opened with a link made for
   that click. We build no payment form.
 - **Deleting an account** ends the subscription at Creem first; if Creem
@@ -2551,7 +2565,7 @@ addresses and keys. URLs lose their ids and tokens. A recording
 leaves out, in the browser, passwords, one-time codes, what is shaped like a
 key, link addresses, images and files, and what is marked
 `data-replay="hide"` or `"block"` (the two-factor setup key, its QR code, the
-backup codes). Keys are known by common formats, so an unusual one pasted
+backup codes, what someone writes when they cancel their plan). Keys are known by common formats, so an unusual one pasted
 into a chat is recorded. The project's own settings cannot loosen that.
 `e2e/analytics.spec.ts` runs a real browser and server against a stand-in
 provider (`e2e/analytics-server.mts`), unpacks everything it receives and
