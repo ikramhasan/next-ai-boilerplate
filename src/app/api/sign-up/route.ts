@@ -4,8 +4,9 @@ import { LOCALE_COOKIE, type Locale, localeOfRequest } from "@/i18n/config";
 import { type MessageKey, messageKey } from "@/i18n/keys";
 import { getAuth } from "@/lib/auth/auth";
 import { withPendingAvatar } from "@/lib/auth/avatar";
-import { withTrustedClientIp } from "@/lib/auth/client-ip";
+import { resolveClientIp, withTrustedClientIp } from "@/lib/auth/client-ip";
 import { PASSWORD_RULES } from "@/lib/auth/config";
+import { consumeRateLimit } from "@/lib/auth/rate-limit";
 import { returnPathFrom } from "@/lib/auth/return-path";
 import { forbiddenResponse, isSameOriginRequest } from "@/lib/auth/route";
 import { nameSchema } from "@/lib/auth/security-plugin";
@@ -39,6 +40,12 @@ import { mayCreateAccount } from "@/lib/waitlist/store";
  * Errors carry a stable `error` code and a `message` in the requester's
  * language (`localeOfRequest`: the language the sign-up page is shown in).
  */
+
+/**
+ * Sign-ups with a photo from one client address: decoding one costs seconds
+ * of a processor, and comes before the captcha is checked.
+ */
+const PHOTOS_PER_IP = { window: 10 * 60, max: 20 } as const;
 
 // Issue messages are message keys, translated in `parseFields`.
 const fieldsSchema = z.object({
@@ -109,6 +116,32 @@ function serverError(locale: Locale) {
     error: "server_error",
     message: translate(locale, messageKey("auth.errors.generic")),
   });
+}
+
+function rateLimited(locale: Locale, retryAfter: string) {
+  return json(
+    429,
+    {
+      error: "rate_limited",
+      message: translate(locale, messageKey("auth.server.tooManyAttempts")),
+    },
+    { "Retry-After": retryAfter },
+  );
+}
+
+/** Whether this address may have another photo decoded; else the refusal. */
+async function photoRefusal(
+  request: Request,
+  form: FormData,
+  locale: Locale,
+): Promise<Response | null> {
+  const ip = resolveClientIp(request.headers, env.TRUST_CLOUDFLARE_PROXY);
+  // Without a per-client address there is no limit, like the sign-in ones.
+  if (!(ip && form.get("photo") instanceof File)) {
+    return null;
+  }
+  const limit = await consumeRateLimit(`sign-up-photo:${ip}`, PHOTOS_PER_IP);
+  return limit.allowed ? null : rateLimited(locale, String(limit.retryAfter));
 }
 
 function parseFields(form: FormData, locale: Locale): Fields | Response {
@@ -190,14 +223,7 @@ async function toClientResponse(
   } | null;
   const code = body?.code ?? "";
   if (response.status === 429 || code === "TOO_MANY_REQUESTS") {
-    return json(
-      429,
-      {
-        error: "rate_limited",
-        message: translate(locale, messageKey("auth.server.tooManyAttempts")),
-      },
-      { "Retry-After": response.headers.get("x-retry-after") ?? "60" },
-    );
+    return rateLimited(locale, response.headers.get("x-retry-after") ?? "60");
   }
   if (code === "SIGNUPS_CLOSED") {
     return signupsClosed(locale);
@@ -261,6 +287,10 @@ async function signUp(request: Request, locale: Locale): Promise<Response> {
   const fields = parseFields(form, locale);
   if (fields instanceof Response) {
     return fields;
+  }
+  const refused = await photoRefusal(request, form, locale);
+  if (refused) {
+    return refused;
   }
   const referralCode = await readReferralCode(request, form, locale);
   if (referralCode instanceof Response) {

@@ -1,11 +1,15 @@
 import { log } from "@/lib/log";
 import "server-only";
-import { and, asc, eq, inArray, lt, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, lt, ne, or, sql } from "drizzle-orm";
 import { FatalError } from "workflow";
 import { db } from "@/db/client";
 import { modelCall, run, toolCharge } from "@/db/schema/chat";
 import { isUserBanned, readAppSettings } from "@/lib/admin/enforcement";
-import { DEFAULT_CREDIT_MARKUP_BPS } from "@/lib/ai/limits";
+import {
+  COMPACTION_TIMEOUT_MS,
+  DEFAULT_CREDIT_MARKUP_BPS,
+  PROMPT_CACHE_WARM_MS,
+} from "@/lib/ai/limits";
 import { MODEL_IDS, TITLE_MODEL_ID } from "@/lib/ai/models";
 import {
   type AppliedPrice,
@@ -330,11 +334,17 @@ function callKeyOf(identity: CallIdentity): string {
  * Before the request is sent: a `started` row for this step execution. An
  * earlier execution of the same step that is still `started` died with its
  * process (this is the re-run), so it becomes `interrupted`.
+ *
+ * A summary's row carries its estimated input's charge from the start: the
+ * provider reports nothing until it ends, minutes later, and a stop lets go
+ * of the turn while the summary is still being written. Uncharged, one
+ * large conversation after another could be summarized on the same credits.
  */
 export async function startModelCall(input: {
   identity: CallIdentity;
   spec: ChatModelSpec;
   startedAt: number;
+  estimatedInputTokens?: number;
 }): Promise<string> {
   const { identity, spec } = input;
   const callKey = callKeyOf(identity);
@@ -350,6 +360,13 @@ export async function startModelCall(input: {
   // The markup in force now is frozen on the row: a later change of the
   // setting never reprices this call.
   const { creditMarkupBps } = await readAppSettings();
+  const reserved =
+    spec.purpose === "compaction"
+      ? await interruptedEstimate(
+          { ...NOTHING_REPORTED, ...modelsOf(spec) },
+          { outputTokens: 0, input: { noCache: input.estimatedInputTokens } },
+        )
+      : null;
   await db
     .update(modelCall)
     .set({ status: "interrupted", finishedAt: startedAt })
@@ -374,6 +391,11 @@ export async function startModelCall(input: {
       requestedModelId: spec.modelId,
       servedModelId: spec.modelId,
       creditMarkupBps,
+      ...creditColumns({
+        costNanoUsd: null,
+        estimatedCostNanoUsd: reserved,
+        markupBps: creditMarkupBps,
+      }),
       startedAt,
     })
     // The AI SDK retries a refused request inside the same step execution:
@@ -407,10 +429,16 @@ export async function recordResponseStart(input: {
     toPartialUsageInput(input.rawUsage),
     facts,
   );
+  // No input reported yet (a summary's `message_start`): what the row was
+  // charged when the call began stands.
+  const { estimatedCostNanoUsd, creditMicros, ...reported } = columns;
   await db
     .update(modelCall)
     .set({
-      ...columns,
+      ...reported,
+      ...(columns.inputTokens > 0
+        ? { estimatedCostNanoUsd, creditMicros }
+        : {}),
       servedModelId: input.servedModelId,
       providerResponseId: input.responseId ?? null,
     })
@@ -481,33 +509,58 @@ export async function completeModelCall(input: {
   return { costNanoUsd, creditMicros };
 }
 
+/** What a call's row knows of its input and price. */
+interface ReportedInput {
+  costNanoUsd: number | null;
+  inputNoCacheTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+  cacheWrite5mTokens: number;
+  cacheWrite1hTokens: number;
+  price: Record<string, unknown> | null;
+}
+
+/** A call the provider has said nothing about yet. */
+const NOTHING_REPORTED: ReportedInput = {
+  costNanoUsd: null,
+  inputNoCacheTokens: 0,
+  cacheReadTokens: 0,
+  cacheWriteTokens: 0,
+  cacheWrite5mTokens: 0,
+  cacheWrite1hTokens: 0,
+  price: null,
+};
+
+function modelsOf(spec: ChatModelSpec) {
+  return { requestedModelId: spec.modelId, servedModelId: spec.modelId };
+}
+
+/** Input tokens the provider never reported, estimated. */
+interface EstimatedInput {
+  noCache?: number | undefined;
+  cacheRead?: number;
+}
+
 /**
  * The estimated part of an interrupted call's charge basis: its output,
  * `outputTokens` estimated tokens at the served model's output rate (the
- * row's tier, speed and region), or, when the served model has no price,
- * the whole call (known input plus the estimate) at `fallbackCost`.
+ * row's tier, speed and region), and its estimated `input` when none was
+ * reported. When the row has no cost (nothing reported, or a served model
+ * without a price), the whole call: at the served model's price, else at
+ * `fallbackCost`.
  */
 async function interruptedEstimate(
-  row: {
-    servedModelId: string;
-    requestedModelId: string;
-    costNanoUsd: number | null;
-    inputNoCacheTokens: number;
-    cacheReadTokens: number;
-    cacheWriteTokens: number;
-    cacheWrite5mTokens: number;
-    cacheWrite1hTokens: number;
-    price: Record<string, unknown> | null;
-  },
-  outputTokens: number,
-  /** Input to add as uncached (a summary call's, never reported). */
-  extraInputTokens = 0,
+  row: ReportedInput & { servedModelId: string; requestedModelId: string },
+  {
+    outputTokens,
+    input: { noCache = 0, cacheRead = 0 } = {},
+  }: { outputTokens: number; input?: EstimatedInput },
 ): Promise<number | null> {
   const applied = row.price as Partial<AppliedPrice> | null;
   const usage: UsageInput = {
     inputTokenDetails: {
-      noCacheTokens: row.inputNoCacheTokens + extraInputTokens,
-      cacheReadTokens: row.cacheReadTokens,
+      noCacheTokens: row.inputNoCacheTokens + noCache,
+      cacheReadTokens: row.cacheReadTokens + cacheRead,
       cacheWriteTokens: row.cacheWriteTokens,
     },
     outputTokens,
@@ -520,28 +573,61 @@ async function interruptedEstimate(
       ...(applied?.inferenceGeo ? { inference_geo: applied.inferenceGeo } : {}),
     },
   };
-  if (row.costNanoUsd !== null) {
-    // The known input is in `costNanoUsd` already; the estimate adds the
-    // output, and the extra input when there is one (no other input then).
-    const served = await costAt(row.servedModelId, usage);
-    const extra = (cost: CostBreakdown) =>
-      cost.output + (extraInputTokens > 0 ? cost.inputNoCache : 0);
-    if (served) {
-      return extra(served);
-    }
-    const fallback = await fallbackCost(
-      row.requestedModelId,
-      row.servedModelId,
-      usage,
-    );
-    return fallback ? extra(fallback) : null;
+  const cost =
+    (await costAt(row.servedModelId, usage)) ??
+    (await fallbackCost(row.requestedModelId, row.servedModelId, usage));
+  if (!cost) {
+    return null;
   }
-  const fallback = await fallbackCost(
-    row.requestedModelId,
-    row.servedModelId,
-    usage,
-  );
-  return fallback?.total ?? null;
+  // The reported input is in `costNanoUsd` already, so the estimate adds the
+  // output alone; estimated input means none was reported: all of it counts.
+  return row.costNanoUsd !== null && noCache + cacheRead === 0
+    ? cost.output
+    : cost.total;
+}
+
+/**
+ * How `tokens` of unreported input were probably billed: the part the
+ * chat's last answer left in the provider's prompt cache at the cached
+ * rate, the rest in full. Someone who stops a long conversation's answer at
+ * once is not charged for reading all of it again. A summary's estimate is
+ * always in full (`runCompaction` rarely reads the cache).
+ */
+async function unreportedInput(
+  call: {
+    runId: string | null;
+    purpose: string;
+    requestedModelId: string;
+    startedAt: Date;
+  },
+  tokens: number,
+): Promise<EstimatedInput> {
+  if (tokens === 0 || call.purpose !== "chat" || !call.runId) {
+    return { noCache: tokens };
+  }
+  const [previous] = await db
+    .select({
+      cached: sql<string>`${modelCall.inputTokens} + ${modelCall.outputTokens}`,
+    })
+    .from(modelCall)
+    .innerJoin(run, eq(run.id, modelCall.runId))
+    .where(
+      and(
+        sql`${run.chatId} = (select chat_id from run where id = ${call.runId})`,
+        eq(modelCall.purpose, "chat"),
+        eq(modelCall.status, "completed"),
+        eq(modelCall.servedModelId, call.requestedModelId),
+        lt(modelCall.startedAt, call.startedAt),
+        gt(
+          modelCall.startedAt,
+          new Date(call.startedAt.getTime() - PROMPT_CACHE_WARM_MS),
+        ),
+      ),
+    )
+    .orderBy(desc(modelCall.startedAt))
+    .limit(1);
+  const cacheRead = Math.min(tokens, Number(previous?.cached ?? 0));
+  return { noCache: tokens - cacheRead, cacheRead };
 }
 
 /**
@@ -563,14 +649,17 @@ export async function interruptModelCall(input: {
   timing: CallTiming;
   output: StoppedOutput;
   /**
-   * A summary call's estimated input: charged (as estimated, uncached) only
-   * when the provider reported none before the cut.
+   * The call's estimated input: charged only when the provider reported none
+   * before the cut (it may have read, and billed, the whole prompt).
    */
   estimatedInputTokens?: number;
 }): Promise<void> {
   const [row] = await db
     .select({
       status: modelCall.status,
+      runId: modelCall.runId,
+      purpose: modelCall.purpose,
+      startedAt: modelCall.startedAt,
       servedModelId: modelCall.servedModelId,
       requestedModelId: modelCall.requestedModelId,
       markupBps: modelCall.creditMarkupBps,
@@ -590,11 +679,13 @@ export async function interruptModelCall(input: {
   const estimatedOutputTokens = estimateStoppedOutputTokens(input.output);
   const knownInput =
     row.inputNoCacheTokens + row.cacheReadTokens + row.cacheWriteTokens;
-  const estimatedCostNanoUsd = await interruptedEstimate(
-    row,
-    estimatedOutputTokens,
-    knownInput === 0 ? (input.estimatedInputTokens ?? 0) : 0,
-  );
+  const estimatedCostNanoUsd = await interruptedEstimate(row, {
+    outputTokens: estimatedOutputTokens,
+    input: await unreportedInput(
+      row,
+      knownInput === 0 ? (input.estimatedInputTokens ?? 0) : 0,
+    ),
+  });
   await db
     .update(modelCall)
     .set({
@@ -632,6 +723,10 @@ export async function abandonModelCall(callKey: string): Promise<void> {
  * Such a call (like one `startModelCall` marks for a re-run) died with the
  * meter that counted its output, so it keeps only what
  * `recordResponseStart` charged: its streamed output goes uncharged.
+ *
+ * Except a summary the turn was stopped during: it goes on in the background
+ * for as long as a summary may take, and its row stays `started`, which is
+ * how `claimTurnStart` knows that it still runs.
  */
 export async function interruptLeftoverCalls(runId: string): Promise<void> {
   await db
@@ -642,6 +737,10 @@ export async function interruptLeftoverCalls(runId: string): Promise<void> {
         eq(modelCall.runId, runId),
         inArray(modelCall.purpose, ["chat", "compaction"]),
         eq(modelCall.status, "started"),
+        or(
+          ne(modelCall.purpose, "compaction"),
+          lt(modelCall.startedAt, new Date(Date.now() - COMPACTION_TIMEOUT_MS)),
+        ),
       ),
     );
 }

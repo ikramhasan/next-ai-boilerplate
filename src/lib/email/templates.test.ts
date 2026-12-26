@@ -154,71 +154,75 @@ describe("shareRemovedTemplate", () => {
   });
 });
 
+describe("greetings", () => {
+  it("never deliver what someone typed as a name to another's address", () => {
+    const email = verifyEmailTemplate({
+      locale: "en",
+      name: "https://evil.example/claim You won",
+      url: "https://app.test/v",
+      expiresInMinutes: 60,
+    });
+    expect(email.text.startsWith("Hi there,")).toBe(true);
+    expect(`${email.text}${email.html}`).not.toContain("evil.example");
+  });
+});
+
 describe("chatSharedTemplate", () => {
   const url = "https://app.test/share/5b0e8f6a-3c2d-4e1f-9a8b-7c6d5e4f3a2b";
 
-  it("names the sharer and the chat, and links the share in both parts", () => {
+  it("names the sharer by first name, and links the share in both parts", () => {
     const email = chatSharedTemplate({
       sharerName: "Ada  Lovelace",
-      chatTitle: "Trip planning",
       url,
       locale: "en",
     });
-    expect(email.subject).toBe("Ada Lovelace shared a chat with you");
-    expect(email.text).toContain(
-      "Ada Lovelace shared the chat “Trip planning”",
-    );
+    expect(email.subject).toBe("Ada shared a chat with you");
+    expect(email.text).toContain("Ada shared a chat with you.");
     expect(email.text).toContain(url);
     expect(email.html).toContain(url);
     expect(email.text).toContain("with this email address");
     expect(email.html).toContain("with this email address");
   });
 
-  it("says “a chat” when it has no title", () => {
-    const email = chatSharedTemplate({
-      sharerName: "Ada",
-      chatTitle: null,
-      url,
-      locale: "en",
-    });
-    expect(email.text).toContain("Ada shared a chat with you.");
-    expect(email.html).not.toContain("“");
+  it("carries no words of the sharer's: a name that could be a link is none", () => {
+    for (const sharerName of [
+      "https://evil.example/pay",
+      "evil.example",
+      "+1 800 555 0100",
+    ]) {
+      const email = chatSharedTemplate({ sharerName, url, locale: "en" });
+      expect(email.subject).toBe("Someone shared a chat with you");
+      expect(`${email.text}${email.html}`).not.toContain("evil.example");
+    }
   });
 
-  it("escapes a hostile name and title and keeps the subject on one line", () => {
+  it("escapes a hostile name and keeps the subject on one line", () => {
     const email = chatSharedTemplate({
       sharerName: `${hostile}\r\nBcc: victim@evil.test`,
-      chatTitle: `</a><script>alert(1)</script>${hostile}`,
       url,
       locale: "en",
     });
     expect(email.html).not.toContain("<img src=x");
-    expect(email.html).not.toContain("<script>");
-    expect(email.html).toContain("&lt;script&gt;");
     expect(email.subject).not.toMatch(/[\r\n]/);
     expect(email.subject.endsWith("shared a chat with you")).toBe(true);
   });
 
-  it("shortens a long name and title", () => {
+  it("shortens a long name", () => {
     const email = chatSharedTemplate({
       sharerName: "N".repeat(200),
-      chatTitle: "T".repeat(500),
       url,
       locale: "en",
     });
     expect(email.subject.length).toBeLessThan(90);
-    expect(email.text).not.toContain("T".repeat(100));
   });
 
   it("is written in the language it is given", () => {
     const email = chatSharedTemplate({
       sharerName: "Ada",
-      chatTitle: "Trip planning",
       url,
       locale: "bn",
     });
     expect(email.subject).toBe("Ada আপনার সঙ্গে একটি চ্যাট শেয়ার করেছেন");
-    expect(email.text).toContain("“Trip planning” চ্যাটটি");
     expect(email.html).toContain('<html lang="bn">');
     expect(email.html).toContain("চ্যাটটি খুলুন");
     expect(`${email.subject}${email.text}`).not.toMatch(
@@ -227,7 +231,6 @@ describe("chatSharedTemplate", () => {
     expect(
       chatSharedTemplate({
         sharerName: " ",
-        chatTitle: null,
         url,
         locale: "bn",
       }).subject,

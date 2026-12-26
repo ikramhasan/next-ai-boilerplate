@@ -5,6 +5,7 @@ import { user } from "@/db/schema/auth";
 import { modelCall, toolCharge } from "@/db/schema/chat";
 import { connectionMeter } from "@/db/schema/connection";
 import { env } from "@/env";
+import { givenCookies } from "./next-headers-mock";
 
 /*
  * Drives the real auth HTTP entry points in-process: the Better Auth route
@@ -99,6 +100,11 @@ export async function authFetch(
   const method =
     options.method ?? (options.body === undefined ? "GET" : "POST");
   const headers = browser.headers(options.headers);
+  // What a server action gave this session (`next-headers-mock.ts`).
+  const given = givenCookies(headers);
+  if (given) {
+    headers.set("cookie", `${headers.get("cookie")}; ${given}`);
+  }
   const body =
     method === "POST" ? JSON.stringify(options.body ?? {}) : undefined;
   if (body !== undefined) {

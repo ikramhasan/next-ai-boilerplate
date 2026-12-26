@@ -59,6 +59,7 @@ export async function loadAttachmentForModel({
       filename: attachment.filename,
       byteSize: attachment.byteSize,
       contentHash: attachment.contentHash,
+      pageCount: attachment.pageCount,
     })
     .from(attachment)
     .where(
@@ -80,7 +81,12 @@ export async function loadAttachmentForModel({
   if (data.byteLength !== row.byteSize || hash !== row.contentHash) {
     throw new Error(`Attachment ${attachmentId} does not match its hash.`);
   }
-  return { data, mediaType: row.mediaType, filename: row.filename };
+  return {
+    data,
+    mediaType: row.mediaType,
+    filename: row.filename,
+    pageCount: row.pageCount,
+  };
 }
 
 /**

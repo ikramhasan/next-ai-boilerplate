@@ -21,3 +21,12 @@ export function readPendingEmail(): string | null {
     return null;
   }
 }
+
+/** Signed in, or out: nobody's sign-up is pending in this tab any more. */
+export function forgetPendingEmail() {
+  try {
+    sessionStorage.removeItem(KEY);
+  } catch {
+    // Storage disabled: nothing was kept.
+  }
+}

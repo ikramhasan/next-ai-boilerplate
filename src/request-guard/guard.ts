@@ -57,9 +57,21 @@ export const REFUSED_PATH = "/api/internal-only";
  */
 export const HIDDEN_NOT_FOUND_PATH = "/_not-a-route";
 
+/**
+ * Where it rewrites a request to the admin API from anyone who may not enter
+ * the admin area: an API path without a route, so the answer is the one any
+ * unknown API path gets (`app/api/[...missing]`).
+ */
+export const HIDDEN_API_PATH = "/api/_not-a-route";
+
 /** `/<locale>/_not-a-route` (with or without the origin), alone or with a query. */
 const HIDDEN_NOT_FOUND_REWRITE = new RegExp(
   `^(?:https?://[^/]+)?/[a-z]{2}${HIDDEN_NOT_FOUND_PATH}(?:[?#]|$)`,
+);
+
+/** The same for `HIDDEN_API_PATH`. */
+const HIDDEN_API_REWRITE = new RegExp(
+  `^(?:https?://[^/]+)?${HIDDEN_API_PATH}(?:[?#]|$)`,
 );
 
 /** A rewrite to a page in a locale (`/bn/settings`): the proxy's work. */
@@ -109,6 +121,8 @@ function withLocaleVary(vary: unknown): string {
  *   a page, and the admin area for anyone who may not see it) answers 404,
  *   never cached, without the headers that would show it was a rewrite or
  *   which URL asked for it: the same response for every such URL.
+ * - The hidden API path loses those headers too and is otherwise left as it
+ *   is: Next.js answers it like any API path without a route.
  * - A page rewritten to its locale varies by `Cookie`,
  *   `Accept-Language` and `Accept`, which choose the answer at the same
  *   URL, so no cache serves one visitor's to another.
@@ -117,16 +131,18 @@ function withLocaleVary(vary: unknown): string {
  */
 export function adjustRewrittenResponse(response: ServerResponse): void {
   let hidden = false;
+  let hiddenApi = false;
   let localized = false;
   const drops = (name: string, value: unknown): boolean => {
     const key = name.toLowerCase();
     if (key === REWRITE_HEADER) {
       const values = (Array.isArray(value) ? value : [value]).map(String);
       hidden ||= values.some((v) => HIDDEN_NOT_FOUND_REWRITE.test(v));
+      hiddenApi ||= values.some((v) => HIDDEN_API_REWRITE.test(v));
       localized ||= values.some((v) => LOCALE_REWRITE.test(v));
-      return hidden;
+      return hidden || hiddenApi;
     }
-    return hidden && REWRITTEN_HEADERS.has(key);
+    return (hidden || hiddenApi) && REWRITTEN_HEADERS.has(key);
   };
   const setHeader = response.setHeader.bind(response);
   response.setHeader = ((name: string, value: number | string | string[]) =>
@@ -143,10 +159,10 @@ export function adjustRewrittenResponse(response: ServerResponse): void {
   ) => ServerResponse;
   response.writeHead = ((...args: unknown[]) => {
     const headers = headersArgument(args, drops);
+    if (hidden || hiddenApi) {
+      removeRewriteHeaders(response);
+    }
     if (hidden) {
-      for (const name of [REWRITE_HEADER, ...REWRITTEN_HEADERS]) {
-        response.removeHeader(name);
-      }
       setHeader("cache-control", NOT_FOUND_CACHE_CONTROL);
       if (headers) {
         delete headers["cache-control"];
@@ -160,6 +176,12 @@ export function adjustRewrittenResponse(response: ServerResponse): void {
     }
     return writeHead(...args);
   }) as ServerResponse["writeHead"];
+}
+
+function removeRewriteHeaders(response: ServerResponse) {
+  for (const name of [REWRITE_HEADER, ...REWRITTEN_HEADERS]) {
+    response.removeHeader(name);
+  }
 }
 
 /** The headers object passed to `writeHead`, with dropped headers removed. */
@@ -244,6 +266,21 @@ export function targetsWorkflowRoutes(url: string): boolean {
   return lower.includes(".well-known") && lower.includes("workflow");
 }
 
+/** The image optimizer, which fetches its `url` from inside the server. */
+const IMAGE_OPTIMIZER = /^(?:https?:\/\/[^/]*)?\/+_next\/+image\/*\?/i;
+
+/**
+ * Whether the image optimizer is asked for a workflow route. It calls the
+ * router itself, without a connection or headers, so nothing else here (nor
+ * the rewrite in `next.config.ts`) would see the request it makes.
+ */
+export function smugglesWorkflowRoute(url: string): boolean {
+  return (
+    IMAGE_OPTIMIZER.test(url) &&
+    targetsWorkflowRoutes(url.slice(url.indexOf("?") + 1))
+  );
+}
+
 /** Constant-time comparison of a presented `Authorization` header. */
 export function isExpectedAuthorization(
   presented: string | undefined,
@@ -292,6 +329,10 @@ export function guardRequest(
 ): void {
   const peer = normalizeIp(socket.remoteAddress);
   replaceHeader(request, PEER_IP_HEADER, peer);
+  if (smugglesWorkflowRoute(request.url ?? "")) {
+    request.url = REFUSED_PATH;
+    return;
+  }
   if (!targetsWorkflowRoutes(request.url ?? "")) {
     return;
   }

@@ -11,6 +11,7 @@ import { db } from "@/db/client";
 import { admin, adminVerification } from "@/db/schema/admin";
 import { passkey, user } from "@/db/schema/auth";
 import { env } from "@/env";
+import { giveAdminProof, provenAt } from "@/lib/auth/admin-proof";
 import {
   type PasskeyChangeRule,
   passkeyChangeRule,
@@ -33,7 +34,8 @@ import {
  * (`passkeyChangeRuleFor`, enforced in `security-plugin.ts`): with a
  * passkey already, only a session that just passed this check; the first
  * one only after the password and the two-factor code were proved on the
- * session (`stampAdminEnrolment`).
+ * session (`stampAdminEnrolment`). Both stamps count only in the browser that
+ * gave the proof (`admin-proof.ts`).
  */
 
 const CHALLENGE_TTL_MS = 5 * 60 * 1000;
@@ -175,7 +177,8 @@ export async function verifyAdminAssertion(
   } catch {
     return false;
   }
-  return db.transaction(async (tx) => {
+  const verifiedAt = new Date();
+  const opened = await db.transaction(async (tx) => {
     // Never backwards: another session may have moved it on meanwhile.
     await tx
       .update(passkey)
@@ -184,7 +187,7 @@ export async function verifyAdminAssertion(
     // The session may have ended meanwhile (its row cascades): no stamp.
     const stamped = await tx
       .update(adminVerification)
-      .set({ verifiedAt: new Date() })
+      .set({ verifiedAt })
       .where(
         and(
           eq(adminVerification.sessionId, sessionId),
@@ -194,6 +197,10 @@ export async function verifyAdminAssertion(
       .returning({ sessionId: adminVerification.sessionId });
     return stamped.length === 1;
   });
+  if (opened) {
+    await giveAdminProof("verified", sessionId, verifiedAt);
+  }
+  return opened;
 }
 
 /**
@@ -213,12 +220,14 @@ export async function stampAdminEnrolment(
       set: { enrolmentConfirmedAt: now },
       setWhere: eq(adminVerification.userId, userId),
     });
+  await giveAdminProof("enrolment", sessionId, now);
 }
 
-/** May this session add or remove one of its user's passkeys? */
+/** May this request's session add or remove one of its user's passkeys? */
 export async function passkeyChangeRuleFor(
   userId: string,
   sessionId: string,
+  headers: Headers | null,
 ): Promise<PasskeyChangeRule> {
   const [row] = await db
     .select({
@@ -240,7 +249,17 @@ export async function passkeyChangeRuleFor(
   return passkeyChangeRule({
     inAdminTable: row?.inAdminTable === true,
     hasPasskey: row?.hasPasskey === true,
-    verifiedAt: row?.verifiedAt ?? null,
-    enrolmentConfirmedAt: row?.enrolmentConfirmedAt ?? null,
+    verifiedAt: provenAt(
+      headers,
+      "verified",
+      sessionId,
+      row?.verifiedAt ?? null,
+    ),
+    enrolmentConfirmedAt: provenAt(
+      headers,
+      "enrolment",
+      sessionId,
+      row?.enrolmentConfirmedAt ?? null,
+    ),
   });
 }

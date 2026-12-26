@@ -1,8 +1,9 @@
 import "server-only";
 import { and, eq, inArray, lt, sql } from "drizzle-orm";
 import { db } from "@/db/client";
-import { chat, message, run, turnStart } from "@/db/schema/chat";
+import { chat, message, modelCall, run, turnStart } from "@/db/schema/chat";
 import {
+  COMPACTION_TIMEOUT_MS,
   isOverConcurrencyCap,
   STALE_RUN_MS,
   TURN_START_TTL_MS,
@@ -41,6 +42,18 @@ export async function chatExists(chatId: string): Promise<boolean> {
     .from(chat)
     .where(eq(chat.id, chatId));
   return row !== undefined;
+}
+
+/**
+ * How many turns the chat has started. Read before a turn is planned and
+ * again before it is recorded: a different number means another turn began in
+ * between, and the plan was made from a conversation that has moved on.
+ */
+export async function countRuns(
+  chatId: string,
+  executor: Pick<typeof db, "$count"> = db,
+): Promise<number> {
+  return executor.$count(run, eq(run.chatId, chatId));
 }
 
 export async function findMessage(chatId: string, messageId: string) {
@@ -99,8 +112,10 @@ export async function messagePath(
 
 /**
  * Claim one of the user's concurrent-turn slots, or null when they are all
- * taken: by runs still streaming (ignoring long-dead ones) or by other turns
- * being started right now (`turn_start`). Check and claim are one
+ * taken: by runs still streaming (ignoring long-dead ones), by summaries
+ * still being written for a turn that was stopped (the turn is over, the
+ * paid call is not) or by other turns being started right now
+ * (`turn_start`). Check and claim are one
  * transaction under a per-user advisory lock, so parallel requests are
  * counted one after another: the lock is held for a few milliseconds, never
  * while a run starts. The claim is released by `recordTurn` (in the
@@ -129,6 +144,13 @@ export async function claimTurnStart(
           where ${run.userId} = ${userId}
             and ${run.status} = 'running'
             and ${run.startedAt} > ${new Date(now.getTime() - STALE_RUN_MS)})
+        + (select count(*) from ${modelCall}
+          join ${run} on ${run.id} = ${modelCall.runId}
+          where ${modelCall.userId} = ${userId}
+            and ${modelCall.purpose} = 'compaction'
+            and ${modelCall.status} = 'started'
+            and ${modelCall.startedAt} > ${new Date(now.getTime() - COMPACTION_TIMEOUT_MS)}
+            and ${run.status} <> 'running')
         + (select count(*) from ${turnStart}
           where ${turnStart.userId} = ${userId}) as busy
     `)

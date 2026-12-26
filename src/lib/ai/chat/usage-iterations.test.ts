@@ -83,7 +83,7 @@ describe("withCompactionCache", () => {
 });
 
 describe("estimatePromptTokens", () => {
-  it("counts the text a prompt carries, not file bytes or signatures", () => {
+  it("counts the text a prompt carries and its files by kind, not their bytes or signatures", () => {
     const text = "x".repeat(350);
     expect(
       estimatePromptTokens([
@@ -124,6 +124,23 @@ describe("estimatePromptTokens", () => {
           ],
         },
       ]),
-    ).toBeLessThan(20);
+    ).toBe(1600);
+  });
+
+  it("counts a PDF by its size in pages and a text file by its characters", () => {
+    const file = (mediaType: string, bytes: number) => [
+      {
+        role: "user",
+        content: [
+          {
+            type: "file",
+            mediaType,
+            data: { type: "data", data: new Uint8Array(bytes) },
+          },
+        ],
+      },
+    ];
+    expect(estimatePromptTokens(file("application/pdf", 250_000))).toBe(6000);
+    expect(estimatePromptTokens(file("text/plain", 3500))).toBe(1000);
   });
 });
