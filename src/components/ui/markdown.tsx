@@ -29,6 +29,7 @@ import {
 } from "@/components/ui/code-block";
 import { MermaidDiagram } from "@/components/ui/mermaid-diagram";
 import { useHighlightedCode } from "@/hooks/use-highlighted-code";
+import { isMarkdownTooCostly } from "@/lib/markdown-cost";
 import { normalizeMathBlocks } from "@/lib/markdown-math";
 
 // Markdown on Streamdown, set for reading: 16px text on 27px lines, 18px
@@ -312,6 +313,18 @@ function Markdown({
   caret?: "block" | "circle";
 }) {
   const t = useTranslations("ui.markdown");
+  // Text written to stall the parser (which also runs on the server, for a
+  // chat's first render) is shown as it is.
+  if (isMarkdownTooCostly(children)) {
+    return (
+      <div
+        data-slot="markdown"
+        className={cn("markdown whitespace-pre-wrap break-words", className)}
+      >
+        {children}
+      </div>
+    );
+  }
   return (
     <Streamdown
       data-slot="markdown"

@@ -3,6 +3,7 @@ import type { ModelCallStreamPart } from "@ai-sdk/workflow";
 import { createUIMessageStreamResponse } from "ai";
 import type { run } from "@/db/schema/chat";
 import { MESSAGES } from "@/i18n/messages";
+import { getCurrentSession, isSessionLive } from "@/lib/auth/session";
 import type { UsageSums } from "./metadata";
 import { type StreamDecoration, toUIChunkStream } from "./stream";
 import type { ChatErrorKind, ChatRefusalReason } from "./types";
@@ -144,11 +145,36 @@ export function decorationOf(row: RunRow): StreamDecoration {
   };
 }
 
+/** How often a stream asks whether its session still exists. */
+const SESSION_CHECK_MS = 30_000;
+
+/**
+ * Ends the stream once the session it was opened with is gone: an answer can
+ * take half an hour, and a session revoked meanwhile must not go on reading
+ * it. The browser reconnects, which asks for a session again.
+ */
+function whileSignedIn<T>(sessionId: string | null): TransformStream<T, T> {
+  let checkedAt = Date.now();
+  return new TransformStream({
+    async transform(chunk, controller) {
+      if (sessionId && Date.now() - checkedAt >= SESSION_CHECK_MS) {
+        checkedAt = Date.now();
+        if (!(await isSessionLive(sessionId))) {
+          controller.terminate();
+          return;
+        }
+      }
+      controller.enqueue(chunk);
+    },
+  });
+}
+
 /**
  * A run's durable stream (read from index 0) as a UI message stream, as
- * `viewer` may see it (usage only for admins, `usage-visibility.ts`).
+ * `viewer` may see it (usage only for admins, `usage-visibility.ts`), for as
+ * long as the request's session lasts.
  */
-export function runStreamResponse(
+export async function runStreamResponse(
   raw: ReadableStream<ModelCallStreamPart>,
   decoration: StreamDecoration,
   {
@@ -156,11 +182,12 @@ export function runStreamResponse(
     startIndex = 0,
     viewer,
   }: { chatId: string; startIndex?: number; viewer: UsageViewer },
-): Response {
+): Promise<Response> {
+  const current = await getCurrentSession();
   return createUIMessageStreamResponse({
-    stream: toUIChunkStream(raw, decoration, startIndex).pipeThrough(
-      redactChunks(viewer),
-    ),
+    stream: toUIChunkStream(raw, decoration, startIndex)
+      .pipeThrough(redactChunks(viewer))
+      .pipeThrough(whileSignedIn(current?.session.id ?? null)),
     headers: {
       "x-workflow-run-id": decoration.runId,
       "x-chat-id": chatId,

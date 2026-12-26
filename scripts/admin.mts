@@ -15,6 +15,9 @@
  * - Grant needs an account that exists, has a verified email and no active
  *   ban. Admin power also needs two-factor on: the account gets none until
  *   its owner turns it on (`pnpm admin:list` shows who is waiting).
+ * - Grant removes the account's passkeys. A passkey opens the admin area, and
+ *   one added while the account was an ordinary one needed no two-step code:
+ *   the owner adds a new one from `/admin`, under the admin rules.
  * - Every grant and revoke writes an `admin_event` row (actor `cli`) in the
  *   same transaction, and locks the account row like the app's own admin
  *   actions do, so a grant cannot interleave with a ban.
@@ -102,8 +105,21 @@ async function grant(client: pg.ClientBase, email: string) {
     "insert into admin (user_id, granted_by) values ($1, $2)",
     [account.id, grantedBy],
   );
-  await recordEvent(client, "admin.grant", account, { grantedBy });
+  const passkeys = await client.query(
+    "delete from passkey where user_id = $1",
+    [account.id],
+  );
+  const passkeysRemoved = passkeys.rowCount ?? 0;
+  await recordEvent(client, "admin.grant", account, {
+    grantedBy,
+    passkeysRemoved,
+  });
   console.info(`Granted admin to ${account.email} (${account.id}).`);
+  if (passkeysRemoved > 0) {
+    console.info(
+      `Removed ${passkeysRemoved} passkey(s) added before the grant. They add a new one from /admin.`,
+    );
+  }
   if (account.two_factor_enabled !== true) {
     console.info(
       "They have no admin power until they turn on two-step verification (Settings > Security).",

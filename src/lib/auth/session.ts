@@ -1,13 +1,23 @@
 import "server-only";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, gt, sql } from "drizzle-orm";
 import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 import { cache } from "react";
 import { db } from "@/db/client";
 import { admin, adminVerification, userBan } from "@/db/schema/admin";
-import { passkey, user as userTable } from "@/db/schema/auth";
+import {
+  passkey,
+  session as sessionTable,
+  user as userTable,
+} from "@/db/schema/auth";
 import { env } from "@/env";
 import { redirectTo } from "@/i18n/navigation";
+import {
+  cookiesIn,
+  currentCookies,
+  provenAt,
+  type SentCookies,
+} from "@/lib/auth/admin-proof";
 import {
   type AdminArea,
   adminAreaStatus,
@@ -48,7 +58,8 @@ import {
  * - The admin area (pages, admin routes, admin actions, `AdminContext`)
  *   also needs a passkey check on this session in the last 15 minutes
  *   (`adminArea`, `admin-status.ts`; the check is written by
- *   `admin-verification.ts`). `isAdmin` alone is the account's standing
+ *   `admin-verification.ts`, and counts only in the browser that passed it:
+ *   `admin-proof.ts`). `isAdmin` alone is the account's standing
  *   (its own usage figures, credit exemption, the menu's admin link).
  */
 
@@ -155,7 +166,7 @@ async function readAccountFacts(userId: string, sessionId: string) {
  */
 async function resolveSession(
   requestHeaders: Headers,
-  { refresh }: { refresh: boolean },
+  { refresh, cookieOf }: { refresh: boolean; cookieOf: SentCookies },
 ): Promise<CurrentSession | null> {
   const result = await getAuth().api.getSession({
     headers: requestHeaders,
@@ -177,7 +188,12 @@ async function resolveSession(
     adminArea: status.isAdmin
       ? adminAreaStatus({
           hasPasskey: facts.hasPasskey,
-          verifiedAt: facts.adminVerifiedAt,
+          verifiedAt: provenAt(
+            cookieOf,
+            "verified",
+            session.id,
+            facts.adminVerifiedAt,
+          ),
         })
       : null,
     user: {
@@ -206,7 +222,10 @@ export const getCurrentSession = cache(
     // Headers first: reading them is what defers this to request time while
     // a page prerenders (no Better Auth, no runtime secrets, at build).
     const requestHeaders = await authRequestHeaders();
-    return resolveSession(requestHeaders, { refresh: true });
+    return resolveSession(requestHeaders, {
+      refresh: true,
+      cookieOf: await currentCookies(),
+    });
   },
 );
 
@@ -227,7 +246,7 @@ export async function canEnterAdminArea(
 ): Promise<boolean> {
   const current = await resolveSession(
     withTrustedClientIp(requestHeaders, env.TRUST_CLOUDFLARE_PROXY),
-    { refresh: false },
+    { refresh: false, cookieOf: cookiesIn(requestHeaders) },
   );
   return Boolean(
     current && (current.user.isAdmin || current.user.adminNeedsTwoFactor),
@@ -257,6 +276,24 @@ export async function requireUser(returnTo?: string): Promise<SessionUser> {
     );
   }
   return user;
+}
+
+/**
+ * Whether a session a response was started for still exists. For a response
+ * that goes on for minutes: signing out, or revoking the session on another
+ * device, must end it too.
+ */
+export async function isSessionLive(sessionId: string): Promise<boolean> {
+  const [row] = await db
+    .select({ id: sessionTable.id })
+    .from(sessionTable)
+    .where(
+      and(
+        eq(sessionTable.id, sessionId),
+        gt(sessionTable.expiresAt, sql`now()`),
+      ),
+    );
+  return row !== undefined;
 }
 
 /** Thrown by `requireApiUser()`; carries the HTTP status to answer with. */

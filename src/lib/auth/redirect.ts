@@ -35,6 +35,11 @@ export function safeRedirectPath(value: unknown, fallback = "/"): string {
   if (url.origin !== "http://n.invalid") {
     return fallback;
   }
+  // Resolving `.` and `..` can leave `//host` where there was none
+  // (`/.//host`, `/a/..//host`), which a browser reads as another site.
+  if (url.pathname.startsWith("//")) {
+    return fallback;
+  }
   if (url.pathname === "/api" || url.pathname.startsWith("/api/")) {
     return fallback;
   }

@@ -277,9 +277,9 @@ describe("a restricted share", () => {
     const mail = await waitForEmail(bob.email, /shared a chat with you/, {
       after: before - 1000,
     });
-    expect(mail.subject).toBe("Ada Owner shared a chat with you");
+    expect(mail.subject).toBe("Ada shared a chat with you");
     expect(mail.text).toContain(shareUrl(shareId));
-    expect(mail.text).toContain("“Trip planning”");
+    expect(mail.text).not.toContain("Trip planning");
     expect(mail.text).toContain("with this email address");
   });
 
@@ -411,8 +411,8 @@ describe("the invitation's language", () => {
     const mail = await waitForEmail(bob.email, BN_SUBJECT, {
       after: before - 1000,
     });
-    expect(mail.subject).toBe("Ada Owner আপনার সঙ্গে একটি চ্যাট শেয়ার করেছেন");
-    expect(mail.text).toContain("“Trip planning” চ্যাটটি");
+    expect(mail.subject).toBe("Ada আপনার সঙ্গে একটি চ্যাট শেয়ার করেছেন");
+    expect(mail.text).not.toContain("Trip planning");
   });
 
   it("is the sharer's language for an address without an account", async () => {

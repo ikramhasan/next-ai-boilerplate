@@ -38,6 +38,7 @@ import type {
 import { clockFormat, listFormat } from "./intl-formats";
 import {
   type ArgumentLine,
+  everyArgument,
   humanizeKey,
   summarizeArguments,
   truncate,
@@ -138,11 +139,14 @@ export interface ToolPresentation<Input = unknown, Output = unknown> {
     ) => string | undefined;
     /**
      * What exactly would run, in words: one entry per action (a title, a
-     * quieter subtitle, and its main arguments as label/value lines).
+     * quieter subtitle, and its arguments as label/value lines): the main
+     * ones, or, for the request that waits for an answer (`full`), all of
+     * them.
      */
     details?: (
       step: ToolStep<Input, Output>,
       words: ToolWords,
+      full?: boolean,
     ) => ApprovalDetail[];
     /** The approve button. */
     approve: (words: ToolWords) => string;
@@ -178,7 +182,7 @@ export interface ApprovalDetail {
   title: string;
   /** Such as the app, "Google Docs". */
   subtitle?: string;
-  /** Its main arguments in words (`summarizeArguments`). */
+  /** Its arguments in words (`summarizeArguments`, `everyArgument`). */
   fields: ArgumentLine[];
   /** Arguments not shown. */
   more: number;
@@ -962,14 +966,14 @@ export const TOOL_PRESENTATION: Presentations = {
           ? t("runRequestCount", { count, apps })
           : t("runRequestAny");
       },
-      // Each action with its app and main arguments, in words. The model's
+      // Each action with its app and arguments, in words. The model's
       // own rationale (`thought`) is left out: the card shows what would
       // run, not what the model says about it.
-      details: ({ input }, words) =>
+      details: ({ input }, words, full = false) =>
         actionsOf(input).map((action, index) => {
-          const { lines, more } = summarizeArguments(action.arguments, words, {
-            maxLines: 5,
-          });
+          const { lines, more } = full
+            ? { lines: everyArgument(action.arguments, words), more: 0 }
+            : summarizeArguments(action.arguments, words, { maxLines: 5 });
           return {
             key: `${index}:${action.slug}`,
             title: action.action,

@@ -2,6 +2,7 @@
 
 import { cn } from "cn";
 import * as React from "react";
+import { useScrolls } from "./use-scrolls";
 
 /**
  * Scrolls sideways when its content is wider. Only then is it a tab stop, so
@@ -13,21 +14,7 @@ function HorizontalScroll({
   ...props
 }: React.ComponentProps<"div">) {
   const ref = React.useRef<HTMLDivElement>(null);
-  const [scrolls, setScrolls] = React.useState(false);
-  React.useEffect(() => {
-    const element = ref.current;
-    if (!element) {
-      return;
-    }
-    const observer = new ResizeObserver(() =>
-      setScrolls(element.scrollWidth > element.clientWidth),
-    );
-    observer.observe(element);
-    for (const child of element.children) {
-      observer.observe(child);
-    }
-    return () => observer.disconnect();
-  }, []);
+  const scrolls = useScrolls(ref, "x");
   return (
     <div
       ref={ref}

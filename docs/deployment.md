@@ -538,16 +538,16 @@ the pages, actions and routes still check for themselves.
 
 Opening the admin area asks for one of the admin's passkeys (with its PIN
 or biometric), and asks again 15 minutes after that, on every device: the
-check belongs to the session, so a stolen session cookie alone never opens
-the area, for reading or for changes. An admin with no passkey sees "Add a
+check belongs to the session and the browser that passed it, so a stolen
+session cookie alone never opens the area, for reading or for changes. An admin with no passkey sees "Add a
 passkey to use admin" and adds one right there, after their password and
 a two-step code; after you deploy this, existing admins do that before
 they can use `/admin` again. From then on an admin's passkeys change only
 from a session that just used one (Settings refuses otherwise), so a
 stolen password cannot add a passkey. There is no fallback to the
 password. A lost passkey (no other one left) is recovered with the CLI:
-revoke the admin, have them remove the old passkey in Settings > Security,
-grant them again, and they add a new one from `/admin`. Each check is in the account's
+revoke the admin and grant them again (a grant removes every passkey the
+account has), and they add a new one from `/admin`. Each check is in the account's
 `auth_event` log (`admin_verified`, `admin_verification_failed`).
 
 Every admin change asks for the admin's password once every 10 minutes,
@@ -799,15 +799,63 @@ half, restricted to the script (it can run nothing else, not even a shell):
 restrict,command="/usr/local/bin/next-ai-boilerplate-deploy" ssh-ed25519 AAAA... next-ai-boilerplate-deploy (GitHub Actions)
 ```
 
-**On GitHub** (Settings > Secrets and variables > Actions):
+**Keep the deploy secrets to `main`, before the first deploy.** A repository
+secret can be read by a workflow on any branch, so anyone who can push a
+branch could take the deploy key, change nothing on `main`, and pass no
+review. The Tailscale identity has the same gap when it trusts the whole
+repository. So the secrets go into a GitHub environment that only `main` may
+use, and Tailscale trusts that environment alone. `deploy.yml` does not name
+an environment yet, because that takes all of these steps together: with only
+some of them, deploys fail.
 
-| Name                                                    | Kind     | Value                                                                                                                                |
-| ------------------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| `DEPLOY_SSH_KEY`                                        | secret   | The private half of that key                                                                                                         |
-| `DEPLOY_KNOWN_HOSTS`                                    | variable | The VM's host key line: `<host> ssh-ed25519 AAAA...`                                                                                 |
-| `TS_CI_CLIENT_ID`, `TS_CI_AUDIENCE`                     | variable | A Tailscale federated identity (trust credential) that issues `tag:ci` to this repository's workflows; no Tailscale secret is stored |
-| `NEXT_PUBLIC_APP_URL`, `NEXT_PUBLIC_TURNSTILE_SITE_KEY` | variable | The build arguments (section 2)                                                                                                      |
-| `DEPLOY_HOST`                                           | variable | The VM's tailnet name. Set it last: the workflow does nothing until it is set                                                        |
+1. Create the environment and let only `main` use it (private repositories
+   need a paid GitHub plan for this):
+
+   ```bash
+   repo=$(gh repo view --json nameWithOwner --jq .nameWithOwner)
+   gh api --method PUT "repos/$repo/environments/production" --input - <<'JSON'
+   {
+     "deployment_branch_policy": {
+       "protected_branches": false,
+       "custom_branch_policies": true
+     }
+   }
+   JSON
+   gh api --method POST \
+     "repos/$repo/environments/production/deployment-branch-policies" \
+     -f name=main -f type=branch
+   ```
+
+2. In `.github/workflows/deploy.yml`, add `environment: production` to the
+   `deploy` job, beside `runs-on`. Leave the `secrets:` blocks there and in
+   `ci.yml` as they are: the environment's secrets win over what is passed.
+3. In Tailscale, give the federated identity the subject of that environment,
+   `repo:<owner>/<repo>:environment:production`, and no wildcard. GitHub's
+   token no longer names the branch once a job has an environment. If the
+   deploy is refused at the Tailscale step, compare it with the `sub` of a
+   real token: GitHub can add ids to the names.
+4. Store the secrets in the environment, never in the repository:
+   `gh secret set DEPLOY_SSH_KEY --env production < deploy_key`, and the same
+   for `POSTHOG_SOURCEMAPS_KEY` if you use it.
+5. Check it: `gh secret list` shows neither of them,
+   `gh secret list --env production` shows them, and
+   `gh api "repos/$repo/environments/production/deployment-branch-policies"`
+   names `main` and nothing else. Then run the Deploy workflow by hand from
+   another branch: GitHub must refuse it before any step runs.
+
+Where a key was once a repository secret, make a new one: whoever read it
+still has it.
+
+**On GitHub** (Settings > Secrets and variables > Actions for the variables,
+Settings > Environments > production for the secret):
+
+| Name                                                    | Kind     | Value                                                                                                                                                |
+| ------------------------------------------------------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DEPLOY_SSH_KEY`                                        | secret   | The private half of that key, in the `production` environment only (above)                                                                           |
+| `DEPLOY_KNOWN_HOSTS`                                    | variable | The VM's host key line: `<host> ssh-ed25519 AAAA...`                                                                                                 |
+| `TS_CI_CLIENT_ID`, `TS_CI_AUDIENCE`                     | variable | A Tailscale federated identity (trust credential) that issues `tag:ci` to the `production` environment's jobs (above); no Tailscale secret is stored |
+| `NEXT_PUBLIC_APP_URL`, `NEXT_PUBLIC_TURNSTILE_SITE_KEY` | variable | The build arguments (section 2)                                                                                                                      |
+| `DEPLOY_HOST`                                           | variable | The VM's tailnet name. Set it last: the workflow does nothing until it is set                                                                        |
 
 The tailnet policy must let `tag:ci` reach the VM's port 22.
 
@@ -845,6 +893,7 @@ private one, CI and the deploy count against the account's Actions minutes.
 - [ ] DNS for `app.example.com` points at the tunnel; `https://app.example.com/api/health` answers `{"status":"ok"}`.
 - [ ] A POST to `https://app.example.com/.well-known/workflow/v1/flow` gets Cloudflare's block page (WAF rule, recommended) or a 404 (the request guard).
 - [ ] `TRUST_CLOUDFLARE_PROXY=true`, and the logs never show `TRUST_CLOUDFLARE_PROXY=false`; `BETTER_AUTH_URL` and `NEXT_PUBLIC_APP_URL` are the https origin.
+- [ ] Continuous deployment (if used): the deploy secrets are in the `production` environment, which only `main` can use, and not in the repository's secrets; Tailscale trusts that environment only (section 18, with its check).
 - [ ] Every secret generated fresh (auth, tool approval, Postgres, workflow encryption key) and stored somewhere other than the server.
 - [ ] Real Turnstile keys; sign-up shows the widget and passes.
 - [ ] Sign up with a real address: the verification email arrives from your domain (Resend), the link opens the app.

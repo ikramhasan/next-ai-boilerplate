@@ -2,7 +2,7 @@ import { z } from "zod";
 import { env } from "@/env";
 import { localeOfRequest } from "@/i18n/config";
 import { readAppSettings } from "@/lib/admin/enforcement";
-import { resolveClientIp } from "@/lib/auth/client-ip";
+import { clientLimitKey, resolveClientIp } from "@/lib/auth/client-ip";
 import { isEmailDomainRefused } from "@/lib/auth/email-domains";
 import { consumeRateLimit } from "@/lib/auth/rate-limit";
 import { forbiddenResponse, isSameOriginRequest } from "@/lib/auth/route";
@@ -86,8 +86,9 @@ export async function POST(request: Request): Promise<Response> {
     return body;
   }
   const ip = resolveClientIp(request.headers, env.TRUST_CLOUDFLARE_PROXY);
+  const client = ip ? clientLimitKey(ip) : "unknown";
   const attempts = await consumeRateLimit(
-    `waitlist:attempt:${ip ?? "unknown"}`,
+    `waitlist:attempt:${client}`,
     WAITLIST_ATTEMPTS_PER_IP,
   );
   if (!attempts.allowed) {
@@ -107,7 +108,7 @@ export async function POST(request: Request): Promise<Response> {
   // Without a per-client address everyone shares one bucket (as Better
   // Auth's own limits do); the global window caps a flood either way.
   const perClient = await consumeRateLimit(
-    `waitlist:ip:${ip ?? "unknown"}`,
+    `waitlist:ip:${client}`,
     WAITLIST_JOINS_PER_IP,
   );
   const global = perClient.allowed

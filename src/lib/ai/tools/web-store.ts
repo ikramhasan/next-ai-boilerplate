@@ -1,4 +1,5 @@
 import "server-only";
+import { setImmediate as nextTurn } from "node:timers/promises";
 import { and, asc, eq, inArray, ne, sql } from "drizzle-orm";
 import { FatalError } from "workflow";
 import { db } from "@/db/client";
@@ -98,12 +99,21 @@ export async function assertKnownUrl(
       .orderBy(asc(toolCall.createdAt)),
     branchedToolOutputs(context, WEB_TOOL_NAMES),
   ]);
-  const found = [
-    ...userTexts.map((row) => urlsIn(textOfParts(row.parts))),
-    ...branched.map(urlsOfOutput),
-    ...outputs.map((row) => urlsOfOutput(row.output)),
-  ].find((urls) => urls.has(key));
-  const known = found?.get(key);
+  // One text at a time, only until the address is found, and letting other
+  // requests in between: a chat can hold megabytes.
+  const texts = [
+    ...userTexts.map((row) => () => urlsIn(textOfParts(row.parts))),
+    ...branched.map((output) => () => urlsOfOutput(output)),
+    ...outputs.map((row) => () => urlsOfOutput(row.output)),
+  ];
+  let known: string | undefined;
+  for (const read of texts) {
+    known = read().get(key);
+    if (known) {
+      break;
+    }
+    await nextTurn();
+  }
   if (!known) {
     throw new FatalError(
       "Only pages whose address appeared in this chat can be read: in the user's messages, in search results or in pages read before. Search for the page first, then read a result.",

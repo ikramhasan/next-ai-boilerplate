@@ -42,7 +42,7 @@ import {
   stopSharing,
   updateShareSnapshot,
 } from "@/lib/sharing/owner";
-import { reportShare } from "@/lib/sharing/reports";
+import { reportableShare, storeReport } from "@/lib/sharing/reports";
 import { listSharedWithMe, loadSharedChat } from "@/lib/sharing/viewer";
 import { unlockAdmin } from "./admin-unlock";
 import {
@@ -241,6 +241,19 @@ afterAll(async () => {
   await clearRateLimits();
   await closeDb();
 });
+
+/** What the report route does, without its limits. */
+async function reportShare(
+  shareId: string,
+  viewer: Parameters<typeof reportableShare>[1],
+  report: Parameters<typeof storeReport>[1],
+): Promise<boolean> {
+  const share = await reportableShare(shareId, viewer);
+  if (share) {
+    await storeReport(share, report);
+  }
+  return share !== null;
+}
 
 describe("reporting", () => {
   it("is for whoever opens a public link, and keeps nothing about them", async () => {

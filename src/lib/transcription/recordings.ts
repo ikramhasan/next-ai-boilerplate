@@ -1,6 +1,7 @@
 import "server-only";
 import {
   and,
+  count,
   desc,
   eq,
   inArray,
@@ -26,6 +27,7 @@ import { sanitizeFilename } from "@/lib/attachments/filename";
 import {
   MAX_ACTIVE_TRANSCRIPTIONS,
   MAX_RECORDING_SECONDS,
+  MAX_TRANSCRIPTION_FAILURES,
   RECORDING_IDLE_MS,
   RECORDING_PART_BYTES,
 } from "@/lib/attachments/limits";
@@ -396,6 +398,27 @@ async function reserve(
 }
 
 /**
+ * Whether a failure stands: a file the provider cannot read, or one that
+ * failed again and again. Failing costs the user nothing, but each try sends
+ * the whole file again, in a queue everyone shares.
+ */
+async function isFinal(id: string, error: string): Promise<boolean> {
+  if (error === "unreadable") {
+    return true;
+  }
+  const [failed] = await db
+    .select({ count: count() })
+    .from(transcription)
+    .where(
+      and(
+        eq(transcription.attachmentId, id),
+        eq(transcription.status, "failed"),
+      ),
+    );
+  return (failed?.count ?? 0) >= MAX_TRANSCRIPTION_FAILURES;
+}
+
+/**
  * The upload is complete, or its transcription failed: transcribe it. Safe
  * to send twice; one that runs or is done is left alone.
  */
@@ -407,7 +430,7 @@ export async function startRecording(
   await touch(id);
   await assemble(row);
   const current = await recordingState(user.id, id);
-  if (current.state !== "failed") {
+  if (current.state !== "failed" || (await isFinal(id, current.error))) {
     return current;
   }
   await checkMayTranscribe(user);

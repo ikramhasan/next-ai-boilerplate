@@ -61,13 +61,64 @@ export function compactionCacheTokens(raw: unknown): IterationCache {
 const CHARS_PER_TOKEN = 3.5;
 
 /**
- * A rough token count of a prompt's text (every string in it, file bytes
- * aside), for a summary call cut off before it finished: Anthropic reports
- * its input only at the end (`message_start` says 0), so without this the
- * call would be charged no input at all.
+ * A rough token count of a prompt (its text, and its files by type and
+ * size), for a call cut off before the provider reported its input: an
+ * answer stopped before the response started, or a summary, whose input
+ * Anthropic reports only at the end (`message_start` says 0). Without this
+ * such a call would be charged no input at all.
  */
 export function estimatePromptTokens(prompt: readonly unknown[]): number {
-  return Math.ceil(textLength(prompt) / CHARS_PER_TOKEN);
+  return Math.ceil(textLength(prompt) / CHARS_PER_TOKEN) + fileTokens(prompt);
+}
+
+/** What a stored image (2576 px at most) costs, at least. */
+const IMAGE_TOKENS = 1_600;
+/** A PDF page: its text and its picture. */
+const PDF_PAGE_TOKENS = 2_000;
+/** Bytes and pages to guess by when nobody noted a PDF's pages. */
+const PDF_PAGE_BYTES = 100_000;
+const MAX_GUESSED_PAGES = 100;
+
+/**
+ * The pages of the PDFs in a prompt, by their bytes: counted at upload, and
+ * nothing a provider's file part has a place for.
+ */
+const pdfPages = new WeakMap<Uint8Array, number>();
+
+export function notePdfPages(bytes: Uint8Array, pages: number): void {
+  pdfPages.set(bytes, pages);
+}
+
+function pagesOf(bytes: Uint8Array): number {
+  return (
+    pdfPages.get(bytes) ??
+    Math.min(MAX_GUESSED_PAGES, Math.ceil(bytes.byteLength / PDF_PAGE_BYTES))
+  );
+}
+
+/** The tokens of the files in `value` (provider file parts with bytes). */
+function fileTokens(value: unknown): number {
+  if (Array.isArray(value)) {
+    return value.reduce<number>((sum, item) => sum + fileTokens(item), 0);
+  }
+  const part = asRecord(value);
+  if (!part) {
+    return 0;
+  }
+  if (part.type !== "file") {
+    return fileTokens(part.content);
+  }
+  const bytes = asRecord(part.data)?.data;
+  if (!(bytes instanceof Uint8Array)) {
+    return 0;
+  }
+  const mediaType = typeof part.mediaType === "string" ? part.mediaType : "";
+  if (mediaType.startsWith("text/")) {
+    return Math.ceil(bytes.byteLength / CHARS_PER_TOKEN);
+  }
+  return mediaType === "application/pdf"
+    ? pagesOf(bytes) * PDF_PAGE_TOKENS
+    : IMAGE_TOKENS;
 }
 
 /** Keys whose values are not text the model reads (bytes, signatures). */

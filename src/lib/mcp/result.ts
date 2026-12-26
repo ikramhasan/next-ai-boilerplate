@@ -98,12 +98,19 @@ function addBlock(raw: Raw, block: Block) {
   }
 }
 
-function sameJson(text: string, data: unknown): boolean {
-  try {
-    return JSON.stringify(JSON.parse(text)) === JSON.stringify(data);
-  } catch {
-    return false;
+/** Whether a text is `data` again; `data` is written out once for all. */
+function repeats(data: unknown): (text: string) => boolean {
+  if (data === undefined) {
+    return () => false;
   }
+  const json = JSON.stringify(data);
+  return (text) => {
+    try {
+      return JSON.stringify(JSON.parse(text)) === json;
+    } catch {
+      return false;
+    }
+  };
 }
 
 interface Owner {
@@ -184,9 +191,8 @@ async function contentOf(
       "The user does not see the files yet, and you cannot see inside them. Put a file's markdown in your answer, on a line of its own, exactly as it is, where it belongs.",
     );
   }
-  const texts = raw.texts
-    .filter((text) => data === undefined || !sameJson(text, data))
-    .map(visibleText);
+  const isData = repeats(data);
+  const texts = raw.texts.filter((text) => !isData(text)).map(visibleText);
   const text = texts.join("\n\n").trim();
   // `capToolOutput` also makes both storable; half the room each.
   const room = data !== undefined && text ? 0.5 : 1;
