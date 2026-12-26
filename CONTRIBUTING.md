@@ -60,21 +60,20 @@ pull request passed with (`scripts/ci-already-passed.sh`), only the build runs,
 then the deploy. A merge that changes dependencies or the Dockerfile runs
 everything, and so does the weekly run.
 
-| Job                                     | What fails it                                                                                                                                                                        |
-| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Lint and format                         | Any Biome error or warning, or unformatted code                                                                                                                                      |
-| Typecheck                               | Any TypeScript error (strict)                                                                                                                                                        |
-| Unused files, exports and dependencies  | Anything knip finds                                                                                                                                                                  |
-| Unit tests                              | A failing test, or coverage below the thresholds in `vitest.config.mts`                                                                                                              |
-| Dependencies                            | A production dependency outside the license policy (`pnpm licenses:check`), a known advisory (`pnpm audit`); a `package.json` change without its lockfile fails every job at install |
-| Secrets                                 | gitleaks finding a credential anywhere in the history                                                                                                                                |
-| Workflows, Dockerfile and shell scripts | actionlint, zizmor (workflow security), hadolint, shellcheck                                                                                                                         |
-| Migrations                              | Migrations that don't apply to an empty database, or twice; a schema change without its migration; an edited or reordered migration from the base branch                             |
-| Integration tests                       | A failing test against real Postgres, S3, Mailpit and the converter                                                                                                                  |
-| Production build                        | A build error or warning                                                                                                                                                             |
-| End-to-end                              | A Playwright test that fails three times in a row (a test that passes on a retry is reported as flaky in the summary)                                                                |
-| Docker images                           | An image that does not build, migrate, become ready, run as non-root and shut down cleanly; a fixable high or critical vulnerability (Trivy)                                         |
-| Dependency review                       | A pull request that adds a dependency with a known vulnerability                                                                                                                     |
+A `package.json` change without its lockfile fails every job at install.
+
+| Job                                     | What fails it                                                                                                                                                                                                    |
+| --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Static checks                           | Any Biome error or warning, or unformatted code; any TypeScript error (strict); anything knip finds; a production dependency outside the license policy (`pnpm licenses:check`), a known advisory (`pnpm audit`) |
+| Unit tests                              | A failing test, or coverage below the thresholds in `vitest.config.mts`                                                                                                                                          |
+| Secrets                                 | gitleaks finding a credential anywhere in the history                                                                                                                                                            |
+| Workflows, Dockerfile and shell scripts | actionlint, zizmor (workflow security), hadolint, shellcheck                                                                                                                                                     |
+| Migrations                              | Migrations that don't apply to an empty database, or twice; a schema change without its migration; an edited or reordered migration from the base branch                                                         |
+| Integration tests                       | A failing test against real Postgres, S3, Mailpit and the converter                                                                                                                                              |
+| Production build                        | A build error or warning                                                                                                                                                                                         |
+| End-to-end                              | A Playwright test that fails three times in a row (a test that passes on a retry is reported as flaky in the summary)                                                                                            |
+| Docker images                           | An image that does not build, migrate, become ready, run as non-root and shut down cleanly; a fixable high or critical vulnerability (Trivy)                                                                     |
+| Dependency review                       | A pull request that adds a dependency with a known vulnerability                                                                                                                                                 |
 
 The end-to-end shards are split by how long each test took
 (`e2e/timings.json`), so they finish together. A new test needs no entry. When

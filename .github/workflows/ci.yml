@@ -102,51 +102,37 @@ jobs:
 
   # --- Static checks ---------------------------------------------------------
 
-  lint:
-    name: Lint and format
+  # One machine for the short checks: installing takes longer than any of
+  # them. Each step runs whatever the ones before it found.
+  static:
+    name: Static checks (lint, types, unused code, dependencies)
     needs: reuse
     if: ${{ !cancelled() && needs.reuse.outputs.passed != 'true' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: ./.github/actions/setup
+      - id: setup
+        uses: ./.github/actions/setup
       # `biome ci` never writes; warnings fail like errors.
-      - run: pnpm exec biome ci --error-on-warnings
-
-  typecheck:
-    name: Typecheck
-    needs: reuse
-    if: ${{ !cancelled() && needs.reuse.outputs.passed != 'true' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup
-      - run: pnpm typecheck
-
-  knip:
-    name: Unused files, exports and dependencies
-    needs: reuse
-    if: ${{ !cancelled() && needs.reuse.outputs.passed != 'true' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup
-      - run: pnpm knip
+      - name: Lint and format
+        run: pnpm exec biome ci --error-on-warnings
+      - name: Typecheck
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: pnpm typecheck
+      - name: Unused files, exports and dependencies
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: pnpm knip
+      - name: Production dependencies carry allowed licenses
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: pnpm licenses:check
+      - name: No known vulnerable dependency
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: pnpm audit
 
   unit:
     name: Unit tests
@@ -168,24 +154,6 @@ jobs:
           name: unit-coverage
           path: coverage/
           retention-days: 14
-
-  dependencies:
-    name: Dependencies (licenses, advisories)
-    needs: reuse
-    if: ${{ !cancelled() && needs.reuse.outputs.passed != 'true' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup
-      - name: Production dependencies carry allowed licenses
-        run: pnpm licenses:check
-      - name: No known vulnerable dependency
-        run: pnpm audit
 
   secrets:
     name: Secrets (gitleaks)
@@ -670,11 +638,8 @@ jobs:
     if: ${{ always() }}
     needs:
       - reuse
-      - lint
-      - typecheck
-      - knip
+      - static
       - unit
-      - dependencies
       - secrets
       - tooling
       - migrations
