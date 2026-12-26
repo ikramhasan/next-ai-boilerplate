@@ -5,6 +5,7 @@ import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Field, FieldLabel } from "@/components/ui/field";
+import { VerticalScroll } from "@/components/ui/vertical-scroll";
 import { allowNamedToolAction } from "@/lib/mcp/actions";
 import { useChatAudience } from "./chat-audience";
 import { MemoryEntryPreview } from "./memory-entry-preview";
@@ -178,7 +179,7 @@ function RequestBody({ part, name }: { part: ToolPartData; name: string }) {
     return null;
   }
   return (
-    <div className="flex max-h-[40dvh] min-w-0 flex-col gap-2 overflow-y-auto px-3 pb-3 text-sm text-muted-foreground sm:ps-11">
+    <VerticalScroll className="flex max-h-[40dvh] min-w-0 flex-col gap-2 px-3 pb-3 text-sm text-muted-foreground sm:ps-11">
       {description ? (
         <p className="whitespace-pre-wrap text-pretty wrap-break-word">
           {visibleCode(description)}
@@ -201,7 +202,7 @@ function RequestBody({ part, name }: { part: ToolPartData; name: string }) {
           {words.t("moreActions", { count: hidden })}
         </Button>
       ) : null}
-    </div>
+    </VerticalScroll>
   );
 }
 
