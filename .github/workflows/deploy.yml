@@ -91,8 +91,23 @@ jobs:
 
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
-      # The app first: its build exports every stage to the cache, and the
-      # migrate image then comes from the same builder without rebuilding.
+      # The installed dependencies are the only layers a later deploy can
+      # reuse: the ones after them change with every commit, and exporting
+      # those took a minute a deploy.
+      - name: Cache the dependency layers
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: deps
+          platforms: linux/amd64
+          outputs: type=cacheonly
+          provenance: false
+          sbom: false
+          cache-from: type=gha
+          cache-to: type=gha
+
+      # The app first: the migrate image then comes from the same builder
+      # without rebuilding.
       - name: Build the app image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
@@ -114,7 +129,6 @@ jobs:
           secrets: |
             posthog_sourcemaps_key=${{ secrets.POSTHOG_SOURCEMAPS_KEY }}
           cache-from: type=gha
-          cache-to: type=gha,mode=max
 
       - name: Build the migrate image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
