@@ -8,8 +8,10 @@ pre-commit:
       run: pnpm exec biome check --write --no-errors-on-unmatched --files-ignore-unknown=true {staged_files}
       stage_fixed: true
 
+# One after the other, stopping at the first failure: each of these already
+# uses every core, and side by side they have made each other's tests time out.
 pre-push:
-  parallel: true
+  piped: true
   jobs:
     - name: typecheck
       run: pnpm typecheck
