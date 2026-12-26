@@ -198,13 +198,17 @@ it.
   as a `model_call` of purpose `compaction` and charged into the answer's
   credits; `@ai-sdk/anthropic` leaves the summary iteration's cache tokens
   out of its sums, so `usage-iterations.ts` adds them back before pricing.
-  Anthropic reports a summary's input only at its end, so one cut off is
-  charged an input estimated from the prompt's text (`estimated_*`, credits
-  only). No summary (a refusal, a tool call, no credits): the turn reads
+  Anthropic reports a summary's input only at its end, minutes later, so its
+  row carries an estimated input's charge from the start (`estimated_*`,
+  credits only), replaced by the real one when it completes. No summary (a refusal, a tool call, no credits): the turn reads
   the whole history.
 - **Stop** while the summary is written ends the turn at once (`stopped`,
   no answer) and releases the chat's hook, so the next message can start;
-  the summary finishes in the background and is kept for that message.
+  the summary finishes in the background and is kept for that message. Until
+  then it holds one of the user's concurrency slots: its row stays
+  `started` (`interruptLeftoverCalls` leaves it) and `claimTurnStart` counts
+  it. Otherwise stopping one summary after another would run any number of
+  paid calls at once.
 - **Stored** in `chat_compaction`, keyed to the user message (or to an
   answer, see "Compact now"): summary and
   signature exactly as returned. Stored messages never change, and the
@@ -364,7 +368,10 @@ only writer of `admin_verification`), not Better Auth's passkey sign-in,
 which would mint a session: the challenge is stored on the session's row
 (single use, five minutes), only the session user's passkeys are offered
 and accepted, user verification is required, and success stamps
-`verified_at` on that session (gone with it). `isAdmin` alone stays the
+`verified_at` on that session (gone with it). The stamp counts only in the
+browser that answered (`admin-proof.ts`): it gets a cookie signed for that
+session and that moment, so a session cookie stolen before the check is not
+let in by the admin's own. `isAdmin` alone stays the
 account's standing (its own usage figures, credit exemption, the menu's
 link), so the local replica's epoch does not flip every 15 minutes. An
 admin without a recent check gets no shell; the page's `requireAdmin`
@@ -385,13 +392,14 @@ passkey endpoints (`security-plugin.ts`, before the fresh-session rule):
 adding or removing one needs a passkey check on that session in the last
 15 minutes, and the first one needs the password and the two-factor code
 proved on that session in the last 10 minutes (`confirmAdminEnrolment`,
-stamped as `enrolment_confirmed_at`; the "Add a passkey" screen asks for
+stamped as `enrolment_confirmed_at`, tied to the browser like the check; the "Add a passkey" screen asks for
 both, then registers the key). Without it, a stolen cookie with the
 password, a cookie stolen in the first minutes of a session, or a
 phishing proxy relaying one sign-in could add their own passkey and open
-the area. A lost passkey is recovered by an operator: `admin:revoke`, the
-user removes the old passkey in settings, `admin:grant`, and the first
-passkey again.
+the area. `admin:grant` deletes the passkeys an account already has, which
+were added without any of this. A lost passkey is recovered by an operator: `admin:revoke`, the
+user removes the old passkey in settings (the grant would too),
+`admin:grant`, and the first passkey again.
 
 What admins change reaches the chat like this:
 
@@ -714,9 +722,13 @@ balance is their difference, recomputed on each read
   from the row (`chargeMicros`), so a replay or repeat charges the same.
   `cost_nano_usd` stays what the provider reported; what is estimated goes
   to `estimated_cost_nano_usd`: the whole basis of an unpriced call (priced
-  at the requested model, else the dearest offered model), or the output of
+  at the requested model, else the dearest offered model), the output of
   a stopped call at the served model's output rate, in
-  `estimated_output_tokens`. That estimate
+  `estimated_output_tokens`, or the input of a call stopped before the
+  provider reported any (it may have read the whole prompt): estimated from
+  the prompt (`estimatePromptTokens`, files by type and size), the part the
+  chat's last answer left in the prompt cache at the cached rate
+  (`unreportedInput`). The output estimate
   (`estimateStoppedOutputTokens`, `src/lib/credits/math.ts`) is the larger
   of the characters `CallMeter` saw streamed (text, reasoning and tool
   input; ASCII at 3.5 characters a token, every other code point a token)
@@ -1126,6 +1138,11 @@ sandbox call):
    then sends the tab to `/connections/callback`, which checks on the
    server that the returned account is the signed-in user's and active
    before saying so, and tells other tabs over a `BroadcastChannel`. The
+   hosted page connects whoever opens the link to the account it was made
+   for, so the callback address names who asked for it, signed
+   (`link-owner.ts`); opened by anyone else, or signed out, the connection
+   just made is deleted at Composio (`removeForeignAccount`). Someone who
+   closes the page before it returns is not covered. The
    tray re-reads the status (`GET /api/connections/status`); once every
    app is connected the message's line says so and the tray offers
    "Continue", one button for every app the answer asked for, which sends
@@ -1315,7 +1332,12 @@ wrote, and could carry the conversation out.
 **The network.** `guarded-fetch.ts` is the one way out. It accepts https
 only, and gives the socket a `lookup` that refuses a name unless all its
 addresses are public and then connects to those very addresses, so there is
-no moment between the check and the connection in which DNS can change.
+no moment between the check and the connection in which DNS can change. Names go
+to a resolver of our own with short limits: `dns.lookup` runs in the few
+threads the whole process shares, and a domain whose servers never answer
+would hold them. What a server sends is counted before the SDK sees it
+(`inbound.ts`): a few requests per connection (each costs us one back), and
+no tool with a schema too deep or too large to walk.
 Redirects are not followed there; the SDK follows one only within the same
 origin, through the same function. OAuth discovery, registration and tokens
 take the same path with smaller limits. Every request has a deadline and a
@@ -1406,8 +1428,8 @@ replacing keeps the entry's place. A refusal carries a code for the page
 and an English sentence the tool returns to the model.
 
 **Approval.** In `ask` mode a memory tool call asks when the conversation
-holds outside content: a web or connection tool's result, or an attachment
-(`hasOutsideContent` in `approval.ts`, over the run's messages so far, so
+holds outside content: a web or connection tool's result, an attachment, or
+a compaction summary, which may carry either (`hasOutsideContent` in `approval.ts`, over the run's messages so far, so
 "search, then save" in one run asks too). Without it the call runs and the
 message shows one collapsed line; opened, the entry and a "Manage" link. In `bypass`
 nothing asks. The forget request shows the entry's text from the server for
@@ -1520,7 +1542,8 @@ result is stored and its SHA-256 is checked each time it is loaded
   512 MB unpacked, checked before anything is inflated.
 - Before a Word or PowerPoint file is sent to the converter,
   `checkConvertible` refuses one with more than 8 MiB of markup (its XML
-  parts, unpacked) and unpacks every entry once to prove none holds more
+  parts, unpacked, and every part that begins like markup whatever its
+  name: the converter finds parts by relationship) and unpacks every entry once to prove none holds more
   than it declares (`zip-inflate.ts`): the converter trusts the declared
   sizes. Its memory grows about 110 MB per MB of markup; a 280 KB .docx
   holding a 150,000-row table (27 MB of XML) got a 1 GB container killed.
@@ -1674,9 +1697,11 @@ read it, nothing more. Rules for changing it are in AGENTS.md ("Sharing").
   (regenerating or editing makes siblings), so nothing needs copying: later
   messages and other branches are simply not on the path. The owner moves
   the snapshot with "Update"; the dialog shows it only when the chat has
-  moved on (`outdated`). A snapshot is refused while an answer is being written.
-  One message can still change under a snapshot: an answer that ended
-  waiting for an approval or for answers continues in the same message.
+  moved on (`outdated`). A snapshot is refused while an answer is being
+  written, and while one waits for the owner (an approval, questions): it
+  goes on in the same message, so viewers would get what the owner answers.
+  A share taken of a waiting message before that rule moves back to the
+  message above it when the answer goes on (`recordTurn`).
 - **What a viewer receives** is built by `sharedMessage`
   (`shared-message.ts`), an allow-list: `text`, `reasoning`, `step-start`,
   `file` and the app's own tool parts, field by field, with no provider
@@ -2567,6 +2592,10 @@ The search dialog (⌘K / Ctrl+K, `search-dialog.tsx`) asks
 - **The snippet** is `ts_headline` of the matching message, with control
   characters as highlight marks (stripped from the text first), parsed into
   text segments and rendered as React text, never HTML.
+- **Limits.** A search reads the user's whole history, so there is a rate
+  per user, two at once per user and five per process (of the pool's ten
+  connections), and a statement timeout; past them the route answers 429 or
+  503 and the dialog keeps what it shows.
 - **Opening a result** goes to `/chat/<id>?m=<messageId>` (the newest
   matching message, preferring the branch on screen). The chat scrolls to it,
   tints it briefly, and removes `?m=` from the URL. A match on another
@@ -2914,8 +2943,9 @@ of unknown usage, because its cost is known.
 - The end comes from the browser. A tampered client can report the end
   early and keep streaming until Soniox drops it at the cap: per session,
   at most the cap minus what was charged goes uncharged, about two cents of
-  provider cost at list price, and the start rate limit bounds how many
-  such sessions one user opens. Starting a new session while the first
+  provider cost at list price, and the start limits (a minute's and a
+  day's, `DICTATION_DAILY_START_LIMIT`) bound how many such sessions one
+  user opens. Starting a new session while the first
   still streams is the same case: the first is settled at that moment.
 - A session whose end never arrives (the tab died, the network went) and
   whose user never dictates again stays `started` with the full reserve
@@ -3064,7 +3094,7 @@ caught.
   end the browser reports (or the user's next start): a tampered client can
   stop the clock early and stream on until the 10-minute cap, so up to
   about two cents of provider cost per session goes uncharged, bounded by
-  the start rate limit. A session whose end never arrives keeps its full
+  the start limits. A session whose end never arrives keeps its full
   reserve.
 
 - An interrupted model call is re-run from its start: the user sees the

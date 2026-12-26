@@ -60,6 +60,8 @@ const LINE_SUFFIX = /^[ \t]*[.,;:!?]?[ \t]*$/;
 const BLANK_LINE = /\n[ \t>]*\n/;
 /** How far a display block may reach (bounds the work for an unclosed `\[`). */
 const MAX_DISPLAY_CHARS = 4000;
+/** The same for an inline span (an unclosed `\(`, over and over). */
+const MAX_INLINE_CHARS = 1000;
 
 interface Edit {
   text: string;
@@ -272,7 +274,7 @@ function inline(
   const close = findClose(
     source,
     open + 2,
-    Math.min(to, lineEnd(source, open)),
+    Math.min(to, lineEnd(source, open), open + MAX_INLINE_CHARS),
     closer,
   );
   if (close === -1) {

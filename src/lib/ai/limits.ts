@@ -186,6 +186,16 @@ export const DICTATION_MAX_SESSION_SECONDS = 600;
 export const DICTATION_START_RATE_LIMIT = { window: 60, max: 10 } as const;
 
 /**
+ * The same over a day. A session is charged until the browser says it ended,
+ * but its key can still open one full stream shortly after: this bounds what
+ * someone who ends every session at once can stream unpaid.
+ */
+export const DICTATION_DAILY_START_LIMIT = {
+  window: 24 * 60 * 60,
+  max: 200,
+} as const;
+
+/**
  * Soniox's list price for real-time transcription, in nano-dollars per hour
  * of stream ($0.12: about $0.06 of audio tokens and $0.06 of text tokens;
  * docs.soniox.com, checked 2026-12-15). Soniox reports no per-session cost,

@@ -131,7 +131,12 @@ export async function manageConnections(
       data = await executeMetaTool(
         { userId: owner.userId, chatId: owner.chatId },
         "COMPOSIO_MANAGE_CONNECTIONS",
-        { ...input, toolkits: ask },
+        // Never `reinitiate_all`: it replaces a working connection, and the
+        // model may not take one away (only the user, on the page).
+        {
+          toolkits: ask,
+          ...(input.session_id ? { session_id: input.session_id } : {}),
+        },
       );
     } catch (error) {
       throw connectionStepError(error, { retryUpstream: true });

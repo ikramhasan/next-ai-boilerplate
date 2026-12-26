@@ -1,5 +1,6 @@
 import "server-only";
-import { lookup as dnsLookup, type LookupAddress } from "node:dns";
+import type { LookupAddress } from "node:dns";
+import { Resolver } from "node:dns/promises";
 import { isIP, type LookupFunction } from "node:net";
 import { Agent, fetch as undiciFetch } from "undici";
 import { isPublicAddress } from "./address";
@@ -27,13 +28,40 @@ class RefusedAddress extends Error {
   readonly code = "EMCPADDRESS";
 }
 
+/**
+ * Not `dns.lookup`: it runs in the few threads the whole process shares, so
+ * names whose servers never answer would hold up every other lookup.
+ */
+let resolver: Resolver | null = null;
+
+async function resolveName(hostname: string): Promise<LookupAddress[]> {
+  resolver ??= new Resolver({ timeout: 2000, tries: 2 });
+  const [v4, v6] = await Promise.allSettled([
+    resolver.resolve4(hostname),
+    resolver.resolve6(hostname),
+  ]);
+  const found = [
+    ...(v4.status === "fulfilled" ? v4.value : []).map((address) => ({
+      address,
+      family: 4,
+    })),
+    ...(v6.status === "fulfilled" ? v6.value : []).map((address) => ({
+      address,
+      family: 6,
+    })),
+  ];
+  if (found.length === 0 && v4.status === "rejected") {
+    throw v4.reason;
+  }
+  return found;
+}
+
 const publicLookup: LookupFunction = (hostname, options, callback) => {
-  dnsLookup(hostname, { ...options, all: true }, (error, found) => {
+  const answer = (error: Error | null, addresses: LookupAddress[]) => {
     if (error) {
       callback(error, "", 0);
       return;
     }
-    const addresses = found as LookupAddress[];
     const [first] = addresses;
     if (!first || addresses.some((entry) => !isPublicAddress(entry.address))) {
       callback(new RefusedAddress("Not a public address."), "", 0);
@@ -44,7 +72,11 @@ const publicLookup: LookupFunction = (hostname, options, callback) => {
     } else {
       callback(null, first.address, first.family);
     }
-  });
+  };
+  resolveName(hostname).then(
+    (addresses) => answer(null, addresses),
+    (error: Error) => answer(error, []),
+  );
 };
 
 const limits = {
@@ -125,7 +157,7 @@ function counted(
 
 /** No connection was made, so nothing was sent. */
 const NOT_CONNECTED =
-  /^(ECONNREFUSED|ENOTFOUND|EAI_AGAIN|EHOSTUNREACH|ENETUNREACH|EADDRNOTAVAIL|CERT_|ERR_TLS_|DEPTH_ZERO_|SELF_SIGNED_|UNABLE_TO_)/;
+  /^(ECONNREFUSED|ENOTFOUND|ENODATA|ESERVFAIL|EREFUSED|ETIMEOUT|EAI_AGAIN|EHOSTUNREACH|ENETUNREACH|EADDRNOTAVAIL|CERT_|ERR_TLS_|DEPTH_ZERO_|SELF_SIGNED_|UNABLE_TO_)/;
 
 /** Our problem behind a failed connection, if it names one. */
 function problemOf(error: unknown): McpError | null {

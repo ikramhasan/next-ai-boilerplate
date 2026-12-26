@@ -1,6 +1,6 @@
 import { log } from "@/lib/log";
 import "server-only";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, ne } from "drizzle-orm";
 import { db } from "@/db/client";
 import { billingSubscription } from "@/db/schema/billing";
 import { appOrigin } from "@/lib/auth/route";
@@ -236,6 +236,10 @@ export async function resumePlan(userId: string): Promise<void> {
  * their card and invoices. The customer id comes from their latest
  * subscription row, live or not (someone whose plan ended can still fetch
  * an invoice).
+ *
+ * Refused when another account's subscription is on the same customer: the
+ * provider matches customers by email, which can change hands, and the portal
+ * would open the other person's card, invoices and plan.
  */
 export async function portalUrl(userId: string): Promise<string> {
   const [row] = await db
@@ -250,6 +254,23 @@ export async function portalUrl(userId: string): Promise<string> {
     .orderBy(desc(billingSubscription.createdAt))
     .limit(1);
   if (!row) {
+    throw new BillingRefusal("noSubscription");
+  }
+  const [other] = await db
+    .select({ id: billingSubscription.id })
+    .from(billingSubscription)
+    .where(
+      and(
+        eq(billingSubscription.source, billingSource()),
+        eq(billingSubscription.customerId, row.customerId),
+        ne(billingSubscription.userId, userId),
+      ),
+    )
+    .limit(1);
+  if (other) {
+    log.error(
+      `[billing] customer ${row.customerId} belongs to more than one account: the portal stays closed to both, manage it at the provider`,
+    );
     throw new BillingRefusal("noSubscription");
   }
   return providerLink(await getBackend().portalLink(row.customerId));

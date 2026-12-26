@@ -58,11 +58,54 @@ export function stepOfPart(part: ToolPartData): ToolStep<unknown, unknown> {
   };
 }
 
-/** The actions of an approval in words, each with its main arguments. */
+/** One argument of an action: its name and its value. */
+function ApprovalField({
+  field,
+  full,
+}: {
+  field: ApprovalDetail["fields"][number];
+  full: boolean;
+}) {
+  const { t } = useToolWords();
+  return (
+    <div className="contents">
+      <dt
+        className={cn(
+          "max-w-36 text-muted-foreground",
+          full ? "wrap-anywhere" : "truncate",
+        )}
+      >
+        {field.label}
+      </dt>
+      <dd
+        className={cn(
+          "min-w-0 text-pretty [overflow-wrap:anywhere] text-foreground",
+          full ? "whitespace-pre-wrap" : "line-clamp-3",
+        )}
+        data-replay={field.secret ? "hide" : undefined}
+        title={field.masked || full ? undefined : field.value}
+      >
+        {field.masked ? (
+          <span className="text-muted-foreground">
+            <span aria-hidden>{field.value}</span>
+            <span className="sr-only">{t("hidden")}</span>
+          </span>
+        ) : (
+          field.value
+        )}
+      </dd>
+    </div>
+  );
+}
+
+/** The actions of an approval in words, each with its arguments. */
 export function ApprovalDetails({
   details,
+  full = false,
 }: {
   details: readonly ApprovalDetail[];
+  /** Nothing cut: the request someone is deciding on. */
+  full?: boolean;
 }) {
   const { t } = useToolWords();
   return (
@@ -84,24 +127,7 @@ export function ApprovalDetails({
           {detail.fields.length > 0 ? (
             <dl className="grid min-w-0 grid-cols-[minmax(0,auto)_minmax(0,1fr)] gap-x-3 gap-y-0.5">
               {detail.fields.map((field) => (
-                <div key={field.key} className="contents">
-                  <dt className="max-w-36 truncate text-muted-foreground">
-                    {field.label}
-                  </dt>
-                  <dd
-                    className="line-clamp-3 min-w-0 text-pretty [overflow-wrap:anywhere] text-foreground"
-                    title={field.masked ? undefined : field.value}
-                  >
-                    {field.masked ? (
-                      <span className="text-muted-foreground">
-                        <span aria-hidden>{field.value}</span>
-                        <span className="sr-only">{t("hidden")}</span>
-                      </span>
-                    ) : (
-                      field.value
-                    )}
-                  </dd>
-                </div>
+                <ApprovalField key={field.key} field={field} full={full} />
               ))}
             </dl>
           ) : null}
@@ -117,15 +143,27 @@ export function ApprovalDetails({
 }
 
 /** A call's preview in words: its title, and a body under it. */
-export function PreviewText({ preview }: { preview: ToolPreview }) {
+export function PreviewText({
+  preview,
+  full = false,
+}: {
+  preview: ToolPreview;
+  /** Nothing cut: the request someone is deciding on. */
+  full?: boolean;
+}) {
   return (
     <div className="flex min-w-0 flex-col gap-0.5">
       <span className="text-pretty wrap-anywhere text-foreground">
-        {preview.title}
+        {visibleCode(preview.title)}
       </span>
       {preview.body ? (
-        <span className="line-clamp-6 whitespace-pre-wrap text-pretty wrap-break-word">
-          {preview.body}
+        <span
+          className={cn(
+            "whitespace-pre-wrap text-pretty wrap-break-word",
+            !full && "line-clamp-6",
+          )}
+        >
+          {visibleCode(preview.body)}
         </span>
       ) : null}
     </div>

@@ -36,6 +36,8 @@ import {
   MAX_MCP_CALLS_PER_RUN,
   MAX_MCP_INPUT_ROUNDS,
   MAX_MCP_OPEN_QUESTIONS,
+  MAX_MCP_REQUEST_CHARS,
+  MAX_MCP_TASK_ID_CHARS,
   MCP_TASK_POLL,
   MCP_TIMEOUTS,
 } from "./limits";
@@ -557,6 +559,9 @@ async function settleOutcome(
 ): Promise<CallStep | { again: Extra }> {
   if (outcome.kind === "task") {
     const { taskId, pollIntervalMs } = outcome.task;
+    if (taskId.length > MAX_MCP_TASK_ID_CHARS) {
+      return lostTask("The server's task cannot be followed.");
+    }
     await db
       .update(mcpCall)
       .set({ taskId, requests: [], sealedAnswers: null })
@@ -572,6 +577,9 @@ async function settleOutcome(
     return failed(NOT_OFFERED);
   }
   const state = result.requestState;
+  if (state !== undefined && state.length > MAX_MCP_REQUEST_CHARS) {
+    return failed("The server's request was too large.");
+  }
   if (asked.requests.length > 0) {
     await saveQuestions(context, {
       ...asked,
@@ -735,12 +743,15 @@ async function atServer(
       async (connection) => {
         connected = true;
         const patience = new Patience(signal);
+        let listsChanged = false;
         if (!connection.modern) {
           answerOnConnection(connection, context, patience);
           for (const list of ["tools", "resources", "prompts"] as const) {
             connection.client.setNotificationHandler(
               `notifications/${list}/list_changed`,
-              () => markStale(row.id),
+              () => {
+                listsChanged = true;
+              },
             );
           }
         }
@@ -748,6 +759,12 @@ async function atServer(
           return await work(connection, patience);
         } finally {
           patience.end();
+          // Once, however often it said so.
+          if (listsChanged) {
+            await markStale(row.id).catch((error: unknown) =>
+              log.error("[mcp] could not mark a server's lists old", error),
+            );
+          }
         }
       },
       { signal },

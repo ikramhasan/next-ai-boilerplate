@@ -1,4 +1,5 @@
 import "server-only";
+import { sql } from "drizzle-orm";
 import type { db } from "@/db/client";
 import { adminEvent } from "@/db/schema/admin";
 import { CLIENT_IP_HEADER } from "@/lib/auth/client-ip";
@@ -69,6 +70,9 @@ export async function insertAdminEvent(
   },
 ): Promise<void> {
   await tx.insert(adminEvent).values({
+    // Now, not when the transaction began: changes to one account wait for
+    // each other's row lock, and the log must keep the order they ran in.
+    createdAt: sql`clock_timestamp()`,
     actorUserId: event.admin.user.id,
     actorLabel: event.admin.user.email,
     action: event.action,
