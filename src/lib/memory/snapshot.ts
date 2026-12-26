@@ -25,6 +25,13 @@ interface SnapshotEntry {
 }
 
 /**
+ * An entry can never end the block it is in: words after a closing tag would
+ * read as the user's own message.
+ */
+const withoutBlockTags = (content: string) =>
+  content.replace(/<(?=\s*\/?\s*saved_memories)/gi, "‹");
+
+/**
  * The snapshot of `entries`, in the order given (the store lists them by
  * `created_at, ref`, so an unchanged memory gives the same text):
  *
@@ -40,7 +47,9 @@ export function memorySnapshotText(entries: readonly SnapshotEntry[]): string {
   const lines =
     entries.length === 0
       ? ["(none)"]
-      : entries.map((entry) => `[${entry.ref}] ${entry.content}`);
+      : entries.map(
+          (entry) => `[${entry.ref}] ${withoutBlockTags(entry.content)}`,
+        );
   return ["<saved_memories>", ...lines, "</saved_memories>"].join("\n");
 }
 

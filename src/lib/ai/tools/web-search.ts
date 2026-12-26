@@ -34,8 +34,8 @@ export async function readWebPageStep(
   "use step";
   return runTool("readWebPage", input, options.toolCallId, async (context) => {
     const { assertKnownUrl, assertWebBudget } = await import("./web-store");
-    const url = await assertKnownUrl(context, input.url);
     await assertWebBudget(context);
+    const url = await assertKnownUrl(context, input.url);
     const { readPage } = await import("./web-client");
     return readPage(url, context);
   });

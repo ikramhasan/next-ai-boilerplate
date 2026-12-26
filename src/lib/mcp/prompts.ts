@@ -2,7 +2,7 @@ import "server-only";
 import type { PromptMessage } from "@modelcontextprotocol/client";
 import { MAX_MESSAGE_CHARS } from "@/lib/ai/limits";
 import { withServer } from "./connection";
-import { MCP_TIMEOUTS } from "./limits";
+import { MAX_MCP_PROMPT_BYTES, MCP_TIMEOUTS } from "./limits";
 import { findServer } from "./store";
 import { cut, visibleText } from "./text";
 
@@ -10,6 +10,18 @@ import { cut, visibleText } from "./text";
  * A server's prompts: templates the user picks, never the model. The result
  * goes into the user's own draft, where they read it before they send it.
  */
+
+/** One deadline and few bytes for all of an exchange. */
+function bounds() {
+  const full = new AbortController();
+  return {
+    signal: AbortSignal.any([
+      full.signal,
+      AbortSignal.timeout(MCP_TIMEOUTS.lists),
+    ]),
+    budget: { left: MAX_MCP_PROMPT_BYTES, onEmpty: () => full.abort() },
+  };
+}
 
 function textOf({ content }: PromptMessage): string {
   switch (content.type) {
@@ -33,11 +45,15 @@ export async function getPromptText(
   if (!row) {
     return null;
   }
-  const { messages } = await withServer(row, ({ client }) =>
-    client.getPrompt(
-      { name: input.prompt, arguments: input.arguments },
-      { timeout: MCP_TIMEOUTS.setup },
-    ),
+  const limits = bounds();
+  const { messages } = await withServer(
+    row,
+    ({ client }) =>
+      client.getPrompt(
+        { name: input.prompt, arguments: input.arguments },
+        { timeout: MCP_TIMEOUTS.setup, signal: limits.signal },
+      ),
+    limits,
   );
   return visibleText(messages.map(textOf).filter(Boolean).join("\n\n")).slice(
     0,
@@ -60,15 +76,19 @@ export async function completeArgument(
   if (!row?.catalogue.completions) {
     return [];
   }
-  const { completion } = await withServer(row, ({ client }) =>
-    client.complete(
-      {
-        ref: { type: "ref/prompt", name: input.prompt },
-        argument: { name: input.argument, value: input.value },
-        context: { arguments: input.arguments },
-      },
-      { timeout: MCP_TIMEOUTS.setup },
-    ),
+  const limits = bounds();
+  const { completion } = await withServer(
+    row,
+    ({ client }) =>
+      client.complete(
+        {
+          ref: { type: "ref/prompt", name: input.prompt },
+          argument: { name: input.argument, value: input.value },
+          context: { arguments: input.arguments },
+        },
+        { timeout: MCP_TIMEOUTS.setup, signal: limits.signal },
+      ),
+    limits,
   );
   return completion.values
     .slice(0, 20)

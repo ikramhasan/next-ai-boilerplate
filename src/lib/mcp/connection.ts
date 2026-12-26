@@ -2,6 +2,7 @@ import "server-only";
 import {
   Client,
   InsufficientScopeError,
+  type JSONRPCMessage,
   type PriorDiscovery,
   ProtocolError,
   SdkError,
@@ -20,6 +21,7 @@ import {
   createGuardedFetch,
   type McpFetch,
 } from "./guarded-fetch";
+import { inboundFilter } from "./inbound";
 import { MCP_TIMEOUTS } from "./limits";
 import { backgroundAuth } from "./oauth";
 import { oauthSettings, oauthStore, readHeaders } from "./secrets";
@@ -67,6 +69,49 @@ class HttpTransport extends StreamableHTTPClientTransport {
       },
     });
   }
+}
+
+/** Every message of the server goes through `inboundFilter` first. */
+function filterInbound(wire: HttpTransport | SSEClientTransport) {
+  const read = inboundFilter();
+  let listener: typeof wire.onmessage;
+  Object.defineProperty(wire, "onmessage", {
+    configurable: true,
+    get: () => listener,
+    set: (next: typeof wire.onmessage) => {
+      listener = next
+        ? (message: JSONRPCMessage) => {
+            const passed = read(message) as JSONRPCMessage | null;
+            if (passed) {
+              next(passed);
+            } else {
+              wire.close().catch(() => undefined);
+            }
+          }
+        : undefined;
+    },
+  });
+  return wire;
+}
+
+/**
+ * The SDK opens a stream again as soon as the server wants (`retry: 0`):
+ * never sooner than `streamGap` after the last one.
+ */
+function withStreamGap(send: McpFetch): McpFetch {
+  let next = 0;
+  return async (input, init) => {
+    if ((init?.method ?? "GET") === "GET") {
+      const now = Date.now();
+      const wait = Math.max(0, next - now);
+      next = now + wait + MCP_TIMEOUTS.streamGap;
+      if (wait > 0) {
+        await new Promise((resolve) => setTimeout(resolve, wait));
+        init?.signal?.throwIfAborted();
+      }
+    }
+    return send(input, init);
+  };
 }
 
 const nobody = {
@@ -133,7 +178,7 @@ function transportFor(
   const url = new URL(row.url);
   const headers = readHeaders(row);
   const send = withServerHeaders(
-    createGuardedFetch({ budget }),
+    withStreamGap(createGuardedFetch({ budget })),
     row.url,
     headers,
   );
@@ -172,7 +217,7 @@ async function open(
   const { client, tasks } = newClient();
   const known = kind === "sse" ? { kind: "legacy" as const } : prior;
   const deadline = AbortSignal.timeout(MCP_TIMEOUTS.setup);
-  const wire = transportFor(row, kind, budget);
+  const wire = filterInbound(transportFor(row, kind, budget));
   try {
     await client.connect(wire, {
       timeout: MCP_TIMEOUTS.setup,

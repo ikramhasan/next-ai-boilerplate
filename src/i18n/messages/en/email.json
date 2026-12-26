@@ -3,6 +3,7 @@
     "pasteLink": "Or paste this link into your browser:"
   },
   "greeting": "Hi {name},",
+  "nameless": "there",
   "verifyEmail": {
     "subject": "Confirm your email for {appName}",
     "preheader": "Confirm your email address to finish signing up.",
@@ -41,8 +42,7 @@
   "chatShared": {
     "subject": "{name} shared a chat with you",
     "someone": "Someone",
-    "sharedTitled": "{name} shared the chat “{title}” with you.",
-    "sharedUntitled": "{name} shared a chat with you.",
+    "shared": "{name} shared a chat with you.",
     "heading": "A chat was shared with you",
     "howTo": "To open it, sign in to {appName} with this email address, or create an account with it if you don't have one.",
     "action": "Open the chat",

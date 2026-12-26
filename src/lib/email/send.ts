@@ -34,7 +34,8 @@ export function queueEmail(to: string, content: EmailContent) {
   sendEmail(to, content).catch((error: unknown) => {
     log.error(
       "[email] failed to send",
-      content.subject,
+      // A subject can name someone.
+      localOnly(content.subject),
       localOnly(error instanceof Error ? error.message : String(error)),
     );
   });

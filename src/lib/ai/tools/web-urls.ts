@@ -61,10 +61,17 @@ export function urlKey(raw: string): string | null {
 
 // A URL with or without its scheme: a dotted host, then anything up to a
 // space, quote or angle bracket. Trailing punctuation is handled below.
+// It runs over whole messages and pages on the server's event loop, so its
+// work must stay in proportion to the text: a host starts only after a
+// scheme or at the start of a word, and its labels are bounded.
 const URL_LIKE =
-  /(?:https?:\/\/)?(?:[\p{L}\p{N}-]+\.)+\p{L}{2,}(?::\d{1,5})?(?:[/?#][^\s"'<>`\\{}|^]*)?/giu;
+  /(?:https?:\/\/|(?<![\p{L}\p{N}-]))(?:[\p{L}\p{N}-]{1,63}\.){1,20}\p{L}{2,}(?::\d{1,5})?(?:[/?#][^\s"'<>`\\{}|^]*)?/giu;
 
 const TRAILING = /[.,;:!?)\]}'"*_>]$/;
+/** Characters of trailing punctuation taken off one URL, at most. */
+const MAX_TRAILING = 10;
+/** As long as an address `readWebPage` takes may be (`WEB_LIMITS.urlChars`). */
+const MAX_URL_CHARS = 2048;
 
 /**
  * The address to fetch for a URL as it appeared: the same URL without its
@@ -96,7 +103,10 @@ export function urlsIn(text: string): Map<string, string> {
   const urls = new Map<string, string>();
   for (const match of text.matchAll(URL_LIKE)) {
     let candidate = match[0];
-    while (candidate.length > 0) {
+    if (candidate.length > MAX_URL_CHARS + MAX_TRAILING) {
+      continue;
+    }
+    for (let taken = 0; taken <= MAX_TRAILING; taken++) {
       addUrl(urls, candidate);
       if (!TRAILING.test(candidate)) {
         break;

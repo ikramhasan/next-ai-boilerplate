@@ -95,11 +95,12 @@ export default defineConfig({
     },
     {
       // CI builds in an earlier step; locally, build first so tests never run
-      // stale code. `db:migrate` applies pending migrations, the app's and
+      // stale code (skipped when nothing the build reads has changed since
+      // the last one, scripts/e2e-build.mts). `db:migrate` applies pending migrations, the app's and
       // the workflow tables' (idempotent).
       command: isCI
         ? "pnpm db:migrate && pnpm start"
-        : "pnpm db:migrate && pnpm build && pnpm start",
+        : "pnpm db:migrate && node scripts/e2e-build.mts && pnpm start",
       url: `http://localhost:${PORT}/api/health`,
       env: {
         // The storyboard is off in production builds unless opted in.
@@ -135,7 +136,10 @@ export default defineConfig({
         WORKFLOW_POSTGRES_JOB_PREFIX: "e2e_",
       },
       reuseExistingServer: !isCI,
-      timeout: 180_000,
+      // Locally this covers the build too, which takes several minutes on a
+      // busy machine: giving up on it would throw that work away. A build or
+      // server that fails ends the wait at once.
+      timeout: isCI ? 180_000 : 900_000,
     },
   ],
 });

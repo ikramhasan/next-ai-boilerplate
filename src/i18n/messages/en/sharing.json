@@ -3,6 +3,7 @@
     "notFound": "Chat not found.",
     "notShared": "This chat isn't shared.",
     "busy": "Wait for the answer to finish, then share.",
+    "waiting": "Answer or skip what the assistant is asking, then share.",
     "empty": "There's nothing to share yet.",
     "tooManyRecipients": "A chat can be shared with up to {max, number} people.",
     "rateLimited": "You've sent too many invitations today. Try again tomorrow.",

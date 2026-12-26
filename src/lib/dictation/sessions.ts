@@ -3,6 +3,7 @@ import { z } from "zod";
 import { env } from "@/env";
 import { readAppSettings } from "@/lib/admin/enforcement";
 import {
+  DICTATION_DAILY_START_LIMIT,
   DICTATION_MAX_SESSION_SECONDS,
   DICTATION_MODEL,
   DICTATION_START_RATE_LIMIT,
@@ -84,6 +85,13 @@ async function refusal(user: SessionUser): Promise<Response | null> {
   );
   if (!limit.allowed) {
     return refuse("rate-limit", "rateLimited", limit.retryAfter);
+  }
+  const today = await consumeRateLimit(
+    `dictation:day:${user.id}`,
+    DICTATION_DAILY_START_LIMIT,
+  );
+  if (!today.allowed) {
+    return refuse("rate-limit", "rateLimited", today.retryAfter);
   }
   // Also issues the sign-up grant on an account's first use.
   if (!user.isAdmin && (await getCreditBalance(user.id)).remainingMicros <= 0) {

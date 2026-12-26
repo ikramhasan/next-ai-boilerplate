@@ -7,3 +7,11 @@
  * policy. No imports: `next.config.ts` loads this file.
  */
 export const ATTACHMENT_CONTENT_SECURITY_POLICY = "default-src 'none'; sandbox";
+
+/**
+ * The same for a chat's export, which may only style itself and show what it
+ * carries. Nothing in it may run as this site, even if a browser shows it.
+ * Also set in both places.
+ */
+export const EXPORT_CONTENT_SECURITY_POLICY =
+  "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:";

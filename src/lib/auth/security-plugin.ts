@@ -287,8 +287,13 @@ function refuseServerOnly(path: string, http: boolean) {
  */
 async function checkPasskeyChange(
   session: NonNullable<Awaited<ReturnType<SessionLookup>>>,
+  headers: Headers | null,
 ) {
-  const rule = await passkeyChangeRuleFor(session.user.id, session.session.id);
+  const rule = await passkeyChangeRuleFor(
+    session.user.id,
+    session.session.id,
+    headers,
+  );
   if (rule === "refused") {
     throw APIError.from("FORBIDDEN", {
       code: "ADMIN_PASSKEY_RULE",
@@ -326,7 +331,7 @@ async function sessionChecks(
     return;
   }
   if (SUDO_PATHS.has(path)) {
-    await checkPasskeyChange(session);
+    await checkPasskeyChange(session, headers);
   }
   if (path === "/sign-out") {
     await recordAuthEvent({

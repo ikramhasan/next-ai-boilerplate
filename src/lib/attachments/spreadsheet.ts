@@ -54,6 +54,9 @@ const DEFAULT_LIMITS: ReaderLimits = {
 // Characters of XML the parser may take in without reaching a tag. Text and
 // attributes are buffered until their tag ends, so this bounds that buffer.
 const MAX_XML_RUN = 8 * 1024 * 1024;
+// Elements open at once. The parser keeps an object per open tag, so a file
+// of nothing but opening tags would fill the heap; real parts nest about ten.
+const MAX_XML_DEPTH = 64;
 // Empty rows shown as blank lines; a longer run becomes one marker line.
 const MAX_BLANK_ROWS = 2;
 // Excel's grid.
@@ -111,14 +114,20 @@ async function parseEntry(
 ): Promise<void> {
   const parser = new SaxesParser({ xmlns: false, position: false });
   let run = 0;
+  let depth = 0;
   parser.on("opentag", (tag: SaxesTagPlain) => {
     run = 0;
+    depth++;
+    if (depth > MAX_XML_DEPTH) {
+      throw new SpreadsheetError("invalid");
+    }
     if (!done()) {
       handlers.open(local(tag.name), tag.attributes as Record<string, string>);
     }
   });
   parser.on("closetag", (tag: SaxesTagPlain) => {
     run = 0;
+    depth--;
     if (!done()) {
       handlers.close?.(local(tag.name));
     }
@@ -281,13 +290,15 @@ const BUILT_IN_DATE_FORMATS = new Set([
  * Whether a custom number format shows a date or time: a d, m, y, h or s
  * outside quoted text, escapes, brackets (colours, conditions, locales) and
  * padding, in its first section. Elapsed-time formats (`[h]:mm`) are
- * durations, not dates.
+ * durations, not dates. An unclosed bracket takes the rest of the code: the
+ * file is a stranger's, and looking for the end from every `[` again would
+ * take the square of its length.
  */
 export function isDateFormatCode(code: string): boolean {
   if (/\[(h+|m+|s+)\]/i.test(code)) {
     return false;
   }
-  const visible = code.replace(/"[^"]*"|\\.|\[[^\]]*\]|[_*]./g, "");
+  const visible = code.replace(/"[^"]*"|\\.|\[[^\]]*(?:\]|$)|[_*]./g, "");
   return /[dmyhs]/i.test(visible.split(";")[0] ?? "");
 }
 
@@ -301,7 +312,8 @@ async function readDateStyles(
   if (!entry) {
     return [];
   }
-  const custom = new Map<number, string>();
+  // Each code is judged once, however many styles name it.
+  const custom = new Map<number, boolean>();
   const styleFormats: number[] = [];
   let inCellXfs = false;
   await parseEntry(
@@ -310,7 +322,10 @@ async function readDateStyles(
     {
       open(name, attributes) {
         if (name === "numFmt") {
-          custom.set(Number(attributes.numFmtId), attributes.formatCode ?? "");
+          custom.set(
+            Number(attributes.numFmtId),
+            isDateFormatCode(attributes.formatCode ?? ""),
+          );
         } else if (name === "cellXfs") {
           inCellXfs = true;
         } else if (name === "xf" && inCellXfs) {
@@ -325,12 +340,9 @@ async function readDateStyles(
     },
     { limit: MAX_SPREADSHEET_PART_BYTES, clock, done: () => false },
   );
-  return styleFormats.map((id) => {
-    const code = custom.get(id);
-    return code === undefined
-      ? BUILT_IN_DATE_FORMATS.has(id)
-      : isDateFormatCode(code);
-  });
+  return styleFormats.map(
+    (id) => custom.get(id) ?? BUILT_IN_DATE_FORMATS.has(id),
+  );
 }
 
 type SharedStrings = { strings: string[]; capped: boolean };

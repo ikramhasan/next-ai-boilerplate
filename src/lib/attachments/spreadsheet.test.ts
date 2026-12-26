@@ -371,6 +371,15 @@ describe("readSpreadsheet", () => {
   });
 });
 
+describe("hostile XML", () => {
+  it("refuses a sheet of nothing but opening tags", async () => {
+    const workbook = buildXlsx({
+      sheets: [{ name: "a", rows: "<a>".repeat(100_000) }],
+    });
+    await expect(read(workbook)).rejects.toMatchObject({ reason: "invalid" });
+  });
+});
+
 describe("cell formatting", () => {
   it.each([
     ["yyyy-mm-dd", true],
@@ -386,6 +395,12 @@ describe("cell formatting", () => {
     ["\\d0", false],
   ])("isDateFormatCode(%j) is %s", (code, expected) => {
     expect(isDateFormatCode(code)).toBe(expected);
+  });
+
+  it("judges a format of unclosed brackets at once", () => {
+    const started = performance.now();
+    expect(isDateFormatCode("[".repeat(500_000))).toBe(false);
+    expect(performance.now() - started).toBeLessThan(2000);
   });
 
   it.each([
