@@ -16,6 +16,7 @@ import { isTestOrigin, mcpCallbackUrl, mcpClientMetadataUrl } from "./config";
 import { McpClientNeededError, McpError, McpSignInError } from "./errors";
 import { createGuardedFetch, type McpFetch } from "./guarded-fetch";
 import { MAX_MCP_AUTH_RESPONSE_BYTES, MCP_TIMEOUTS } from "./limits";
+import { signsInAtHome } from "./sign-in-page";
 import type { McpAuthMode } from "./types";
 
 /*
@@ -111,7 +112,7 @@ async function dpopSession(stored: StoredOAuth): Promise<DpopSession> {
 function assertSafeServer(discovery: OAuthDiscoveryState) {
   const metadata = discovery.authorizationServerMetadata;
   const pkce = metadata?.code_challenge_methods_supported;
-  if (!pkce?.includes("S256")) {
+  if (!(pkce?.includes("S256") && signsInAtHome(metadata))) {
     throw new McpError("sign-in-unsupported", { notRun: true });
   }
 }

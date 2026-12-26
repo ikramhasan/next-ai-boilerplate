@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { headerIssue } from "./headers";
 import { changeServerSchema, isUuid, newServerSchema } from "./requests";
-import { cut, oneLine, visibleText } from "./text";
+import { cut, markInvisible, oneLine, visibleText } from "./text";
 import { displayAddress, nameFromUrl, parseServerUrl } from "./url";
 
 describe("a server's address", () => {
@@ -139,5 +139,28 @@ describe("a server's text", () => {
     expect(cut("  ", 4)).toBeUndefined();
     expect(cut(5, 4)).toBeUndefined();
     expect(oneLine("a\n b", 10)).toBe("a b");
+  });
+});
+
+describe("characters nobody sees", () => {
+  it("are written out for whoever approves a call, selectors included", () => {
+    expect(markInvisible("a\ufe00\u200db\u3164\u034f")).toBe(
+      "a[U+FE00][U+200D]b[U+3164][U+034F]",
+    );
+    expect(visibleText("a\ufe00\u200db\u3164")).toBe("ab");
+  });
+
+  it("stay where Bengali and emoji are spelled with them", () => {
+    for (const text of [
+      "র\u200d্যাম",
+      "ক্\u200cষ",
+      "\u2764\ufe0f",
+      "\u{1f469}\u200d\u{1f4bb}",
+      "\u{1f3f3}\ufe0f\u200d\u{1f308}",
+      "1\ufe0f\u20e3",
+    ]) {
+      expect(markInvisible(text)).toBe(text);
+      expect(visibleText(text)).toBe(text);
+    }
   });
 });

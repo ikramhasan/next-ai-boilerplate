@@ -1,3 +1,4 @@
+import { MAX_MCP_REQUEST_CHARS } from "./limits";
 import { cut, oneLine } from "./text";
 
 /*
@@ -209,11 +210,21 @@ function requestUrl(value: unknown): URL | null {
   }
 }
 
-/** One `elicitation/create` request, or null when we cannot show it. */
+/**
+ * One `elicitation/create` request, or null when we cannot show it. One too
+ * large is not shown either: it is stored, and read again while it waits.
+ */
 export function readElicitation(
   key: string,
   params: unknown,
 ): ServerRequest | null {
+  const request = requestOf(key, params);
+  return request && JSON.stringify(request).length <= MAX_MCP_REQUEST_CHARS
+    ? request
+    : null;
+}
+
+function requestOf(key: string, params: unknown): ServerRequest | null {
   if (!isObject(params)) {
     return null;
   }

@@ -66,6 +66,11 @@ services:
       args: *build-args
     image: ${APP_IMAGE:-next-ai-boilerplate}:${APP_VERSION:-latest}
     env_file: production.env
+    # Not the app's to know (production.env holds every service's settings):
+    # an empty value here wins over the file's.
+    environment:
+      CLOUDFLARE_TUNNEL_TOKEN: ""
+      POSTGRES_PASSWORD: ""
     depends_on:
       postgres:
         condition: service_healthy

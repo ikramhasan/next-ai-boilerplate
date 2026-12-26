@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   CLIENT_IP_HEADER,
+  clientLimitKey,
   isPerClientAddress,
   resolveClientIp,
   withTrustedClientIp,
@@ -17,6 +18,25 @@ function request(peer: string | null, extra: Record<string, string> = {}) {
     ...extra,
   });
 }
+
+describe("clientLimitKey", () => {
+  it("counts a whole IPv6 /64 as one client", () => {
+    for (const ip of [
+      "2001:db8:1:2::1",
+      "2001:db8:1:2:aaaa:bbbb:cccc:dddd",
+      "2001:0db8:0001:0002::",
+    ]) {
+      expect(clientLimitKey(ip)).toBe("2001:db8:1:2::/64");
+    }
+    expect(clientLimitKey("2001:db8::1")).toBe("2001:db8:0:0::/64");
+    expect(clientLimitKey("2001:db8:1:3::1")).toBe("2001:db8:1:3::/64");
+  });
+
+  it("leaves IPv4 alone, written as IPv6 too", () => {
+    expect(clientLimitKey("203.0.113.7")).toBe("203.0.113.7");
+    expect(clientLimitKey("::ffff:203.0.113.7")).toBe("::ffff:203.0.113.7");
+  });
+});
 
 describe("client IP", () => {
   it("uses the TCP peer when not behind Cloudflare", () => {

@@ -7,6 +7,9 @@ name: CI
 # deploy (.github/workflows/deploy.yml), so nothing reaches the server that did
 # not pass all of it.
 #
+# A push to main whose exact files already passed on their pull request is not
+# tested again (the "reuse" job): only the build runs, to refresh its cache.
+#
 # Run the same checks locally: CONTRIBUTING.md, "Before you open a pull
 # request".
 on:
@@ -68,10 +71,41 @@ env:
   NEXT_TELEMETRY_DISABLED: "1"
 
 jobs:
+  # --- Already tested? -------------------------------------------------------
+
+  # The ruleset merges only branches that are up to date with main, so a merge
+  # is nearly always the very files its pull request tested. When this job is
+  # skipped or fails, its output is empty and everything runs.
+  reuse:
+    name: Already passed on the pull request
+    if: ${{ github.event_name == 'push' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      checks: read
+      pull-requests: read
+    outputs:
+      passed: ${{ steps.check.outputs.passed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The commit and its parent.
+          fetch-depth: 2
+          persist-credentials: false
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          passed=$(scripts/ci-already-passed.sh "$GITHUB_SHA")
+          echo "passed=$passed" >> "$GITHUB_OUTPUT"
+
   # --- Static checks ---------------------------------------------------------
 
   lint:
     name: Lint and format
+    needs: reuse
+    if: ${{ !cancelled() && needs.reuse.outputs.passed != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -86,6 +120,8 @@ jobs:
 
   typecheck:
     name: Typecheck
+    needs: reuse
+    if: ${{ !cancelled() && needs.reuse.outputs.passed != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -99,6 +135,8 @@ jobs:
 
   knip:
     name: Unused files, exports and dependencies
+    needs: reuse
+    if: ${{ !cancelled() && needs.reuse.outputs.passed != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -112,6 +150,8 @@ jobs:
 
   unit:
     name: Unit tests
+    needs: reuse
+    if: ${{ !cancelled() && needs.reuse.outputs.passed != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -131,6 +171,8 @@ jobs:
 
   dependencies:
     name: Dependencies (licenses, advisories)
+    needs: reuse
+    if: ${{ !cancelled() && needs.reuse.outputs.passed != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -147,6 +189,8 @@ jobs:
 
   secrets:
     name: Secrets (gitleaks)
+    needs: reuse
+    if: ${{ !cancelled() && needs.reuse.outputs.passed != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -174,6 +218,8 @@ jobs:
 
   tooling:
     name: Workflows, Dockerfile and shell scripts
+    needs: reuse
+    if: ${{ !cancelled() && needs.reuse.outputs.passed != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -215,6 +261,8 @@ jobs:
 
   migrations:
     name: Migrations
+    needs: reuse
+    if: ${{ !cancelled() && needs.reuse.outputs.passed != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -265,6 +313,8 @@ jobs:
 
   integration:
     name: Integration tests (${{ matrix.shard }}/2)
+    needs: reuse
+    if: ${{ !cancelled() && needs.reuse.outputs.passed != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     permissions:
@@ -349,7 +399,8 @@ jobs:
 
   e2e:
     name: End-to-end (${{ matrix.part }})
-    needs: build
+    needs: [reuse, build]
+    if: ${{ !cancelled() && needs.build.result == 'success' && needs.reuse.outputs.passed != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -519,6 +570,8 @@ jobs:
 
   docker:
     name: Docker images (build, boot, scan)
+    needs: reuse
+    if: ${{ !cancelled() && needs.reuse.outputs.passed != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -533,6 +586,21 @@ jobs:
         with:
           persist-credentials: false
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      # The installed dependencies are the only layers a later run can reuse:
+      # the ones after them change with every commit, and exporting those took
+      # a minute a run. Saved on main only, like the build cache above; a pull
+      # request reuses main's.
+      - name: Cache the dependency layers
+        if: ${{ github.ref == 'refs/heads/main' }}
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: deps
+          outputs: type=cacheonly
+          provenance: false
+          sbom: false
+          cache-from: type=gha,scope=ci
+          cache-to: type=gha,scope=ci
       - name: Build the app image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
@@ -546,9 +614,6 @@ jobs:
             NEXT_PUBLIC_APP_URL=http://localhost:3000
             NEXT_PUBLIC_TURNSTILE_SITE_KEY=1x00000000000000000000AA
           cache-from: type=gha,scope=ci
-          # Saved on main only, like the build cache above. Exporting takes
-          # most of a minute, and a pull request reuses main's layers.
-          cache-to: ${{ github.ref == 'refs/heads/main' && 'type=gha,scope=ci,mode=max' || '' }}
       - name: Build the migrate image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
@@ -604,6 +669,7 @@ jobs:
     name: CI passed
     if: ${{ always() }}
     needs:
+      - reuse
       - lint
       - typecheck
       - knip
@@ -627,11 +693,17 @@ jobs:
         run: |
           echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
           # Skipped is allowed only for jobs that do not apply to this event
-          # (dependency review outside pull requests).
+          # (dependency review outside pull requests, the reuse check outside
+          # pushes), and for the checks that already passed on these files.
+          # The build always runs. A failed reuse check is no failure: then
+          # every other job ran.
           failed=$(echo "$RESULTS" | jq -r '
-            to_entries[]
+            (.reuse.outputs.passed == "true") as $reused
+            | to_entries[]
+            | select(.key != "reuse")
             | select(.value.result != "success")
-            | select(.key != "dependency-review" or .value.result != "skipped")
+            | select((.value.result == "skipped"
+                and (.key == "dependency-review" or ($reused and .key != "build"))) | not)
             | .key')
           if [ -n "$failed" ]; then
             echo "::error::Not passed: $(echo "$failed" | tr '\n' ' ')"

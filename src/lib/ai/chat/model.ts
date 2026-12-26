@@ -137,12 +137,16 @@ class ChatLanguageModel implements CompatibleLanguageModel {
       );
     }
     const call = { ...options, prompt };
-    // A summary's input is reported only when it finishes: estimated now,
-    // charged if it is cut off (`interruptModelCall`).
-    const estimatedInputTokens =
-      this.spec.purpose === "compaction" ? estimatePromptTokens(prompt) : 0;
+    // Charged if the call is cut off before the provider reports its input
+    // (`interruptModelCall`): a stop before the response starts, or a
+    // summary, whose input is reported only when it finishes.
+    const estimatedInputTokens = estimatePromptTokens(prompt);
     const meter = await import("./meter");
-    const callKey = await meter.beginModelCall({ spec: this.spec, startedAt });
+    const callKey = await meter.beginModelCall({
+      spec: this.spec,
+      startedAt,
+      estimatedInputTokens,
+    });
     let result: ModelStreamResult;
     try {
       result = await this.inner(call);
@@ -212,7 +216,7 @@ interface MeterContext {
   maxOutputTokens: number;
   /** The call's system prompt and tools (`thinking-binding.ts`). */
   fingerprint: string;
-  /** A summary call's input, estimated (charged if it is cut off). */
+  /** The call's input, estimated (charged if it is cut off unreported). */
   estimatedInputTokens: number;
   /** Aborted by the stop button or by a timeout (`RUN_TIMEOUTS`). */
   abortSignal: AbortSignal | undefined;

@@ -11,6 +11,7 @@ import { fromMarkdown } from "mdast-util-from-markdown";
 import { gfmFromMarkdown } from "mdast-util-gfm";
 import { gfm } from "micromark-extension-gfm";
 import { messageSegments } from "@/lib/chat-ui/reply-format";
+import { isMarkdownTooCostly } from "@/lib/markdown-cost";
 import { type ExportMessage, hasContent } from "./model";
 
 /*
@@ -211,11 +212,21 @@ function alignOf(align: AlignType | undefined): string {
   return align === "center" || align === "right" ? align : "left";
 }
 
+/**
+ * Cells a table may have once its short rows are filled up; a wide header
+ * over many one-cell rows would otherwise grow a small answer into a
+ * document of hundreds of megabytes.
+ */
+const MAX_TABLE_CELLS = 20_000;
+
 function tableNode(node: Table, depth: number): string {
-  const columns = Math.max(
+  const columns = node.children.reduce(
+    (most, row) => Math.max(most, row.children.length),
     1,
-    ...node.children.map((row) => row.children.length),
   );
+  if (columns * node.children.length > MAX_TABLE_CELLS) {
+    return `par(${textLiteral(plainText(node))})`;
+  }
   const cell = (row: number, column: number) => {
     const found = node.children[row]?.children[column];
     return found ? phrasing(found.children, depth) : "[]";
@@ -288,6 +299,9 @@ function blocks(nodes: readonly RootContent[], depth: number): string {
 
 /** An answer's Markdown as a Typst content expression. */
 export function markdownToTypst(markdown: string): string {
+  if (isMarkdownTooCostly(markdown)) {
+    return plainTextToTypst(markdown);
+  }
   const tree = fromMarkdown(markdown, {
     extensions: [gfm()],
     mdastExtensions: [gfmFromMarkdown()],

@@ -7,6 +7,7 @@ import { getBackend } from "./backend";
 import { ensureCatalogue, getToolkit } from "./catalogue";
 import { connectionsSource } from "./config";
 import { ToolkitNotConnectableError } from "./errors";
+import { signLinkOwner } from "./link-owner";
 import { connectionsCallbackUrl, getAccountSessionId } from "./sessions";
 
 /*
@@ -40,6 +41,7 @@ export async function createConnectLink(
 
   const callback = new URL(connectionsCallbackUrl());
   callback.searchParams.set("toolkit", toolkit.slug);
+  callback.searchParams.set("link", signLinkOwner(userId, toolkit.slug));
   const back = returnTo === undefined ? "" : safeRedirectPath(returnTo, "");
   if (back) {
     callback.searchParams.set("return", back);

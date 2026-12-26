@@ -20,6 +20,11 @@ describe("safeRedirectPath", () => {
     "http://evil.example/settings",
     "//evil.example",
     "///evil.example",
+    // `.` and `..` resolve away and would leave `//evil.example`.
+    "/.//evil.example",
+    "/..//evil.example",
+    "/x/..//evil.example",
+    "/%2e//evil.example",
     "/\\evil.example",
     "\\\\evil.example",
     "/%2F%2Fevil.example",

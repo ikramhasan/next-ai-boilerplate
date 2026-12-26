@@ -100,7 +100,9 @@ export async function completeSignIn(
       code,
       iss,
     });
-    await saveSignedIn(row.id, stored);
+    if (!(await saveSignedIn(row.id, taken.stateHash, stored))) {
+      return failed;
+    }
   } catch (error) {
     if (error instanceof McpError) {
       await db

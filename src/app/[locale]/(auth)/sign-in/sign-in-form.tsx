@@ -8,7 +8,10 @@ import { useCaptcha } from "@/components/auth/turnstile";
 import { useAppRouter } from "@/i18n/use-app-router";
 import { authClient } from "@/lib/auth/client";
 import { useDescribeAuthError } from "@/lib/auth/errors";
-import { rememberPendingEmail } from "@/lib/auth/pending-email";
+import {
+  forgetPendingEmail,
+  rememberPendingEmail,
+} from "@/lib/auth/pending-email";
 import { safeRedirectPath } from "@/lib/auth/redirect";
 import {
   isGiftReturn,
@@ -45,6 +48,7 @@ function arrivalNotice(
 
 /** A full navigation, so no signed-out client cache survives sign-in. */
 function goTo(path: string) {
+  forgetPendingEmail();
   window.location.assign(path);
 }
 

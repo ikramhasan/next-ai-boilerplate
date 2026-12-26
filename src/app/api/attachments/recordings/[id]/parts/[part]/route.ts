@@ -4,7 +4,11 @@ import {
   json,
   readBody,
 } from "@/lib/attachments/http";
-import { MAX_CONCURRENT_UPLOADS } from "@/lib/attachments/limits";
+import {
+  MAX_CONCURRENT_UPLOADS,
+  RECORDING_PART_RATE_LIMIT,
+} from "@/lib/attachments/limits";
+import { consumeRateLimit } from "@/lib/auth/rate-limit";
 import { withUser } from "@/lib/auth/route";
 import { answerRecording } from "@/lib/transcription/http";
 import {
@@ -22,6 +26,17 @@ type Context = RouteContext<"/api/attachments/recordings/[id]/parts/[part]">;
 
 export const PUT = withUser<Context>(async (request, { params, user }) => {
   const { id, part } = await params;
+  const limit = await consumeRateLimit(
+    `attachments:part:${user.id}`,
+    RECORDING_PART_RATE_LIMIT,
+  );
+  if (!limit.allowed) {
+    return json(
+      429,
+      { error: "rate_limited" },
+      { "Retry-After": String(limit.retryAfter) },
+    );
+  }
   const release = acquireUploadSlot(user.id, MAX_CONCURRENT_UPLOADS);
   if (!release) {
     return json(429, { error: "too_many_uploads" }, { "Retry-After": "5" });
