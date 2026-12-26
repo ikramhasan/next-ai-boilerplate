@@ -586,6 +586,21 @@ jobs:
         with:
           persist-credentials: false
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      # The installed dependencies are the only layers a later run can reuse:
+      # the ones after them change with every commit, and exporting those took
+      # a minute a run. Saved on main only, like the build cache above; a pull
+      # request reuses main's.
+      - name: Cache the dependency layers
+        if: ${{ github.ref == 'refs/heads/main' }}
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: deps
+          outputs: type=cacheonly
+          provenance: false
+          sbom: false
+          cache-from: type=gha,scope=ci
+          cache-to: type=gha,scope=ci
       - name: Build the app image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
@@ -599,9 +614,6 @@ jobs:
             NEXT_PUBLIC_APP_URL=http://localhost:3000
             NEXT_PUBLIC_TURNSTILE_SITE_KEY=1x00000000000000000000AA
           cache-from: type=gha,scope=ci
-          # Saved on main only, like the build cache above. Exporting takes
-          # most of a minute, and a pull request reuses main's layers.
-          cache-to: ${{ github.ref == 'refs/heads/main' && 'type=gha,scope=ci,mode=max' || '' }}
       - name: Build the migrate image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
