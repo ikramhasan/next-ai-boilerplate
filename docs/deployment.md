@@ -237,8 +237,8 @@ beside the app: set `COMPOSE_PROFILES=vm-storage`,
 `S3_ENDPOINT=http://s3:9000`, `S3_REGION=us-east-1` and generate the key
 pair yourself (`deploy/production.env.example`). The `s3` service is on the
 internal network only (the app serves every file itself), `s3-init` creates
-the bucket, and the files live in the `s3-data` volume, so the backups
-(section 7) must include it.
+the bucket, and the files live in the `s3-data` volume: on this server only,
+until the backups (section 19) copy them elsewhere.
 
 ## 6. Email: Resend over SMTP
 
@@ -288,15 +288,9 @@ reconnects. A pooler in
 transaction mode cannot carry the World's LISTEN; connect directly or through
 a session-mode pool.
 
-**Backups.** Everything that matters is in this one database: users, chats,
-usage, and the durable runs. Take a daily `pg_dump -Fc` (or continuous WAL
-archiving such as pgBackRest or WAL-G for point-in-time recovery), keep
-copies off the server, encrypt them (they contain chats), and test a restore.
-R2 holds the attachments and avatars; turn on R2 object versioning or a
-lifecycle rule if you need them recoverable too. With the `vm-storage`
-profile they are in the `s3-data` volume instead: back it up with the
-database. Keep the workflow encryption
-keys with the backups' secrets: without them restored runs cannot be read.
+**Backups.** Everything that matters is in this one database (users, chats,
+usage, the durable runs) and in the app's bucket (attachments, avatars).
+Section 19 backs both up every day and says how to recover from them.
 
 **The local replica** (docs/architecture.md, "Local replica"). Browsers keep
 a copy of their user's chats and follow it by a version the database stamps
@@ -307,8 +301,8 @@ on every change.
   gives every existing chat its first version: one pass over `chat`. Turns
   saving at that moment wait for it. On a large database, deploy it at a
   quiet time.
-- **After restoring a backup**, change `SYNC_EPOCH` (any new value) before
-  starting the app: browsers hold versions from the database's future, and
+- **After restoring a backup** (section 19), change `SYNC_EPOCH` (any new
+  value) before starting the app: browsers hold versions from the database's future, and
   the new value makes each drop its copy and fetch again. A browser whose
   cursor is above the restored counter resets by itself; one below it
   would miss whatever the restore undid.
@@ -837,6 +831,237 @@ checks"), so a push to `main` reaches the server after the full suite, about
 twenty minutes. Standard runners are free for public repositories; on a
 private one, CI and the deploy count against the account's Actions minutes.
 
+## 19. Backups
+
+The compose service `backup` (`scripts/backup.mts`, in the `migrate` image)
+does this once a day:
+
+1. **Backs up** the database with `pg_dump` and every new file in the app's
+   bucket, encrypted, to a bucket of your choice.
+2. **Proves it.** It downloads the backup, restores it into a Postgres server
+   it starts for the purpose and compares the two.
+3. **Removes** backups past `BACKUP_KEEP_DAYS`.
+4. **Tells your monitor** that a good backup exists.
+
+It never writes to the live database, and nothing readable is written outside
+the throwaway server's own directory, which is removed afterwards.
+
+### Turning it on
+
+1. Create a **bucket used for nothing else**, with an access key for that
+   bucket only (R2: Object Read & Write). Any S3-compatible store will do.
+   Choose a provider or account that would survive losing this server and,
+   ideally, losing the account the app's own files are in.
+2. Generate the key, `openssl rand -base64 32`, and **save it somewhere other
+   than this server** (a password manager), with a copy of `production.env`.
+
+   > **If `BACKUP_ENCRYPTION_KEY` is lost, every backup is lost.** Nobody can
+   > open them without it: not you, not the storage provider, not the authors
+   > of this code. Whoever has the key and the bucket can read every chat.
+
+3. Create a check at a monitor that raises an alarm when it is _not_ called
+   (Healthchecks.io, Better Stack, Uptime Kuma, Cronitor): a period of one
+   day, a grace of two hours. Put its address in `BACKUP_HEARTBEAT_URL`.
+4. In `production.env`, fill in the `BACKUP_*` values and add `backups` to
+   `COMPOSE_PROFILES`, then deploy (or `docker compose ... up -d`). The first
+   backup starts at once: watch it with `docker compose ... logs -f backup`.
+5. If section 18 deploys to this server, install its `deploy/vm/deploy.sh`
+   again: a recovery needs the version that knows the `recovering` file.
+
+To turn it off again, take `backups` out of `COMPOSE_PROFILES` and remove the
+container with its volume: `docker compose ... rm --stop --force --volumes
+backup`.
+
+| Variable                                                                                                | Value                                                                                                                                                                 |
+| ------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `BACKUP_ENCRYPTION_KEY`                                                                                 | 32 bytes in base64. To change it, put the new one first and keep the old after a comma until its backups expired: `new,old`. If the old one is lost, use a new prefix |
+| `BACKUP_S3_ENDPOINT`, `_REGION`, `_BUCKET`, `_ACCESS_KEY_ID`, `_SECRET_ACCESS_KEY`, `_FORCE_PATH_STYLE` | Where backups go, like the app's `S3_*` (section 5). The app's own bucket is refused                                                                                  |
+| `BACKUP_S3_PREFIX`                                                                                      | A folder in it. Each deployment that shares the bucket needs its own                                                                                                  |
+| `BACKUP_AT`                                                                                             | The daily time, UTC. Default `03:00`                                                                                                                                  |
+| `BACKUP_KEEP_DAYS`                                                                                      | Default 30. The seven newest good backups stay whatever their age; of those that failed their test, only the newest three. `0` removes nothing                        |
+| `BACKUP_FILES`                                                                                          | Default `true`. `false` leaves the files out (only if the bucket has versioning of its own)                                                                           |
+| `BACKUP_HEARTBEAT_URL`                                                                                  | Asked (GET) after every good backup                                                                                                                                   |
+| `BACKUP_MAX_AGE_HOURS`                                                                                  | Default 26: when `status` calls the newest good backup too old                                                                                                        |
+
+**Against an attacker on the server.** The service's key can delete backups,
+since it removes old ones. To keep them out of reach of whoever takes over the
+server, add a bucket lock rule at R2 for as long as you want to be able to go
+back, and set `BACKUP_KEEP_DAYS=0`: the job then never tries to delete.
+Nothing expires by itself then. A lifecycle rule on `<prefix>/db/` can do
+that, but it also removes the last good backup if new ones stop coming. Never
+expire `<prefix>/files/` by age: old copies belong to new backups too.
+The app's own container is given none of these values.
+
+### Noticing that backups stopped
+
+- **The heartbeat** is the one that matters: it is sent only after a backup
+  was restored and compared, so a full disk, a wrong key, a dead container
+  and a dead server all look the same to the monitor, and it tells you.
+- `docker compose ... exec backup node scripts/backup.mts status` exits 1
+  when the newest good backup is older than 26 hours, for a monitor that runs
+  commands.
+- A failed run says why in `docker compose ... logs backup`, and is tried
+  again after 1, 2, 4 and then every 8 hours. It never stops the app, and old backups are removed
+  only after a new good one.
+- `the list of files of <id> cannot be read` means a damaged object or a
+  missing old key. Nothing is removed until that is settled: add the key, or,
+  if that one backup is damaged for good, delete its `db/<id>*` objects.
+
+### What "restored and equal" means
+
+The original is described inside the same snapshot `pg_dump` reads, so the
+two can be compared exactly although the app keeps writing. The restored copy
+must match in:
+
+- every table's number of rows, and a hash of their content;
+- every definition: columns, defaults, constraints, indexes, triggers (and
+  whether they are switched on), functions, views, types; in the app's schema
+  and both of the Workflow SDK's;
+- the sequences, which may be ahead but never behind;
+- the credit ledger: the totals granted and charged, and every account's
+  balance.
+
+Then every listed file must have its copy, and 25 random ones that the
+database refers to are opened and compared with the SHA-256 it recorded.
+
+**Lost files.** When the database still refers to a file the app's bucket no
+longer has, the log says `LOST FILES`, its last copy is kept for as long as
+that is so, and the heartbeat is left out once for each new loss, so the
+monitor tells you. `restore-files latest` puts back what has a copy.
+
+Not in a backup: the server's settings and roles, `production.env`, and
+grants (everything belongs to the one user). A backup reflects the moment it
+was taken: up to a day of work can be lost. For less, add WAL archiving
+(pgBackRest, WAL-G) beside this.
+
+### What it costs
+
+- **Time and locks.** Reading does not block the app. A migration waits until
+  the dump is done, so a deploy at that moment takes longer.
+- **Disk.** The test restore needs free space of twice the database plus
+  1 GB; without it the backup is not even begun, rather than fill the live
+  database's disk. It gets at most 1 GB of memory and yields the processor to the app.
+- **Privacy.** What someone deletes stays in the backups until they expire
+  (`BACKUP_KEEP_DAYS`). The privacy policy says about 30 days
+  (`src/content/legal/privacy.mdx`): change both together.
+
+### Recovering from a disaster
+
+This is not the daily test. The test throws its copy away; these steps make a
+backup the app's database. **A backup is only ever restored into an empty
+database**: the script checks, and refuses anything else. So nothing here can
+overwrite what is left of the old one, and you never have to empty anything.
+
+Work in a root shell on the server (`sudo -i`): the files are root's, and
+`sudo` before each command would lose the variables below.
+
+**First, keep deploys out** (section 18). A deploy in the middle would migrate
+the empty database, or start the app on half of the data. This waits for one
+that is running:
+
+```bash
+cd /srv/next-ai-boilerplate && sudo -u deploy flock deploy.lock touch recovering
+```
+
+While that file exists a deploy only puts its release in place, says so and
+fails: it touches neither the database nor the services.
+
+`$dc` stands for the compose command with its files. On a server set up by
+section 18 (in case A only after its deploy below, which creates `current`;
+again if another release arrives meanwhile):
+
+```bash
+cd /srv/next-ai-boilerplate
+export APP_IMAGE=next-ai-boilerplate APP_VERSION=$(basename "$(readlink current)")
+dc="docker compose --project-name next-ai-boilerplate --file current/deploy/docker-compose.production.yml --env-file production.env"
+```
+
+With the compose file of section 2: `dc="docker compose -f
+deploy/docker-compose.production.yml --env-file deploy/production.env"`.
+
+**A. The server is gone.** Prepare a new one (sections 1 to 3, or 18's "On
+the VM, once"), with the saved `production.env`: the _same_
+`BETTER_AUTH_SECRET` (two-step verification secrets are encrypted with it),
+`WORKFLOW_POSTGRES_ENCRYPTION_KEYS` and `BACKUP_*`. Use the release the backup
+was made by, or a newer one:
+
+- with section 18, create the `recovering` file, point `DEPLOY_HOST`
+  and `DEPLOY_KNOWN_HOSTS` at the new server and run the Deploy workflow. It ends as failed, with `nothing was
+  migrated or started`, and now the images and `current` are there;
+- without it, build the images (`$dc build`).
+
+Then start only the database, and with `vm-storage` the store:
+
+```bash
+$dc up -d --wait postgres          # with vm-storage: postgres s3
+$dc run --rm --no-deps s3-init     # with vm-storage only
+```
+
+**B. The server is there, the data is damaged** (deleted by mistake, a bad
+migration). Stop what writes, and make an empty database beside the damaged
+one, which stays as it is. The disk must have room for both (`df -h`):
+
+```bash
+$dc stop app backup
+$dc exec postgres createdb -U app app_restored
+```
+
+**Then, for both:**
+
+1. In `production.env`, set `RESTORE_DATABASE_URL` to the empty database: for
+   A the value of `DATABASE_URL`, for B the same with `/app_restored` at the
+   end. (In the file rather than on the command line, where the password
+   would stay in the shell's history.)
+2. Choose a backup by its time, from before the damage, and with a size that
+   fits: a server that ran empty for a day has a verified backup of nothing.
+
+   ```bash
+   $dc run --rm --no-deps backup node scripts/backup.mts list
+   $dc run --rm --no-deps backup node scripts/backup.mts restore <id>
+   ```
+
+   It must end with `restored and equal` and `restored, as of ...`. Anything
+   else: the restore did not happen, or must not be used; the message says
+   which.
+3. Put back the files. It only adds what the app's bucket lacks:
+
+   ```bash
+   $dc run --rm --no-deps backup node scripts/backup.mts restore-files <id>
+   ```
+
+4. In `production.env`: remove `RESTORE_DATABASE_URL`, set `SYNC_EPOCH` to a
+   new value (browsers hold chats from after the backup; section 7), and in
+   case B point `DATABASE_URL` and `WORKFLOW_POSTGRES_URL` at `/app_restored`.
+5. Decide about the sessions. Those ended since the backup (a changed
+   password, a stolen device) are valid again. To sign everyone out:
+
+   ```bash
+   $dc exec postgres psql -U app -d <the restored database> -c 'delete from session'
+   ```
+
+6. Remove the `recovering` file and start everything: `$dc up -d --wait`. The `migrate` service applies what is
+   newer than the backup. Sign in, open a chat with an attachment, send a
+   message, look at `/admin/usage`. Then make a backup of what you have now:
+   `$dc exec backup node scripts/backup.mts run`.
+7. In case B, drop the old database only when you are sure:
+   `$dc exec postgres dropdb -U app app`.
+
+**What the time since the backup did is undone, on our side only.** Go
+through what other systems remember:
+
+- Answers that were being written when the backup was taken continue when the
+  app starts. An approved action in one of them (an email through a
+  connection) can happen a second time.
+- Accounts and chats deleted since are back; people banned since are not.
+  Delete and ban again.
+- Subscriptions are corrected from Creem by the daily sweep. A credit pack
+  bought since is unknown here: resend its webhook from Creem's dashboard, or
+  grant the credits by hand.
+
+**One thing out of a backup** (a chat someone deleted): `decrypt` writes the
+plain `pg_dump` archive to stdout, for `pg_restore` into a scratch database on
+your own machine. That file is every user's chats: delete it afterwards.
+
 ## Go-live checklist
 
 - [ ] `siteConfig` (`src/config/site.ts`) has the real product name, company, email address and jurisdiction; a lawyer has read `/privacy` and `/terms`, and the list of providers in the privacy policy matches the keys this deployment has.
@@ -859,5 +1084,6 @@ private one, CI and the deploy count against the account's Actions minutes.
 - [ ] Analytics (if `NEXT_PUBLIC_POSTHOG_KEY` is set): the region is the one you chose; sign in and see your person, a recording (readable, passwords masked) and an AI trace; delete a test account and see its person go within two hours; an error's stack trace names our source files; billing limits and alerts set.
 - [ ] Anthropic console: monthly spend limit and an alert below it set (the app has no cap of its own).
 - [ ] `docker compose restart app` during an answer: the answer completes.
-- [ ] Backups scheduled and one restore tested; encryption keys backed up.
+- [ ] Backups (section 19): `COMPOSE_PROFILES` has `backups`; `docker compose logs backup` shows a backup `restored and equal` and `done`, and never `LOST FILES`; the monitor got its heartbeat, and tells you when you stop the service.
+- [ ] `BACKUP_ENCRYPTION_KEY` and a copy of `production.env` are kept somewhere that survives this server, and one recovery (section 19) was followed on another machine.
 - [ ] `migrate` ran (`docker compose logs migrate` ends with the workflow bootstrap's success line).

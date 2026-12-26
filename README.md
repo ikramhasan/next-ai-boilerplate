@@ -306,6 +306,7 @@ constants in [`src/lib/ai/limits.ts`](./src/lib/ai/limits.ts) and
 | `pnpm db:check [<base>]`                     | Check the migration journal; with a base commit, that its migrations are unchanged.           |
 | `pnpm db:studio`                             | Browse the database (Drizzle Studio).                                                         |
 | `pnpm prices:sync`                           | Refresh the bundled models.dev price snapshot.                                                |
+| `pnpm backup <command>`                      | Back up, test-restore and recover the app (docs/deployment.md, section 19).                   |
 | `pnpm chat:crash-test [n]`                   | Kill a production server mid-answer `n` times and check each answer recovers (after `build`). |
 | `pnpm perf` / `perf:compare <a> <b>`         | Benchmark the chat on a production build; compare two runs (`perf/README.md`).                |
 | `pnpm perf:load`                             | How many answers one server streams at once (`perf/load/README.md`).                          |

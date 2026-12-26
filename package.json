@@ -45,6 +45,7 @@
     "prices:sync": "node scripts/sync-prices.mts",
     "chat:crash-test": "node scripts/chat-crash-test.mts",
     "usage:seed": "node scripts/seed-usage.mts",
+    "backup": "node scripts/backup.mts",
     "admin:grant": "node scripts/admin.mts grant",
     "admin:revoke": "node scripts/admin.mts revoke",
     "admin:list": "node scripts/admin.mts list",

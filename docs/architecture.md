@@ -3001,6 +3001,39 @@ seconds of them. Automated browsers are not counted, by the SDK's own
 filter. An error thrown before our first script has loaded is not
 caught.
 
+## Backups
+
+`scripts/backup.mts` runs in the `migrate` image as the compose service
+`backup` (setup and recovery: docs/deployment.md, section 19). One run is:
+
+1. **One snapshot, two readers.** A read-only `repeatable read` transaction
+   exports its snapshot. `fingerprint.mts` describes the database in it (rows
+   and a content hash per table, every definition, sequences, the ledger's
+   totals), then `pg_dump --snapshot` dumps the same moment. Writes that
+   happen meanwhile are in neither. Definitions are not read through a
+   snapshot by Postgres, so the job holds the migrations' advisory lock.
+2. **One object.** The dump streams from `pg_dump` through the encryption
+   into a multipart upload, with the fingerprint in front of it: nothing
+   touches the disk, and a dump that fails leaves no object. The format is
+   described in `seal.mts` (AES-256-GCM per 1 MiB chunk, a key per object
+   bound to its name, so objects cannot be cut or swapped).
+3. **Files.** They never change under their key, so each is copied once to
+   `files/<hmac>`. Every backup has a list of the files that existed after its
+   dump; a copy is removed only when no kept backup lists it and it is older
+   than the keeping time.
+4. **The test.** The object is downloaded and restored into a Postgres server
+   started in a new directory, reachable only through a socket in it.
+   Comparing fingerprints is then exact. `db/<id>.verified` records success;
+   the schedule, `status`, `latest` and expiry go by it.
+
+A real restore reads the whole object once to prove it is intact, checks that
+the target is empty, and restores in one transaction that cannot drop
+anything: an object that already exists fails it and rolls it back.
+
+The key is symmetric and on the server, since the daily test needs it. Whoever
+takes the server over can therefore read old backups too, not just today's
+data.
+
 ## Known limits
 
 - Recordings: Soniox's file API has never been called. The client is written
