@@ -1,6 +1,18 @@
 import { log } from "@/lib/log";
 import "server-only";
-import { and, asc, desc, eq, gt, inArray, lt, ne, or, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  exists,
+  gt,
+  inArray,
+  lt,
+  ne,
+  or,
+  sql,
+} from "drizzle-orm";
 import { FatalError } from "workflow";
 import { db } from "@/db/client";
 import { modelCall, run, toolCharge } from "@/db/schema/chat";
@@ -726,7 +738,8 @@ export async function abandonModelCall(callKey: string): Promise<void> {
  *
  * Except a summary the turn was stopped during: it goes on in the background
  * for as long as a summary may take, and its row stays `started`, which is
- * how `claimTurnStart` knows that it still runs.
+ * how `claimTurnStart` knows that it still runs. ("Compact now" ends its own
+ * summary when it is stopped, so nothing of that run goes on.)
  */
 export async function interruptLeftoverCalls(runId: string): Promise<void> {
   await db
@@ -740,6 +753,12 @@ export async function interruptLeftoverCalls(runId: string): Promise<void> {
         or(
           ne(modelCall.purpose, "compaction"),
           lt(modelCall.startedAt, new Date(Date.now() - COMPACTION_TIMEOUT_MS)),
+          exists(
+            db
+              .select({ id: run.id })
+              .from(run)
+              .where(and(eq(run.id, runId), eq(run.trigger, "compact"))),
+          ),
         ),
       ),
     );
