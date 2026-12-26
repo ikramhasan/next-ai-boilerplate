@@ -299,7 +299,7 @@ constants in [`src/lib/ai/limits.ts`](./src/lib/ai/limits.ts) and
 | `pnpm test` / `test:watch`                   | Unit tests (Vitest).                                                                          |
 | `pnpm test:coverage`                         | Unit tests with coverage; fails below the thresholds in `vitest.config.mts`.                  |
 | `pnpm test:integration`                      | Integration tests against the compose services.                                               |
-| `pnpm test:e2e`                              | Build, start on port 3939, run Playwright (`pnpm exec playwright install chromium` once).     |
+| `pnpm test:e2e`                              | Build if anything changed, start on port 3939, run Playwright (`pnpm exec playwright install chromium` once). |
 | `pnpm services:up` / `down` / `reset`        | Start, stop, or delete (with data) the local services.                                        |
 | `pnpm db:setup` / `db:migrate`               | Apply pending migrations and the workflow tables bootstrap. Idempotent.                       |
 | `pnpm db:generate --name <change>`           | Write a migration for a schema change (AGENTS.md, "Database changes").                        |

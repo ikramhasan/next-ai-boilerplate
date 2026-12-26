@@ -162,6 +162,7 @@
         "scripts/db-migrate.mts",
         "scripts/admin.mts",
         "scripts/billing.mts",
+        "scripts/e2e-build.mts",
         "perf/**"
       ],
       "linter": {
