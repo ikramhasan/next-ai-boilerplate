@@ -60,9 +60,12 @@ export interface ExportMessage {
 }
 
 function textOf(message: ChatUIMessage): string {
+  // Only an answer is Markdown; a user's text is exactly what they typed.
+  const written = (text: string) =>
+    message.role === "assistant" ? nameAttachments(text) : text;
   return message.parts
     .flatMap((part) =>
-      part.type === "text" ? [nameAttachments(part.text).trim()] : [],
+      part.type === "text" ? [written(part.text).trim()] : [],
     )
     .filter(Boolean)
     .join("\n\n");

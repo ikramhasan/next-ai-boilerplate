@@ -122,7 +122,9 @@ describe("sign-up, verification and sign-in", () => {
     expect(bytes.includes(Buffer.from("secret-gps"))).toBe(false);
 
     const mail = await waitForEmail(email, /Confirm your email/);
-    expect(mail.html).toContain("Journey User");
+    // A first name only: a name can carry someone else's message.
+    expect(mail.html).toContain("Hi Journey,");
+    expect(mail.html).not.toContain("Journey User");
     const link = linkFrom(mail.text, "/api/auth/verify-email");
     // Built from BETTER_AUTH_URL, not from any request header.
     expect(link.origin).toBe(BASE);

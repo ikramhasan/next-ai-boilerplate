@@ -66,3 +66,13 @@ describe("memoryContentLength", () => {
     expect(memoryContentLength("x".repeat(MAX_MEMORY_ENTRY_CHARS))).toBe(500);
   });
 });
+
+describe("invisible characters", () => {
+  it("are left out of an entry, but not what Bengali and emoji need", () => {
+    expect(normalizeMemoryContent("Likes tea.\u{e0041}\u{e0042}\u200b")).toBe(
+      "Likes tea.",
+    );
+    expect(normalizeMemoryContent("a\u202eb\u{e0101}")).toBe("ab");
+    expect(normalizeMemoryContent("ক্\u200dষ ❤\ufe0f")).toBe("ক্\u200dষ ❤\ufe0f");
+  });
+});

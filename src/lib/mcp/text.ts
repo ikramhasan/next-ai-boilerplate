@@ -5,21 +5,33 @@
  * from the user that the model still reads. Pure and client-safe.
  */
 
+/*
+ * Joiners and emoji selectors stay where a script or an emoji is spelled
+ * with them (Bengali is); anywhere else they are as hidden as the rest.
+ */
+const JOINER_IN_PLACE =
+  "(?<=\\ufe0f|(?!\\p{Default_Ignorable_Code_Point}|\\p{Script=Latin})[\\p{L}\\p{M}\\p{Extended_Pictographic}\\p{Emoji_Modifier}])[\\u200c\\u200d]";
+const SELECTOR_IN_PLACE =
+  "(?<=[\\p{Extended_Pictographic}\\p{Emoji_Modifier}0-9#*])[\\ufe0e\\ufe0f]";
+const HIDDEN = new RegExp(
+  `(?!${JOINER_IN_PLACE}|${SELECTOR_IN_PLACE})\\p{Default_Ignorable_Code_Point}`,
+  "gu",
+);
+
 const INVISIBLE =
   // biome-ignore lint/suspicious/noControlCharactersInRegex: that is what it removes
   /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u00ad\u061c\u180e\u200b\u200e\u200f\u202a-\u202e\u2060-\u206f\ufeff\ufff9-\ufffb\u{e0000}-\u{e0fff}]/gu;
 
 export function visibleText(text: string): string {
-  return text.replace(INVISIBLE, "");
+  return text.replace(INVISIBLE, "").replace(HIDDEN, "");
 }
+
+const named = (char: string) =>
+  `[U+${(char.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, "0")}]`;
 
 /** The same characters made plain to see, for what the user must judge. */
 export function markInvisible(text: string): string {
-  return text.replace(
-    INVISIBLE,
-    (char) =>
-      `[U+${(char.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, "0")}]`,
-  );
+  return text.replace(INVISIBLE, named).replace(HIDDEN, named);
 }
 
 /** One line of at most `max` characters; undefined when nothing is left. */

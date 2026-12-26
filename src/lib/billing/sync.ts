@@ -99,11 +99,20 @@ async function otherLiveSubscription(
  * an email, so say it loudly: a person has to refund it.
  */
 function reportBoughtOutside(snapshot: SubscriptionSnapshot): void {
-  if (snapshot.userId === null && isLiveStatus(snapshot.status)) {
+  if (!isLiveStatus(snapshot.status)) {
+    return;
+  }
+  if (snapshot.userId === null) {
     log.error(
       `[billing] subscription ${snapshot.id} to a plan was bought outside the app (no user in its metadata): refund it at the provider`,
     );
+    return;
   }
+  // Paid as the account was being deleted, or another deployment's on the
+  // same store: only a person can tell, so it is said and never cancelled.
+  log.warn(
+    `[billing] subscription ${snapshot.id} is live for an account this database does not have: end it at the provider unless another deployment owns it`,
+  );
 }
 
 /** The row's columns as the snapshot has them. */

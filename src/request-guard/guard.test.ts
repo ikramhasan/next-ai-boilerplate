@@ -4,12 +4,14 @@ import { describe, expect, it } from "vitest";
 import {
   adjustRewrittenResponse,
   guardRequest,
+  HIDDEN_API_PATH,
   HIDDEN_NOT_FOUND_PATH,
   isExpectedAuthorization,
   isLoopbackIp,
   normalizeIp,
   PEER_IP_HEADER,
   REFUSED_PATH,
+  smugglesWorkflowRoute,
   targetsWorkflowRoutes,
 } from "@/request-guard/guard";
 
@@ -148,6 +150,37 @@ describe("request guard", () => {
       "cache-control":
         "private, no-cache, no-store, max-age=0, must-revalidate",
     });
+  });
+
+  it("refuses the image optimizer a workflow route", () => {
+    for (const url of [
+      "/_next/image?w=640&q=75&url=%2F.well-known%2Fworkflow%2Fv1%2Fflow",
+      "/_next/image?url=%2F%252ewell-known%2Fworkflow%2Fv1%2Fflow&w=640&q=75",
+      "http://app.test/_next/image/?url=/.well-known/workflow/v1/flow",
+    ]) {
+      expect(smugglesWorkflowRoute(url), url).toBe(true);
+      const request = fakeRequest(url, []);
+      guardRequest(request, { remoteAddress: "203.0.113.7" }, EXPECTED);
+      expect(request.url).toBe(REFUSED_PATH);
+    }
+    expect(
+      smugglesWorkflowRoute(
+        "/_next/image?url=%2F_next%2Fstatic%2Fmedia%2Fa.png&w=640&q=75",
+      ),
+    ).toBe(false);
+    expect(smugglesWorkflowRoute("/api/chat?next=/.well-known/workflow")).toBe(
+      false,
+    );
+  });
+
+  it("only takes the rewrite's traces off a hidden API answer", () => {
+    const hidden = response();
+    hidden.setHeader("x-middleware-rewrite", HIDDEN_API_PATH);
+    hidden.setHeader("x-nextjs-rewritten-path", HIDDEN_API_PATH);
+    hidden.setHeader("cache-control", "no-store");
+    hidden.writeHead(404);
+    expect(hidden.statusCode).toBe(404);
+    expect(hidden.getHeaders()).toEqual({ "cache-control": "no-store" });
   });
 
   it("varies a localized page by the headers that chose its answer", () => {

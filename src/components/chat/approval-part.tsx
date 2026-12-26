@@ -5,6 +5,7 @@ import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Field, FieldLabel } from "@/components/ui/field";
+import { VerticalScroll } from "@/components/ui/vertical-scroll";
 import { allowNamedToolAction } from "@/lib/mcp/actions";
 import { useChatAudience } from "./chat-audience";
 import { MemoryEntryPreview } from "./memory-entry-preview";
@@ -28,6 +29,7 @@ import {
 import { ToolRow, WaitingLine } from "./tool-row";
 import { TrayHeader, TrayMark } from "./tray-parts";
 import { useNamedServers } from "./use-named-servers";
+import { visibleCode } from "./visible-code";
 
 /** Actions shown before "Show all" (a batch may hold up to 50). */
 const VISIBLE_ACTIONS = 4;
@@ -143,7 +145,11 @@ export function ApprovalPart({
   );
 }
 
-/** What exactly the request would run, in words, under its header. */
+/**
+ * What exactly the request would run, in words, under its header. All of it:
+ * the text and arguments are the model's, which may be following a page or a
+ * file it read, and the user can only refuse what they are shown.
+ */
 function RequestBody({ part, name }: { part: ToolPartData; name: string }) {
   const words = useToolWords();
   const [all, setAll] = useState(false);
@@ -154,7 +160,7 @@ function RequestBody({ part, name }: { part: ToolPartData; name: string }) {
   const preview = presentation.preview?.(step, words);
   const calls = name === "callServerTool";
   const details = (
-    (calls ? null : presentation.approval?.details?.(step, words)) ?? []
+    (calls ? null : presentation.approval?.details?.(step, words, true)) ?? []
   ).filter(
     (detail, _index, every) => detail.fields.length > 0 || every.length > 1,
   );
@@ -173,18 +179,18 @@ function RequestBody({ part, name }: { part: ToolPartData; name: string }) {
     return null;
   }
   return (
-    <div className="flex max-h-[40dvh] min-w-0 flex-col gap-2 overflow-y-auto px-3 pb-3 text-sm text-muted-foreground sm:ps-11">
+    <VerticalScroll className="flex max-h-[40dvh] min-w-0 flex-col gap-2 px-3 pb-3 text-sm text-muted-foreground sm:ps-11">
       {description ? (
         <p className="whitespace-pre-wrap text-pretty wrap-break-word">
-          {description}
+          {visibleCode(description)}
         </p>
       ) : null}
       {code ? <ToolCodeBlock code={code} /> : null}
       {forgets ? <MemoryEntryPreview entryRef={forgets} /> : null}
-      {preview ? <PreviewText preview={preview} /> : null}
+      {preview ? <PreviewText preview={preview} full /> : null}
       {sends ? <ServerArguments value={sent} /> : null}
       {shownDetails.length > 0 ? (
-        <ApprovalDetails details={shownDetails} />
+        <ApprovalDetails details={shownDetails} full />
       ) : null}
       {hidden > 0 ? (
         <Button
@@ -196,7 +202,7 @@ function RequestBody({ part, name }: { part: ToolPartData; name: string }) {
           {words.t("moreActions", { count: hidden })}
         </Button>
       ) : null}
-    </div>
+    </VerticalScroll>
   );
 }
 

@@ -62,6 +62,15 @@ function storageKeys(storage: Storage): string[] {
   return keys;
 }
 
+/** Removes every unsent composer text and reply. */
+export function forgetDrafts(storage: Storage | null = browserStorage()) {
+  for (const key of storage ? storageKeys(storage) : []) {
+    if (key.startsWith(DRAFT_PREFIX)) {
+      storage?.removeItem(key);
+    }
+  }
+}
+
 async function step(work: () => unknown) {
   try {
     await work();
@@ -90,16 +99,7 @@ export async function wipeLocalData(deps: WipeDeps = {}): Promise<void> {
   await step(() => storage?.removeItem(ACTIVE_USER_KEY));
   await step(() => clearLocalDbIndex(storage));
   await step(() => storage?.removeItem(SESSION_FACTS_KEY));
-  await step(() => {
-    if (!storage) {
-      return;
-    }
-    for (const key of storageKeys(storage)) {
-      if (key.startsWith(DRAFT_PREFIX)) {
-        storage.removeItem(key);
-      }
-    }
-  });
+  await step(() => forgetDrafts(storage));
   await step(forgetPastes);
   await step(async () => {
     if (!cacheStorage) {

@@ -236,12 +236,12 @@ export async function signInAdmin(
       headers: { cookie: jar.header() },
     })
   ).json()) as { user: { id: string }; session: { id: string } };
-  if (unlocked) {
-    await unlockAdminSession(db, session.user.id, session.session.id);
-  }
+  const proof = unlocked
+    ? await unlockAdminSession(db, session.user.id, session.session.id)
+    : null;
   return {
     baseURL,
-    cookie: jar.header(),
+    cookie: [jar.header(), proof].filter(Boolean).join("; "),
     userId: session.user.id,
     email,
     password,
@@ -252,12 +252,13 @@ export async function signInAdmin(
 /**
  * Stands in for the admin passkey check on one session: a stored passkey
  * (a key that never signs anything here) and the session's check, now.
+ * Returns the cookie the browser that passed it holds (`admin-proof.ts`).
  */
 async function unlockAdminSession(
   db: Client,
   userId: string,
   sessionId: string,
-) {
+): Promise<string> {
   await db.query(
     `insert into passkey (name, public_key, user_id, credential_id, counter, device_type, backed_up, transports)
      select 'e2e', $2, $1, $3, 0, 'singleDevice', false, 'internal'
@@ -268,12 +269,18 @@ async function unlockAdminSession(
       randomBytes(16).toString("base64url"),
     ],
   );
+  const at = new Date();
   await db.query(
     `insert into admin_verification (session_id, user_id, verified_at)
-     values ($1, $2, now())
-     on conflict (session_id) do update set verified_at = now()`,
-    [sessionId, userId],
+     values ($1, $2, $3)
+     on conflict (session_id) do update set verified_at = $3`,
+    [sessionId, userId, at],
   );
+  const { env } = await import("../src/env.ts");
+  const proof = createHmac("sha256", env.BETTER_AUTH_SECRET)
+    .update(`admin-proof:verified:${sessionId}:${at.getTime()}`)
+    .digest("base64url");
+  return `app.admin_verified=${proof}`;
 }
 
 /** A new, confirmed user (not signed in); its email and password. */

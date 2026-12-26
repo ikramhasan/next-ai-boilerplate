@@ -65,6 +65,7 @@ function admit(
     // Another user: everything here was theirs. Start from zero.
     becomeOwner(ctx, response.userId);
     ctx.notify();
+    ctx.emit("owner-changed");
     return "again";
   }
   if (ctx.userId === null) {

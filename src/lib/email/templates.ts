@@ -35,10 +35,13 @@ function escapeHtml(value: string): string {
 
 type EmailTranslator = ReturnType<typeof getServerTranslator<"email">>;
 
-/** Names are user input: keep them short and on one line in emails. */
-function displayName(name: string): string {
-  const clean = name.replace(/\s+/g, " ").trim();
-  return clean.length > 60 ? `${clean.slice(0, 59)}…` : clean;
+/**
+ * A name in a greeting: the first one, or none when it could pass for a link.
+ * Anyone can sign up with someone else's address and any name, and our emails
+ * must not deliver what they typed there as a message.
+ */
+function displayName(name: string, t: EmailTranslator): string {
+  return firstNameOf(name) || t("nameless");
 }
 
 function layout(options: {
@@ -92,7 +95,7 @@ export function verifyEmailTemplate(input: {
 }): EmailContent {
   const { locale } = input;
   const t = getServerTranslator(locale, "email");
-  const name = displayName(input.name);
+  const name = displayName(input.name, t);
   const minutes = input.expiresInMinutes;
   const footnote = t("verifyEmail.footnote");
   return {
@@ -130,7 +133,7 @@ export function resetPasswordTemplate(input: {
 }): EmailContent {
   const { locale } = input;
   const t = getServerTranslator(locale, "email");
-  const name = displayName(input.name);
+  const name = displayName(input.name, t);
   const minutes = input.expiresInMinutes;
   const footnote = t("resetPassword.footnote");
   return {
@@ -188,7 +191,7 @@ export function passwordChangedTemplate(input: {
 }): EmailContent {
   const { locale, reason } = input;
   const t = getServerTranslator(locale, "email");
-  const name = displayName(input.name);
+  const name = displayName(input.name, t);
   const when = formatWhen(input.changedAt, locale, t);
   const footnote = t("passwordChanged.footnote");
   return {
@@ -296,7 +299,7 @@ export function emailChangeCodeTemplate(input: {
 }): EmailContent {
   const { locale, code, stage } = input;
   const t = getServerTranslator(locale, "email");
-  const name = displayName(input.name);
+  const name = displayName(input.name, t);
   const minutes = input.expiresInMinutes;
   const current = stage === "current";
   const intro = current
@@ -416,7 +419,7 @@ export function referralRewardTemplate(input: {
   const t = getServerTranslator(locale, "email");
   const amount = formatCredits(input.creditMicros, locale);
   const body = t("referralReward.body", {
-    name: displayName(input.name),
+    name: displayName(input.name, t),
     invitee: firstNameOf(input.inviteeName) || t("referralReward.friend"),
     amount,
   });
@@ -445,7 +448,7 @@ export function accountExistsTemplate(input: {
 }): EmailContent {
   const { locale, email, url } = input;
   const t = getServerTranslator(locale, "email");
-  const name = displayName(input.name);
+  const name = displayName(input.name, t);
   const footnote = t("accountExists.footnote");
   return {
     subject: t("accountExists.subject", { appName }),
@@ -477,7 +480,7 @@ export function emailChangedTemplate(input: {
 }): EmailContent {
   const { locale, newEmail } = input;
   const t = getServerTranslator(locale, "email");
-  const name = displayName(input.name);
+  const name = displayName(input.name, t);
   const when = formatWhen(input.changedAt, locale, t);
   const footnote = t("passwordChanged.footnote");
   return {
@@ -543,8 +546,6 @@ export function noteToSelfTemplate(input: {
 export function chatSharedTemplate(input: {
   /** The owner's display name. */
   sharerName: string;
-  /** Null for an untitled chat. */
-  chatTitle: string | null;
   /** Absolute share link (`shareUrl`). */
   url: string;
   /** The recipient's language (`inviteToShare` decides it). */
@@ -552,11 +553,10 @@ export function chatSharedTemplate(input: {
 }): EmailContent {
   const { locale } = input;
   const t = getServerTranslator(locale, "email");
-  const name = displayName(input.sharerName) || t("chatShared.someone");
-  const title = input.chatTitle ? displayTitle(input.chatTitle) : null;
-  const shared = title
-    ? t("chatShared.sharedTitled", { name, title })
-    : t("chatShared.sharedUntitled", { name });
+  // Goes to any address the sharer types: nothing in it is theirs to write,
+  // so no chat title and no more of their name than a first name.
+  const name = firstNameOf(input.sharerName) || t("chatShared.someone");
+  const shared = t("chatShared.shared", { name });
   const howTo = t("chatShared.howTo", { appName });
   const footnote = t("chatShared.footnote");
   return {
