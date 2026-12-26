@@ -21,6 +21,11 @@
     "perf/seed.setup.ts",
     "perf/scenarios/*.spec.ts"
   ],
+  // `pnpm test:integration` starts through scripts/queue.mts, where knip does
+  // not see the config it names.
+  "vitest": {
+    "config": ["vitest.config.mts", "vitest.integration.config.mts"]
+  },
   // The export template's stylesheet, read from disk by
   // src/lib/chat-export/render.ts, not imported.
   "ignore": ["src/lib/chat-export/typst/chat-export.css"],
