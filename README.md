@@ -285,34 +285,36 @@ constants in [`src/lib/ai/limits.ts`](./src/lib/ai/limits.ts) and
 
 ## Scripts
 
-| Command                                      | What it does                                                                                                  |
-| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| `pnpm dev`                                   | Development server (loads the request guard, `src/request-guard/`).                                           |
-| `pnpm build`                                 | Production build (validates env vars and types).                                                              |
-| `pnpm start`                                 | Serve the production build (with the request guard).                                                          |
-| `pnpm check`                                 | Lint, typecheck, knip, unit tests.                                                                            |
-| `pnpm lint` / `lint:fix`                     | Biome lint and format check / apply safe fixes.                                                               |
-| `pnpm format`                                | Format everything with Biome.                                                                                 |
-| `pnpm typecheck`                             | Generate route types and run `tsc`.                                                                           |
-| `pnpm knip`                                  | Find unused files, exports and dependencies.                                                                  |
-| `pnpm licenses:check`                        | Check production dependencies against the license policy (`scripts/license-policy.mts`).                      |
-| `pnpm test` / `test:watch`                   | Unit tests (Vitest).                                                                                          |
-| `pnpm test:coverage`                         | Unit tests with coverage; fails below the thresholds in `vitest.config.mts`.                                  |
-| `pnpm test:integration`                      | Integration tests against the compose services.                                                               |
-| `pnpm test:e2e`                              | Build if anything changed, start on port 3939, run Playwright (`pnpm exec playwright install chromium` once). |
-| `pnpm services:up` / `down` / `reset`        | Start, stop, or delete (with data) the local services.                                                        |
-| `pnpm db:setup` / `db:migrate`               | Apply pending migrations and the workflow tables bootstrap. Idempotent.                                       |
-| `pnpm db:generate --name <change>`           | Write a migration for a schema change (AGENTS.md, "Database changes").                                        |
-| `pnpm db:check [<base>]`                     | Check the migration journal; with a base commit, that its migrations are unchanged.                           |
-| `pnpm db:studio`                             | Browse the database (Drizzle Studio).                                                                         |
-| `pnpm prices:sync`                           | Refresh the bundled models.dev price snapshot.                                                                |
-| `pnpm chat:crash-test [n]`                   | Kill a production server mid-answer `n` times and check each answer recovers (after `build`).                 |
-| `pnpm perf` / `perf:compare <a> <b>`         | Benchmark the chat on a production build; compare two runs (`perf/README.md`).                                |
-| `pnpm perf:load`                             | How many answers one server streams at once (`perf/load/README.md`).                                          |
-| `pnpm usage:seed <email> [days \| --remove]` | Fill a user's usage with sample data.                                                                         |
-| `pnpm admin:grant` / `revoke` / `list`       | Manage admins (docs/deployment.md, section 13).                                                               |
-| `pnpm admin:seed [--users N \| --remove]`    | Seed the dev database with users, activity, bans and an admin.                                                |
-| `pnpm ui:add <name>`                         | Add a shadcn/ui component (then restyle it to the design system).                                             |
+| Command                                      | What it does                                                                                                                                                   |
+| -------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm dev`                                   | Development server (loads the request guard, `src/request-guard/`).                                                                                            |
+| `pnpm build`                                 | Production build (validates env vars and types).                                                                                                               |
+| `pnpm start`                                 | Serve the production build (with the request guard).                                                                                                           |
+| `pnpm check`                                 | Lint, typecheck, knip, unit tests.                                                                                                                             |
+| `pnpm lint` / `lint:fix`                     | Biome lint and format check / apply safe fixes.                                                                                                                |
+| `pnpm format`                                | Format everything with Biome.                                                                                                                                  |
+| `pnpm typecheck`                             | Generate route types and run `tsc`.                                                                                                                            |
+| `pnpm knip`                                  | Find unused files, exports and dependencies.                                                                                                                   |
+| `pnpm licenses:check`                        | Check production dependencies against the license policy (`scripts/license-policy.mts`).                                                                       |
+| `pnpm test` / `test:watch`                   | Unit tests (Vitest).                                                                                                                                           |
+| `pnpm test:coverage`                         | Unit tests with coverage; fails below the thresholds in `vitest.config.mts`.                                                                                   |
+| `pnpm test:integration`                      | Integration tests against the compose services.                                                                                                                |
+| `pnpm test:e2e`                              | Build if anything changed, start on port 3939, run Playwright (`pnpm exec playwright install chromium` once).                                                  |
+| `HEAVY_QUEUE=off pnpm <command>`             | Don't wait: `build`, `test:e2e` and `test:integration` otherwise run only as many at once as the machine has room for, across checkouts (`scripts/queue.mts`). |
+| `HEAVY_QUEUE=off pnpm <command>`             | Don't wait: `build`, `test:e2e` and `test:integration` otherwise run only as many at once as the machine has room for, across checkouts (`scripts/queue.mts`). |
+| `pnpm services:up` / `down` / `reset`        | Start, stop, or delete (with data) the local services.                                                                                                         |
+| `pnpm db:setup` / `db:migrate`               | Apply pending migrations and the workflow tables bootstrap. Idempotent.                                                                                        |
+| `pnpm db:generate --name <change>`           | Write a migration for a schema change (AGENTS.md, "Database changes").                                                                                         |
+| `pnpm db:check [<base>]`                     | Check the migration journal; with a base commit, that its migrations are unchanged.                                                                            |
+| `pnpm db:studio`                             | Browse the database (Drizzle Studio).                                                                                                                          |
+| `pnpm prices:sync`                           | Refresh the bundled models.dev price snapshot.                                                                                                                 |
+| `pnpm chat:crash-test [n]`                   | Kill a production server mid-answer `n` times and check each answer recovers (after `build`).                                                                  |
+| `pnpm perf` / `perf:compare <a> <b>`         | Benchmark the chat on a production build; compare two runs (`perf/README.md`).                                                                                 |
+| `pnpm perf:load`                             | How many answers one server streams at once (`perf/load/README.md`).                                                                                           |
+| `pnpm usage:seed <email> [days \| --remove]` | Fill a user's usage with sample data.                                                                                                                          |
+| `pnpm admin:grant` / `revoke` / `list`       | Manage admins (docs/deployment.md, section 13).                                                                                                                |
+| `pnpm admin:seed [--users N \| --remove]`    | Seed the dev database with users, activity, bans and an admin.                                                                                                 |
+| `pnpm ui:add <name>`                         | Add a shadcn/ui component (then restyle it to the design system).                                                                                              |
 
 ## Project layout
 
