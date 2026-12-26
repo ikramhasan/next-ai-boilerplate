@@ -127,6 +127,29 @@ describe("urlsIn", () => {
     const urls = urlsIn("https://example.com/a then https://example.com/a///");
     expect(urls.get("example.com/a")).toBe("https://example.com/a");
   });
+
+  it("finds a URL right after a word without a space, and none of an email's name", () => {
+    const urls = urlsIn(
+      "请看https://example.com/a foo_example.org a@mail.test",
+    );
+    expect([...urls.keys()]).toEqual(
+      expect.arrayContaining(["example.com/a", "example.org"]),
+    );
+  });
+
+  it("reads hostile text of a whole message without holding the server up", () => {
+    const started = performance.now();
+    for (const text of [
+      "a".repeat(250_000),
+      "1.".repeat(125_000),
+      `a.com/${".".repeat(249_000)}`,
+      `${"1".repeat(63)}.`.repeat(3900),
+    ]) {
+      expect(urlsIn(text).size).toBe(0);
+    }
+    // It took minutes; the margin is for a busy machine.
+    expect(performance.now() - started).toBeLessThan(5000);
+  });
 });
 
 describe("textOfParts", () => {

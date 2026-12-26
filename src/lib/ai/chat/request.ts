@@ -4,6 +4,7 @@ import { MAX_MESSAGE_CHARS, MAX_MESSAGE_PARTS } from "@/lib/ai/limits";
 import { isAttachableMediaType } from "@/lib/attachments/file-types";
 import { MAX_ATTACHMENTS_PER_MESSAGE } from "@/lib/attachments/limits";
 import { attachmentIdFromUrl } from "@/lib/attachments/url";
+import { storableText } from "@/lib/storable-text";
 
 /*
  * The body of `POST /api/chat`. Client-safe: the UI can build it with these
@@ -24,7 +25,7 @@ const uuid = z.uuid().transform((value) => value.toLowerCase());
 
 const textPart = z.object({
   type: z.literal("text"),
-  text: z.string().max(MAX_MESSAGE_CHARS),
+  text: z.string().max(MAX_MESSAGE_CHARS).transform(storableText),
 });
 
 const filePart = z.object({
@@ -37,7 +38,7 @@ const filePart = z.object({
     .refine(isAttachableMediaType, {
       message: reason("unsupportedAttachment"),
     }),
-  filename: z.string().max(255).optional(),
+  filename: z.string().max(255).transform(storableText).optional(),
   url: z.string().refine((url) => attachmentIdFromUrl(url) !== null, {
     message: reason("attachmentNotUploaded"),
   }),
@@ -98,7 +99,7 @@ const approvalAnswer = z.object({
   approval: z.object({
     id: z.string().min(1).max(200),
     approved: z.boolean(),
-    reason: z.string().max(1000).optional(),
+    reason: z.string().max(1000).transform(storableText).optional(),
   }),
 });
 

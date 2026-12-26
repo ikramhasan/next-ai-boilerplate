@@ -156,6 +156,26 @@ type RawResult = Parameters<typeof toListItem>[0] & {
   match: SearchMatch | null;
 };
 
+/** How long to wait when the server is still busy with an earlier term. */
+const BUSY_RETRY_MS = 1000;
+
+async function searchFor(
+  term: string,
+  signal: AbortSignal,
+  retry = true,
+): Promise<{ items: RawResult[] }> {
+  const response = await fetch(
+    `/api/chats/search?${new URLSearchParams({ q: term })}`,
+    { signal },
+  );
+  if (response.status === 503 && retry) {
+    await new Promise((resolve) => setTimeout(resolve, BUSY_RETRY_MS));
+    signal.throwIfAborted();
+    return searchFor(term, signal, false);
+  }
+  return response.ok ? response.json() : { items: [] };
+}
+
 function useSearch(query: string, open: boolean) {
   const [results, setResults] = useState<SearchResultItem[]>([]);
   const [loading, setLoading] = useState(false);
@@ -169,11 +189,8 @@ function useSearch(query: string, open: boolean) {
     setLoading(true);
     const controller = new AbortController();
     const timer = setTimeout(() => {
-      fetch(`/api/chats/search?${new URLSearchParams({ q: term })}`, {
-        signal: controller.signal,
-      })
-        .then((response) => (response.ok ? response.json() : { items: [] }))
-        .then((body: { items: RawResult[] }) => {
+      searchFor(term, controller.signal)
+        .then((body) => {
           setResults(
             body.items.map((item) => ({
               ...toListItem(item),

@@ -3,6 +3,7 @@ import type { ChatUIMessage } from "@/lib/ai/chat/types";
 import type { Effort, ModelId } from "@/lib/ai/models";
 import type { BranchedFrom, BranchInfo } from "@/lib/chat-ui/chat-snapshot";
 import type { ChatFeedback } from "@/lib/feedback/types";
+import { storableText } from "@/lib/storable-text";
 
 /*
  * The sync protocol between the server and a browser's local replica, as
@@ -108,7 +109,7 @@ export const syncMutationSchema = z.discriminatedUnion("name", [
     name: z.literal("chat.rename"),
     args: z.object({
       chatId,
-      title: z.string().max(MAX_MUTATION_TITLE_CHARS),
+      title: z.string().max(MAX_MUTATION_TITLE_CHARS).transform(storableText),
     }),
   }),
   z.object({

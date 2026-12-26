@@ -396,7 +396,9 @@ checklist.
    license), `.github/CODEOWNERS`, the repository links in `SECURITY.md`,
    `CODE_OF_CONDUCT.md`, `.github/ISSUE_TEMPLATE/config.yml` and the badges
    above. Then run `scripts/github-settings.sh` once to protect `main`.
-8. Deploy with `docs/deployment.md`.
+8. Deploy with `docs/deployment.md`. With continuous deployment, keep the
+   deploy secrets in a GitHub environment that only `main` can use (section
+   18): in the repository's own secrets, any branch could read them.
 
 ## Documentation
 
