@@ -1,3 +1,5 @@
+import { parseCookies } from "better-auth/cookies";
+
 /*
  * Stand-in for `next/headers` so server code that reads the request
  * (`requireApiUser()`, server actions, route handlers) runs in the test
@@ -44,9 +46,11 @@ export async function headers() {
 }
 
 export async function cookies() {
+  const sent = parseCookies((await headers()).get("cookie") ?? "");
+  const all = [...sent].map(([name, value]) => ({ name, value }));
   return {
-    get: () => undefined,
-    getAll: () => [],
+    get: (name: string) => all.find((cookie) => cookie.name === name),
+    getAll: () => all,
     set(name: string, value: string) {
       const session = SESSION_COOKIE.exec(current.get("cookie") ?? "")?.[1];
       if (session) {

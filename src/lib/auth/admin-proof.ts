@@ -58,16 +58,34 @@ export async function giveAdminProof(
   });
 }
 
+/** A cookie of the request, by name. */
+export type SentCookies = (name: string) => string | undefined;
+
+/**
+ * The current request's. A server action that gives the proof has the open
+ * page rendered again in its answer, and only `cookies()` knows the new
+ * cookie then: `headers()` still has the old ones, and the page would send
+ * the admin who just passed the check back to it.
+ */
+export async function currentCookies(): Promise<SentCookies> {
+  const jar = await cookies();
+  return (name) => jar.get(name)?.value;
+}
+
+/** Those in `headers`, where there is no `next/headers` (the proxy). */
+export function cookiesIn(headers: Headers | null): SentCookies {
+  const sent = parseCookies(headers?.get("cookie") ?? "");
+  return (name) => sent.get(name);
+}
+
 /** `at` when the request comes from the browser that gave the proof, else null. */
 export function provenAt(
-  headers: Headers | null,
+  cookieOf: SentCookies,
   proof: AdminProof,
   sessionId: string,
   at: Date | null,
 ): Date | null {
-  const sent = parseCookies(headers?.get("cookie") ?? "").get(
-    PROOFS[proof].cookie,
-  );
+  const sent = cookieOf(PROOFS[proof].cookie);
   if (!(sent && at)) {
     return null;
   }

@@ -12,7 +12,12 @@ import {
 } from "@/db/schema/auth";
 import { env } from "@/env";
 import { redirectTo } from "@/i18n/navigation";
-import { provenAt } from "@/lib/auth/admin-proof";
+import {
+  cookiesIn,
+  currentCookies,
+  provenAt,
+  type SentCookies,
+} from "@/lib/auth/admin-proof";
 import {
   type AdminArea,
   adminAreaStatus,
@@ -161,7 +166,7 @@ async function readAccountFacts(userId: string, sessionId: string) {
  */
 async function resolveSession(
   requestHeaders: Headers,
-  { refresh }: { refresh: boolean },
+  { refresh, cookieOf }: { refresh: boolean; cookieOf: SentCookies },
 ): Promise<CurrentSession | null> {
   const result = await getAuth().api.getSession({
     headers: requestHeaders,
@@ -184,7 +189,7 @@ async function resolveSession(
       ? adminAreaStatus({
           hasPasskey: facts.hasPasskey,
           verifiedAt: provenAt(
-            requestHeaders,
+            cookieOf,
             "verified",
             session.id,
             facts.adminVerifiedAt,
@@ -217,7 +222,10 @@ export const getCurrentSession = cache(
     // Headers first: reading them is what defers this to request time while
     // a page prerenders (no Better Auth, no runtime secrets, at build).
     const requestHeaders = await authRequestHeaders();
-    return resolveSession(requestHeaders, { refresh: true });
+    return resolveSession(requestHeaders, {
+      refresh: true,
+      cookieOf: await currentCookies(),
+    });
   },
 );
 
@@ -238,7 +246,7 @@ export async function canEnterAdminArea(
 ): Promise<boolean> {
   const current = await resolveSession(
     withTrustedClientIp(requestHeaders, env.TRUST_CLOUDFLARE_PROXY),
-    { refresh: false },
+    { refresh: false, cookieOf: cookiesIn(requestHeaders) },
   );
   return Boolean(
     current && (current.user.isAdmin || current.user.adminNeedsTwoFactor),

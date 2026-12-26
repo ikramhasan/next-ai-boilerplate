@@ -11,7 +11,7 @@ import { db } from "@/db/client";
 import { admin, adminVerification } from "@/db/schema/admin";
 import { passkey, user } from "@/db/schema/auth";
 import { env } from "@/env";
-import { giveAdminProof, provenAt } from "@/lib/auth/admin-proof";
+import { cookiesIn, giveAdminProof, provenAt } from "@/lib/auth/admin-proof";
 import {
   type PasskeyChangeRule,
   passkeyChangeRule,
@@ -246,17 +246,18 @@ export async function passkeyChangeRuleFor(
       ),
     )
     .where(eq(user.id, userId));
+  const cookieOf = cookiesIn(headers);
   return passkeyChangeRule({
     inAdminTable: row?.inAdminTable === true,
     hasPasskey: row?.hasPasskey === true,
     verifiedAt: provenAt(
-      headers,
+      cookieOf,
       "verified",
       sessionId,
       row?.verifiedAt ?? null,
     ),
     enrolmentConfirmedAt: provenAt(
-      headers,
+      cookieOf,
       "enrolment",
       sessionId,
       row?.enrolmentConfirmedAt ?? null,
