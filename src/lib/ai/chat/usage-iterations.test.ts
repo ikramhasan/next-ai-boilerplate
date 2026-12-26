@@ -82,8 +82,14 @@ describe("withCompactionCache", () => {
   });
 });
 
+/** `tokens` of content, and the few its role and types come to. */
+const expectAbout = (estimate: number, tokens: number) => {
+  expect(estimate).toBeGreaterThanOrEqual(tokens);
+  expect(estimate).toBeLessThan(tokens + 20);
+};
+
 describe("estimatePromptTokens", () => {
-  it("counts the text a prompt carries, not file bytes or signatures", () => {
+  it("counts the text a prompt carries and its files by kind, not their bytes or signatures", () => {
     const text = "x".repeat(350);
     expect(
       estimatePromptTokens([
@@ -111,7 +117,7 @@ describe("estimatePromptTokens", () => {
         },
       ]),
     ).toBeGreaterThanOrEqual(300);
-    expect(
+    expectAbout(
       estimatePromptTokens([
         {
           role: "user",
@@ -124,6 +130,24 @@ describe("estimatePromptTokens", () => {
           ],
         },
       ]),
-    ).toBeLessThan(20);
+      1600,
+    );
+  });
+
+  it("counts a PDF by its size in pages and a text file by its characters", () => {
+    const file = (mediaType: string, bytes: number) => [
+      {
+        role: "user",
+        content: [
+          {
+            type: "file",
+            mediaType,
+            data: { type: "data", data: new Uint8Array(bytes) },
+          },
+        ],
+      },
+    ];
+    expectAbout(estimatePromptTokens(file("application/pdf", 250_000)), 6000);
+    expectAbout(estimatePromptTokens(file("text/plain", 3500)), 1000);
   });
 });

@@ -6,6 +6,10 @@
  * Pure and client-safe; the values come from the model, so they are only
  * ever rendered as text.
  *
+ * That is the short form, for a row that says what was done. A request that
+ * waits for the user's answer shows `everyArgument` instead: all of it, since
+ * what is left out of a request is what someone would hide there.
+ *
  * Keys are the provider's argument names: their humanised form is data and
  * stays as it is. The words around the values (Yes, None, "3 items") and
  * the numbers are in the viewer's language (`chat.tools.arguments`).
@@ -24,6 +28,8 @@ export interface ArgumentLine {
   value: string;
   /** The value is hidden (a secret-looking key). */
   masked?: boolean;
+  /** Shown, but looks like a secret: left out of session recordings. */
+  secret?: boolean;
 }
 
 export interface ArgumentSummary {
@@ -223,7 +229,13 @@ export function summarizeArguments(
   return { lines, more: Math.max(0, entries.length - maxLines) };
 }
 
+/** Nesting shown as lines of its own; deeper values are written out as sent. */
+const MAX_NESTING = 12;
+
 function exactValue(value: unknown, words: ToolWords): string {
+  if (typeof value === "object" && value && Object.keys(value).length > 0) {
+    return markInvisible(JSON.stringify(value));
+  }
   if (typeof value === "number") {
     // As it is sent: a format would round it.
     return String(value);
@@ -234,9 +246,9 @@ function exactValue(value: unknown, words: ToolWords): string {
 }
 
 /**
- * Every value of a call, however deep, whole and as it is sent: for a call
- * that leaves the app for a server the user added, where what the card does
- * not show is what a planted instruction would hide. Nothing is cut or
+ * Every value of a call, however deep, whole and as it is sent: for a request
+ * that waits for the user's answer, where what the card does not show is what
+ * a planted instruction would hide. Nothing is cut or
  * masked, and characters nobody sees are spelled out.
  */
 export function everyArgument(
@@ -246,7 +258,9 @@ export function everyArgument(
   const lines: (ArgumentLine & { secret: boolean })[] = [];
   const walk = (value: unknown, path: string[], label: string[]) => {
     const nested =
-      typeof value === "object" && value !== null ? Object.entries(value) : [];
+      typeof value === "object" && value !== null && path.length < MAX_NESTING
+        ? Object.entries(value)
+        : [];
     if (nested.length === 0) {
       lines.push({
         key: JSON.stringify(path),

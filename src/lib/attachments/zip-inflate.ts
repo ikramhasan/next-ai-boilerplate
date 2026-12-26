@@ -64,21 +64,31 @@ export async function* inflateEntry(
   }
 }
 
+/** Bytes at an entry's start that `verifyDeclaredSizes` hands over. */
+const HEAD_BYTES = 1024;
+
 /**
  * Unpack every entry once, keeping nothing, to prove that none holds more
  * than it declares. Call it before handing an archive to a reader that
  * trusts the directory (the document converter): after it, the directory's
  * sizes are an upper bound on what that reader will unpack. Throws
  * `ZipError` (`invalid`). The work is bounded by the directory's declared
- * total, which `readZipDirectory` capped.
+ * total, which `readZipDirectory` capped. `inspect` sees each entry's first
+ * bytes, before the rest of it is unpacked, and may throw.
  */
 export async function verifyDeclaredSizes(
   archive: Uint8Array,
   zip: ZipDirectory,
+  inspect?: (entry: ZipEntry, head: Uint8Array) => void,
 ): Promise<void> {
   for (const entry of zip.entries) {
-    for await (const _chunk of inflateEntry(archive, entry)) {
-      // Counted inside `inflateEntry`.
+    let first = true;
+    // Sizes are counted inside `inflateEntry`.
+    for await (const chunk of inflateEntry(archive, entry)) {
+      if (first) {
+        first = false;
+        inspect?.(entry, chunk.subarray(0, HEAD_BYTES));
+      }
     }
   }
 }

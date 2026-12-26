@@ -3,7 +3,7 @@ import "server-only";
 import { and, asc, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { db } from "@/db/client";
 import { user } from "@/db/schema/auth";
-import { chat } from "@/db/schema/chat";
+import { chat, message } from "@/db/schema/chat";
 import { chatShare, chatShareRecipient } from "@/db/schema/share";
 import { DEFAULT_LOCALE, isLocale, type Locale } from "@/i18n/config";
 import type { MessageKey } from "@/i18n/keys";
@@ -46,6 +46,8 @@ export type ShareErrorCode =
   | "not-shared"
   /** An answer is being written: the snapshot would catch it half done. */
   | "busy"
+  /** The last answer waits for the owner: what they answer is written into it. */
+  | "waiting"
   /** Nothing to share: the chat shows no messages. */
   | "empty"
   /** An admin took this chat's link down (or that of one it branched off). */
@@ -65,6 +67,7 @@ const MESSAGES: Record<
   "not-found": { key: "sharing.errors.notFound" },
   "not-shared": { key: "sharing.errors.notShared" },
   busy: { key: "sharing.errors.busy" },
+  waiting: { key: "sharing.errors.waiting" },
   empty: { key: "sharing.errors.empty" },
   removed: { key: "sharing.errors.removed" },
   "public-off": { key: "sharing.errors.publicOff" },
@@ -102,7 +105,6 @@ async function lockOwnedChat(tx: Tx, userId: string, chatId: string) {
     ? await tx
         .select({
           id: chat.id,
-          title: chat.title,
           activeRunId: chat.activeRunId,
           selectedLeafId: chat.selectedLeafId,
         })
@@ -116,17 +118,29 @@ async function lockOwnedChat(tx: Tx, userId: string, chatId: string) {
   return row;
 }
 
-/** The leaf a snapshot taken now would show; throws `busy` or `empty`. */
-function currentLeaf(row: {
-  activeRunId: string | null;
-  selectedLeafId: string | null;
-}): string {
+/**
+ * The leaf a snapshot taken now would show; throws `busy`, `waiting` or
+ * `empty`. An answer that waits for the owner (questions, an approval) goes on
+ * in the same message once they answer, so a snapshot of it would show viewers
+ * what was written later.
+ */
+async function currentLeaf(
+  tx: Tx,
+  row: { activeRunId: string | null; selectedLeafId: string | null },
+): Promise<string> {
   if (row.activeRunId !== null) {
     throw new ShareError("busy");
   }
   // `loadChat` shows nothing for a chat without a selected leaf.
   if (row.selectedLeafId === null) {
     throw new ShareError("empty");
+  }
+  const [leaf] = await tx
+    .select({ status: message.status })
+    .from(message)
+    .where(eq(message.id, row.selectedLeafId));
+  if (leaf?.status.startsWith("awaiting-")) {
+    throw new ShareError("waiting");
   }
   return row.selectedLeafId;
 }
@@ -171,7 +185,11 @@ async function ensureShare(
   }
   const [created] = await tx
     .insert(chatShare)
-    .values({ chatId: owned.id, userId, leafMessageId: currentLeaf(owned) })
+    .values({
+      chatId: owned.id,
+      userId,
+      leafMessageId: await currentLeaf(tx, owned),
+    })
     .onConflictDoNothing({ target: chatShare.chatId })
     .returning({ id: chatShare.id });
   if (created) {
@@ -401,7 +419,7 @@ export async function inviteToShare(
   requestLocale: Locale = DEFAULT_LOCALE,
 ): Promise<{ share: ChatShareState; failed: string[] }> {
   const wanted = normalizeShareEmails(emails, owner.email);
-  const { shareId, title, added } = await db.transaction(async (tx) => {
+  const { shareId, added } = await db.transaction(async (tx) => {
     const owned = await lockOwnedChat(tx, owner.id, chatId);
     const share = await ensureShare(tx, owned, owner.id);
     // The chat row lock also serialises invitations to this share, so the
@@ -416,7 +434,7 @@ export async function inviteToShare(
       throw new ShareError("too-many-recipients");
     }
     if (fresh.length === 0) {
-      return { shareId: share.id, title: owned.title, added: [] };
+      return { shareId: share.id, added: [] };
     }
     const limit = await consumeRateLimit(
       `share-invites:${owner.id}`,
@@ -436,7 +454,7 @@ export async function inviteToShare(
         id: chatShareRecipient.id,
         email: chatShareRecipient.email,
       });
-    return { shareId: share.id, title: owned.title, added: rows };
+    return { shareId: share.id, added: rows };
   });
 
   const locales = await invitationLocales(
@@ -450,7 +468,6 @@ export async function inviteToShare(
     if (!content) {
       content = chatSharedTemplate({
         sharerName: owner.name,
-        chatTitle: title,
         url: shareUrl(shareId),
         locale,
       });
@@ -581,7 +598,10 @@ export async function updateShareSnapshot(
     await refuseRemoved(tx, owned.id);
     await tx
       .update(chatShare)
-      .set({ leafMessageId: currentLeaf(owned), snapshotAt: sql`now()` })
+      .set({
+        leafMessageId: await currentLeaf(tx, owned),
+        snapshotAt: sql`now()`,
+      })
       .where(eq(chatShare.id, share.id));
   });
   return requireShareState(userId, chatId);

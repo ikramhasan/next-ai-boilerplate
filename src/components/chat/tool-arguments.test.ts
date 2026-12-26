@@ -148,4 +148,14 @@ describe("everything a call to a user's server sends", () => {
     expect(lines.filter((line) => line.secret)).toHaveLength(1);
     expect(new Set(lines.map((line) => line.key)).size).toBe(lines.length);
   });
+
+  it("shows even what is nested too deep to lay out", () => {
+    let value: unknown = "HIDDEN";
+    for (let depth = 0; depth < 40; depth++) {
+      value = { a: value };
+    }
+    const lines = everyArgument(value, words);
+    expect(lines).toHaveLength(1);
+    expect(lines[0]?.value).toContain("HIDDEN");
+  });
 });

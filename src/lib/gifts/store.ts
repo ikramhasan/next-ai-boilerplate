@@ -6,7 +6,7 @@ import { user } from "@/db/schema/auth";
 import { creditGrant } from "@/db/schema/credit";
 import { gift, giftClaim, giftCode } from "@/db/schema/gift";
 import { env } from "@/env";
-import { resolveClientIp } from "@/lib/auth/client-ip";
+import { clientLimitKey, resolveClientIp } from "@/lib/auth/client-ip";
 import { mailboxOf } from "@/lib/auth/mailbox";
 import { consumeRateLimit } from "@/lib/auth/rate-limit";
 import { normalizeGiftCode } from "./code";
@@ -54,7 +54,12 @@ export async function mayTryGiftCode(headers: Headers): Promise<boolean> {
   // codes': one bucket for everyone would let anybody use it up.
   return (
     !ip ||
-    (await consumeRateLimit(`gift-code:${ip}`, GIFT_LOOKUPS_PER_IP)).allowed
+    (
+      await consumeRateLimit(
+        `gift-code:${clientLimitKey(ip)}`,
+        GIFT_LOOKUPS_PER_IP,
+      )
+    ).allowed
   );
 }
 

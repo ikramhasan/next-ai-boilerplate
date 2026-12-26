@@ -34,11 +34,23 @@ export function estimateMemoryTokens(text: string): number {
 }
 
 /**
- * An entry as stored: trimmed, with every run of whitespace and control
- * characters made one space (entries are single lines in the snapshot).
+ * Characters nobody sees but the model reads: format characters (Unicode's
+ * tag alphabet among them) and the variation selectors that can spell bytes.
+ * Joiners stay (Bengali and emoji are spelled with them), and U+FE0F.
+ */
+const INVISIBLE =
+  /(?![\u200c\u200d])\p{Cf}|[\ufe00-\ufe0e]|[\u{e0100}-\u{e01ef}]/gu;
+
+/**
+ * An entry as stored: trimmed, without invisible characters, and with every
+ * run of whitespace and control characters made one space (entries are
+ * single lines in the snapshot).
  */
 export function normalizeMemoryContent(text: string): string {
-  return text.replace(/[\s\p{Cc}]+/gu, " ").trim();
+  return text
+    .replace(INVISIBLE, "")
+    .replace(/[\s\p{Cc}]+/gu, " ")
+    .trim();
 }
 
 /** Length in code points, as Postgres `char_length` counts it. */

@@ -1,14 +1,15 @@
-import "@testing-library/jest-dom/vitest";
-import { cleanup } from "@testing-library/react";
 import { afterEach } from "vitest";
 
-afterEach(() => {
-  // Only tests that opt into `// @vitest-environment jsdom` have a DOM.
-  if (typeof document === "undefined") {
-    return;
-  }
-  cleanup();
-  localStorage.clear();
-  document.documentElement.className = "";
-  document.documentElement.removeAttribute("style");
-});
+// Only tests that opt into `// @vitest-environment jsdom` have a DOM. The
+// rest (nine files in ten) must not pay for loading React DOM and Testing
+// Library, which this file would otherwise do once per test file.
+if (typeof document !== "undefined") {
+  await import("@testing-library/jest-dom/vitest");
+  const { cleanup } = await import("@testing-library/react");
+  afterEach(() => {
+    cleanup();
+    localStorage.clear();
+    document.documentElement.className = "";
+    document.documentElement.removeAttribute("style");
+  });
+}

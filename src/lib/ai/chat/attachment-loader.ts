@@ -1,5 +1,6 @@
 import { ATTACHMENT_REF_PROTOCOL, attachmentIdFromRef } from "./attachment-ref";
 import type { ModelCallOptions } from "./model-types";
+import { notePdfPages } from "./usage-iterations";
 
 type Prompt = ModelCallOptions["prompt"];
 
@@ -39,6 +40,9 @@ async function resolvePart(
     );
     error.name = "AttachmentUnavailableError";
     throw error;
+  }
+  if (file.pageCount !== null) {
+    notePdfPages(file.data, file.pageCount);
   }
   return {
     ...part,

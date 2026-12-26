@@ -55,6 +55,11 @@ and [CodeQL](./.github/workflows/codeql.yml). It needs no secrets, so pull
 requests from forks get exactly the same checks. One check, **CI passed**, is
 required to merge, and it is green only when every job is.
 
+A merge to `main` is not tested twice: when its files are exactly the ones its
+pull request passed with (`scripts/ci-already-passed.sh`), only the build runs,
+then the deploy. A merge that changes dependencies or the Dockerfile runs
+everything, and so does the weekly run.
+
 A `package.json` change without its lockfile fails every job at install.
 
 | Job                                     | What fails it                                                                                                                                                                                                    |

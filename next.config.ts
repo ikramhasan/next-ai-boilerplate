@@ -7,7 +7,10 @@ import { withWorkflow } from "workflow/next";
 // Validate env vars at build time: a misconfigured deploy fails fast.
 import { env } from "./src/env";
 import { analyticsAppHost, analyticsOrigins } from "./src/lib/analytics/hosts";
-import { ATTACHMENT_CONTENT_SECURITY_POLICY } from "./src/lib/attachments/response-policy";
+import {
+  ATTACHMENT_CONTENT_SECURITY_POLICY,
+  EXPORT_CONTENT_SECURITY_POLICY,
+} from "./src/lib/attachments/response-policy";
 import { SONIOX_REALTIME_ORIGINS } from "./src/lib/dictation/soniox-hosts";
 
 /*
@@ -131,6 +134,11 @@ const nextConfig: NextConfig = {
   reactCompiler: true,
   typedRoutes: true,
   poweredByHeader: false,
+  // The optimizer fetches local images from inside the server, past the
+  // request guard: only the build's own files, never a route.
+  images: {
+    localPatterns: [{ pathname: "/_next/static/media/**", search: "" }],
+  },
   // Let `next dev` serve HMR and dev assets through an opentunnel.xyz tunnel
   // (dev only; production ignores this).
   allowedDevOrigins: ["**.opentunnel.xyz"],
@@ -176,6 +184,8 @@ const nextConfig: NextConfig = {
       ...[
         "/api/attachments/:id",
         "/api/admin/users/:id/chats/:chatId/attachments/:attachmentId",
+        "/api/share/:shareId/attachments/:attachmentId",
+        "/api/favicon",
       ].map((source) => ({
         source,
         headers: [
@@ -185,6 +195,15 @@ const nextConfig: NextConfig = {
           },
         ],
       })),
+      {
+        source: "/api/chats/:chatId/export",
+        headers: [
+          {
+            key: "Content-Security-Policy",
+            value: EXPORT_CONTENT_SECURITY_POLICY,
+          },
+        ],
+      },
       // The storyboard frames full-page stories from the same origin.
       {
         source: "/storyboard/:path*",

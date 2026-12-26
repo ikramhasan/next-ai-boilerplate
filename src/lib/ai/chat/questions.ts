@@ -7,6 +7,7 @@ import {
   type AskUserQuestion,
   askUserInput,
 } from "@/lib/ai/tools/schemas";
+import { storableText } from "@/lib/storable-text";
 import type { Applied } from "./approvals";
 import type { ChatUIMessage } from "./types";
 
@@ -72,7 +73,7 @@ export function readQuestionAnswers(
           id: answer.id,
           status: answer.status,
           selected: answer.selected?.map((option) => option.id) ?? [],
-          text: answer.text?.trim() ?? "",
+          text: storableText(answer.text ?? "").trim(),
         })),
       });
     }

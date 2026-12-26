@@ -89,6 +89,34 @@ export function resolveClientIp(
   return peer && isPerClientAddress(peer) ? peer : null;
 }
 
+/**
+ * What a per-client limit counts by. An IPv6 customer holds a whole /64 and
+ * picks any address in it, so all of those are one client (as in Better
+ * Auth's own limits). Only for the keys of limits: elsewhere the address is
+ * the address.
+ */
+export function clientLimitKey(ip: string): string {
+  if (isIP(ip) !== 6) {
+    return ip;
+  }
+  const [head = "", tail] = ip.split("%", 1)[0]?.split("::") ?? [];
+  const before = head.split(":").filter(Boolean);
+  const after = (tail ?? "").split(":").filter(Boolean);
+  // An IPv4 address at the end stands for two groups.
+  const size = before.length + after.length + (ip.includes(".") ? 1 : 0);
+  const groups = [
+    ...before,
+    ...(tail === undefined ? [] : Array<string>(8 - size).fill("0")),
+    ...after,
+  ]
+    .slice(0, 4)
+    .map((group) => Number.parseInt(group, 16).toString(16));
+  // Addresses that stand for others (`::ffff:192.0.2.1`) are not a network.
+  return groups.every((group) => group === "0")
+    ? ip
+    : `${groups.join(":")}::/64`;
+}
+
 const MISCONFIGURATION_LOG_INTERVAL_MS = 10 * 60 * 1000;
 let misconfigurationLoggedAt = Number.NEGATIVE_INFINITY;
 

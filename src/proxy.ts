@@ -33,7 +33,7 @@ import {
   markdownRoute,
   pageOfMarkdownPath,
 } from "@/lib/site/paths";
-import { HIDDEN_NOT_FOUND_PATH } from "@/request-guard/guard";
+import { HIDDEN_API_PATH, HIDDEN_NOT_FOUND_PATH } from "@/request-guard/guard";
 
 /*
  * Seven jobs, none of them the security boundary:
@@ -66,6 +66,8 @@ import { HIDDEN_NOT_FOUND_PATH } from "@/request-guard/guard";
  *    This is an extra layer: every admin page still calls `requireAdmin()`
  *    and every admin action, route and data function checks for itself
  *    (a server action can be posted to any path, which this never sees).
+ *    The admin API (`/api/admin/*`) likewise answers them like any API path
+ *    without a route, whatever the method.
  *
  * 5. Invite links (`/i/<code>`): the code is remembered in a cookie for the
  *    sign-up, which may be days later (a page cannot set one). Whose code
@@ -80,7 +82,7 @@ import { HIDDEN_NOT_FOUND_PATH } from "@/request-guard/guard";
  *    remembered the same way, and signing in or up without a destination
  *    of its own goes back to it.
  *
- * The matcher leaves out API routes, Next.js's assets, the public site's
+ * The matcher leaves out the other API routes, Next.js's assets, the public site's
  * files (robots.txt, sitemaps, llms.txt, the feed, social images) and the
  * durable workflow routes under `/.well-known/` (consuming their request
  * bodies breaks them).
@@ -101,7 +103,9 @@ function isSignedInPath(pathname: string): boolean {
     pathname === "/shared" ||
     pathname.startsWith("/shared/") ||
     pathname === "/referrals" ||
-    isConnectionsPath(pathname)
+    // The callback checks for itself, and must run signed out too: it takes
+    // back a connection someone made through another person's link.
+    (isConnectionsPath(pathname) && pathname !== "/connections/callback")
   );
 }
 
@@ -269,6 +273,12 @@ async function mayEnterAdminArea(request: NextRequest): Promise<boolean> {
 
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
+  if (pathname.startsWith("/api/")) {
+    // Only the admin API gets here (the matcher below).
+    return (await mayEnterAdminArea(request))
+      ? NextResponse.next()
+      : NextResponse.rewrite(new URL(HIDDEN_API_PATH, request.url));
+  }
   const locale = localeOfRequest(request.headers);
   const site = publicSite(request, locale);
   if (site) {
@@ -298,6 +308,7 @@ export async function proxy(request: NextRequest) {
 
 export const config = {
   matcher: [
+    "/api/admin/:path*",
     // Everything but API routes, Next.js's own files, `/.well-known/`
     // (the workflow routes), the favicon, the install manifest with its
     // icons (`src/app/manifest.ts`), and the public site's files.

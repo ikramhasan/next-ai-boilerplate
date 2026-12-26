@@ -2,9 +2,11 @@ import { createHash } from "node:crypto";
 import {
   MAX_MCP_CATALOGUE_CHARS,
   MAX_MCP_DESCRIPTION_CHARS,
+  MAX_MCP_FIND_WORDS,
   MAX_MCP_INSTRUCTIONS_CHARS,
   MAX_MCP_LISTED,
   MAX_MCP_SCHEMA_CHARS,
+  MAX_MCP_SCHEMA_DEPTH,
   MAX_MCP_TOOLS,
   MCP_FIND_RESULTS,
   MCP_FIND_SCHEMA_CHARS,
@@ -37,7 +39,7 @@ function cleanJson(value: unknown, depth = 0): unknown {
   if (typeof value !== "object" || value === null) {
     return value;
   }
-  if (depth > 60) {
+  if (depth > MAX_MCP_SCHEMA_DEPTH) {
     return null;
   }
   return Array.isArray(value)
@@ -243,13 +245,14 @@ function coverage(query: readonly string[], text: string | undefined): number {
     return 0;
   }
   const words = new Set(wordsOf(text));
+  const all = [...words];
   let score = 0;
   for (const word of query) {
     if (words.has(word)) {
       score += 2;
     } else if (
       word.length >= 3 &&
-      [...words].some(
+      all.some(
         (other) =>
           other.startsWith(word) ||
           (other.length >= 4 && word.startsWith(other)),
@@ -272,7 +275,7 @@ function ranked<T extends Named>(
   query: string,
   texts: (entry: T) => { strong: string; weak: string | undefined },
 ): T[] {
-  const words = [...new Set(wordsOf(query))];
+  const words = [...new Set(wordsOf(query))].slice(0, MAX_MCP_FIND_WORDS);
   return entries
     .map((entry) => {
       const { strong, weak } = texts(entry);

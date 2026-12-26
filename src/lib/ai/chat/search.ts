@@ -3,6 +3,7 @@ import { and, eq, getTableColumns, inArray, sql } from "drizzle-orm";
 import { db } from "@/db/client";
 import { chat, messageTextVector } from "@/db/schema/chat";
 import { chatShare } from "@/db/schema/share";
+import { storableText } from "@/lib/storable-text";
 import { type ChatSummary, SHARE_PUBLIC, sharingOf, summaryOf } from "./data";
 import {
   HIT_END,
@@ -48,12 +49,62 @@ interface Row extends Record<string, unknown> {
   cut_end: boolean | null;
 }
 
+/** Too much is being searched right now, or this search took too long. */
+export class SearchBusyError extends Error {
+  override name = "SearchBusyError";
+}
+
+/** Longest one search may keep Postgres busy. */
+const SEARCH_TIMEOUT_MS = 4000;
+/** Searches at once in this process, of the pool's ten connections. */
+const MAX_SEARCHES = 5;
+/** Of one user (typing on starts the next before the last has ended). */
+const MAX_SEARCHES_PER_USER = 2;
+
+const searching = new Map<string, number>();
+
+/**
+ * `run` with a statement timeout, within the caps on searches at once: a
+ * search reads the user's whole history, and enough of them would leave no
+ * connection for anyone else.
+ */
+async function searchSlot<T>(
+  userId: string,
+  run: (tx: Pick<typeof db, "execute">) => Promise<T>,
+): Promise<T> {
+  const mine = searching.get(userId) ?? 0;
+  const all = [...searching.values()].reduce((sum, count) => sum + count, 0);
+  if (mine >= MAX_SEARCHES_PER_USER || all >= MAX_SEARCHES) {
+    throw new SearchBusyError();
+  }
+  searching.set(userId, mine + 1);
+  try {
+    return await db.transaction(async (tx) => {
+      await tx.execute(
+        sql`select set_config('statement_timeout', ${String(SEARCH_TIMEOUT_MS)}, true)`,
+      );
+      return run(tx);
+    });
+  } catch (error) {
+    const cause = (error as { cause?: { code?: unknown } } | null)?.cause;
+    // 57014: canceled by the timeout.
+    throw cause?.code === "57014" ? new SearchBusyError() : error;
+  } finally {
+    const left = (searching.get(userId) ?? 1) - 1;
+    if (left > 0) {
+      searching.set(userId, left);
+    } else {
+      searching.delete(userId);
+    }
+  }
+}
+
 export async function searchChats(
   userId: string,
   rawQuery: string,
   { limit = DEFAULT_LIMIT }: { limit?: number } = {},
 ): Promise<ChatSearchResult[]> {
-  const query = rawQuery.trim().slice(0, SEARCH_QUERY_MAX_LENGTH);
+  const query = storableText(rawQuery).trim().slice(0, SEARCH_QUERY_MAX_LENGTH);
   if (!query) {
     return [];
   }
@@ -64,7 +115,8 @@ export async function searchChats(
   const q = tsQuery
     ? sql`to_tsquery('simple'::regconfig, ${tsQuery})`
     : sql`null::tsquery`;
-  const result = await db.execute<Row>(sql`
+  const result = await searchSlot(userId, (tx) =>
+    tx.execute<Row>(sql`
     with recursive
     hits as (
       select m.chat_id, m.id, m.created_at
@@ -138,7 +190,8 @@ export async function searchChats(
     from found f
     left join edges s on s.chat_id = f.id
     order by (f.archived_at is not null), f.last_message_at desc, f.id desc
-  `);
+  `),
+  );
   const rows = result.rows;
   if (rows.length === 0) {
     return [];
