@@ -8,6 +8,7 @@ import { HookConflictError, WorkflowRunNotFoundError } from "workflow/errors";
 import { z } from "zod";
 import { db } from "@/db/client";
 import { chat, message, run, toolCall, turnStart } from "@/db/schema/chat";
+import { chatShare } from "@/db/schema/share";
 import { env } from "@/env";
 import { isUserBanned, readAppSettings } from "@/lib/admin/enforcement";
 import {
@@ -55,6 +56,7 @@ import { applyApprovals } from "./approvals";
 import {
   chatExists,
   claimTurnStart,
+  countRuns,
   findMessage,
   findOwnedChat,
   messagePath,
@@ -691,7 +693,39 @@ async function answerQuestionRows(
     );
 }
 
-/** Save what the turn adds, now that the run exists. One transaction. */
+/** The waiting answer streams again, under the new run. */
+async function continueAnswer(
+  tx: Transaction,
+  continued: ChatUIMessage,
+  parentId: string | null,
+  { messageId, runId, now }: { messageId: string; runId: string; now: Date },
+) {
+  await tx
+    .update(message)
+    .set({ status: "streaming", runId, updatedAt: now })
+    .where(eq(message.id, messageId));
+  // Shared while it waited (no longer possible, `sharing/owner.ts`): its
+  // viewers keep what came before, never what is written from here on.
+  if (parentId) {
+    await tx
+      .update(chatShare)
+      .set({ leafMessageId: parentId })
+      .where(eq(chatShare.leafMessageId, messageId));
+  }
+  await answerQuestionRows(tx, continued, now);
+}
+
+/**
+ * What became of a turn's records: saved, refused because the chat is gone,
+ * or refused because another turn began after this one was planned.
+ */
+type Recorded = "saved" | "gone" | "stale";
+
+/**
+ * Save what the turn adds, now that the run exists. One transaction, under
+ * the chat's row lock: of two turns planned from the same state (an approval
+ * declined in one tab and given in another), only the first is saved.
+ */
 async function recordTurn(input: {
   user: SessionUser;
   chatId: string;
@@ -706,7 +740,9 @@ async function recordTurn(input: {
   timeZone: string | null;
   /** The mode the run was started with (`ChatTurnInput.permissionMode`). */
   permissionMode: ToolPermissionMode;
-}): Promise<boolean> {
+  /** Turns the chat had started when this one was planned (`countRuns`). */
+  runsSeen: number;
+}): Promise<Recorded> {
   const { plan: turn } = input;
   const now = new Date();
   return db.transaction(async (tx) => {
@@ -727,7 +763,10 @@ async function recordTurn(input: {
       .where(and(eq(chat.id, input.chatId), eq(chat.userId, input.user.id)))
       .for("update");
     if (!owned) {
-      return false;
+      return "gone";
+    }
+    if ((await countRuns(input.chatId, tx)) !== input.runsSeen) {
+      return "stale";
     }
     if (turn.userMessage) {
       // A new message instead of answering declines an approval request
@@ -767,11 +806,11 @@ async function recordTurn(input: {
       });
     }
     if (turn.continueFrom) {
-      await tx
-        .update(message)
-        .set({ status: "streaming", runId: input.runId, updatedAt: now })
-        .where(eq(message.id, input.assistantMessageId));
-      await answerQuestionRows(tx, turn.continueFrom, now);
+      await continueAnswer(tx, turn.continueFrom, turn.parentId, {
+        messageId: input.assistantMessageId,
+        runId: input.runId,
+        now,
+      });
     } else {
       await tx.insert(message).values({
         id: input.assistantMessageId,
@@ -819,7 +858,7 @@ async function recordTurn(input: {
         updatedAt: now,
       })
       .where(eq(chat.id, input.chatId));
-    return true;
+    return "saved";
   });
 }
 
@@ -875,15 +914,16 @@ export async function startChatTurn(
  * has saved (`afterPreviousRun`), within the attachment budget, with the
  * memory snapshot when one is due. Whether memory is on is decided here,
  * once per turn, on the server: the tools, the prompt paragraph and the
- * snapshot follow it.
+ * snapshot follow it. `runsSeen` is read before the conversation, so a turn
+ * that begins in between always shows in it (`countRuns`).
  */
 async function planTurn(
   user: SessionUser,
   body: ChatRequest,
   found: Chat | null,
   modelId: ModelId,
-): Promise<{ turn: TurnPlan; memory: boolean }> {
-  const existing = found && (await afterPreviousRun(user.id, found));
+): Promise<{ turn: TurnPlan; memory: boolean; runsSeen: number }> {
+  const { existing, runsSeen } = await currentState(user.id, body.id, found);
   const memory = await isMemoryEnabled(user.id);
   const planned = await withCompaction(
     body.id,
@@ -892,7 +932,38 @@ async function planTurn(
   );
   await checkAttachmentBudget(user, planned);
   const turn = memory ? await withMemorySnapshot(user, planned) : planned;
-  return { turn, memory };
+  return { turn, memory, runsSeen };
+}
+
+/** The chat as it stands with no turn running, and the turns it has had. */
+async function currentState(
+  userId: string,
+  chatId: string,
+  found: Chat | null,
+): Promise<{ existing: Chat | null; runsSeen: number }> {
+  if (found) {
+    await afterPreviousRun(userId, found);
+  }
+  const runsSeen = await countRuns(chatId);
+  const existing = found && (await findOwnedChat(userId, chatId));
+  if (found && !existing) {
+    refuse("not-found", "chatNotFound");
+  }
+  // Another turn began since. (The same run still named here is one that
+  // died without saving: nothing is left to wait for.)
+  if (existing?.activeRunId && existing.activeRunId !== found?.activeRunId) {
+    refuse("run-active", "runActive");
+  }
+  return { existing, runsSeen };
+}
+
+function refuseUnsaved(outcome: Recorded) {
+  if (outcome === "stale") {
+    refuse("run-active", "runActive");
+  }
+  if (outcome === "gone") {
+    refuse("not-found", "chatNotFound");
+  }
 }
 
 async function startChatTurnOrRefuse(
@@ -930,7 +1001,12 @@ async function planAndStart(
   selection: { modelId: ModelId; effort: Effort },
 ): Promise<Response> {
   const found = await findOwnedChat(user.id, body.id);
-  const { turn, memory } = await planTurn(user, body, found, selection.modelId);
+  const { turn, memory, runsSeen } = await planTurn(
+    user,
+    body,
+    found,
+    selection.modelId,
+  );
   const assistantMessageId = turn.continueFrom
     ? turn.continueFrom.id
     : crypto.randomUUID();
@@ -952,7 +1028,7 @@ async function planAndStart(
     const started = await startRun(body.id, (options) =>
       start(chatTurn, [input], options),
     );
-    recorded = await recordOrStop({
+    const outcome = await recordOrStop({
       user,
       chatId: body.id,
       isNewChat: !found,
@@ -964,10 +1040,10 @@ async function planAndStart(
       claimId,
       timeZone,
       permissionMode: input.permissionMode ?? "ask",
+      runsSeen,
     });
-    if (!recorded) {
-      refuse("not-found", "chatNotFound");
-    }
+    refuseUnsaved(outcome);
+    recorded = true;
     reportMessage(user.id, {
       trigger: turn.trigger,
       model: selection.modelId,
@@ -1096,16 +1172,16 @@ function safeDecode(value: string): string | undefined {
 /** `recordTurn`, stopping the run when it could not be recorded. */
 async function recordOrStop(
   input: Parameters<typeof recordTurn>[0],
-): Promise<boolean> {
-  let recorded = false;
+): Promise<Recorded> {
+  let outcome: Recorded | null = null;
   try {
-    recorded = await recordTurn(input);
+    outcome = await recordTurn(input);
   } finally {
-    if (!recorded) {
+    if (outcome !== "saved") {
       stopQuietly(input.chatId, input.runId);
     }
   }
-  return recorded;
+  return outcome;
 }
 
 function concurrencyLimited(): Response {

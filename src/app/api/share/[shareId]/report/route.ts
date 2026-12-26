@@ -1,7 +1,7 @@
 import { createHmac } from "node:crypto";
 import { z } from "zod";
 import { env } from "@/env";
-import { resolveClientIp } from "@/lib/auth/client-ip";
+import { clientLimitKey, resolveClientIp } from "@/lib/auth/client-ip";
 import { consumeRateLimit } from "@/lib/auth/rate-limit";
 import { forbiddenResponse, isSameOriginRequest } from "@/lib/auth/route";
 import { getCurrentUser } from "@/lib/auth/session";
@@ -15,7 +15,7 @@ import {
   REPORTS_PER_CLIENT,
   SHARE_REPORT_REASONS,
 } from "@/lib/sharing/limits";
-import { reportShare } from "@/lib/sharing/reports";
+import { reportableShare, storeReport } from "@/lib/sharing/reports";
 import { verifyTurnstile } from "@/lib/waitlist/turnstile";
 
 /*
@@ -81,7 +81,7 @@ async function report(request: Request, shareId: string): Promise<Response> {
   const ip = resolveClientIp(request.headers, env.TRUST_CLOUDFLARE_PROXY);
   // Without a client address nobody can be told apart: one person's few
   // would use up everybody's, so larger limits for all of them hold alone.
-  const client = ip === null ? null : clientKey(ip);
+  const client = ip === null ? null : clientKey(clientLimitKey(ip));
   const attempts = client
     ? await consumeRateLimit(
         `share-report:attempt:${client}`,
@@ -106,18 +106,20 @@ async function report(request: Request, shareId: string): Promise<Response> {
         REPORTS_PER_CLIENT,
       )
     : null;
-  const allowed =
-    perClient && !perClient.allowed
-      ? perClient
-      : await consumeRateLimit("share-report:all", REPORTS_GLOBAL);
-  if (!allowed.allowed) {
-    return rateLimited(allowed.retryAfter);
+  if (perClient && !perClient.allowed) {
+    return rateLimited(perClient.retryAfter);
   }
-  const stored = await reportShare(shareId, await getCurrentUser(), {
-    reason: body.reason,
-    note: body.note ?? null,
-  });
-  return stored ? json(200, { ok: true }) : json(404, { error: "not_found" });
+  const share = await reportableShare(shareId, await getCurrentUser());
+  if (!share) {
+    return json(404, { error: "not_found" });
+  }
+  // Only now: reports of nothing must not use up everybody's.
+  const all = await consumeRateLimit("share-report:all", REPORTS_GLOBAL);
+  if (!all.allowed) {
+    return rateLimited(all.retryAfter);
+  }
+  await storeReport(share, { reason: body.reason, note: body.note ?? null });
+  return json(200, { ok: true });
 }
 
 export async function POST(

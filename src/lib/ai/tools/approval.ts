@@ -12,6 +12,7 @@ import {
   type ServerCallTool,
   WEB_TOOLS,
 } from "./schemas";
+import { textOfParts, urlKey, urlKeysIn, urlsOfOutput } from "./web-urls";
 
 /*
  * Which tool calls wait for the user's approval.
@@ -23,9 +24,11 @@ import {
  * - `ask` (the default): `sendNoteToSelf`, `requestApproval` and the two
  *   sandbox tools (`COMPOSIO_REMOTE_*`) always ask;
  *   `COMPOSIO_MULTI_EXECUTE_TOOL` asks when its batch holds a tool that is
- *   not read-only (unknown tools count as writes); `saveMemory` and
- *   `deleteMemory` ask when the conversation holds outside content (a web
- *   or connection tool's result, or an attachment: `hasOutsideContent`), so
+ *   not read-only (unknown tools and Composio's own count as writes), or an
+ *   address that did not appear in the chat (`hasUnknownUrl`); `saveMemory`
+ *   and `deleteMemory` ask when the conversation holds outside content (a web
+ *   or connection tool's result, an attachment, or a summary, which may
+ *   carry any of them: `hasOutsideContent`), so
  *   a page or an app's output cannot plant a "fact" that then follows the
  *   user into every chat; a call to one of the user's own servers asks
  *   unless the user lets that very tool run without asking (a server's
@@ -82,11 +85,147 @@ export function approvalNeeded(
     return (
       classified === null ||
       classified.length === 0 ||
-      classified.some((tool) => !tool.readOnly)
+      classified.some((tool) => !tool.readOnly || isMetaTool(tool.slug))
     );
   }
   return false;
 }
+
+/**
+ * Composio's own tools (`COMPOSIO_*`) inside a batch: they reach the sandbox
+ * and the user's connections, so what Composio tags them does not count.
+ */
+function isMetaTool(slug: string): boolean {
+  return /^composio_/i.test(slug);
+}
+
+/** Words that make an argument's name an address's ("page_url", "siteLink"). */
+const ADDRESS_WORDS = new Set([
+  "domain",
+  "domains",
+  "endpoint",
+  "host",
+  "hostname",
+  "href",
+  "link",
+  "links",
+  "site",
+  "uri",
+  "uris",
+  "url",
+  "urls",
+  "webhook",
+  "website",
+]);
+
+function namesAddress(name: string): boolean {
+  return name
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .some((word) => ADDRESS_WORDS.has(word));
+}
+
+/** Text that can be an address: a dotted name, or anything with a scheme. */
+const MAY_BE_ADDRESS = /:\/\/|[^\s.]\.[^\s.]/;
+
+/**
+ * An address in any other text: with its scheme, or a host (a name or an
+ * IPv4 address, perhaps with a port) and a path or query. A bare name
+ * ("report.pdf") is not told from one.
+ */
+const WRITTEN_URL =
+  /https?:\/\/\S+|(?<![@\p{L}\p{N}.-])(?:[\p{L}\p{N}.-]+\.\p{L}{2,}|\d{1,3}(?:\.\d{1,3}){3})(?::\d{1,5})?[/?]\S*/giu;
+const PUNCTUATION_AFTER = /[.,;:!?)\]}'"*_>]+$/;
+
+/**
+ * The key (`urlKey`) of an address exactly as a tool would get it, or null
+ * when it says more than the page it names: a user name, a fragment, or
+ * anything a URL does not hold (spaces, bars, braces). A tool gets the whole
+ * value, so each of those could carry words to a page that is known.
+ */
+function exactKey(address: string): string | null {
+  if (/[\s<>"'`\\{}|^#]/.test(address)) {
+    return null;
+  }
+  // `parseWebUrl` refuses a user name.
+  return urlKey(address);
+}
+
+/** The key of every address in a call's arguments; null for a suspect one. */
+function addressesIn(value: unknown, name = ""): (string | null)[] {
+  if (typeof value === "string") {
+    const text = value.trim();
+    if (namesAddress(name) && MAY_BE_ADDRESS.test(text)) {
+      return [exactKey(text)];
+    }
+    return [...text.matchAll(WRITTEN_URL)].map((match) =>
+      exactKey(match[0].replace(PUNCTUATION_AFTER, "")),
+    );
+  }
+  if (Array.isArray(value)) {
+    return value.flatMap((item) => addressesIn(item, name));
+  }
+  if (typeof value === "object" && value !== null) {
+    return Object.entries(value).flatMap(([key, item]) =>
+      addressesIn(item, key),
+    );
+  }
+  return [];
+}
+
+/** The keys of the addresses in one message that the model did not write. */
+function knownKeysIn(message: ModelMessage): string[] {
+  if (message.role === "user") {
+    return [
+      ...urlKeysIn(
+        typeof message.content === "string"
+          ? message.content
+          : textOfParts(message.content),
+      ),
+    ];
+  }
+  if (!Array.isArray(message.content)) {
+    return [];
+  }
+  const parts = message.content as readonly {
+    type: string;
+    toolName?: unknown;
+    output?: { value?: unknown };
+  }[];
+  return parts
+    .filter(
+      (part) => part.type === "tool-result" && WEB_RESULTS.has(part.toolName),
+    )
+    .flatMap((part) => [...urlsOfOutput(part.output?.value).keys()]);
+}
+
+/**
+ * Pure: whether a batch's arguments hold an address that did not appear in
+ * the chat: in the user's messages, or in a web tool's results. A tool that
+ * only reads can still fetch the address it is given, so one the model wrote
+ * itself could carry the conversation out (`web-urls.ts` says why an address
+ * that already appeared cannot). Connected apps' results do not count: a
+ * search echoes the words it was given, addresses included.
+ */
+export function hasUnknownUrl(
+  input: unknown,
+  messages: readonly ModelMessage[],
+): boolean {
+  const tools = (input as { tools?: unknown } | null)?.tools;
+  const wanted = Array.isArray(tools)
+    ? tools.flatMap((tool) =>
+        addressesIn((tool as { arguments?: unknown } | null)?.arguments),
+      )
+    : [];
+  if (wanted.length === 0) {
+    return false;
+  }
+  const known = new Set(messages.flatMap(knownKeysIn));
+  return wanted.some((key) => key === null || !known.has(key));
+}
+
+const WEB_RESULTS: ReadonlySet<unknown> = new Set(WEB_TOOLS);
 
 /** The tool slugs of a multi-execute input (as the model sent it). */
 export function multiExecuteSlugs(input: unknown): string[] {
@@ -111,7 +250,8 @@ const OUTSIDE_TOOLS: ReadonlySet<string> = new Set([
  * Pure: whether the conversation holds content the user did not write: a
  * result of a web tool (`WEB_TOOLS`) or a connection tool
  * (`CONNECTION_TOOLS`), a file in a user message (an attachment), or a
- * summary (`compaction.ts`), which may retell either. Reads
+ * summary of the conversation (`compaction.ts`): what it replaced may have
+ * held any of them, and instructions can survive in it. Reads
  * the agent's messages (model messages, or the provider prompt the agent
  * builds step by step: both shapes have these parts).
  */
@@ -217,7 +357,10 @@ export function chatToolApproval(
     }
     if (toolName === MULTI_EXECUTE_TOOL) {
       const classified = await known(classify(multiExecuteSlugs(input)));
-      return approvalNeeded(mode, toolName, classified);
+      return (
+        approvalNeeded(mode, toolName, classified) ||
+        hasUnknownUrl(input, messages)
+      );
     }
     if (isServerCall(toolName)) {
       return (await known(classifyServer(toolName, input))) !== true;

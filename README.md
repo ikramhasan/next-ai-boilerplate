@@ -301,6 +301,7 @@ constants in [`src/lib/ai/limits.ts`](./src/lib/ai/limits.ts) and
 | `pnpm test:integration`                      | Integration tests against the compose services.                                                                                                                |
 | `pnpm test:e2e`                              | Build if anything changed, start on port 3939, run Playwright (`pnpm exec playwright install chromium` once).                                                  |
 | `HEAVY_QUEUE=off pnpm <command>`             | Don't wait: `build`, `test:e2e` and `test:integration` otherwise run only as many at once as the machine has room for, across checkouts (`scripts/queue.mts`). |
+| `HEAVY_QUEUE=off pnpm <command>`             | Don't wait: `build`, `test:e2e` and `test:integration` otherwise run only as many at once as the machine has room for, across checkouts (`scripts/queue.mts`). |
 | `pnpm services:up` / `down` / `reset`        | Start, stop, or delete (with data) the local services.                                                                                                         |
 | `pnpm db:setup` / `db:migrate`               | Apply pending migrations and the workflow tables bootstrap. Idempotent.                                                                                        |
 | `pnpm db:generate --name <change>`           | Write a migration for a schema change (AGENTS.md, "Database changes").                                                                                         |
@@ -397,7 +398,9 @@ checklist.
    license), `.github/CODEOWNERS`, the repository links in `SECURITY.md`,
    `CODE_OF_CONDUCT.md`, `.github/ISSUE_TEMPLATE/config.yml` and the badges
    above. Then run `scripts/github-settings.sh` once to protect `main`.
-8. Deploy with `docs/deployment.md`.
+8. Deploy with `docs/deployment.md`. With continuous deployment, keep the
+   deploy secrets in a GitHub environment that only `main` can use (section
+   18): in the repository's own secrets, any branch could read them.
 
 ## Documentation
 

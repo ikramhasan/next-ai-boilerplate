@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, count, eq, inArray, lt, sql } from "drizzle-orm";
+import { and, asc, count, eq, gt, inArray, lt, ne, sql } from "drizzle-orm";
 import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
 import { db } from "@/db/client";
 import {
@@ -703,23 +703,38 @@ export async function saveSignIn(input: {
   });
 }
 
-/** Take it: once, for the session that started it, while it is valid. */
+/**
+ * Take it: once, for the session that started it, while it is valid. The row
+ * stays, emptied, until the tokens are saved (`saveSignedIn`): signing out
+ * or changing the client meanwhile deletes it, and nothing is saved then.
+ */
 export async function takeSignIn(input: {
   stateHash: string;
   userId: string;
   sessionId: string;
 }) {
-  const [row] = await db
-    .delete(mcpSignIn)
-    .where(
-      and(
-        eq(mcpSignIn.stateHash, input.stateHash),
-        eq(mcpSignIn.userId, input.userId),
-        eq(mcpSignIn.sessionId, input.sessionId),
-      ),
-    )
-    .returning();
-  return row && row.expiresAt.getTime() > Date.now() ? row : null;
+  return db.transaction(async (tx) => {
+    const [row] = await tx
+      .select()
+      .from(mcpSignIn)
+      .where(
+        and(
+          eq(mcpSignIn.stateHash, input.stateHash),
+          eq(mcpSignIn.userId, input.userId),
+          eq(mcpSignIn.sessionId, input.sessionId),
+          gt(mcpSignIn.expiresAt, new Date()),
+          ne(mcpSignIn.sealed, ""),
+        ),
+      )
+      .for("update");
+    if (row) {
+      await tx
+        .update(mcpSignIn)
+        .set({ sealed: "" })
+        .where(eq(mcpSignIn.stateHash, row.stateHash));
+    }
+    return row ?? null;
+  });
 }
 
 /** Summaries of named servers, for the chat (`names` as stored). */
@@ -732,7 +747,22 @@ export async function serversNamed(
     return [];
   }
   const rows = await db
-    .select()
+    .select({
+      id: mcpServer.id,
+      name: mcpServer.name,
+      url: mcpServer.url,
+      enabled: mcpServer.enabled,
+      status: mcpServer.status,
+      problem: mcpServer.problem,
+      toolCount: mcpServer.toolCount,
+      // Of the whole catalogue, which can be large, only this.
+      fingerprint: sql<string | null>`(
+        select tool->>'fingerprint'
+        from jsonb_array_elements(${mcpServer.catalogue}->'tools') as tool
+        where tool->>'name' = ${toolName}
+        limit 1
+      )`,
+    })
     .from(mcpServer)
     .where(
       and(
@@ -743,11 +773,8 @@ export async function serversNamed(
         ),
       ),
     );
-  return rows.map((row) => {
-    const tool = row.catalogue.tools.find(({ name }) => name === toolName);
-    return {
-      ...summaryOf(row),
-      ...(tool ? { fingerprint: tool.fingerprint } : {}),
-    };
-  });
+  return rows.map((row) => ({
+    ...summaryOf(row),
+    ...(row.fingerprint ? { fingerprint: row.fingerprint } : {}),
+  }));
 }

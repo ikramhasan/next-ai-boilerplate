@@ -49,6 +49,8 @@ export interface SyncEvents {
   "chat-deleted": (chatId: string) => void;
   /** A chat's run ended (refresh credits). */
   "run-ended": (chatId: string) => void;
+  /** Someone else signed in here: nothing on screen is theirs. */
+  "owner-changed": () => void;
   /** The server speaks a newer protocol: reload the page. */
   "upgrade-required": () => void;
   /** An edit was dropped: the list shows the server's value again. */
@@ -132,6 +134,7 @@ export class EngineContext {
     "content-changed": new Set(),
     "chat-deleted": new Set(),
     "run-ended": new Set(),
+    "owner-changed": new Set(),
     "upgrade-required": new Set(),
     refused: new Set(),
   };

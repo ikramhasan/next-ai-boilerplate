@@ -1,6 +1,7 @@
 import "server-only";
 import { type AccountStatus, getBackend } from "./backend";
 import type { ConnectedAccount } from "./composio-schemas";
+import type { LinkOwner } from "./link-owner";
 
 /*
  * A user's connected accounts at Composio. The Composio user id is always
@@ -82,6 +83,34 @@ export async function deleteAllUserConnections(
   userId: string,
 ): Promise<number> {
   return deleteAccounts(await ownAccounts(userId));
+}
+
+/** Composio's clock and ours, compared. */
+const CLOCK_SKEW_MS = 60_000;
+
+/**
+ * Take back a connection made through `owner`'s link by someone else (the
+ * callback opened in another account's browser, or signed out): the app
+ * behind it is that person's, not the link's owner's. Only one the link
+ * itself made (created since), so the owner's working connections stay.
+ */
+export async function removeForeignAccount(
+  owner: LinkOwner,
+  toolkitSlug: string,
+  connectedAccountId: string,
+): Promise<number> {
+  const accounts = await ownAccounts(owner.userId, {
+    toolkits: [toolkitSlug],
+  });
+  return deleteAccounts(
+    accounts.filter(
+      (account) =>
+        account.id === connectedAccountId &&
+        account.toolkit.slug === toolkitSlug &&
+        Date.parse(account.created_at) >=
+          owner.mintedAt.getTime() - CLOCK_SKEW_MS,
+    ),
+  );
 }
 
 async function deleteAccounts(accounts: ConnectedAccount[]): Promise<number> {

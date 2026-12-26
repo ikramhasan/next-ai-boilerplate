@@ -16,6 +16,7 @@ import {
   MAX_PDF_BYTES,
   MAX_PDF_PAGES,
   MAX_STORED_IMAGE_BYTES,
+  MAX_UPLOAD_BYTES,
   THUMBNAIL_EDGE,
 } from "@/lib/attachments/limits";
 import {
@@ -28,8 +29,17 @@ import {
   SpreadsheetError,
 } from "@/lib/attachments/spreadsheet";
 import { capText } from "@/lib/attachments/text";
-import { type ZipDirectory, ZipError } from "@/lib/attachments/zip";
-import { verifyDeclaredSizes } from "@/lib/attachments/zip-inflate";
+import {
+  isZip,
+  readZipDirectory,
+  type ZipDirectory,
+  type ZipEntry,
+  ZipError,
+} from "@/lib/attachments/zip";
+import {
+  inflateEntry,
+  verifyDeclaredSizes,
+} from "@/lib/attachments/zip-inflate";
 import { inspectImage, untrustedImageOptions } from "@/lib/images/inspect";
 
 /*
@@ -277,6 +287,75 @@ async function processPdf(input: Uint8Array): Promise<ProcessedAttachment> {
 
 const MARKUP_PART = /\.(xml|rels|vml)$/i;
 
+/** Archives inside archives looked into: a document in a document. */
+const MAX_NESTED_ARCHIVES = 3;
+
+/**
+ * Whether an entry's first bytes read as text, and so may be markup whatever
+ * the entry is called: the converter finds a document's parts through its
+ * relationships, so one named `image.png` is parsed all the same, and it takes
+ * in RTF and HTML parts too. Pictures, fonts and media all begin with control
+ * characters; the zero bytes of UTF-16 and UTF-32 do not count.
+ */
+function looksLikeText(head: Uint8Array): boolean {
+  return head.every(
+    (byte) => byte === 0 || (byte >= 0x09 && byte <= 0x0d) || byte >= 0x20,
+  );
+}
+
+async function inflateWhole(
+  archive: Uint8Array,
+  entry: ZipEntry,
+): Promise<Uint8Array> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of inflateEntry(archive, entry, MAX_UPLOAD_BYTES)) {
+    chunks.push(chunk);
+  }
+  return new Uint8Array(Buffer.concat(chunks));
+}
+
+/**
+ * The markup an archive holds, by what its parts are, not only by their names,
+ * and with that of the archives in it (Word can embed whole documents, which
+ * the converter opens). Throws `conversion_failed` past the limit, and
+ * `ZipError` for an archive that holds more than it declares.
+ */
+async function markupIn(
+  archive: Uint8Array,
+  zip: ZipDirectory,
+  depth = 0,
+): Promise<number> {
+  let markup = 0;
+  const count = (bytes: number) => {
+    markup += bytes;
+    if (markup > MAX_CONVERSION_MARKUP_BYTES) {
+      throw new AttachmentError("conversion_failed");
+    }
+  };
+  // By name first: it costs nothing to refuse before unpacking.
+  for (const entry of zip.entries) {
+    if (MARKUP_PART.test(entry.name)) {
+      count(entry.uncompressedSize);
+    }
+  }
+  const nested: ZipEntry[] = [];
+  await verifyDeclaredSizes(archive, zip, (entry, head) => {
+    if (isZip(head)) {
+      nested.push(entry);
+    } else if (!MARKUP_PART.test(entry.name) && looksLikeText(head)) {
+      count(entry.uncompressedSize);
+    }
+  });
+  if (nested.length > 0 && depth >= MAX_NESTED_ARCHIVES) {
+    throw new AttachmentError("conversion_failed");
+  }
+  for (const entry of nested) {
+    const inner = await inflateWhole(archive, entry);
+    count(await markupIn(inner, readZipDirectory(inner), depth + 1));
+  }
+  return markup;
+}
+
 /**
  * Refuse a Word or PowerPoint file the converter must not be given: its
  * memory grows with the markup it parses, and it trusts the sizes a ZIP
@@ -284,14 +363,8 @@ const MARKUP_PART = /\.(xml|rels|vml)$/i;
  * of the converter everyone shares.
  */
 async function checkConvertible(input: Uint8Array, zip: ZipDirectory) {
-  const markup = zip.entries
-    .filter((entry) => MARKUP_PART.test(entry.name))
-    .reduce((total, entry) => total + entry.uncompressedSize, 0);
-  if (markup > MAX_CONVERSION_MARKUP_BYTES) {
-    throw new AttachmentError("conversion_failed");
-  }
   try {
-    await verifyDeclaredSizes(input, zip);
+    await markupIn(input, zip);
   } catch (error) {
     if (error instanceof ZipError) {
       throw new AttachmentError("invalid_file");

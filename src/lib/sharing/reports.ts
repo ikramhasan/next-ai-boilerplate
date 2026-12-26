@@ -13,21 +13,30 @@ import { isReportable } from "./viewer";
  * (`src/lib/admin/share-reports.ts`); the owner never learns of them.
  */
 
+type ReportedShare = Pick<
+  NonNullable<Awaited<ReturnType<typeof resolveShareAccess>>>["share"],
+  "chatId" | "leafMessageId"
+>;
+
 /**
- * Store a report. False when there is nothing this viewer could report: no
- * access (the same for a missing share), not a public link, or their own.
- * Nothing about the reporter is stored.
+ * The share, when this viewer may report it. Null: no access (the same for a
+ * missing share), not a public link, or their own.
  */
-export async function reportShare(
+export async function reportableShare(
   shareId: string,
   viewer: ShareViewer,
-  report: { reason: ShareReportReason; note: string | null },
-): Promise<boolean> {
+): Promise<ReportedShare | null> {
   const resolved = await resolveShareAccess(shareId, viewer);
-  if (!(resolved && isReportable(resolved.share, resolved.access))) {
-    return false;
-  }
-  const { share } = resolved;
+  return resolved && isReportable(resolved.share, resolved.access)
+    ? resolved.share
+    : null;
+}
+
+/** Store a report. Nothing about the reporter is stored. */
+export async function storeReport(
+  share: ReportedShare,
+  report: { reason: ShareReportReason; note: string | null },
+): Promise<void> {
   const [open] = await db
     .select({ count: count() })
     .from(shareReport)
@@ -42,5 +51,4 @@ export async function reportShare(
       note: report.note,
     });
   }
-  return true;
 }

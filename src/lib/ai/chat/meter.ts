@@ -20,6 +20,8 @@ import type { CallTiming } from "./usage-store";
 export async function beginModelCall(input: {
   spec: ChatModelSpec;
   startedAt: number;
+  /** The call's input, estimated: a summary's is charged from the start. */
+  estimatedInputTokens?: number;
 }): Promise<string> {
   "use step";
   const { workflowRunId } = getWorkflowMetadata();
@@ -67,7 +69,7 @@ export async function meterInterruption(input: {
   requestId: string | undefined;
   timing: CallTiming;
   output: StoppedOutput;
-  /** A summary call's estimated input (its input is reported only at the end). */
+  /** The call's estimated input, for when the provider reported none. */
   estimatedInputTokens?: number;
 }): Promise<void> {
   "use step";

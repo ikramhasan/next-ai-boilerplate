@@ -32,6 +32,7 @@ import {
   type RefusalCode,
   type SyncEngine,
 } from "@/lib/sync/client/sync-engine";
+import { forgetDrafts } from "@/lib/sync/client/wipe";
 import type { SyncChat, SyncMutation } from "@/lib/sync/protocol";
 import { CreditOfferContext } from "./credit-offer";
 
@@ -506,6 +507,14 @@ export function ChatAppProvider({
     window.location.replace(withReturnPath(SIGN_IN_PATH, back));
   });
 
+  // The session in this browser is another person's now: the conversations,
+  // drafts and names on screen are the last one's.
+  const onOwnerChanged = useEffectEvent(() => {
+    sync.stop();
+    forgetDrafts();
+    window.location.replace("/");
+  });
+
   const onUpgrade = useEffectEvent(() => {
     // Reload for the new version, but never over an answer being written
     // or a message being typed.
@@ -540,6 +549,7 @@ export function ChatAppProvider({
     window.addEventListener("offline", offline);
     const cleanups = [
       sync.on("unauthorized", () => onUnauthorized()),
+      sync.on("owner-changed", () => onOwnerChanged()),
       sync.on("upgrade-required", () => onUpgrade()),
       sync.on("refused", (mutation, code) => onRefused(mutation, code)),
       sync.on("run-ended", () => onRunEnded()),

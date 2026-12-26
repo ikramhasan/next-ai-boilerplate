@@ -145,6 +145,15 @@ export const UPLOAD_RATE_LIMIT = { window: 60 * 60, max: 100 } as const;
  */
 export const TRANSCRIBE_RATE_LIMIT = { window: 60 * 60, max: 1200 } as const;
 
+/** Parts of recordings per user per hour: 100 of the largest, and retries. */
+export const RECORDING_PART_RATE_LIMIT = {
+  window: 60 * 60,
+  max: 8000,
+} as const;
+
+/** How often one recording's transcription may fail before it is final. */
+export const MAX_TRANSCRIPTION_FAILURES = 5;
+
 /** Uploads one user may have in flight at once (per server process). */
 export const MAX_CONCURRENT_UPLOADS = 4;
 

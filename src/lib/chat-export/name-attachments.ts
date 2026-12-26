@@ -1,14 +1,19 @@
 import type { Nodes } from "mdast";
 import { fromMarkdown } from "mdast-util-from-markdown";
 import { attachmentIdFromUrl } from "@/lib/attachments/url";
+import { isMarkdownTooCostly } from "@/lib/markdown-cost";
 
 /**
  * Markdown with the files and images an answer shows (`saveFile`) named, not
  * linked: their addresses open only for the chat's owner, while signed in.
- * Everything else stays as written. Pure.
+ * Everything else stays as written, and so does all of a text that would
+ * hold up the server to parse. Pure.
  */
 export function nameAttachments(markdown: string): string {
-  if (!markdown.includes("/api/attachments/")) {
+  if (
+    !markdown.includes("/api/attachments/") ||
+    isMarkdownTooCostly(markdown)
+  ) {
     return markdown;
   }
   return named(fromMarkdown(markdown), markdown);

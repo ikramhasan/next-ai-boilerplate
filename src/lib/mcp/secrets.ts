@@ -1,7 +1,7 @@
 import "server-only";
 import { and, eq, isNull, lt, or, sql } from "drizzle-orm";
 import { db } from "@/db/client";
-import { type McpServerRow, mcpServer } from "@/db/schema/mcp";
+import { type McpServerRow, mcpServer, mcpSignIn } from "@/db/schema/mcp";
 import type { OAuthSettings, OAuthStore, StoredOAuth } from "./oauth";
 import { seal, unseal } from "./seal";
 
@@ -103,10 +103,33 @@ export function oauthStore(serverId: string): OAuthStore {
   };
 }
 
-/** The user signed in: this replaces whatever was there. */
-export async function saveSignedIn(serverId: string, stored: StoredOAuth) {
-  await db
-    .update(mcpServer)
-    .set({ ...oauthColumns(serverId, stored), wantedScope: null })
-    .where(eq(mcpServer.id, serverId));
+/**
+ * The user signed in: this replaces whatever was there. Not when they signed
+ * out or changed the client meanwhile, which deletes the sign-in on its way.
+ */
+export async function saveSignedIn(
+  serverId: string,
+  stateHash: string,
+  stored: StoredOAuth,
+): Promise<boolean> {
+  return db.transaction(async (tx) => {
+    // The server's row first, like whoever signs out.
+    await tx
+      .select({ id: mcpServer.id })
+      .from(mcpServer)
+      .where(eq(mcpServer.id, serverId))
+      .for("update");
+    const [mine] = await tx
+      .delete(mcpSignIn)
+      .where(eq(mcpSignIn.stateHash, stateHash))
+      .returning({ stateHash: mcpSignIn.stateHash });
+    if (!mine) {
+      return false;
+    }
+    await tx
+      .update(mcpServer)
+      .set({ ...oauthColumns(serverId, stored), wantedScope: null })
+      .where(eq(mcpServer.id, serverId));
+    return true;
+  });
 }
