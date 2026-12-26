@@ -34,6 +34,8 @@ export type AttachmentForModel = {
   data: Uint8Array;
   mediaType: string;
   filename: string;
+  /** A PDF's pages, as counted at upload. */
+  pageCount: number | null;
 };
 
 /**

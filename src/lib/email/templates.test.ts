@@ -188,7 +188,7 @@ describe("chatSharedTemplate", () => {
     for (const sharerName of [
       "https://evil.example/pay",
       "evil.example",
-      "+1 800 555 0100",
+      "+18005550100",
     ]) {
       const email = chatSharedTemplate({ sharerName, url, locale: "en" });
       expect(email.subject).toBe("Someone shared a chat with you");
