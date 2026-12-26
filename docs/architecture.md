@@ -1332,7 +1332,12 @@ wrote, and could carry the conversation out.
 **The network.** `guarded-fetch.ts` is the one way out. It accepts https
 only, and gives the socket a `lookup` that refuses a name unless all its
 addresses are public and then connects to those very addresses, so there is
-no moment between the check and the connection in which DNS can change.
+no moment between the check and the connection in which DNS can change. Names go
+to a resolver of our own with short limits: `dns.lookup` runs in the few
+threads the whole process shares, and a domain whose servers never answer
+would hold them. What a server sends is counted before the SDK sees it
+(`inbound.ts`): a few requests per connection (each costs us one back), and
+no tool with a schema too deep or too large to walk.
 Redirects are not followed there; the SDK follows one only within the same
 origin, through the same function. OAuth discovery, registration and tokens
 take the same path with smaller limits. Every request has a deadline and a

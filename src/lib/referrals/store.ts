@@ -17,7 +17,7 @@ import { waitlistEntry } from "@/db/schema/waitlist";
 import { env } from "@/env";
 import { readAppSettings } from "@/lib/admin/enforcement";
 import { track } from "@/lib/analytics/server";
-import { resolveClientIp } from "@/lib/auth/client-ip";
+import { clientLimitKey, resolveClientIp } from "@/lib/auth/client-ip";
 import { mailboxOf } from "@/lib/auth/mailbox";
 import { consumeRateLimit } from "@/lib/auth/rate-limit";
 import { billingEnabled } from "@/lib/billing/config";
@@ -126,8 +126,12 @@ export async function lookUpReferrer(
   // one bucket for everyone would let anybody use it up.
   if (
     ip &&
-    !(await consumeRateLimit(`referral-code:${ip}`, REFERRAL_LOOKUPS_PER_IP))
-      .allowed
+    !(
+      await consumeRateLimit(
+        `referral-code:${clientLimitKey(ip)}`,
+        REFERRAL_LOOKUPS_PER_IP,
+      )
+    ).allowed
   ) {
     return null;
   }

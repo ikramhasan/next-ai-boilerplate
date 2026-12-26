@@ -113,8 +113,8 @@ export async function messagePath(
 /**
  * Claim one of the user's concurrent-turn slots, or null when they are all
  * taken: by runs still streaming (ignoring long-dead ones), by summaries
- * still being written for a turn that was stopped (the turn is over, the
- * paid call is not) or by other turns being started right now
+ * still being written for a turn that was stopped, its chat deleted too
+ * (the turn is over, the paid call is not) or by other turns being started right now
  * (`turn_start`). Check and claim are one
  * transaction under a per-user advisory lock, so parallel requests are
  * counted one after another: the lock is held for a few milliseconds, never
@@ -145,12 +145,12 @@ export async function claimTurnStart(
             and ${run.status} = 'running'
             and ${run.startedAt} > ${new Date(now.getTime() - STALE_RUN_MS)})
         + (select count(*) from ${modelCall}
-          join ${run} on ${run.id} = ${modelCall.runId}
+          left join ${run} on ${run.id} = ${modelCall.runId}
           where ${modelCall.userId} = ${userId}
             and ${modelCall.purpose} = 'compaction'
             and ${modelCall.status} = 'started'
             and ${modelCall.startedAt} > ${new Date(now.getTime() - COMPACTION_TIMEOUT_MS)}
-            and ${run.status} <> 'running')
+            and (${run.id} is null or ${run.status} <> 'running'))
         + (select count(*) from ${turnStart}
           where ${turnStart.userId} = ${userId}) as busy
     `)

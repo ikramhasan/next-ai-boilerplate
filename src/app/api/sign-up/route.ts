@@ -4,7 +4,11 @@ import { LOCALE_COOKIE, type Locale, localeOfRequest } from "@/i18n/config";
 import { type MessageKey, messageKey } from "@/i18n/keys";
 import { getAuth } from "@/lib/auth/auth";
 import { withPendingAvatar } from "@/lib/auth/avatar";
-import { resolveClientIp, withTrustedClientIp } from "@/lib/auth/client-ip";
+import {
+  clientLimitKey,
+  resolveClientIp,
+  withTrustedClientIp,
+} from "@/lib/auth/client-ip";
 import { PASSWORD_RULES } from "@/lib/auth/config";
 import { consumeRateLimit } from "@/lib/auth/rate-limit";
 import { returnPathFrom } from "@/lib/auth/return-path";
@@ -140,7 +144,10 @@ async function photoRefusal(
   if (!(ip && form.get("photo") instanceof File)) {
     return null;
   }
-  const limit = await consumeRateLimit(`sign-up-photo:${ip}`, PHOTOS_PER_IP);
+  const limit = await consumeRateLimit(
+    `sign-up-photo:${clientLimitKey(ip)}`,
+    PHOTOS_PER_IP,
+  );
   return limit.allowed ? null : rateLimited(locale, String(limit.retryAfter));
 }
 

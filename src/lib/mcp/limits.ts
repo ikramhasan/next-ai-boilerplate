@@ -20,6 +20,8 @@ export const MAX_MCP_TOOLS = 500;
 export const MAX_MCP_LISTED = 500;
 export const MAX_MCP_DESCRIPTION_CHARS = 2000;
 export const MAX_MCP_SCHEMA_CHARS = 32_000;
+/** Nesting of a tool's schema; a deeper one is not used. */
+export const MAX_MCP_SCHEMA_DEPTH = 60;
 export const MAX_MCP_CATALOGUE_CHARS = 2_000_000;
 export const MAX_MCP_INSTRUCTIONS_CHARS = 2000;
 
@@ -32,6 +34,16 @@ export const MCP_FIND_SCHEMA_CHARS = 40_000;
 export const MAX_MCP_RESPONSE_BYTES = 20 * 1024 * 1024;
 /** Bytes of everything one reading of a server's lists may take. */
 export const MAX_MCP_LISTS_BYTES = 8 * 1024 * 1024;
+/** Bytes of a prompt, or of suggestions for one of its arguments. */
+export const MAX_MCP_PROMPT_BYTES = 1024 * 1024;
+/** Requests and notifications a server may send on one connection. */
+export const MAX_MCP_SERVER_REQUESTS = 50;
+export const MAX_MCP_SERVER_NOTIFICATIONS = 5000;
+/** Characters of one question of a server (JSON), and of its `requestState`. */
+export const MAX_MCP_REQUEST_CHARS = 64_000;
+export const MAX_MCP_TASK_ID_CHARS = 2000;
+/** Words of a tool search that count. */
+export const MAX_MCP_FIND_WORDS = 12;
 /** Servers of one user whose lists are read at the same time. */
 export const MCP_REFRESHES_AT_ONCE = 4;
 /** The same for OAuth documents and token answers. */
@@ -56,6 +68,8 @@ export const MCP_TIMEOUTS = {
   call: 120_000,
   /** A call, however much progress it reports. */
   callTotal: 5 * 60_000,
+  /** Between two streams it opens to listen, whatever the server says. */
+  streamGap: 500,
   /** One request to an authorization server. */
   auth: 15_000,
   /** Refreshing a token, all of its requests. */
