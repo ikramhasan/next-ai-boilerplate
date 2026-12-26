@@ -1,9 +1,10 @@
 "use client";
 
-import { ArchiveIcon } from "lucide-react";
+import { ArchiveIcon, ListTreeIcon } from "lucide-react";
 import { useTranslations } from "next-intl";
-import type { MouseEvent } from "react";
+import { type MouseEvent, useState } from "react";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import {
   Empty,
   EmptyDescription,
@@ -27,6 +28,7 @@ import {
 } from "@/lib/admin/filters";
 import { modelDisplayName } from "@/lib/ai/models";
 import { AdminPagination } from "./admin-pagination";
+import { AdminRunDetails, type RunDetailsChat } from "./admin-run-details";
 import { useAdminFormat } from "./use-admin-format";
 import { useAdminUrl } from "./use-admin-url";
 
@@ -35,7 +37,8 @@ import { useAdminUrl } from "./use-admin-url";
  * when it started and last moved, how many messages (all versions), the
  * model, archived, and whether an answer is being written. Newest activity
  * first, paged with `?page=`. Opening the list was recorded; each chat
- * opens on click, never on hover (opening one is recorded too).
+ * opens on click, never on hover (opening one is recorded too), and so do
+ * its run details, from the button at the row's end.
  */
 
 /** The fields of an `AdminChatRow` this needs (plain JSON in stories). */
@@ -119,6 +122,7 @@ export function AdminUserChats({
   pending = false,
   hrefFor,
   onPage,
+  onRunDetails,
 }: {
   userId: string;
   list: AdminChatListData;
@@ -126,8 +130,10 @@ export function AdminUserChats({
   pending?: boolean;
   hrefFor: (page: number) => string;
   onPage: (page: number) => void;
+  onRunDetails: (chat: RunDetailsChat) => void;
 }) {
   const t = useTranslations("admin.userChats");
+  const tRuns = useTranslations("usage.runInspector");
   const format = useAdminFormat();
   const router = useAppRouter();
   const openRow = (event: MouseEvent<HTMLTableRowElement>, chatId: string) => {
@@ -186,6 +192,9 @@ export function AdminUserChats({
                   {t("columns.messages")}
                 </TableHead>
                 <TableHead>{t("columns.model")}</TableHead>
+                <TableHead>
+                  <span className="sr-only">{tRuns("title")}</span>
+                </TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -222,6 +231,21 @@ export function AdminUserChats({
                   <TableCell className="whitespace-nowrap" title={row.modelId}>
                     {modelName(row.modelId)}
                   </TableCell>
+                  <TableCell className="w-0 py-1.5 text-end">
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label={t("runDetails", {
+                        title: row.title ?? t("untitled"),
+                      })}
+                      title={tRuns("title")}
+                      onClick={() =>
+                        onRunDetails({ id: row.id, title: row.title })
+                      }
+                    >
+                      <ListTreeIcon />
+                    </Button>
+                  </TableCell>
                 </TableRow>
               ))}
             </TableBody>
@@ -256,14 +280,27 @@ export function AdminUserChatsContainer({
   const { pending, hrefWith, navigate } = useAdminUrl(LIST_KEYS);
   const params = (page: number) =>
     adminChatListToParams({ page } satisfies AdminChatListOptions);
+  const [details, setDetails] = useState<{
+    chat: RunDetailsChat | null;
+    open: boolean;
+  }>({ chat: null, open: false });
   return (
-    <AdminUserChats
-      userId={userId}
-      list={list}
-      now={now}
-      pending={pending}
-      hrefFor={(page) => hrefWith(params(page))}
-      onPage={(page) => navigate(params(page))}
-    />
+    <>
+      <AdminUserChats
+        userId={userId}
+        list={list}
+        now={now}
+        pending={pending}
+        hrefFor={(page) => hrefWith(params(page))}
+        onPage={(page) => navigate(params(page))}
+        onRunDetails={(chat) => setDetails({ chat, open: true })}
+      />
+      <AdminRunDetails
+        userId={userId}
+        chat={details.chat}
+        open={details.open}
+        onOpenChange={(open) => setDetails({ chat: details.chat, open })}
+      />
+    </>
   );
 }

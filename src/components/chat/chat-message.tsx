@@ -42,15 +42,6 @@ import {
   MessageUsageContent,
   MessageUsageTrigger,
 } from "@/components/ui/message-usage";
-import {
-  type RunData,
-  RunInspector,
-  RunInspectorContent,
-  RunInspectorError,
-  RunInspectorSteps,
-  RunInspectorTrigger,
-} from "@/components/ui/run-inspector";
-import { Skeleton } from "@/components/ui/skeleton";
 import { Link } from "@/i18n/navigation";
 import {
   type ChatErrorKind,
@@ -113,8 +104,6 @@ export interface AssistantMessageProps {
   onRegenerate?: () => void;
   /** Continue from this answer in a new chat; settles once it is open. */
   onBranchOff?: (messageId: string) => Promise<void>;
-  /** Loads the run inspector's data when it opens. */
-  loadTrace?: () => Promise<RunData | null>;
   /** Retries wait while another request runs. */
   busy?: boolean;
   /**
@@ -307,51 +296,6 @@ function CompactedNotice() {
   );
 }
 
-function RunDetails({
-  loadTrace,
-}: {
-  loadTrace: () => Promise<RunData | null>;
-}) {
-  const t = useTranslations("chat.message");
-  const [trace, setTrace] = useState<
-    { state: "idle" | "loading" | "error" } | { state: "ready"; run: RunData }
-  >({ state: "idle" });
-  return (
-    <RunInspector
-      onOpenChange={(open) => {
-        if (open && trace.state !== "ready" && trace.state !== "loading") {
-          setTrace({ state: "loading" });
-          loadTrace()
-            .then((run) =>
-              setTrace(run ? { state: "ready", run } : { state: "error" }),
-            )
-            .catch(() => setTrace({ state: "error" }));
-        }
-      }}
-    >
-      <RunInspectorTrigger />
-      <RunInspectorContent>
-        {trace.state === "ready" ? <RunInspectorSteps run={trace.run} /> : null}
-        {trace.state === "loading" || trace.state === "idle" ? (
-          <div className="flex flex-col gap-3" aria-busy="true">
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-              <Skeleton className="h-15 rounded-xl" />
-              <Skeleton className="h-15 rounded-xl" />
-              <Skeleton className="h-15 rounded-xl" />
-              <Skeleton className="h-15 rounded-xl" />
-            </div>
-            <Skeleton className="h-12 rounded-xl" />
-            <Skeleton className="h-12 rounded-xl" />
-          </div>
-        ) : null}
-        {trace.state === "error" ? (
-          <RunInspectorError>{t("traceFailed")}</RunInspectorError>
-        ) : null}
-      </RunInspectorContent>
-    </RunInspector>
-  );
-}
-
 /**
  * An admin's usage popover (tokens, cost, credits), or for everyone else
  * the answer's credits alone (the server sent nothing more). Nothing for a
@@ -423,7 +367,6 @@ function AssistantFooter({
   branch,
   onRegenerate,
   onBranchOff,
-  loadTrace,
   busy,
   feedback,
 }: Omit<AssistantMessageProps, "readOnly">) {
@@ -437,7 +380,7 @@ function AssistantFooter({
       inert={streaming}
       className="min-h-8 data-pending:invisible"
     >
-      {/* Wraps on a phone: versions, five actions and the credits do not fit. */}
+      {/* Wraps on a phone: versions, four actions and the credits do not fit. */}
       <ChatMessageActions className="flex-wrap">
         {branch ? (
           <BranchNavigator
@@ -463,9 +406,6 @@ function AssistantFooter({
         ) : null}
         {onBranchOff && finished ? (
           <BranchOffAction messageId={message.id} onBranchOff={onBranchOff} />
-        ) : null}
-        {loadTrace && message.metadata?.runId ? (
-          <RunDetails loadTrace={loadTrace} />
         ) : null}
         <MessageSourcesAction sources={sourcesOf(message.parts)} />
         <FooterUsage metadata={message.metadata} />

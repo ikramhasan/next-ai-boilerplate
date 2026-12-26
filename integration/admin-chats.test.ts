@@ -12,7 +12,8 @@ import {
   ADMIN_CHAT_AUDIT_WINDOW_MS,
   getAdminChat,
   getAdminChatAttachment,
-  getAdminMessageTrace,
+  getAdminChatRuns,
+  getAdminToolPayload,
   listAdminUserChats,
 } from "@/lib/admin/chats";
 import { listAdminEvents } from "@/lib/admin/events";
@@ -307,8 +308,11 @@ describe("who may read", () => {
     await expect(
       getAdminChatAttachment(forged, { ...target, attachmentId: tree.file }),
     ).rejects.toBeInstanceOf(NotAdminError);
+    await expect(getAdminChatRuns(forged, target, "en")).rejects.toBeInstanceOf(
+      NotAdminError,
+    );
     await expect(
-      getAdminMessageTrace(forged, { ...target, messageId: tree.a2 }, "en"),
+      getAdminToolPayload(forged, { ...target, callId: id() }),
     ).rejects.toBeInstanceOf(NotAdminError);
     expect(await events("chat.view", owner.id)).toEqual([]);
     expect(await events("chat.list", owner.id)).toEqual([]);
@@ -341,12 +345,24 @@ describe("who may read", () => {
       }),
     ).toBeNull();
     expect(
-      await getAdminMessageTrace(
+      await getAdminChatRuns(
         admin,
-        { userId: stranger.id, chatId: tree.chatId, messageId: tree.a2 },
+        { userId: stranger.id, chatId: tree.chatId },
         "en",
       ),
     ).toBeNull();
+    const [call] = await db
+      .select({ id: toolCall.id })
+      .from(toolCall)
+      .where(eq(toolCall.runId, tree.run));
+    for (const target of [
+      { userId: stranger.id, chatId: tree.chatId },
+      { userId: stranger.id, chatId: strangerChat },
+    ]) {
+      expect(
+        await getAdminToolPayload(admin, { ...target, callId: call?.id ?? "" }),
+      ).toBeNull();
+    }
     expect(await events("chat.view", owner.id)).toEqual([]);
     expect(await events("chat.view", stranger.id)).toEqual([]);
   });
@@ -482,19 +498,35 @@ describe("one chat", () => {
     let rows = await events("chat.view", owner.id);
     expect(rows).toHaveLength(1);
     expect(rows[0]?.details).toEqual({ chatId: tree.chatId });
-    // Attachments and traces are the same view.
+    // Attachments and run details are the same view.
     const file = await getAdminChatAttachment(admin, {
       userId: owner.id,
       chatId: tree.chatId,
       attachmentId: tree.file,
     });
     expect(file?.filename).toBe("notes.txt");
-    const trace = await getAdminMessageTrace(
-      admin,
-      { userId: owner.id, chatId: tree.chatId, messageId: tree.a2 },
-      "en",
-    );
-    expect(trace?.steps.some((step) => step.type === "tool")).toBe(true);
+    const target = { userId: owner.id, chatId: tree.chatId };
+    const details = await getAdminChatRuns(admin, target, "en");
+    expect(details?.turns.map((turn) => turn.prompt)).toEqual([
+      "And the budget?",
+    ]);
+    const call = details?.turns[0]?.steps.find((step) => step.type === "tool");
+    expect(call).toMatchObject({ payload: "lazy" });
+    expect(call).not.toHaveProperty("input");
+    expect(
+      await getAdminToolPayload(admin, { ...target, callId: call?.id ?? "" }),
+    ).toHaveProperty("input");
+    // The call is in this chat, not in the user's other one.
+    expect(
+      await getAdminToolPayload(admin, {
+        userId: owner.id,
+        chatId: otherChat,
+        callId: call?.id ?? "",
+      }),
+    ).toBeNull();
+    await db
+      .delete(adminEvent)
+      .where(sql`${adminEvent.details} ->> 'chatId' = ${otherChat}`);
     // Parallel reads (a chat's thumbnails) add no second row.
     await Promise.all(
       Array.from({ length: 5 }, () =>

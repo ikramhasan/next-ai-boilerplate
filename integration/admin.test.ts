@@ -311,12 +311,12 @@ async function everyAdminCall(target: string) {
   results.usersRoute = (
     await usersRoute(new Request(`${BASE}/api/admin/users`), {})
   ).status;
-  const { GET: traceRoute } = await import(
-    "@/app/api/chats/messages/[messageId]/trace/route"
+  const { GET: runsRoute } = await import(
+    "@/app/api/chats/[chatId]/runs/route"
   );
-  results.traceRoute = (
-    await traceRoute(new Request(`${BASE}/api/chats/messages/x/trace`), {
-      params: Promise.resolve({ messageId: crypto.randomUUID() }),
+  results.runsRoute = (
+    await runsRoute(new Request(`${BASE}/api/chats/x/runs`), {
+      params: Promise.resolve({ chatId: crypto.randomUUID() }),
     })
   ).status;
   return results;
@@ -324,7 +324,7 @@ async function everyAdminCall(target: string) {
 
 /**
  * `signedOut`: no session at all (anonymous, or a banned user signed out):
- * the trace route, a chat route, answers 401 like every other one.
+ * the run details route, a chat route, answers 401 like every other one.
  */
 function expectRefused(
   results: Record<string, unknown>,
@@ -339,7 +339,7 @@ function expectRefused(
     });
   }
   expect(results.usersRoute).toBe(404);
-  expect(results.traceRoute).toBe(signedOut ? 401 : 404);
+  expect(results.runsRoute).toBe(signedOut ? 401 : 404);
 }
 
 describe("everyone but a full admin is refused", () => {

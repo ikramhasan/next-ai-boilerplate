@@ -1,12 +1,7 @@
 "use client";
 
 import { usePathname } from "next/navigation";
-import {
-  type AbstractIntlMessages,
-  NextIntlClientProvider,
-  useLocale,
-  useTranslations,
-} from "next-intl";
+import { useTranslations } from "next-intl";
 import {
   Activity,
   memo,
@@ -42,6 +37,7 @@ import { ChatPageSkeleton } from "./chat-page-skeleton";
 import { ChatScreen } from "./chat-screen";
 import { NewChatScreen, ScreenStartedContext } from "./new-chat-screen";
 import { ScreenWeightContext } from "./screen-weight";
+import { WithAdminText } from "./with-admin-text";
 
 /*
  * The chat pages' one client area (`/` and `/chat/<id>` both render it).
@@ -94,8 +90,6 @@ function whenIdle(run: () => void): () => void {
 
 const NO_BRANCHES = {};
 const noSubscribe = () => () => undefined;
-
-type ReadyFacts = Extract<FactsView, { ready: true }>;
 
 /** What a screen shows of the viewer (from the facts, or the server render). */
 interface Viewer {
@@ -452,30 +446,6 @@ export function ServerChatScreen({
   );
 }
 
-function WithAdminText({
-  facts,
-  children,
-}: {
-  facts: ReadyFacts;
-  children: ReactNode;
-}) {
-  const locale = useLocale();
-  if (!facts.adminMessages) {
-    return children;
-  }
-  // An admin sees usage figures: their labels are admin text, which only
-  // the server sends, and only to admins (`SessionFactsSlot`).
-  return (
-    <NextIntlClientProvider
-      locale={locale}
-      messages={facts.adminMessages as AbstractIntlMessages}
-      timeZone="UTC"
-    >
-      {children}
-    </NextIntlClientProvider>
-  );
-}
-
 /** One screen rendered here from the facts (not the server's). */
 function ClientScreen({
   screen,
@@ -510,7 +480,9 @@ function ClientScreen({
     ) : (
       screen.chatId && <OpenChat chatId={screen.chatId} viewer={viewer} />
     );
-  return <WithAdminText facts={facts}>{content}</WithAdminText>;
+  return (
+    <WithAdminText messages={facts.adminMessages}>{content}</WithAdminText>
+  );
 }
 
 /**

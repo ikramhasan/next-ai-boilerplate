@@ -33,6 +33,7 @@ const NOOP_ACTIONS: ConversationListActions = {
   onDelete: () => undefined,
   onShare: () => undefined,
   onExport: () => undefined,
+  onRunDetails: () => undefined,
 };
 
 const STORY_USER = {

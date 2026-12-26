@@ -13,7 +13,6 @@ import {
   useSyncExternalStore,
 } from "react";
 import { AppHeader } from "@/components/app-shell/app-header";
-import type { RunData } from "@/components/ui/run-inspector";
 import { useLastShown } from "@/hooks/use-last-shown";
 import {
   type ChatUIMessage,
@@ -469,18 +468,6 @@ function useContextMeter(
     return next;
   }
   return kept;
-}
-
-async function loadTrace(messageId: string): Promise<RunData | null> {
-  const response = await fetch(
-    `/api/chats/messages/${encodeURIComponent(messageId)}/trace`,
-  );
-  return response.ok ? ((await response.json()) as RunData) : null;
-}
-
-/** The run inspector is for admins (the trace route answers them only). */
-function traceLoaderFor(showUsage: boolean) {
-  return showUsage ? loadTrace : undefined;
 }
 
 /**
@@ -1147,7 +1134,6 @@ export function ChatScreen(props: ChatScreenProps) {
       onEditCancel={editing.cancel}
       onBranchOff={branchOff}
       branchOrigin={branchOrigin}
-      loadTrace={traceLoaderFor(props.showUsage)}
       feedback={feedback.feedback}
       onRate={feedback.onRate}
       requestError={requestError}

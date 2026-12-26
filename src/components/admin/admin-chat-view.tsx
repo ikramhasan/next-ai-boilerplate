@@ -8,7 +8,6 @@ import {
 } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
-import { fetchAdmin } from "@/components/admin/fetch-admin";
 import {
   AssistantMessage,
   type AssistantMessageProps,
@@ -29,7 +28,6 @@ import {
   EmptyHeader,
   EmptyTitle,
 } from "@/components/ui/empty";
-import type { RunData } from "@/components/ui/run-inspector";
 import { adminChatViewToParams } from "@/lib/admin/filters";
 import type { ChatUIMessage } from "@/lib/ai/chat/types";
 import type { BranchInfo } from "@/lib/chat-ui/chat-snapshot";
@@ -45,8 +43,8 @@ import { useAdminUrl } from "./use-admin-url";
  * shown as stored, with a note. Switching versions sets `?message=` (the
  * branch through that message), which also scrolls to that message and
  * marks it briefly; the owner's selected version is never changed.
- * Attachments and run details load from the admin routes, which record
- * the view like the page did. The owner's ratings show as the footer's
+ * Attachments load from the admin routes, which record the view like the
+ * page did. The owner's ratings show as the footer's
  * read-only mark; a note they wrote with one sits under that answer.
  */
 
@@ -123,13 +121,11 @@ function AdminAnswer({
   isLast,
   rated,
   branch,
-  loadTrace,
 }: {
   message: ChatUIMessage;
   isLast: boolean;
   rated: MessageFeedbackValue | null;
   branch?: AssistantMessageProps["branch"];
-  loadTrace?: () => Promise<RunData | null>;
 }) {
   return (
     <>
@@ -143,7 +139,6 @@ function AdminAnswer({
         readOnly
         feedback={{ value: rated }}
         branch={branch}
-        loadTrace={loadTrace}
       />
       {rated?.comment ? (
         <AdminFeedbackNote
@@ -158,7 +153,6 @@ export function AdminChatTranscript({
   data,
   onBranchChange,
   pendingMessageId = null,
-  loadTrace,
   attachmentSource,
 }: {
   data: AdminChatTranscriptData;
@@ -166,7 +160,6 @@ export function AdminChatTranscript({
   onBranchChange?: (siblingId: string, messageId: string) => void;
   /** The message whose version switch is loading. */
   pendingMessageId?: string | null;
-  loadTrace?: (messageId: string) => Promise<RunData | null>;
   attachmentSource?: AttachmentSource;
 }) {
   const t = useTranslations("admin.chatView");
@@ -232,7 +225,6 @@ export function AdminChatTranscript({
                 isLast={position === data.messages.length - 1}
                 rated={data.feedback?.[message.id] ?? null}
                 branch={branch}
-                loadTrace={loadTrace ? () => loadTrace(message.id) : undefined}
               />
             )}
             {writing ? (
@@ -280,12 +272,6 @@ export function AdminChatTranscriptContainer({
       onBranchChange={(siblingId, messageId) => {
         setSwitching(messageId);
         navigate(adminChatViewToParams({ message: siblingId }));
-      }}
-      loadTrace={async (messageId) => {
-        const response = await fetchAdmin(
-          `${base}/messages/${encodeURIComponent(messageId)}/trace`,
-        );
-        return response?.ok ? ((await response.json()) as RunData) : null;
       }}
       attachmentSource={(attachmentId) =>
         `${base}/attachments/${encodeURIComponent(attachmentId)}`

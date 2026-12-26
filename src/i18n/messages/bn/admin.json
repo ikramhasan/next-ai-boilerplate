@@ -1083,7 +1083,8 @@
       "started": "শুরু",
       "messages": "বার্তা",
       "model": "মডেল"
-    }
+    },
+    "runDetails": "{title}: রানের বিস্তারিত"
   },
   "chatView": {
     "noteCaption": "এই উত্তরে ব্যবহারকারীর নোট, {rating, select, up {থাম্বস আপসহ} other {থাম্বস ডাউনসহ}}",

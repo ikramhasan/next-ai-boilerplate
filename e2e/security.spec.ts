@@ -271,7 +271,6 @@ test("someone else's objects answer exactly like missing ones", async ({
   );
   expect(first.status).toBe(200);
   const runId = first.headers.get("x-workflow-run-id") ?? "";
-  const messageId = first.headers.get("x-message-id") ?? "";
 
   async function ask(as: ChatClient, method: string, path: string) {
     const response = await fetch(`${baseURL}${path}`, {
@@ -291,11 +290,7 @@ test("someone else's objects answer exactly like missing ones", async ({
       `/api/chat/${missingChat}/runs/wrun_missing/stream`,
     ],
     ["POST", `/api/chat/${chatId}/stop`, `/api/chat/${missingChat}/stop`],
-    [
-      "GET",
-      `/api/chats/messages/${messageId}/trace`,
-      `/api/chats/messages/${missingId}/trace`,
-    ],
+    ["GET", `/api/chats/${chatId}/runs`, `/api/chats/${missingChat}/runs`],
     ["GET", upload.url, `/api/attachments/${missingId}`],
     ["DELETE", upload.url, `/api/attachments/${missingId}`],
   ];

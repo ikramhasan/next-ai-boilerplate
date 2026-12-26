@@ -1083,7 +1083,8 @@
       "started": "Started",
       "messages": "Messages",
       "model": "Model"
-    }
+    },
+    "runDetails": "Run details of {title}"
   },
   "chatView": {
     "noteCaption": "The user’s note on this answer, with a {rating, select, up {thumbs up} other {thumbs down}}",

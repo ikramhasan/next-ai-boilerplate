@@ -1,25 +1,15 @@
-import { RefreshCwIcon } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import type { StoryFile } from "@/components/storyboard/types";
 import { Button } from "@/components/ui/button";
 import {
-  ChatMessageAction,
-  ChatMessageActions,
-  ChatMessageCopyAction,
-} from "@/components/ui/chat-message-actions";
-import {
-  Message,
-  MessageContent,
-  MessageFooter,
-} from "@/components/ui/message";
-import {
+  type ChatRunDetails,
   type RunData,
   RunInspector,
-  RunInspectorContent,
-  RunInspectorSteps,
-  RunInspectorTrigger,
   type RunStep,
+  type RunToolPayload,
+  type RunTurn,
 } from "@/components/ui/run-inspector";
+import { RunInspectorChat } from "@/components/ui/run-inspector-panel";
 
 const RUN: RunData = {
   model: "Claude Sonnet 4.5",
@@ -102,41 +92,6 @@ const RUN: RunData = {
   ],
 };
 
-function Turn({ run, text }: { run: RunData; text: string }) {
-  return (
-    <div className="mx-auto w-full max-w-2xl">
-      <Message>
-        <MessageContent>
-          <p>{text}</p>
-          <MessageFooter>
-            <ChatMessageActions>
-              <ChatMessageCopyAction value={text} />
-              <ChatMessageAction aria-label="Regenerate">
-                <RefreshCwIcon />
-              </ChatMessageAction>
-              <RunInspector>
-                <RunInspectorTrigger />
-                <RunInspectorContent>
-                  <RunInspectorSteps run={run} />
-                </RunInspectorContent>
-              </RunInspector>
-            </ChatMessageActions>
-          </MessageFooter>
-        </MessageContent>
-      </Message>
-    </div>
-  );
-}
-
-function UsageStory() {
-  return (
-    <Turn
-      run={RUN}
-      text="Your refund for order ord_8812 was issued on 12 December. I couldn't reach the payments API to confirm it has settled."
-    />
-  );
-}
-
 // A stopped turn: the call the stop cut off knew only its input, and an
 // earlier execution lost to a crash knew nothing.
 const INTERRUPTED: RunData = {
@@ -175,72 +130,171 @@ const INTERRUPTED: RunData = {
   ],
 };
 
-function InterruptedStory() {
-  return (
-    <div className="mx-auto flex w-full max-w-lg flex-col gap-5 rounded-3xl bg-overlay p-6 text-overlay-foreground shadow-overlay">
-      <RunInspectorSteps run={INTERRUPTED} />
-    </div>
-  );
+const EVERYTHING: RunStep[] = [
+  {
+    type: "model",
+    id: "e0",
+    model: "soniox/stt-async-v5",
+    purpose: "transcription",
+    status: "success",
+    durationMs: 21_300,
+    cost: 0.0042,
+  },
+  { type: "event", id: "e1", event: "memory", status: "success" },
+  {
+    type: "tool",
+    id: "e2",
+    name: "callServerTool",
+    target: "Linear · create_issue",
+    status: "success",
+    approved: true,
+    offsetMs: 400,
+    durationMs: 1_300,
+    input: {
+      server: "Linear",
+      tool: "create_issue",
+      arguments: { title: "Fix the login page" },
+    },
+    output: { outcome: "done", text: "Created ENG-412" },
+  },
+  {
+    type: "tool",
+    id: "e3",
+    name: "COMPOSIO_MULTI_EXECUTE_TOOL",
+    target: "GMAIL_SEND_EMAIL, SLACK_SEND_MESSAGE",
+    status: "skipped",
+    note: "Denied by the user.",
+    offsetMs: 1_800,
+  },
+  {
+    type: "tool",
+    id: "e4",
+    name: "readServerResource",
+    target: "Linear · file:///runbook.md",
+    status: "error",
+    error: "The server reported a failure.",
+    offsetMs: 1_900,
+    durationMs: 220,
+  },
+  {
+    type: "event",
+    id: "e5",
+    event: "requests",
+    status: "success",
+    name: "Composio $0.002 apps",
+    unit: "call",
+    units: 3,
+    cost: 0.006,
+    offsetMs: 2_300,
+  },
+  {
+    type: "tool",
+    id: "e6",
+    name: "askUser",
+    status: "waiting",
+    note: "Waiting for the user's answers.",
+    offsetMs: 2_600,
+  },
+  {
+    type: "error",
+    id: "e7",
+    model: "claude-opus-5-6",
+    status: "error",
+    offsetMs: 2_700,
+    error: "Claude is overloaded right now. Try again in a moment.",
+    errorDetail: "HTTP 529 overloaded_error",
+  },
+];
+
+function turn(id: string, run: RunData, patch: Partial<RunTurn> = {}): RunTurn {
+  return {
+    ...run,
+    id,
+    prompt: "Where is my refund for order ord_8812?",
+    startedAt: "2026-12-14T09:20:00.000Z",
+    trigger: "submit",
+    effort: "medium",
+    bypass: false,
+    ...patch,
+  };
 }
 
-// The timeline without the sheet, at the sheet's width.
-function InlineStory() {
-  return (
-    <div className="mx-auto flex w-full max-w-lg flex-col gap-5 rounded-3xl bg-overlay p-6 text-overlay-foreground shadow-overlay">
-      <RunInspectorSteps run={RUN} />
-    </div>
-  );
+const CHAT: ChatRunDetails = {
+  turns: [
+    turn("t1", RUN),
+    turn("t2", INTERRUPTED, { trigger: "regenerate" }),
+    turn(
+      "t3",
+      {
+        durationMs: 3_000,
+        totalTokens: 1_840,
+        cost: 0.0102,
+        unpricedCalls: 1,
+        requestedModel: "claude-opus-5-6",
+        steps: EVERYTHING,
+      },
+      { prompt: "File it in Linear and tell the team", bypass: true },
+    ),
+  ],
+};
+
+/** The chat as the route sends it: payloads apart, fetched per call. */
+function fakeFetcher(details: ChatRunDetails) {
+  const payloads = new Map<string, RunToolPayload>();
+  const light = {
+    turns: details.turns.map((entry) => ({
+      ...entry,
+      steps: entry.steps.map((step) => {
+        if (step.type !== "tool") {
+          return step;
+        }
+        const { input, output, ...rest } = step;
+        payloads.set(step.id, { input, output });
+        return { ...rest, payload: "lazy" as const };
+      }),
+    })),
+  };
+  return async (url: string) => {
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    const call = /\/tools\/(.+)$/.exec(url)?.[1];
+    return Response.json(call ? (payloads.get(call) ?? {}) : light);
+  };
 }
 
-// Steps arrive while the turn runs.
-function StreamingStory() {
-  const [count, setCount] = useState(1);
-  const [run, setRun] = useState(0);
-  const done = count > RUN.steps.length;
-
-  useEffect(() => {
-    if (done) {
-      return;
-    }
-    const timer = setTimeout(() => setCount(count + 1), 1100);
-    return () => clearTimeout(timer);
-  }, [count, done]);
-
-  const steps = RUN.steps
-    .slice(0, count)
-    .map((step, index) =>
-      index === count - 1 && !done
-        ? { ...step, status: "running" as const, durationMs: undefined }
-        : step,
-    );
-
+function SheetStory({
+  details,
+  title,
+}: {
+  details: ChatRunDetails | null;
+  title: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const [fetcher] = useState(() =>
+    details
+      ? fakeFetcher(details)
+      : async () => new Response(null, { status: 500 }),
+  );
   return (
-    <div className="mx-auto flex w-full max-w-lg flex-col gap-3">
-      <div
-        key={run}
-        className="flex flex-col gap-5 rounded-3xl bg-overlay p-6 text-overlay-foreground shadow-overlay"
-      >
-        <RunInspectorSteps
-          run={{
-            ...RUN,
-            steps,
-            durationMs: done ? RUN.durationMs : undefined,
-            totalTokens: done ? RUN.totalTokens : undefined,
-            cost: done ? RUN.cost : undefined,
-          }}
-        />
-      </div>
-      <Button
-        variant="tertiary"
-        size="xs"
-        className="self-end"
-        onClick={() => {
-          setCount(1);
-          setRun(run + 1);
-        }}
-      >
-        Replay
+    <>
+      <Button variant="tertiary" onClick={() => setOpen(true)}>
+        Run details
       </Button>
+      <RunInspector
+        open={open}
+        onOpenChange={setOpen}
+        url="/runs"
+        description={title}
+        fetcher={fetcher}
+      />
+    </>
+  );
+}
+
+// The content without the sheet, at the sheet's width.
+function InlineStory({ details }: { details: ChatRunDetails }) {
+  return (
+    <div className="mx-auto flex w-full max-w-lg flex-col gap-5 rounded-3xl bg-overlay p-6 text-overlay-foreground shadow-overlay">
+      <RunInspectorChat details={details} />
     </div>
   );
 }
@@ -324,69 +378,61 @@ function bigRun(): RunData {
   };
 }
 
+const LONG =
+  "https://northwind-industries-holdings.example.com/very/long/path/that/has/no/spaces/at/all/to/break/on";
+
+function worstCase(): ChatRunDetails {
+  return {
+    turns: [
+      ...Array.from({ length: 60 }, (_, index) =>
+        turn(`w${index}`, RUN, {
+          prompt: index % 2 ? LONG : "مرحبا، 東京タワー 🗼 কেমন আছেন",
+          trigger: index % 3 ? "submit" : "regenerate",
+        }),
+      ),
+      turn(
+        "compact",
+        { durationMs: 0, totalTokens: 0, cost: null, steps: [] },
+        { trigger: "compact", prompt: undefined },
+      ),
+      turn("big", bigRun(), { prompt: undefined }),
+    ],
+  };
+}
+
 function WorstCaseStory() {
-  const [run] = useState(bigRun);
-  return (
-    <div className="flex w-full flex-col gap-6">
-      <Turn
-        run={run}
-        text="40 steps, a 200 KB tool output, a 60 KB single-line output, an unknown price on one call, and a fallback model. Open the inspector."
-      />
-      <div className="mx-auto flex w-full max-w-xs flex-col gap-5 rounded-3xl bg-overlay p-4 text-overlay-foreground shadow-overlay">
-        <RunInspectorSteps
-          run={{
-            model: "通义千问-Max",
-            durationMs: 0,
-            totalTokens: 0,
-            cost: 0,
-            steps: [
-              {
-                type: "tool",
-                id: "x",
-                name: "a",
-                status: "success",
-                durationMs: 0,
-              },
-            ],
-          }}
-        />
-      </div>
-    </div>
-  );
+  const [details] = useState(worstCase);
+  return <SheetStory details={details} title={`${LONG} ${LONG}`} />;
 }
 
 export const stories: StoryFile = {
   description:
-    "The trace of one assistant turn: totals, then every model call and tool call in order. A side sheet on desktop and a bottom drawer on phones. Rows expand into the token breakdown or the tool's input and output; big payloads are cut with “Show more”.",
+    "What happened behind a whole chat, for admins: totals, then a row per turn (every version of an answer is one) with its model calls, tool calls, paid requests and errors in order. A side sheet on desktop and a bottom drawer on phones. Steps expand into the token breakdown or the tool's input and output, fetched when opened; big payloads are cut with “Show more”.",
   layout: "padded",
   stories: [
     {
-      name: "Usage",
-      description: "The footer action opens the inspector.",
-      render: UsageStory,
+      name: "Chat",
+      description: "Opened as from a chat's menu; payloads load per call.",
+      render: () => <SheetStory details={CHAT} title="Refund for an order" />,
     },
     {
       name: "Inline",
       description:
-        "The same content without the sheet: a retried call, tool calls (one failed), and the final call.",
-      render: InlineStory,
+        "Without the sheet. Open: a recording, memories, a server's tool the user approved, one they declined, a failure, connected apps' requests, a question still waiting, and a provider error.",
+      render: () => <InlineStory details={CHAT} />,
     },
     {
-      name: "Interrupted calls",
-      description:
-        "Calls cut off before Claude reported usage (a crash, then the stop button): billed, with the output unknown. A call cut off after its response started still knows its input.",
-      render: InterruptedStory,
+      name: "Nothing ran",
+      render: () => <InlineStory details={{ turns: [] }} />,
     },
     {
-      name: "Streaming",
-      description:
-        "Steps arrive while the turn runs; totals fill in at the end.",
-      render: StreamingStory,
+      name: "Not loaded",
+      render: () => <SheetStory details={null} title="Refund for an order" />,
     },
     {
       name: "Worst case",
       description:
-        "40 steps with huge payloads in the sheet, and an all-zero run with one-letter names at 320px.",
+        "62 turns with unbreakable and non-Latin prompts, a summary on demand, and a 40-step turn with a 200 KB output, a 60 KB single line and a fallback model.",
       render: WorstCaseStory,
     },
   ],

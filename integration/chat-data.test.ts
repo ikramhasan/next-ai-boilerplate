@@ -12,8 +12,6 @@ import {
 } from "@/db/schema/chat";
 import {
   deleteChat,
-  getMessageTrace,
-  getRunTrace,
   getUsageSummary,
   listChats,
   loadChat,
@@ -633,50 +631,6 @@ describe("changes", () => {
     expect(loaded?.messages.at(-1)?.siblingIndex).toBe(0);
     // A message of another chat is not a branch of this one.
     expect(await selectBranch(alice.id, main.chatId, id())).toBe(false);
-  });
-});
-
-describe("run inspector", () => {
-  it("shapes a run as RunData", async () => {
-    const trace = await getRunTrace(alice.id, main.run1, "en");
-    expect(trace?.requestedModel).toBeUndefined();
-    expect(trace).toMatchObject({
-      model: "claude-opus-5-6",
-      durationMs: 60_000,
-      totalTokens: 1500,
-      cost: 0.005,
-      currency: "USD",
-    });
-    expect(trace?.steps.map((step) => [step.type, step.status])).toEqual(
-      expect.arrayContaining([
-        ["model", "success"],
-        ["model", "retried"],
-        ["model", "success"],
-        ["tool", "success"],
-      ]),
-    );
-    const kept = trace?.steps.find(
-      (step) =>
-        step.type === "model" && step.status === "success" && step.requestId,
-    );
-    expect(kept).toMatchObject({
-      model: "claude-opus-5-6",
-      inputTokens: 100,
-      cacheReadTokens: 800,
-      cacheWriteTokens: 100,
-      outputTokens: 200,
-      reasoningTokens: 50,
-      cost: 0.004,
-      requestId: "req_1",
-    });
-  });
-
-  it("merges the runs of one message, and hides another user's", async () => {
-    expect(
-      (await getMessageTrace(alice.id, main.answer1, "en"))?.steps.length,
-    ).toBe(4);
-    expect(await getRunTrace(bob.id, main.run1, "en")).toBeNull();
-    expect(await getMessageTrace(bob.id, main.answer1, "en")).toBeNull();
   });
 });
 

@@ -29,7 +29,6 @@ import {
   PromptSuggestionItem,
   PromptSuggestionItems,
 } from "@/components/ui/prompt-suggestion";
-import type { RunData } from "@/components/ui/run-inspector";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { ChatUIMessage } from "@/lib/ai/chat/types";
 import type { RefusedEdit } from "@/lib/chat-ui/chat-session";
@@ -94,7 +93,6 @@ export interface ConversationProps {
    * last message it was made with.
    */
   branchOrigin?: BranchOriginValue | null;
-  loadTrace?: (messageId: string) => Promise<RunData | null>;
   /** Ratings by message id; with `onRate` the answers can be rated. */
   feedback?: Readonly<Record<string, MessageFeedbackValue | null>>;
   onRate?: (messageId: string, rating: MessageFeedbackRating | null) => void;
@@ -368,7 +366,6 @@ interface MessageRowProps {
   onBranchOff: ConversationProps["onBranchOff"];
   /** After this message the branch goes its own way (undefined: not here). */
   origin: ConversationProps["branchOrigin"];
-  loadTrace: ConversationProps["loadTrace"];
   /** The rating; undefined: ratings are not shown at all. */
   feedback: MessageFeedbackValue | null | undefined;
   onRate: ConversationProps["onRate"];
@@ -403,7 +400,6 @@ const MessageRow = memo(function MessageRow({
   onEditCancel,
   onBranchOff,
   origin,
-  loadTrace,
   feedback,
   onRate,
   tray,
@@ -451,7 +447,6 @@ const MessageRow = memo(function MessageRow({
                       : undefined,
                   }
             }
-            loadTrace={loadTrace ? () => loadTrace(id) : undefined}
           />
         </ChatTrayProvider>
       )}
@@ -1063,7 +1058,6 @@ export function MessageList(props: ConversationProps) {
                   origin={
                     message.id === lastCopiedId ? props.branchOrigin : undefined
                   }
-                  loadTrace={props.loadTrace}
                   feedback={
                     rated ? (props.feedback?.[message.id] ?? null) : undefined
                   }

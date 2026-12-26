@@ -106,6 +106,10 @@ export function useConversationActions(): ConversationListActions & {
     onArchive: setArchived,
     onDelete: (chatId) => setDeleting(chatId),
     onShare: (chatId) => shell.openShare(chatId),
+    onRunDetails: (chatId) => {
+      closeMobile();
+      shell.openRunDetails(chatId);
+    },
     onExport: (chatId, format) => {
       // PDF, Word and HTML files are made on the server and take a moment:
       // say so meanwhile.
@@ -157,12 +161,15 @@ export function ConversationListContainer({
   initial,
   timeZone: serverTimeZone,
   serverNow,
+  runDetailsLabel,
 }: {
   /** The first page as the server rendered it (unarchived, in order). */
   initial: SyncChat[];
   /** The zone the server grouped by (the `tz` cookie, else UTC). */
   timeZone: string;
   serverNow: number;
+  /** Sent to admins only (`ConversationList`). */
+  runDetailsLabel?: string;
 }) {
   const t = useTranslations("shell.list");
   const app = useChatApp();
@@ -215,6 +222,7 @@ export function ConversationListContainer({
         loadingMore={snapshot.loadingMore}
         onLoadMore={() => list.showMore()}
         actions={actions}
+        runDetailsLabel={runDetailsLabel}
         empty={
           <p className="px-2 py-6 text-center text-xs text-pretty text-muted-foreground group-data-[collapsible=icon]:hidden">
             {t("empty")}
