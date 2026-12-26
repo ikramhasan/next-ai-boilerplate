@@ -15,6 +15,8 @@
     "src/content/rehype-article.mts",
     // Run by the Dockerfile's build stage, not imported.
     "scripts/bundle-migrate.mjs",
+    // Named by playwright.config.ts only outside CI.
+    "scripts/e2e-build.mts",
     // The performance harness (perf/README.md): its own Playwright config
     // (`pnpm perf` and `pnpm perf:compare` are found from package.json).
     "perf/playwright.config.ts",
