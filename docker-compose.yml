@@ -7,7 +7,7 @@ name: next-ai-boilerplate
 
 services:
   postgres:
-    image: postgres:18.7-alpine
+    image: postgres:19.0-alpine
     environment:
       POSTGRES_USER: app
       POSTGRES_PASSWORD: app
@@ -30,7 +30,7 @@ services:
   # S3-compatible object store (RustFS). Production uses Cloudflare R2; the app
   # talks to both through the same S3 API with path-style addressing.
   s3:
-    image: rustfs/rustfs:1.0.7
+    image: rustfs/rustfs:1.1.0
     environment:
       RUSTFS_ACCESS_KEY: rustfs-dev-access
       RUSTFS_SECRET_KEY: rustfs-dev-secret-key
@@ -52,7 +52,7 @@ services:
 
   # One-shot job: creates the private bucket, then exits. Idempotent.
   s3-init:
-    image: rustfs/rustfs:1.0.7
+    image: rustfs/rustfs:1.1.0
     depends_on:
       s3:
         condition: service_healthy
@@ -88,7 +88,7 @@ services:
   # strangers, so it gets nothing: no secrets, no volumes, a read-only
   # filesystem, no capabilities, and every route the app does not call is off.
   converter:
-    image: gotenberg/gotenberg:9.13.1-libreoffice
+    image: gotenberg/gotenberg:9.16.0-libreoffice
     command:
       - gotenberg
       - --api-timeout=60s
